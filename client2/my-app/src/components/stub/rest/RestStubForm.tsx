@@ -52,13 +52,15 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 	});
 
 	return (
-		<form onSubmit={createRestStub}>
+		<form onSubmit={createRestStub} className="stub-form">
 			<Stack gap={2}>
 				<Text>
 					Name
 				</Text>
 				<Input
 					type='text'
+					placeholder="Example: Get customer profile"
+					aria-label="Stub name"
 					value={newRestStubName}
 					onChange={(e) => setNewRestStubName(e.target.value)}
 					// ref={(input) => input && input.focus()}
@@ -66,11 +68,13 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Text>
 					Path
 				</Text>
-				<Select value={method} onChange={(e) => setMethod(e.target.value)}>
+				<Select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="HTTP method">
 					{["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"].map((value) => <option key={value} value={value}>{value}</option>)}
 				</Select>
 				<Input
 					type='text'
+					placeholder="/api/v1/customers/:id"
+					aria-label="Request path"
 					value={newRestStubPath}
 					onChange={(e) => setNewRestStubPath(e.target.value)}
 					// ref={(input) => input && input.focus()}
@@ -85,6 +89,8 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Text>Response delay (milliseconds, max 60000)</Text>
 				<Input type="number" min={0} max={60000} value={delayMs} onChange={(e) => setDelayMs(Number(e.target.value))} />
 				<Textarea
+					aria-label="Response body"
+					placeholder='{"id":"cust_1042","active":true}'
 					value={newRestStubResponseBody}
 					onChange={(e) => setNewRestStubResponseBody(e.target.value)}
 				/>

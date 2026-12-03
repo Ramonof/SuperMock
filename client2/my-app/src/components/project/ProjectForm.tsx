@@ -35,22 +35,23 @@ const ProjectForm = () => {
 	});
 
 	return (
-		<form onSubmit={createProject}>
-			<Flex gap={2}>
+		<form onSubmit={createProject} className="project-create">
+			<Flex gap={2} flex={1}>
 				<Input
 					type='text'
+					aria-label="Project name"
+					placeholder="Name your new project"
 					value={newProject}
 					onChange={(e) => setNewProject(e.target.value)}
-					ref={(input) => { if (input) input.focus(); }}
 				/>
 				<Button
-					mx={2}
 					type='submit'
+					aria-label="Create project"
 					_active={{
 						transform: "scale(.97)",
 					}}
 				>
-					{isCreating ? <Spinner size={"xs"} /> : <IoMdAdd size={30} />}
+					{isCreating ? <Spinner size={"xs"} /> : <IoMdAdd size={24} />}
 				</Button>
 			</Flex>
 		</form>

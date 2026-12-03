@@ -1,81 +1,34 @@
-import { Flex, Link, Stack, Text } from "@chakra-ui/react";
-import { Link as TanstackLink } from "@tanstack/react-router";
-import getColor from "@/utils/color";
+import { Link } from '@tanstack/react-router'
 
-const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => {
+const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => (
+	<>
+		<div className="project-heading">
+			<div>
+				<span className="eyebrow">Project workspace</span>
+				<h2 className="page-title">Choose a mock <span className="gradient-text">service.</span></h2>
+			</div>
+		</div>
+		<div className="project-module-grid">
+			<Link className="module-card" to="/project/$projectId/rest/stubs" params={{ projectId: ProjectId }}>
+				<div className="module-card__top"><span className="module-card__icon">REST</span><span className="module-card__arrow">↗</span></div>
+				<h2>REST API</h2>
+				<p>Build request matchers and configure complete HTTP responses.</p>
+			</Link>
+			<div className="module-card" aria-disabled="true">
+				<div className="module-card__top"><span className="module-card__icon">RPC</span><span className="module-card__arrow">···</span></div>
+				<h2>gRPC</h2>
+				<p>Protocol workspace is not available yet.</p>
+			</div>
+			<div className="module-card" aria-disabled="true">
+				<div className="module-card__top"><span className="module-card__icon">MQ</span><span className="module-card__arrow">···</span></div>
+				<h2>Event streams</h2>
+				<p>Kafka and asynchronous API mocks are coming later.</p>
+			</div>
+		</div>
+		<div className="surface-card surface-card--flat project-meta-card">
+			<p>Project ID <strong>#{ProjectId}</strong> <span>·</span> Manage REST endpoints and response behavior from this workspace.</p>
+		</div>
+	</>
+)
 
-    return (
-        <>
-            <Stack gap={3}>
-                <Text
-                    fontSize={"4xl"}
-                    textTransform={"uppercase"}
-                    fontWeight={"bold"}
-                    textAlign={"center"}
-                    my={2}
-                    bgGradient='linear(to-l, #0bf827ff, #4000ffff)'
-                    bgClip='text'
-                >
-                    Info About Project {ProjectId}
-                </Text>
-                <Flex gap={2} alignItems={"center"}>
-                    <Flex
-                        flex={1}
-                        alignItems={"center"}
-                        border={"1px"}
-                        borderColor={"gray.600"}
-                        p={2}
-                        borderRadius={"lg"}
-                        justifyContent={"space-between"}
-                    >
-                        <Link as={TanstackLink}
-                            to={`/project/${ProjectId}/rest/stubs/refactorme`}
-                            color={getColor()}
-                            variant="underline"
-                        >
-                            {"Rest Stubs"}
-                        </Link>{" "}
-                    </Flex>
-                    <Flex
-                        flex={1}
-                        alignItems={"center"}
-                        border={"1px"}
-                        borderColor={"gray.600"}
-                        p={2}
-                        borderRadius={"lg"}
-                        justifyContent={"space-between"}
-                    >
-                        <Link as={TanstackLink}
-                            to={`/project/${ProjectId}/rest/stubs/refactorme`}
-                            color={getColor()}
-                            variant="underline"
-                        >
-                            {"GRPC Stubs"}
-                        </Link>{" "}
-                    </Flex>
-                    <Flex
-                        flex={1}
-                        alignItems={"center"}
-                        border={"1px"}
-                        borderColor={"gray.600"}
-                        p={2}
-                        borderRadius={"lg"}
-                        justifyContent={"space-between"}
-                    >
-                        <Link as={TanstackLink}
-                            to={`/project/${ProjectId}/rest/stubs/refactorme`}
-                            color={getColor()}
-                            variant="underline"
-                        >
-                            {"Kafka Stubs"}
-                        </Link>{" "}
-                    </Flex>
-                </Flex>
-                <Text color={getColor()}>User role: Project Admin</Text>
-                <Text color={getColor()}>Project token: abcdefg16</Text>
-            </Stack>
-        </>
-    )
-};
-
-export default ProjectInfo;
+export default ProjectInfo

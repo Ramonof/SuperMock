@@ -1,45 +1,17 @@
-import { Box, Divider, HStack, Link, Text } from "@chakra-ui/react";
-import { Link as TanstackLink } from "@tanstack/react-router";
-import { IoAddCircleOutline } from "react-icons/io5";
-import getColor from "@/utils/color";
+import { Link } from '@tanstack/react-router'
+import { LuPlus } from 'react-icons/lu'
 
-const StubsInfo = ({ ProjectId }: { ProjectId: string }) => {
+const StubsInfo = ({ ProjectId }: { ProjectId: string }) => (
+	<div className="stub-page-heading">
+		<div>
+			<span className="eyebrow">REST workspace</span>
+			<h2 className="page-title">Request <span className="gradient-text">stubs</span></h2>
+			<p className="page-lede">Define what your API returns for each method and path.</p>
+		</div>
+		<Link className="primary-link" to="/project/$projectId/rest/stubs/create" params={{ projectId: ProjectId }}>
+			<LuPlus /> Add stub
+		</Link>
+	</div>
+)
 
-    return (
-        <>
-            <HStack spacing='24px' justify={"center"}>
-                <Text
-                    fontSize={"4xl"}
-                    textTransform={"uppercase"}
-                    fontWeight={"bold"}
-                    textAlign={"center"}
-                    my={2}
-                    bgGradient='linear(to-l, #0bf827ff, #4000ffff)'
-                    bgClip='text'
-                >
-                    Stubs
-                </Text>
-            </HStack>
-            <Box
-            maxW='fit-content' borderWidth='1px' borderRadius='lg' overflow='hidden'
-                border={"1px"}
-                borderColor={"gray.600"}
-                p={3}
-            >
-                <Link as={TanstackLink}
-                    to={`/project/${ProjectId}/rest/stubs/create`}
-                    color={getColor()}
-                    variant="underline"
-                >
-                    <HStack>
-                        <IoAddCircleOutline />
-                        <Text>Stub</Text>
-                    </HStack>
-                </Link>
-            </Box>
-            <Divider p={1} width={'50%'} />
-        </>
-    )
-};
-
-export default StubsInfo;
+export default StubsInfo

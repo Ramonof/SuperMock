@@ -127,7 +127,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     });
 
     return (
-        <form onSubmit={updateRestStub} style={{ height: 'auto', overflowY: 'scroll' }}>
+        <form onSubmit={updateRestStub} className="stub-form">
             <Stack gap={2}>
                 {isLoading && <Spinner size="sm" />}
                 <Text color={getColor()}  fontSize='xl'>

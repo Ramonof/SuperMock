@@ -1,30 +1,14 @@
-import { Flex, Link } from "@chakra-ui/react";
-import type { Project } from "./ProjectList";
-import { Link as TanstackLink } from "@tanstack/react-router";
-import getColor from "@/utils/color";
+import { Link } from '@tanstack/react-router'
+import type { Project } from './ProjectList'
+import { LuArrowUpRight } from 'react-icons/lu'
 
-const ProjectItem = ({ Project }: { Project: Project }) => {
+const ProjectItem = ({ Project: project }: { Project: Project }) => (
+	<Link className="project-row" to="/project/$projectId" params={{ projectId: String(project.id) }}>
+		<span className="project-row__icon">{project.name.trim().charAt(0).toUpperCase() || 'P'}</span>
+		<span className="project-row__name">{project.name}</span>
+		<span className="project-row__meta">Created {new Date(project.created_at).toLocaleDateString()}</span>
+		<LuArrowUpRight aria-hidden="true" />
+	</Link>
+)
 
-	return (
-		<Flex gap={2} alignItems={"center"}>
-			<Flex
-				flex={1}
-				alignItems={"center"}
-				border={"1px"}
-				borderColor={"gray.600"}
-				p={2}
-				borderRadius={"lg"}
-				justifyContent={"space-between"}
-			>
-				<Link as={TanstackLink}
-					to={`/project/${Project.id}`}
-					color={getColor()}
-					variant="underline"
-				>
-					{Project.name}
-				</Link>{" "}
-			</Flex>
-		</Flex>
-	);
-};
-export default ProjectItem;
+export default ProjectItem

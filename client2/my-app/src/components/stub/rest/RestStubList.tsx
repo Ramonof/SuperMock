@@ -1,4 +1,4 @@
-import { Flex, Spinner, Stack, Text, Button, HStack, Box } from "@chakra-ui/react";
+import { Flex, Spinner, Text, Button, HStack, Box } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
@@ -67,35 +67,26 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 
 	return (
 		<>
-			<Text
-				fontSize={"4xl"}
-				textTransform={"uppercase"}
-				fontWeight={"bold"}
-				textAlign={"center"}
-				my={2}
-				bgGradient='linear(to-l, #0bf827ff, #4000ffff)'
-				bgClip='text'
-			>
-				 
-			</Text>
 			{isLoading && (
-				<Flex justifyContent={"center"} my={4}>
+				<Flex justifyContent={"center"} my={4} aria-label="Loading stubs">
 					<Spinner size={"xl"} />
 				</Flex>
 			)}
-			<Stack gap={3}>
-				<HStack>
+			<div className="stub-toolbar">
+				<Text className="section-copy">{restStubs.length} {restStubs.length === 1 ? 'endpoint' : 'endpoints'}</Text>
+				<HStack className="stub-toolbar__actions" gap={2}>
 					<Button onClick={exportOpenAPI}>Export OpenAPI</Button>
 					<Button as="label">Import OpenAPI<input hidden type="file" accept="application/json,application/yaml,.json,.yaml,.yml" onChange={importOpenAPI} /></Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
 				</HStack>
-				{showLogs && <Box maxH="240px" overflowY="auto" borderWidth="1px" borderRadius="md" p={3}>
-					{requestLogs?.length ? requestLogs.map((entry) => <Text key={entry.id} fontSize="sm">{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status} {entry.matched ? "matched" : "unmatched"}</Text>) : <Text>No requests recorded yet.</Text>}
+			</div>
+			{showLogs && <Box className="request-log">
+					{requestLogs?.length ? requestLogs.map((entry) => <Text key={entry.id}>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status} {entry.matched ? "matched" : "unmatched"}</Text>) : <Text>No requests recorded yet.</Text>}
 				</Box>}
-				{restStubs?.map((Project) => (
-					<RestStubItem key={Project.id} Project={Project} />
-				))}
-			</Stack>
+			<div className="stub-list">
+				{restStubs?.map((Project) => <RestStubItem key={Project.id} Project={Project} />)}
+				{!isLoading && restStubs.length === 0 && <div className="empty-state"><div className="empty-state__mark">↗</div><Text className="section-title">No request stubs yet</Text><Text className="section-copy">Add an endpoint to start shaping your mock API.</Text></div>}
+			</div>
 		</>
 	);
 };

@@ -3,3 +3,16 @@
 .env
 .env.*
 !.env.example
+
+# Go build and test output
+/bin/
+/coverage/
+coverage.out
+
+# Local logs and operating-system metadata
+*.log
+.DS_Store
+Thumbs.db
+
+# IDE metadata
+.idea/
