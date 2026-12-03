@@ -23,6 +23,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err := ensureTestEnv(root); err != nil {
+		return err
+	}
 
 	seed, err := os.Open(filepath.Join(root, "seeds", "demo.sql"))
 	if err != nil {
@@ -83,6 +86,26 @@ func findProjectRoot() (string, error) {
 		}
 		dir = parent
 	}
+}
+
+func ensureTestEnv(root string) error {
+	testEnv := filepath.Join(root, "test.env")
+	if fileExists(testEnv) {
+		return nil
+	}
+
+	template, err := os.ReadFile(filepath.Join(root, "test.env.example"))
+	if err != nil {
+		return fmt.Errorf("read test.env.example: %w", err)
+	}
+	if err := os.WriteFile(testEnv, template, 0o600); err != nil {
+		if fileExists(testEnv) {
+			return nil
+		}
+		return fmt.Errorf("create local test.env: %w", err)
+	}
+	fmt.Println("Created local test.env from test.env.example")
+	return nil
 }
 
 func fileExists(path string) bool {

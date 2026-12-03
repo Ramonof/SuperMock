@@ -5,7 +5,7 @@ SuperMock is a local API mocking service. It stores REST and gRPC stubs in Postg
 ## Run with Docker Compose
 
 1. Install Docker Desktop with Compose v2.
-2. Review `test.env`. Its credentials are for local development only. Set `AUTH_USER`, `AUTH_PASSWORD`, and a private `AUTH_JWT_SECRET` of at least 32 characters before exposing the service.
+2. `test.env` is a local, ignored file. The demo command creates it from `test.env.example` if needed; before starting Compose manually, copy the example to `test.env`. Its credentials are for local development only. Set `AUTH_USER`, `AUTH_PASSWORD`, and a private `AUTH_JWT_SECRET` of at least 32 characters before exposing the service.
 3. Start the stack:
 
    ```sh
