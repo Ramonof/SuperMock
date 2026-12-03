@@ -1,7 +1,5 @@
-import Navbar from '@/components/generic/navbar'
 import { Box, Flex, useColorModeValue, Text, Button, useColorMode } from '@chakra-ui/react'
-import { createRootRouteWithContext, Link, Outlet, redirect, useLocation, useNavigate } from '@tanstack/react-router'
-import { TanStackRouterDevtools } from '@tanstack/react-router-devtools'
+import { createRootRouteWithContext, Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { IoMoon } from 'react-icons/io5'
 import { LuSun } from 'react-icons/lu'
 

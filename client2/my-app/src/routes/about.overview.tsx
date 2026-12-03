@@ -1,6 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Text, useColorModeValue } from '@chakra-ui/react'
-import { Link } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/about/overview')({
   component: RouteComponent,

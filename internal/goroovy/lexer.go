@@ -80,8 +80,9 @@ type Position struct {
 }
 
 type Lexer struct {
-	pos    Position
-	reader *bufio.Reader
+	pos       Position
+	reader    *bufio.Reader
+	canBackup bool
 }
 
 func NewLexer(reader io.Reader) *Lexer {
@@ -106,6 +107,7 @@ func (l *Lexer) Lex() (Position, Token, string) {
 			// should just return the raw error to the user
 			panic(err)
 		}
+		l.canBackup = true
 
 		// update the column to the position of the newly read in rune
 		l.pos.Column++
@@ -126,7 +128,7 @@ func (l *Lexer) Lex() (Position, Token, string) {
 				return l.pos, EQUALS, "=="
 			}
 			l.backup()
-			return l.pos, EQUALS, "="
+			return l.pos, ASSIGN, "="
 		case '>':
 			if l.advance() == '=' {
 				return l.pos, MOREOREQUAL, ">="
@@ -145,20 +147,26 @@ func (l *Lexer) Lex() (Position, Token, string) {
 			return startPos, QUOTE, quote
 		case '.':
 			return l.pos, DOT, "."
+		case '+':
+			return l.pos, ADD, "+"
+		case '-':
+			return l.pos, SUB, "-"
+		case '*':
+			return l.pos, MUL, "*"
+		case '/':
+			return l.pos, DIV, "/"
 		case '&':
 			if l.advance() == '&' {
 				return l.pos, AND, "&&"
 			}
 			l.backup()
-			l.backup()
-			fallthrough
+			return l.pos, ILLEGAL, "&"
 		case '|':
 			if l.advance() == '|' {
 				return l.pos, OR, "||"
 			}
 			l.backup()
-			l.backup()
-			fallthrough
+			return l.pos, ILLEGAL, "|"
 		default:
 			if unicode.IsSpace(r) {
 				continue // nothing to do here, just move on
@@ -190,19 +198,25 @@ func (l *Lexer) advance() rune {
 	r, _, err := l.reader.ReadRune()
 	if err != nil {
 		if err == io.EOF {
-			// at the end of the int
-			return r
+			l.canBackup = false
+			return 0
 		}
+		panic(err)
 	}
+	l.canBackup = true
 
 	l.pos.Column++
 	return r
 }
 
 func (l *Lexer) backup() {
+	if !l.canBackup {
+		return
+	}
 	if err := l.reader.UnreadRune(); err != nil {
 		panic(err)
 	}
+	l.canBackup = false
 
 	l.pos.Column--
 }
@@ -218,7 +232,9 @@ func (l *Lexer) lexInt() string {
 				// at the end of the int
 				return lit
 			}
+			panic(err)
 		}
+		l.canBackup = true
 
 		l.pos.Column++
 		if unicode.IsDigit(r) {
@@ -242,7 +258,9 @@ func (l *Lexer) lexIdent() string {
 				// at the end of the identifier
 				return lit
 			}
+			panic(err)
 		}
+		l.canBackup = true
 
 		l.pos.Column++
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -263,7 +281,9 @@ func (l *Lexer) lexQuote() string {
 			if err == io.EOF {
 				return lit
 			}
+			panic(err)
 		}
+		l.canBackup = true
 
 		l.pos.Column++
 		if r != '"' {

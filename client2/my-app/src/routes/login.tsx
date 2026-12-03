@@ -17,7 +17,6 @@ export const Route = createFileRoute('/login')({
 function LoginComponent() {
   const { auth } = Route.useRouteContext()
   const { redirect } = Route.useSearch()
-  const navigate = Route.useNavigate()
   const [username, setUsername] = useState('neo')
   const [password, setPassword] = useState('keanu')
   const [isLoading, setIsLoading] = useState(false)
@@ -30,8 +29,8 @@ function LoginComponent() {
 
     try {
       await auth.login(username, password)
-      // Navigate to the redirect URL using router navigation
-      navigate({ to: redirect })
+      const target = redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/'
+      window.location.assign(target)
     } catch (err) {
       setError('Invalid username or password')
     } finally {

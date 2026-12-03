@@ -1,4 +1,4 @@
-import { Flex, useColorModeValue, Stack, Heading, Container, Text, VStack, Box, HStack } from '@chakra-ui/react'
+import { useColorModeValue, Stack, Heading, Container, Text, Box, HStack } from '@chakra-ui/react'
 import { createFileRoute } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/')({

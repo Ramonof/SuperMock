@@ -67,8 +67,8 @@ func TestIdentToken(t *testing.T) {
 		expected []Token
 	}{
 		{"testIdent", []Token{IDENT}},
-		{"ill)egal", []Token{IDENT, ILLEGAL, IDENT}},
-		{"ill.egal", []Token{IDENT, ILLEGAL, IDENT}},
+		{"ill)egal", []Token{IDENT, BRACKETCLOSE, IDENT}},
+		{"ill.egal", []Token{IDENT, DOT, IDENT}},
 		{"one two", []Token{IDENT, IDENT}},
 	}
 

@@ -41,7 +41,7 @@ const ProjectForm = () => {
 					type='text'
 					value={newProject}
 					onChange={(e) => setNewProject(e.target.value)}
-					ref={(input) => input && input.focus()}
+					ref={(input) => { if (input) input.focus(); }}
 				/>
 				<Button
 					mx={2}

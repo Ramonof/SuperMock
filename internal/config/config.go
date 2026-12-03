@@ -12,6 +12,13 @@ type Config struct {
 	Env  string     `yaml:"env" env:"ENV" env-default:"local"`
 	DB   DBConfig   `yaml:"db"`
 	GRPC GRPCConfig `yaml:"grpc" env-prefix:"GRPC_"`
+	Auth AuthConfig `yaml:"auth" env-prefix:"AUTH_"`
+}
+
+type AuthConfig struct {
+	User      string `yaml:"user" env:"USER"`
+	Password  string `yaml:"password" env:"PASSWORD"`
+	JWTSecret string `yaml:"jwt_secret" env:"JWT_SECRET"`
 }
 
 type GRPCConfig struct {

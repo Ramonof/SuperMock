@@ -1,13 +1,19 @@
 package utils
 
 import (
+	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"github.com/golang-jwt/jwt"
 	"net/http"
 	"strings"
 )
 
-var keymaker = "keymaker"
+var authUser, authPassword, jwtSecret string
+
+func ConfigureAuth(user, password, secret string) {
+	authUser, authPassword, jwtSecret = user, password, secret
+}
 
 type ErrorMessage struct {
 	Err string `json:"error"`
@@ -28,7 +34,6 @@ type AuthRequest struct {
 
 type AuthResponse struct {
 	User        string `json:"user"`
-	Pwd         string `json:"pwd"`
 	Roles       []int  `json:"roles"`
 	AccessToken string `json:"accessToken"`
 }
@@ -51,7 +56,7 @@ func Authenticate(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("Please provide name and password to obtain the token"))
 		return
 	}
-	if (name == "neo" && password == "keanu") || (name == "morpheus" && password == "lawrence") {
+	if authUser != "" && authPassword != "" && subtle.ConstantTimeCompare([]byte(name), []byte(authUser)) == 1 && subtle.ConstantTimeCompare([]byte(password), []byte(authPassword)) == 1 {
 		token, err := getToken(name)
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -59,7 +64,7 @@ func Authenticate(w http.ResponseWriter, r *http.Request) {
 		} else {
 			w.Header().Set("Authorization", "Bearer "+token)
 			w.WriteHeader(http.StatusOK)
-			res := AuthResponse{name, password, []int{2001}, token}
+			res := AuthResponse{name, []int{2001}, token}
 			err := json.NewEncoder(w).Encode(res)
 			if err != nil {
 				w.WriteHeader(http.StatusInternalServerError)
@@ -101,7 +106,7 @@ func AuthMiddleware(next http.Handler) http.Handler {
 }
 
 func getToken(name string) (string, error) {
-	signingKey := []byte(keymaker)
+	signingKey := []byte(jwtSecret)
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"name": name,
 		"role": "redpill",
@@ -122,7 +127,7 @@ func ValidateToken(w http.ResponseWriter, r *http.Request) {
 	name := claims.(jwt.MapClaims)["name"].(string)
 	//role := claims.(jwt.MapClaims)["role"].(string)
 
-	res := AuthResponse{name, "", []int{2001}, tokenString}
+	res := AuthResponse{name, []int{2001}, tokenString}
 	err = json.NewEncoder(w).Encode(res)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -130,7 +135,10 @@ func ValidateToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func verifyToken(tokenString string) (jwt.Claims, error) {
-	signingKey := []byte(keymaker)
+	if jwtSecret == "" {
+		return nil, errors.New("JWT secret is not configured")
+	}
+	signingKey := []byte(jwtSecret)
 	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
 		return signingKey, nil
 	})

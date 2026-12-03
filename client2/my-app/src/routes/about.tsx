@@ -1,4 +1,4 @@
-import { HStack, Stack, Box, Text, useColorModeValue, Grid, GridItem, Link } from '@chakra-ui/react'
+import { Text, useColorModeValue, Grid, GridItem, Link } from '@chakra-ui/react'
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { Link as TanstackLink } from "@tanstack/react-router";
 
@@ -7,7 +7,6 @@ export const Route = createFileRoute('/about')({
 })
 
 function About() {
-  const { auth } = Route.useRouteContext()
   const color = useColorModeValue("gray.800", "yellow.100")
   
   return <div className="p-2">

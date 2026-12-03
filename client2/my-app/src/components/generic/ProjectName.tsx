@@ -1,12 +1,11 @@
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import { Container, Text } from "@chakra-ui/react";
-import type { RestStub } from "../stub/rest/RestStubList";
 import type { Project } from "../project/ProjectList";
 import { useQuery } from "@tanstack/react-query";
 
 export default function ProjectName({ ProjectId }: { ProjectId: string }) {
-    const { data: project, isLoading } = useQuery<Project>({
+    const { data: project } = useQuery<Project>({
 		queryKey: ["projectName"],
 		queryFn: async () => {
 			try {

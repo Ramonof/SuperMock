@@ -20,7 +20,8 @@ services:
       - "8080:8080"
       - "50051:50051"
     depends_on:
-      - postgres
+      api-supemock-migrate:
+        condition: service_completed_successfully
     env_file:
       - test.env
     networks: # Networks to join (Services on the same network can communicate with each other using their name)
@@ -34,15 +35,23 @@ services:
       POSTGRES_PASSWORD: postgres_password
       POSTGRES_DB: postgres_db
       PGDATA: /data/postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres_user -d postgres_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     ports:
       - "5432:5432"
+    volumes:
+      - postgres-data:/data/postgres
     networks:
       - supermock-net
 
   api-supemock-migrate:
     image: "migrate/migrate:v4.18.2"
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     env_file:
       - test.env
     networks:
@@ -64,3 +73,5 @@ services:
 
 networks:
   supermock-net:
+volumes:
+  postgres-data:

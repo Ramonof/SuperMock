@@ -45,6 +45,10 @@ const (
 
 func App() {
 	cfg := config.MustLoad()
+	if cfg.Auth.User == "" || cfg.Auth.Password == "" || len(cfg.Auth.JWTSecret) < 32 {
+		panic("AUTH_USER, AUTH_PASSWORD, and AUTH_JWT_SECRET (at least 32 characters) must be configured")
+	}
+	utils.ConfigureAuth(cfg.Auth.User, cfg.Auth.Password, cfg.Auth.JWTSecret)
 
 	logger := setupLogger(cfg.Env)
 
@@ -76,7 +80,7 @@ func gracefulShutdown(srv *http.Server, srvGrpc *grpc.Server, log *slog.Logger) 
 func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.GRPCConfig) *grpc.Server {
 	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
 	if err != nil {
-		log.Error("failed to listen: %v", err)
+		log.Error("failed to listen", "error", err)
 		panic(err)
 	}
 
@@ -104,14 +108,14 @@ func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.G
 
 		protoString, err := storage.GetProtoByName(context.TODO(), protoName)
 		if err != nil {
-			log.Error("Failed to parse proto files: %v", err)
+			log.Error("Failed to parse proto files", "error", err)
 			return err
 		}
 
 		fileName := fmt.Sprintf("%s.proto", protoName)
 		err = createProtoFile(fileName, protoString)
 		if err != nil {
-			log.Error("Failed to parse proto files: %v", err)
+			log.Error("Failed to parse proto files", "error", err)
 			return err
 		}
 		defer os.Remove(fileName)
@@ -120,7 +124,7 @@ func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.G
 		parser := protoparse.Parser{}
 		fileDescriptors, err := parser.ParseFiles(protoFiles...)
 		if err != nil {
-			log.Error("Failed to parse proto files: %v", err)
+			log.Error("Failed to parse proto files", "error", err)
 			return err
 		}
 
@@ -141,7 +145,7 @@ func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.G
 
 		stub, err := storage.GetGrpcStubByFullPath(context.TODO(), fmt.Sprintf("%s.%s", service, method))
 		if err != nil {
-			log.Error("Failed to get grpc stub: %v", err)
+			log.Error("Failed to get grpc stub", "error", err)
 			return err
 		}
 		jsonData := []byte(stub.ResponseBody)
@@ -150,7 +154,7 @@ func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.G
 			DiscardUnknown: true,
 		}
 		if err := unmarshaler.Unmarshal(jsonData, messageRs); err != nil {
-			log.Error("Failed to unmarshal JSON: %v", err)
+			log.Error("Failed to unmarshal JSON", "error", err)
 			return err
 		}
 
@@ -165,7 +169,7 @@ func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.G
 	s := dynamic.NewServer([]*dynamic.Service{newService}, interceptor)
 	log.Info("Starting grpc server listening at " + lis.Addr().String())
 	if err := s.Serve(lis); err != nil {
-		log.Error("failed to serve: %v", err)
+		log.Error("failed to serve", "error", err)
 		panic(err)
 	}
 	return s
@@ -245,6 +249,9 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger) *mux.Router {
 	subRouter.HandleFunc("/projects", projectService.Create).Methods("POST", "OPTIONS")
 
 	subRouter.HandleFunc("/projects/{project_id}/stub", restService.GetAllRestStubs).Methods("GET", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/stub-requests", restService.GetRestRequestLogs).Methods("GET", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/openapi", restService.ExportOpenAPI).Methods("GET", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/openapi", restService.ImportOpenAPI).Methods("POST", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/stub/{id}", restService.GetRestStubById).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/stub", restService.CreateRestStub).Methods("POST", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/stub/{id}", restService.UpdateRestStub).Methods("PUT", "OPTIONS")

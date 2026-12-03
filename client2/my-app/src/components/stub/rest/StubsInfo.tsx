@@ -1,9 +1,6 @@
-import { Badge, Box, Container, Divider, Flex, HStack, Link, Spinner, Stack, Text } from "@chakra-ui/react";
-import { FaCheckCircle } from "react-icons/fa";
-import { MdDelete } from "react-icons/md";
+import { Box, Divider, HStack, Link, Text } from "@chakra-ui/react";
 import { Link as TanstackLink } from "@tanstack/react-router";
-import { IoAdd, IoAddCircleOutline, IoMoon } from "react-icons/io5";
-import { ExternalLinkIcon } from "lucide-react";
+import { IoAddCircleOutline } from "react-icons/io5";
 import getColor from "@/utils/color";
 
 const StubsInfo = ({ ProjectId }: { ProjectId: string }) => {
@@ -33,7 +30,6 @@ const StubsInfo = ({ ProjectId }: { ProjectId: string }) => {
                     to={`/project/${ProjectId}/rest/stubs/create`}
                     color={getColor()}
                     variant="underline"
-                    colorPalette="teal"
                 >
                     <HStack>
                         <IoAddCircleOutline />

@@ -24,7 +24,6 @@ function Variables() {
           to={`/project/${projectId}/rest/stubs/create`}
           color={getColor()}
           variant="underline"
-          colorPalette="teal"
         >
           <HStack>
             <IoAddCircleOutline />

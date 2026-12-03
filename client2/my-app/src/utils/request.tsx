@@ -11,8 +11,6 @@ function getToken() {
 
 import { BASE_URL } from '@/main';
 
-const SESSION_EXPIRED_STATUS_CODE = 401;
-
 const baseApiClient = axios.create({
     baseURL: BASE_URL,
     headers: {'Authorization': `Bearer ${getToken()}`},

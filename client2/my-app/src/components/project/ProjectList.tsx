@@ -2,7 +2,6 @@ import { Flex, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import ProjectItem from "./ProjectItem";
 import { BASE_URL } from "@/main";
-import axios from "@/utils/request";
 import apiClient from "@/utils/request";
 
 export type Project = {
@@ -61,7 +60,7 @@ const ProjectList = () => {
 			)}
 			<Stack gap={3}>
 				{projects?.map((Project) => (
-					<ProjectItem key={Project._id} Project={Project} />
+				<ProjectItem key={Project.id} Project={Project} />
 				))}
 			</Stack>
 		</>

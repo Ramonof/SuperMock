@@ -9,24 +9,28 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as AboutRouteImport } from './routes/about'
-import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AboutStubsRouteImport } from './routes/about.stubs'
-import { Route as AboutOverviewRouteImport } from './routes/about.overview'
-import { Route as AboutComparisonRouteImport } from './routes/about.comparison'
-import { Route as AuthenticatedProjectsRouteImport } from './routes/_authenticated/projects'
+import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
+import { Route as AboutRouteImport } from './routes/about'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as AuthenticatedProjectsRouteImport } from './routes/_authenticated/projects'
+import { Route as AboutComparisonRouteImport } from './routes/about.comparison'
+import { Route as AboutOverviewRouteImport } from './routes/about.overview'
+import { Route as AboutStubsRouteImport } from './routes/about.stubs'
 import { Route as AuthenticatedProjectProjectIdRouteImport } from './routes/_authenticated/project.$projectId'
 import { Route as AuthenticatedProjectProjectIdVariablesRouteImport } from './routes/_authenticated/project_.$projectId.variables'
 import { Route as AuthenticatedProjectProjectIdRestStubsRouteImport } from './routes/_authenticated/project_.$projectId.rest.stubs'
-import { Route as AuthenticatedProjectProjectIdRestStubsCreateRouteImport } from './routes/_authenticated/project_.$projectId.rest.stubs_.create'
 import { Route as AuthenticatedProjectProjectIdRestStubsStubIdRouteImport } from './routes/_authenticated/project_.$projectId.rest.stubs_.$stubId'
+import { Route as AuthenticatedProjectProjectIdRestStubsCreateRouteImport } from './routes/_authenticated/project_.$projectId.rest.stubs_.create'
 
-const LoginRoute = LoginRouteImport.update({
-  id: '/login',
-  path: '/login',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedRoute = AuthenticatedRouteImport.update({
+  id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AboutRoute = AboutRouteImport.update({
@@ -34,18 +38,24 @@ const AboutRoute = AboutRouteImport.update({
   path: '/about',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedRoute = AuthenticatedRouteImport.update({
-  id: '/_authenticated',
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => rootRouteImport,
+const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => AuthenticatedRoute,
 } as any)
-const AboutStubsRoute = AboutStubsRouteImport.update({
-  id: '/stubs',
-  path: '/stubs',
+const AuthenticatedProjectsRoute = AuthenticatedProjectsRouteImport.update({
+  id: '/projects',
+  path: '/projects',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AboutComparisonRoute = AboutComparisonRouteImport.update({
+  id: '/comparison',
+  path: '/comparison',
   getParentRoute: () => AboutRoute,
 } as any)
 const AboutOverviewRoute = AboutOverviewRouteImport.update({
@@ -53,20 +63,10 @@ const AboutOverviewRoute = AboutOverviewRouteImport.update({
   path: '/overview',
   getParentRoute: () => AboutRoute,
 } as any)
-const AboutComparisonRoute = AboutComparisonRouteImport.update({
-  id: '/comparison',
-  path: '/comparison',
+const AboutStubsRoute = AboutStubsRouteImport.update({
+  id: '/stubs',
+  path: '/stubs',
   getParentRoute: () => AboutRoute,
-} as any)
-const AuthenticatedProjectsRoute = AuthenticatedProjectsRouteImport.update({
-  id: '/projects',
-  path: '/projects',
-  getParentRoute: () => AuthenticatedRoute,
-} as any)
-const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
-  id: '/dashboard',
-  path: '/dashboard',
-  getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedProjectProjectIdRoute =
   AuthenticatedProjectProjectIdRouteImport.update({
@@ -86,16 +86,16 @@ const AuthenticatedProjectProjectIdRestStubsRoute =
     path: '/project/$projectId/rest/stubs',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
-const AuthenticatedProjectProjectIdRestStubsCreateRoute =
-  AuthenticatedProjectProjectIdRestStubsCreateRouteImport.update({
-    id: '/project_/$projectId/rest/stubs_/create',
-    path: '/project/$projectId/rest/stubs/create',
-    getParentRoute: () => AuthenticatedRoute,
-  } as any)
 const AuthenticatedProjectProjectIdRestStubsStubIdRoute =
   AuthenticatedProjectProjectIdRestStubsStubIdRouteImport.update({
     id: '/project_/$projectId/rest/stubs_/$stubId',
     path: '/project/$projectId/rest/stubs/$stubId',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedProjectProjectIdRestStubsCreateRoute =
+  AuthenticatedProjectProjectIdRestStubsCreateRouteImport.update({
+    id: '/project_/$projectId/rest/stubs_/create',
+    path: '/project/$projectId/rest/stubs/create',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 
@@ -204,11 +204,18 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated': {
+      id: '/_authenticated'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/about': {
@@ -218,25 +225,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated': {
-      id: '/_authenticated'
-      path: ''
-      fullPath: ''
-      preLoaderRoute: typeof AuthenticatedRouteImport
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
+    '/_authenticated/dashboard': {
+      id: '/_authenticated/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof AuthenticatedDashboardRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
-    '/about/stubs': {
-      id: '/about/stubs'
-      path: '/stubs'
-      fullPath: '/about/stubs'
-      preLoaderRoute: typeof AboutStubsRouteImport
+    '/_authenticated/projects': {
+      id: '/_authenticated/projects'
+      path: '/projects'
+      fullPath: '/projects'
+      preLoaderRoute: typeof AuthenticatedProjectsRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/about/comparison': {
+      id: '/about/comparison'
+      path: '/comparison'
+      fullPath: '/about/comparison'
+      preLoaderRoute: typeof AboutComparisonRouteImport
       parentRoute: typeof AboutRoute
     }
     '/about/overview': {
@@ -246,26 +260,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AboutOverviewRouteImport
       parentRoute: typeof AboutRoute
     }
-    '/about/comparison': {
-      id: '/about/comparison'
-      path: '/comparison'
-      fullPath: '/about/comparison'
-      preLoaderRoute: typeof AboutComparisonRouteImport
+    '/about/stubs': {
+      id: '/about/stubs'
+      path: '/stubs'
+      fullPath: '/about/stubs'
+      preLoaderRoute: typeof AboutStubsRouteImport
       parentRoute: typeof AboutRoute
-    }
-    '/_authenticated/projects': {
-      id: '/_authenticated/projects'
-      path: '/projects'
-      fullPath: '/projects'
-      preLoaderRoute: typeof AuthenticatedProjectsRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/dashboard': {
-      id: '/_authenticated/dashboard'
-      path: '/dashboard'
-      fullPath: '/dashboard'
-      preLoaderRoute: typeof AuthenticatedDashboardRouteImport
-      parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/project/$projectId': {
       id: '/_authenticated/project/$projectId'
@@ -288,18 +288,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedProjectProjectIdRestStubsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
-    '/_authenticated/project_/$projectId/rest/stubs_/create': {
-      id: '/_authenticated/project_/$projectId/rest/stubs_/create'
-      path: '/project/$projectId/rest/stubs/create'
-      fullPath: '/project/$projectId/rest/stubs/create'
-      preLoaderRoute: typeof AuthenticatedProjectProjectIdRestStubsCreateRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
     '/_authenticated/project_/$projectId/rest/stubs_/$stubId': {
       id: '/_authenticated/project_/$projectId/rest/stubs_/$stubId'
       path: '/project/$projectId/rest/stubs/$stubId'
       fullPath: '/project/$projectId/rest/stubs/$stubId'
       preLoaderRoute: typeof AuthenticatedProjectProjectIdRestStubsStubIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/project_/$projectId/rest/stubs_/create': {
+      id: '/_authenticated/project_/$projectId/rest/stubs_/create'
+      path: '/project/$projectId/rest/stubs/create'
+      fullPath: '/project/$projectId/rest/stubs/create'
+      preLoaderRoute: typeof AuthenticatedProjectProjectIdRestStubsCreateRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
   }

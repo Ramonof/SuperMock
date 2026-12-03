@@ -1,6 +1,6 @@
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
-import { Flex, Input, Button, Spinner, Stack, Text } from "@chakra-ui/react";
+import { Input, Button, Spinner, Stack, Text, Select, Textarea } from "@chakra-ui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -10,6 +10,10 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 	const [newRestStubName, setNewRestStubName] = useState("");
 	const [newRestStubPath, setNewRestStubPath] = useState("");
 	const [newRestStubResponseBody, setNewRestStubResponseBody] = useState("");
+	const [method, setMethod] = useState("GET");
+	const [status, setStatus] = useState(200);
+	const [headers, setHeaders] = useState("{}");
+	const [delayMs, setDelayMs] = useState(0);
 
 	const navigate = useNavigate();
 
@@ -23,15 +27,16 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ name: newRestStubName, path: newRestStubPath, response_body: newRestStubResponseBody }),
+					data: JSON.stringify({ name: newRestStubName, path: newRestStubPath, method, type: "json", response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: delayMs }),
 				});
 
 				setNewRestStubName("");
 				setNewRestStubPath("");
 				setNewRestStubResponseBody("");
+				setHeaders("{}");
 				navigate({
 					to: '/project/$projectId/rest/stubs/$stubId',
-					params: { projectId: ProjectId, stubId: res.id },
+					params: { projectId: ProjectId, stubId: res.data.id },
 				})
 				return res;
 			} catch (error: any) {
@@ -61,6 +66,9 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Text>
 					Path
 				</Text>
+				<Select value={method} onChange={(e) => setMethod(e.target.value)}>
+					{["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"].map((value) => <option key={value} value={value}>{value}</option>)}
+				</Select>
 				<Input
 					type='text'
 					value={newRestStubPath}
@@ -70,11 +78,15 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Text>
 					Body
 				</Text>
-				<Input
-					type='text'
+				<Text>Status code</Text>
+				<Input type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
+				<Text>Response headers (JSON object)</Text>
+				<Textarea value={headers} onChange={(e) => setHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
+				<Text>Response delay (milliseconds, max 60000)</Text>
+				<Input type="number" min={0} max={60000} value={delayMs} onChange={(e) => setDelayMs(Number(e.target.value))} />
+				<Textarea
 					value={newRestStubResponseBody}
 					onChange={(e) => setNewRestStubResponseBody(e.target.value)}
-					// ref={(input) => input && input.focus()}
 				/>
 				<Button
 					mx={2}
