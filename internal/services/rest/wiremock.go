@@ -74,6 +74,7 @@ func (req wireRequest) route() (string, *models.URLCondition, error) {
 }
 
 type wireResponse struct {
+	Fault        models.ResponseFault      `json:"fault,omitempty"`
 	ChunkedDelay *models.ChunkedDelay      `json:"chunkedDribbleDelay,omitempty"`
 	Distribution *models.DelayDistribution `json:"delayDistribution,omitempty"`
 	Transformers []string                  `json:"transformers,omitempty"`
@@ -158,7 +159,7 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 			req.Query[k] = matcher
 		}
 	}
-	res := wireResponse{ChunkedDelay: s.ChunkedDelay, Status: s.ResponseStatus, Delay: s.ResponseDelayMs, Distribution: s.DelayDistribution, Headers: map[string]string{}}
+	res := wireResponse{Fault: s.Fault, ChunkedDelay: s.ChunkedDelay, Status: s.ResponseStatus, Delay: s.ResponseDelayMs, Distribution: s.DelayDistribution, Headers: map[string]string{}}
 	if res.Status == 0 {
 		res.Status = 200
 	}
@@ -218,7 +219,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	if req.Method == "" {
 		req.Method = "ANY"
 	}
-	s := models.RestStub{ChunkedDelay: res.ChunkedDelay, Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, DelayDistribution: res.Distribution, ResponseSequence: "[]"}
+	s := models.RestStub{Fault: res.Fault, ChunkedDelay: res.ChunkedDelay, Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, DelayDistribution: res.Distribution, ResponseSequence: "[]"}
 	var metadata map[string]json.RawMessage
 	_ = json.Unmarshal(m.Metadata, &metadata)
 	rawBinding := metadata["supermockDataSource"]

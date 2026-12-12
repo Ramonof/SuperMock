@@ -22,6 +22,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 	const [headers, setHeaders] = useState("{}");
 	const [delayMs, setDelayMs] = useState(0);
 	const [distribution, setDistribution] = useState<DelayDistribution>();
+	const [fault, setFault] = useState("");
 	const [chunks, setChunks] = useState<ChunkedDelay>();
 
 	const navigate = useNavigate();
@@ -35,7 +36,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution, chunked_delay: chunks }),
+					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution, chunked_delay: chunks, fault }),
 				});
 
 				setNewRestStubName("");
@@ -102,7 +103,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Input type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
 				<Text>Response headers (JSON object)</Text>
 				<Textarea aria-label="Response headers" value={headers} onChange={(e) => setHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
-				<ResponseDelayFields fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
+				<ResponseDelayFields fault={fault} setFault={setFault} fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
 				<label htmlFor="new-stub-response-type">Response type</label>
 				<Select id="new-stub-response-type" value={responseType} onChange={e => setResponseType(e.target.value)}>
 					<option value="json">JSON</option>

@@ -28,6 +28,7 @@ export type RestStub = {
 	request_conditions?: Record<string, unknown>;
 	response_delay_ms: number;
 	delay_distribution?: DelayDistribution;
+	fault?: string;
 	chunked_delay?: ChunkedDelay;
 	priority?: number;
 };
@@ -196,7 +197,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					{logError && <Text role="alert">Could not load the request log.</Text>}
 					{loadingLog && <Spinner aria-label="Loading request log" />}
 					{requestLogs?.map((entry) => <Box key={entry.request_id}>
-						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status} {entry.matched ? "matched" : "unmatched"}</Text>
+						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>
 						{entry.can_convert && <Button size="xs" disabled={convert.isPending}
 							onClick={() => convert.mutate({project:ProjectId,id:entry.request_id})}>Convert to stub</Button>}
 						{convert.variables?.project === ProjectId && convert.variables.id === entry.request_id &&

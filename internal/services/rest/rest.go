@@ -245,6 +245,9 @@ func validateRestStub(stub models.RestStub) error {
 			return errors.New("type must be json, text, base64, template, goroovy, or javascript")
 		}
 	}
+	if err := stub.Fault.Validate(); err != nil {
+		return err
+	}
 	if err := stub.ChunkedDelay.Validate(); err != nil {
 		return err
 	}
@@ -449,7 +452,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		response := &responseStatusWriter{ResponseWriter: w, validation: validation}
-		if stub.Type == "template" {
+		abortStream := false
+		if stub.Fault != "" {
+			abortStream = sendResponseFault(response, stub.Fault)
+		} else if stub.Type == "template" {
 			service.serveRequestTemplate(response, r, stub, path, dataRows[stub.ID])
 		} else if stub.Type == "json" {
 			service.handleJsonResponse(response, r, stub)
@@ -466,6 +472,9 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		if logger, ok := service.stubProvider.(requestLogger); ok {
 			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: response.finalStatus(), Matched: true, GraphQLCapture: response.validation.graph.capture, ValidationIssues: response.validation.issues})
+		}
+		if abortStream {
+			panic(http.ErrAbortHandler)
 		}
 		return
 	}

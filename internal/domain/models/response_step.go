@@ -8,7 +8,8 @@ import (
 // A missing field inherits from the base response. Pointers preserve explicit
 // empty bodies and zero delays, both of which are meaningful overrides.
 type ResponseStep struct {
-	Chunked      *ChunkedDelay `json:"chunked_delay,omitempty"`
+	Fault        *ResponseFault `json:"fault,omitempty"`
+	Chunked      *ChunkedDelay  `json:"chunked_delay,omitempty"`
 	chunkedSet   bool
 	Distribution *DelayDistribution `json:"delay_distribution,omitempty"`
 	Body         *string            `json:"response_body"`
@@ -56,6 +57,9 @@ func ParseResponseSteps(raw string) ([]*ResponseStep, error) {
 
 func (step ResponseStep) Apply(base RestStub) RestStub {
 	base.ResponseSequence = ""
+	if step.Fault != nil {
+		base.Fault = *step.Fault
+	}
 	if step.chunkedSet || step.Chunked != nil {
 		base.ChunkedDelay = step.Chunked
 	}

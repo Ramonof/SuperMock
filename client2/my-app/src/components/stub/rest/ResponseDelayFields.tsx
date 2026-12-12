@@ -3,6 +3,8 @@ export type DelayDistribution =
     | {type: "lognormal"; median: number; sigma: number; maxValue?: number};
 
 type Props = {
+    fault: string;
+    setFault: (fault: string) => void;
     chunks?: ChunkedDelay;
     setChunks: (value?: ChunkedDelay) => void;
     fixed: number;
@@ -20,8 +22,15 @@ function NumberField({label, value, min, max, step = 1, onChange}: {
         value={Number.isFinite(value) ? value : ""} onChange={e => onChange(e.target.valueAsNumber)} /></label>;
 }
 
-export default function ResponseDelayFields({fixed, setFixed, distribution: d, setDistribution, chunks, setChunks}: Props) {
+export default function ResponseDelayFields({fault, setFault, fixed, setFixed, distribution: d, setDistribution, chunks, setChunks}: Props) {
     return <fieldset>
+        <label>Network fault <select value={fault} onChange={e => setFault(e.target.value)}>
+            <option value="">Normal response</option>
+            <option value="EMPTY_RESPONSE">Close before response</option>
+            <option value="RANDOM_DATA_THEN_CLOSE">Send random data and close</option>
+            <option value="MALFORMED_RESPONSE_CHUNK">Send a malformed response chunk</option>
+            <option value="CONNECTION_RESET_BY_PEER">Reset connection</option>
+        </select></label>
         <label>Response delay mode <select aria-label="Response delay mode" value={d?.type ?? "fixed"} onChange={e => {
             switch (e.target.value) {
                 case "uniform": setDistribution({type:"uniform", lower: 0, upper: 100}); break;

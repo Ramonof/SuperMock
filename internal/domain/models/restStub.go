@@ -1,6 +1,7 @@
 package models
 
 type RestStub struct {
+	Fault                 ResponseFault      `json:"fault,omitempty" db:"fault"`
 	ChunkedDelay          *ChunkedDelay      `json:"chunked_delay,omitempty" db:"chunked_delay"`
 	DelayDistribution     *DelayDistribution `json:"delay_distribution,omitempty" db:"delay_distribution"`
 	RequestConditions     *RequestConditions `json:"request_conditions,omitempty" db:"request_conditions"`

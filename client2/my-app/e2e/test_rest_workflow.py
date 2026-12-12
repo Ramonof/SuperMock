@@ -8,6 +8,7 @@ import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from http.client import RemoteDisconnected
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -647,6 +648,19 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.get(f"{api}/projects/{project_id}/latency").text(), "ready")
                 page.reload()
                 expect(page.get_by_label("Number of chunks")).to_have_value("3")
+                page.get_by_label("Network fault").select_option("EMPTY_RESPONSE")
+                with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as failed:
+                    page.get_by_role("button", name="Save", exact=True).click()
+                self.assertEqual(failed.value.json()["fault"], "EMPTY_RESPONSE")
+                page.reload()
+                expect(page.get_by_label("Network fault")).to_have_value("EMPTY_RESPONSE")
+                with self.assertRaises(RemoteDisconnected):
+                    urlopen(f"{api}/projects/{project_id}/latency", timeout=5)
+                page.get_by_label("Network fault").select_option("")
+                with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as restored:
+                    page.get_by_role("button", name="Save", exact=True).click()
+                self.assertTrue(restored.value.ok)
+                self.assertEqual(page.request.get(f"{api}/projects/{project_id}/latency").text(), "ready")
                 body_echo = {"name": "Template status", "method": "POST", "path": "/template-status", "type": "template",
                              "response_body": "{{request.body}}", "response_status": 201}
                 created = page.request.post(f"{api}/api/v1/projects/{project_id}/stub", headers=auth, data=body_echo)

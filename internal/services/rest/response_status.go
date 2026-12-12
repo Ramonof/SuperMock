@@ -8,11 +8,15 @@ import (
 // produced while rendering. Informational responses may precede it.
 type responseStatusWriter struct {
 	http.ResponseWriter
+	noResponse bool
 	statusCode int
 	validation contractCheck
 }
 
 func (w *responseStatusWriter) finalStatus() int {
+	if w.noResponse {
+		return 0
+	}
 	if w.statusCode == 0 {
 		return http.StatusOK
 	}
