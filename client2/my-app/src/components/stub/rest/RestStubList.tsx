@@ -1,6 +1,6 @@
 import { isAxiosError } from "axios";
 import { Flex, Spinner, Text, Button, HStack, Box } from "@chakra-ui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
 import apiClient from "@/utils/request";
@@ -27,6 +27,11 @@ type RequestLog = { id: number; method: string; path: string; status: number; ma
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const [showLogs, setShowLogs] = useState(false);
 	const [matchFilter, setMatchFilter] = useState("");
+	const queryClient = useQueryClient();
+	const resetLog = useMutation({
+		mutationFn: (project: string) => apiClient({ url: BASE_URL + `/projects/${project}/stub-requests`, method: "DELETE" }),
+		onSuccess: (_, project) => queryClient.invalidateQueries({ queryKey: ["restRequestLogs", project] }),
+	});
 	const { data: requestLogs, isError: logError, isLoading: loadingLog } = useQuery<RequestLog[]>({
 		queryKey: ["restRequestLogs", ProjectId, matchFilter],
 		enabled: showLogs,
@@ -98,6 +103,10 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 						<option value="true">Matched</option>
 						<option value="false">Unmatched</option>
 					</select></label>
+					<Button disabled={resetLog.isPending} onClick={() => {
+						if (window.confirm("Clear all recorded requests for this project?")) resetLog.mutate(ProjectId);
+					}}>Clear request log</Button>
+					{resetLog.isError && <Text role="alert">Could not clear the request log.</Text>}
 					{logError && <Text role="alert">Could not load the request log.</Text>}
 					{loadingLog && <Spinner aria-label="Loading request log" />}
 					{requestLogs?.map((entry) => <Text key={entry.id}>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status} {entry.matched ? "matched" : "unmatched"}</Text>)}

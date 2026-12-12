@@ -18,6 +18,27 @@ type journalReader interface {
 	CountRestRequests(context.Context, string, models.RequestLogFilter) (int64, error)
 }
 
+type journalResetter interface {
+	ResetRestRequests(context.Context, string) error
+}
+
+func (service *Rest) ResetRestRequestLogs(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		http.Error(w, "reset applies to the entire project journal and accepts no filters", http.StatusBadRequest)
+		return
+	}
+	journal, ok := service.stubProvider.(journalResetter)
+	if !ok {
+		http.Error(w, "request logging unavailable", http.StatusInternalServerError)
+		return
+	}
+	if err := journal.ResetRestRequests(r.Context(), mux.Vars(r)["project_id"]); err != nil {
+		http.Error(w, "failed to reset request log", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 type journalOptions struct {
 	filter models.RequestLogFilter
 	limit  int

@@ -64,6 +64,23 @@ class RestWorkflow(unittest.TestCase):
                     self.assertEqual(result.status, 200)
                     self.assertEqual(result.json(), {"count": count})
 
+                refused = page.request.delete(journal, params={"matched": "true"}, headers=auth)
+                self.assertEqual(refused.status, 400)
+                other = page.request.post(f"{api}/api/v1/projects", data={"name": project + "-other"}, headers=auth)
+                self.assertTrue(other.ok)
+                other_id = other.json()["id"]
+                self.assertEqual(page.request.get(f"{api}/projects/{other_id}/other").status, 404)
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                page.get_by_role("button", name="Clear request log").click()
+                expect(page.locator(".request-log p")).to_contain_text("GET /hello")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Clear request log").click()
+                expect(page.get_by_text("No requests match this filter.")).to_be_visible()
+                self.assertEqual(page.request.get(journal, params={"view": "count"}, headers=auth).json(), {"count": 0})
+                self.assertEqual(page.request.delete(journal, headers=auth).status, 204)
+                other_log = page.request.get(f"{api}/api/v1/projects/{other_id}/stub-requests", headers=auth)
+                self.assertEqual([entry["path"] for entry in other_log.json()], ["/other"])
+
                 with page.expect_download() as event:
                     page.get_by_role("button", name="Export WireMock").click()
                 with open(event.value.path(), encoding="utf-8") as file:

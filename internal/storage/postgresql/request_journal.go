@@ -7,6 +7,11 @@ import (
 	"github.com/Masterminds/squirrel"
 )
 
+func (storage *Storage) ResetRestRequests(ctx context.Context, projectID string) error {
+	_, err := storage.db.ExecContext(ctx, "DELETE FROM rest_request_logs WHERE project_id = $1", projectID)
+	return err
+}
+
 func journalQuery(projectID string, filter models.RequestLogFilter, columns ...string) squirrel.SelectBuilder {
 	conditions := squirrel.Eq{"project_id": projectID}
 	if filter.Method != "" {
