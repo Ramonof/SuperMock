@@ -15,11 +15,12 @@ import (
 )
 
 type graphSchemaEntry struct {
-	project  int
-	revision int64
-	schema   *ast.Schema
-	settings *graphql.Generation
-	mode     string
+	project   int
+	revision  int64
+	schema    *ast.Schema
+	settings  *graphql.Generation
+	mode      string
+	recording bool
 }
 
 type graphSchemaCache [16]atomic.Pointer[graphSchemaEntry]
@@ -35,7 +36,7 @@ func (s *Rest) projectGraphQL(ctx context.Context, project int) (*graphSchemaEnt
 	if entry != nil && entry.project == project {
 		known = entry.revision
 	}
-	revision, document, settings, mode, err := store.GraphQLRuntime(ctx, project, known)
+	revision, document, settings, mode, recording, err := store.GraphQLRuntime(ctx, project, known)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -51,7 +52,7 @@ func (s *Rest) projectGraphQL(ctx context.Context, project int) (*graphSchemaEnt
 		if err != nil {
 			return nil, err
 		}
-		entry = &graphSchemaEntry{project, revision, schema, config, mode}
+		entry = &graphSchemaEntry{project, revision, schema, config, mode, recording}
 		slot.Store(entry)
 	}
 	return entry, nil
@@ -62,7 +63,7 @@ func (s *Rest) serveGraphQLDefault(w http.ResponseWriter, r *http.Request, proje
 	response := &responseStatusWriter{ResponseWriter: w, validation: validation}
 	s.writeStubResponse(response, r, models.RestStub{ResponseStatus: status}, payload, "application/json; charset=utf-8")
 	if logger, ok := s.stubProvider.(requestLogger); ok {
-		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, Status: response.finalStatus(), Matched: status == http.StatusOK, ValidationIssues: response.validation.issues})
+		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, Status: response.finalStatus(), Matched: status == http.StatusOK, GraphQLCapture: response.validation.graph.capture, ValidationIssues: response.validation.issues})
 	}
 }
 

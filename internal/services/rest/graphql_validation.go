@@ -13,8 +13,9 @@ import (
 )
 
 type graphValidation struct {
-	mode string
-	op   *graphql.PreparedOperation
+	capture *models.GraphQLCapture
+	mode    string
+	op      *graphql.PreparedOperation
 }
 
 func graphRoute(path string, candidates []models.RestStub) bool {
@@ -38,10 +39,9 @@ func (s *Rest) acceptGraphQL(w http.ResponseWriter, r *http.Request, project int
 		http.Error(w, "schema storage unavailable", 500)
 		return nil, false
 	}
-	if entry == nil || entry.mode == "off" {
+	if entry == nil || entry.mode == "off" && !entry.recording {
 		return entry, true
 	}
-	check.graph.mode = entry.mode
 	var body []byte
 	if r.Method != http.MethodGet && r.Body != nil {
 		copy := r.Clone(r.Context())
@@ -50,6 +50,13 @@ func (s *Rest) acceptGraphQL(w http.ResponseWriter, r *http.Request, project int
 			body, err = io.ReadAll(copy.Body)
 		}
 	}
+	if entry.recording && err == nil {
+		check.graph.capture = captureGraphQLRequest(r, body)
+	}
+	if entry.mode == "off" {
+		return entry, true
+	}
+	check.graph.mode = entry.mode
 	if err == nil {
 		check.graph.op, err = graphql.Prepare(entry.schema, r, body)
 	}
@@ -69,8 +76,11 @@ func (s *Rest) acceptGraphQL(w http.ResponseWriter, r *http.Request, project int
 		w.Header().Set("Allow", "POST")
 		status = 405
 	}
-	graphFailure(w, status, err)
-	s.logUnservedContractIssues(r, project, path, status, check.issues)
+	response := &responseStatusWriter{ResponseWriter: w, validation: *check}
+	graphFailure(response, status, err)
+	if logger, ok := s.stubProvider.(requestLogger); ok {
+		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, Status: status, ValidationIssues: check.issues, GraphQLCapture: response.validation.graph.capture})
+	}
 	return entry, false
 }
 

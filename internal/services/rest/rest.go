@@ -465,7 +465,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			service.handleGoroovyResponse(response, r, stub)
 		}
 		if logger, ok := service.stubProvider.(requestLogger); ok {
-			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: response.finalStatus(), Matched: true, ValidationIssues: response.validation.issues})
+			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: response.finalStatus(), Matched: true, GraphQLCapture: response.validation.graph.capture, ValidationIssues: response.validation.issues})
 		}
 		return
 	}

@@ -23,6 +23,29 @@ var graphValidationUp string
 //go:embed 24_graphql_validation.down.sql
 var graphValidationDown string
 
+//go:embed 25_graphql_journal.up.sql
+var graphJournalUp string
+
+//go:embed 25_graphql_journal.down.sql
+var graphJournalDown string
+
+func TestGraphQLRecordingUpgrade(t *testing.T) {
+	tx := migrationTx(t, "supermock_graphql_recording_test")
+	execSQL(t, tx, "CREATE TABLE projects(id integer PRIMARY KEY); INSERT INTO projects VALUES(1); CREATE TABLE rest_request_logs(id bigint); INSERT INTO rest_request_logs VALUES(1)")
+	execSQL(t, tx, graphqlSchemaUp)
+	execSQL(t, tx, "INSERT INTO project_graphql_schemas(project_id,document) VALUES(1,'schema')")
+	execSQL(t, tx, graphJournalUp)
+	var off, empty bool
+	if err := tx.QueryRow("SELECT NOT record_calls,graphql_capture IS NULL FROM project_graphql_schemas CROSS JOIN rest_request_logs").Scan(&off, &empty); err != nil || !off || !empty {
+		t.Fatal(off, empty, err)
+	}
+	execSQL(t, tx, graphJournalDown)
+	var id int
+	if err := tx.QueryRow("SELECT id FROM rest_request_logs").Scan(&id); err != nil || id != 1 {
+		t.Fatal(id, err)
+	}
+}
+
 func TestGraphQLValidationUpgrade(t *testing.T) {
 	tx := migrationTx(t, "supermock_graphql_validation_test")
 	execSQL(t, tx, "CREATE TABLE projects(id integer PRIMARY KEY); INSERT INTO projects VALUES(1)")

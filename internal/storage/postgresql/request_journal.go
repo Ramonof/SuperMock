@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"SuperStub/internal/domain/models"
@@ -59,7 +60,19 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 	return result.RowsAffected()
 }
 
-var journalEntryColumns = []string{"id", "project_id", "stub_id", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text"}
+var journalEntryColumns = []string{"id", "project_id", "stub_id", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert"}
+
+func (storage *Storage) ReadGraphQLCapture(ctx context.Context, project int, id int64) (models.RestRequestLog, *models.GraphQLCapture, error) {
+	entry := models.RestRequestLog{ID: id, ProjectID: project}
+	var data []byte
+	err := storage.db.QueryRowContext(ctx, "SELECT method,path,status,graphql_capture FROM rest_request_logs WHERE project_id=$1 AND id=$2", project, id).Scan(&entry.Method, &entry.Path, &entry.Status, &data)
+	if err != nil || data == nil {
+		return entry, nil, err
+	}
+	var c models.GraphQLCapture
+	err = json.Unmarshal(data, &c)
+	return entry, &c, err
+}
 
 func (storage *Storage) GetRestRequest(ctx context.Context, project int, id int64) (*models.RestRequestLog, error) {
 	query, args, err := queryBuilder.Select(journalEntryColumns...).From("rest_request_logs").

@@ -2,6 +2,8 @@ package postgresql
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"testing"
 
@@ -23,11 +25,42 @@ func journalTestDB(t *testing.T) *sqlx.DB {
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`CREATE TEMP TABLE rest_request_logs(
 		id serial, project_id int, stub_id int, method text, path text, status int,
-		matched boolean, near_misses jsonb, validation_issues jsonb, created_at timestamptz default now())`)
+		matched boolean, near_misses jsonb, validation_issues jsonb, graphql_capture bytea, created_at timestamptz default now())`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func TestGraphQLRecordingStaysWithJournalEntry(t *testing.T) {
+	s := Storage{db: journalTestDB(t)}
+	ctx := context.Background()
+	entry := models.RestRequestLog{ProjectID: 5, Method: "POST", Path: "/graphql", Status: 200}
+	if err := s.RecordRestRequest(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	entry.GraphQLCapture = &models.GraphQLCapture{Query: "{hello}", Body: []byte("recorded")}
+	if err := s.RecordRestRequest(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	logs, err := s.FindRestRequests(ctx, "5", models.RequestLogFilter{}, 10)
+	if err != nil || len(logs) != 2 || !logs[0].Convertible || logs[1].Convertible || logs[0].GraphQLCapture != nil {
+		t.Fatal(logs, err)
+	}
+	id := logs[0].ID
+	_, call, err := s.ReadGraphQLCapture(ctx, 5, id)
+	if err != nil || call == nil || string(call.Body) != "recorded" {
+		t.Fatal(call, err)
+	}
+	if _, _, err := s.ReadGraphQLCapture(ctx, 6, id); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("cross-project capture", err)
+	}
+	if ok, err := s.DeleteRestRequest(ctx, 5, id); err != nil || !ok {
+		t.Fatal(err)
+	}
+	if _, _, err := s.ReadGraphQLCapture(ctx, 5, id); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("capture survived deletion", err)
+	}
 }
 
 func TestJournalOrdersByInstantAcrossClockChange(t *testing.T) {

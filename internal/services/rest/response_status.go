@@ -27,6 +27,9 @@ func (w *responseStatusWriter) WriteHeader(code int) {
 	}
 	if code >= 200 || code == http.StatusSwitchingProtocols {
 		w.statusCode = code
+		if c := w.validation.graph.capture; c != nil {
+			c.ContentType = w.Header().Get("Content-Type")
+		}
 	}
 	w.ResponseWriter.WriteHeader(code)
 }
@@ -35,7 +38,15 @@ func (w *responseStatusWriter) Write(body []byte) (int, error) {
 	if w.statusCode == 0 {
 		w.WriteHeader(http.StatusOK)
 	}
-	return w.ResponseWriter.Write(body)
+	n, err := w.ResponseWriter.Write(body)
+	if c := w.validation.graph.capture; c != nil {
+		if err != nil || n != len(body) || n > (1<<20)-len(c.Body) {
+			w.validation.graph.capture = nil
+		} else {
+			c.Body = append(c.Body, body...)
+		}
+	}
+	return n, err
 }
 
 func (w *responseStatusWriter) FlushError() error {

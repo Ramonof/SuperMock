@@ -34,7 +34,7 @@ export type RestStub = {
 
 type NearMiss = { stub_id: number; name: string; method: string; path: string; differences: string[] };
 type ValidationIssue = { httpMessage: "request" | "response"; within: string; rule: string; field?: string };
-type RequestLog = { request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[] };
+type RequestLog = { request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean };
 
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const [showLogs, setShowLogs] = useState(false);
@@ -54,6 +54,11 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	if (statusFilter) filters.set("status", statusFilter);
 	const validFilters = (!pathFilter || pathFilter.startsWith("/")) && (!statusFilter || /^[1-5]\d{2}$/.test(statusFilter));
 	const queryClient = useQueryClient();
+	const convert = useMutation({
+		mutationFn: async ({project,id}: {project:string; id:string}) =>
+			(await apiClient({url: BASE_URL + `/projects/${project}/stub-requests/${id}/convert`, method: "POST"})).data as RestStub,
+		onSuccess: (_, {project}) => queryClient.invalidateQueries({queryKey:["getRestStubs", project]}),
+	});
 	const resetLog = useMutation({
 		mutationFn: (project: string) => apiClient({ url: BASE_URL + `/projects/${project}/stub-requests`, method: "DELETE" }),
 		onSuccess: (_, project) => queryClient.invalidateQueries({ queryKey: ["restRequestLogs", project] }),
@@ -192,6 +197,12 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					{loadingLog && <Spinner aria-label="Loading request log" />}
 					{requestLogs?.map((entry) => <Box key={entry.request_id}>
 						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status} {entry.matched ? "matched" : "unmatched"}</Text>
+						{entry.can_convert && <Button size="xs" disabled={convert.isPending}
+							onClick={() => convert.mutate({project:ProjectId,id:entry.request_id})}>Convert to stub</Button>}
+						{convert.variables?.project === ProjectId && convert.variables.id === entry.request_id &&
+							(convert.isSuccess ? <Text role="status">Created {convert.data.name}.</Text> :
+							 convert.isError ? <Text role="alert">{isAxiosError(convert.error) && convert.error.response?.status === 409
+								? "A stub with this name or route already exists, or the recording is unavailable." : "Could not convert this request."}</Text> : null)}
 						{!!entry.validation_issues?.length && <details>
 							<summary>{entry.validation_issues.every(issue => issue.within === "GraphQL") ? "GraphQL" :
 								entry.validation_issues.some(issue => issue.within === "GraphQL") ? "API" : "OpenAPI"} validation issues</summary>

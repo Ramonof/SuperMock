@@ -17,12 +17,17 @@ func (s *Storage) PutGraphQLSchema(ctx context.Context, project int, document st
 	return err
 }
 
-func (s *Storage) GraphQLRuntime(ctx context.Context, project int, known int64) (revision int64, document string, settings string, mode string, err error) {
+func (s *Storage) GraphQLRuntime(ctx context.Context, project int, known int64) (revision int64, document string, settings string, mode string, recording bool, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT revision,
 		CASE WHEN revision=$2 OR $2=-1 THEN '' ELSE document END,
-		CASE WHEN revision=$2 THEN '' ELSE generation::text END, validation_mode
-		FROM project_graphql_schemas WHERE project_id=$1`, project, known).Scan(&revision, &document, &settings, &mode)
+		CASE WHEN revision=$2 THEN '' ELSE generation::text END, validation_mode, record_calls
+		FROM project_graphql_schemas WHERE project_id=$1`, project, known).Scan(&revision, &document, &settings, &mode, &recording)
 	return
+}
+
+func (s *Storage) PutGraphQLRecording(ctx context.Context, project int, enabled bool) error {
+	var revision int64
+	return s.db.QueryRowContext(ctx, "UPDATE project_graphql_schemas SET record_calls=$2, revision=DEFAULT WHERE project_id=$1 RETURNING revision", project, enabled).Scan(&revision)
 }
 
 func (s *Storage) PutGraphQLValidation(ctx context.Context, project int, mode string) error {

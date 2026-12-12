@@ -854,6 +854,31 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual([(e["status"], e["matched"]) for e in log[:2]], [(400, False), (200, True)])
                 page.goto(f"{ui}/project/{mock_id}/rest/stubs")
                 page.get_by_role("button", name="GraphQL schema", exact=True).click()
+                recording = page.get_by_label("Record GraphQL queries and responses for stub conversion")
+                expect(recording).not_to_be_checked()
+                journal = management + "/stub-requests"
+                self.assertFalse(any(e.get("can_convert") for e in log))
+                self.assertEqual(page.request.post(journal + "/" + log[0]["request_id"] + "/convert", headers=auth).status, 409)
+                with page.expect_response(lambda r: r.request.method == "PUT" and "view=recording" in r.url):
+                    recording.check()
+                query = {"query": "query Archived { books { title isbn } }"}
+                captured = page.request.post(endpoint, data=query)
+                self.assertEqual(captured.status, 200)
+                captured_id = page.request.get(journal, headers=auth).json()[0]["request_id"]
+                with page.expect_response(lambda r: r.request.method == "PUT" and "view=recording" in r.url):
+                    recording.uncheck()
+                page.get_by_role("button", name="Show request log").click()
+                with page.expect_response(lambda r: r.url.endswith("/convert")) as converted:
+                    page.get_by_role("button", name="Convert to stub").click()
+                self.assertEqual(converted.value.status, 201, converted.value.text())
+                saved = converted.value.json()
+                expect(page.get_by_text(saved["name"], exact=True)).to_be_visible()
+                replay = page.request.post(endpoint, data={"query": "query Archived { books { isbn title } }"})
+                self.assertEqual(replay.body(), captured.body())
+                self.assertEqual(page.request.get(journal, headers=auth).json()[0]["stub_id"], saved["id"])
+                self.assertEqual(page.request.post(journal + "/" + captured_id + "/convert", headers=auth).status, 409)
+                self.assertTrue(page.request.delete(management + "/stub/" + str(saved["id"]), headers=auth).ok)
+                page.get_by_role("button", name="Hide request log").click()
                 page.get_by_text("Generated values", exact=True).click()
                 page.get_by_label("String generation").select_option("fixed")
                 page.get_by_label("Fixed String", exact=True).fill("Warehouse")

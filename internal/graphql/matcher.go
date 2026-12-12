@@ -38,12 +38,19 @@ func (m *Matcher) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &source); err != nil {
 		return err
 	}
+	parsed, err := NewMatcher(source)
+	if err == nil {
+		*m = *parsed
+	}
+	return err
+}
+
+func NewMatcher(source string) (*Matcher, error) {
 	doc, err := parse(source)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	*m = Matcher{source, doc}
-	return nil
+	return &Matcher{source, doc}, nil
 }
 
 func (m Matcher) MarshalJSON() ([]byte, error) { return json.Marshal(m.source) }

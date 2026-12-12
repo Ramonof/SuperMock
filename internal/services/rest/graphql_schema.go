@@ -14,7 +14,8 @@ import (
 )
 
 type graphqlSchemaStore interface {
-	GraphQLRuntime(context.Context, int, int64) (int64, string, string, string, error)
+	GraphQLRuntime(context.Context, int, int64) (int64, string, string, string, bool, error)
+	PutGraphQLRecording(context.Context, int, bool) error
 	PutGraphQLValidation(context.Context, int, string) error
 	PutGraphQLGeneration(context.Context, int, string) error
 	GraphQLSchema(context.Context, int) (string, error)
@@ -42,6 +43,9 @@ func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
 	case "":
 	case "generation":
 		manageGraphQLGeneration(w, r, store, project)
+		return
+	case "recording":
+		manageGraphQLRecording(w, r, store, project)
 		return
 	case "validation":
 		manageGraphQLValidation(w, r, store, project)
@@ -93,7 +97,7 @@ func manageGraphQLGeneration(w http.ResponseWriter, r *http.Request, store graph
 	switch r.Method {
 	case http.MethodGet:
 		var settings string
-		_, _, settings, _, err = store.GraphQLRuntime(r.Context(), project, -1)
+		_, _, settings, _, _, err = store.GraphQLRuntime(r.Context(), project, -1)
 		if err == nil {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, settings)
@@ -129,7 +133,7 @@ func manageGraphQLValidation(w http.ResponseWriter, r *http.Request, store graph
 	switch r.Method {
 	case http.MethodGet:
 		var mode string
-		_, _, _, mode, err = store.GraphQLRuntime(r.Context(), project, -1)
+		_, _, _, mode, _, err = store.GraphQLRuntime(r.Context(), project, -1)
 		if err == nil {
 			writeJSON(w, map[string]string{"mode": mode})
 			return

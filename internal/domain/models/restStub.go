@@ -22,6 +22,8 @@ type RestStub struct {
 }
 
 type RestRequestLog struct {
+	GraphQLCapture   *GraphQLCapture  `json:"-" db:"-"`
+	Convertible      bool             `json:"can_convert,omitempty" db:"can_convert"`
 	ValidationIssues ValidationIssues `json:"validation_issues,omitempty" db:"validation_issues"`
 	NearMisses       NearMisses       `json:"near_misses,omitempty" db:"near_misses"`
 	ID               int64            `json:"id" db:"id"`
