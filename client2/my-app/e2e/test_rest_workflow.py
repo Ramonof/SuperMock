@@ -400,6 +400,29 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.post(target, data=parcel).status, 202)
                 self.assertEqual(page.request.post(target, data=parcel.replace("X42", "42")).json(), {"fallback": True})
                 self.assertEqual(page.request.post(target, data=parcel.replace("yes", "no")).json(), {"fallback": True})
+                page.get_by_role("button", name="Show CSV sources").click()
+                page.get_by_label("Source name", exact=True).fill("catalog")
+                csv_file = {"name": "catalog.csv", "mimeType": "text/csv", "buffer": b"SKU,Title\n001,Tea\n002,Coffee\n"}
+                page.get_by_label("CSV file", exact=True).set_input_files(csv_file)
+                page.get_by_role("button", name="Add CSV source").click()
+                expect(page.get_by_text("catalog · 2 rows · sku, title")).to_be_visible()
+                csv_url = f"{api}/api/v1/projects/{project_id}/csv-sources/catalog"
+                self.assertEqual(page.request.get(csv_url.replace(f"/{project_id}/", f"/{other_id}/"), headers=auth).status, 404)
+                self.assertEqual(page.request.post(csv_url, data="a\nb", headers=auth).status, 409)
+                self.assertEqual(page.request.put(csv_url, data="sku,SKU", headers=auth).status, 400)
+                with page.expect_download() as downloaded:
+                    page.get_by_role("button", name="Download catalog").click()
+                self.assertEqual(downloaded.value.suggested_filename, "catalog.csv")
+                with open(downloaded.value.path(), "rb") as saved_csv:
+                    self.assertEqual(saved_csv.read(), csv_file["buffer"])
+                csv_file["buffer"] = b"sku,title\n001,Black tea\n"
+                page.get_by_label("Replace catalog").set_input_files(csv_file)
+                expect(page.get_by_text("catalog · 1 row · sku, title")).to_be_visible()
+                self.assertEqual(page.request.get(csv_url, headers=auth).body(), csv_file["buffer"])
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Delete catalog").click()
+                expect(page.get_by_text("No CSV sources in this project.")).to_be_visible()
+                self.assertEqual(page.request.get(csv_url, headers=auth).status, 404)
             finally:
                 browser.close()
 

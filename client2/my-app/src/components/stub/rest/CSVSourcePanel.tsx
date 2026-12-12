@@ -1,0 +1,59 @@
+import { useState } from "react";
+import { Box, Button, Text } from "@chakra-ui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isAxiosError } from "axios";
+import { BASE_URL } from "@/main";
+import apiClient from "@/utils/request";
+
+type Source = { name: string; columns: string[]; row_count: number };
+type Change = { name: string; method: "POST" | "PUT"; file: File } | { name: string; method: "DELETE" | "GET" };
+
+export default function CSVSourcePanel({ project }: { project: string }) {
+    const [name, setName] = useState("");
+    const [file, setFile] = useState<File | null>(null);
+    const url = BASE_URL + `/projects/${project}/csv-sources`;
+    const key = ["csvSources", project];
+    const client = useQueryClient();
+    const sources = useQuery<Source[]>({queryKey: key, queryFn: async () => (await apiClient({url})).data});
+    const change = useMutation({
+        mutationFn: async (action: Change) => {
+            const target = url + "/" + encodeURIComponent(action.name);
+            if (action.method === "GET") {
+                const res = await apiClient({url: target, responseType: "blob"});
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(res.data);
+                link.download = action.name + ".csv";
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 0);
+            } else if ("file" in action) {
+                await apiClient({url: target, method: action.method, headers: {"Content-Type":"text/csv"}, data: action.file});
+            } else {
+                await apiClient({url: target, method: "DELETE"});
+            }
+        },
+        onSuccess: (_, action) => action.method === "GET" ? undefined : client.invalidateQueries({queryKey: key}),
+    });
+    return <Box className="request-log" aria-label="CSV data sources">
+        <form onSubmit={e => {e.preventDefault(); if (file) change.mutate({name, file, method: "POST"});}}>
+            <label>Source name <input required value={name} onChange={e => setName(e.target.value)} /></label>
+            <label>CSV file <input required type="file" accept=".csv,text/csv" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
+            <Button type="submit" disabled={!name || !file || change.isPending}>Add CSV source</Button>
+        </form>
+        {sources.isLoading && <Text>Loading CSV sources…</Text>}
+        {sources.isError && <Text role="alert">Could not load CSV sources.</Text>}
+        {change.isError && <Text role="alert">{isAxiosError(change.error) && typeof change.error.response?.data === "string" ? change.error.response.data.trim() : "CSV operation failed."}</Text>}
+        {sources.data?.length === 0 && <Text>No CSV sources in this project.</Text>}
+        {sources.data?.map(source => <Box key={source.name}>
+            <Text><strong>{source.name}</strong> · {source.row_count} {source.row_count === 1 ? "row" : "rows"} · {source.columns.join(", ")}</Text>
+            <Button onClick={() => change.mutate({name: source.name, method: "GET"})}>Download {source.name}</Button>
+            <label>Replace {source.name} <input type="file" accept=".csv,text/csv" disabled={change.isPending} onChange={e => {
+                const replacement = e.target.files?.[0];
+                if (replacement) change.mutate({name: source.name, file: replacement, method: "PUT"});
+                e.target.value = "";
+            }} /></label>
+            <Button disabled={change.isPending} onClick={() => {
+                if (window.confirm(`Delete CSV source ${source.name} from this project?`)) change.mutate({name: source.name, method: "DELETE"});
+            }}>Delete {source.name}</Button>
+        </Box>)}
+    </Box>;
+}

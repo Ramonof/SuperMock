@@ -260,6 +260,8 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger) *mux.Router {
 	subRouter.HandleFunc("/projects/{project_id}/stub-requests/remove", restService.DeleteFilteredRestRequests).Methods("POST", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/stub-requests/{request_id}", restService.DeleteRestRequest).Methods("DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/scenarios", restService.ManageRestScenarios).Methods("GET", "PUT", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/csv-sources", restService.ManageCSVSources).Methods("GET", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/csv-sources/{name}", restService.ManageCSVSources).Methods("GET", "POST", "PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/scenarios/reset", restService.ManageRestScenarios).Methods("POST", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/openapi", restService.ExportOpenAPI).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/openapi", restService.ImportOpenAPI).Methods("POST", "OPTIONS")
