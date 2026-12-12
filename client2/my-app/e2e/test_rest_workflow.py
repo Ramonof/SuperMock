@@ -586,7 +586,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertTrue(page.request.get(journal, headers=headers).json()["recordUrl"])
                 expect(rows.first).to_contain_text("Request journal · Project setting · updated")
 
-                def restore_previous_contract(label):
+                def restore_previous_state(label):
                     head = page.request.get(versions_url, headers=headers).json()["versions"][0]["id"]
                     page.get_by_role("button", name="Refresh versions").click()
                     page.get_by_label("Version", exact=True).select_option(head)
@@ -600,7 +600,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertTrue(page.request.put(schema, headers=headers, data="type Query { stock: Int! }").ok)
                 query = page.request.post(graphql, data={"query": "{stock}"})
                 self.assertIn("stock", query.json()["data"])
-                restore_previous_contract("GraphQL schema")
+                restore_previous_state("GraphQL schema")
                 query = page.request.post(graphql, data={"query": "{hello}"})
                 self.assertIn("hello", query.json()["data"])
 
@@ -613,9 +613,22 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.get(stock).status, 400)
                 self.assertTrue(page.request.put(contract, headers=headers, params={"mode": "soft"}, data=spec).ok)
                 self.assertEqual(page.request.get(stock).status, 200)
-                restore_previous_contract("OpenAPI contract")
+                restore_previous_state("OpenAPI contract")
                 self.assertEqual(page.request.get(stock).status, 400)
                 self.assertEqual(page.request.get(stock, params={"location": "A"}).text(), "unavailable")
+
+                rate_limits = f"{api}/api/v1/projects/{project}/rate-limits"
+                policy = {"rateLimits": {"inventory": {"rate": 1, "unit": "days", "burst": 0}}, "default": "inventory"}
+                self.assertTrue(page.request.put(rate_limits, headers=headers, data=policy).ok)
+                stock_at_a = stock + "?location=A"
+                self.assertEqual(page.request.get(stock_at_a).status, 200)
+                self.assertEqual(page.request.get(stock_at_a).status, 429)
+                policy["rateLimits"]["inventory"]["burst"] = 3
+                self.assertTrue(page.request.put(rate_limits, headers=headers, data=policy).ok)
+                self.assertEqual(page.request.get(stock_at_a).status, 200)
+                restore_previous_state("Rate limit · inventory")
+                self.assertEqual(page.request.get(stock_at_a).status, 200)
+                self.assertEqual(page.request.get(stock_at_a).status, 429)
             finally:
                 browser.close()
 

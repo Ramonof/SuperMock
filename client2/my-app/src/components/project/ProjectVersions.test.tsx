@@ -15,8 +15,10 @@ it.each([
     ['journal_settings', 'Journal settings', 'Reset journal settings to project defaults?'],
     ['graphql', 'GraphQL schema', 'Remove the GraphQL schema from this project?'],
     ['openapi', 'OpenAPI contract', 'Remove the OpenAPI contract from this project?'],
+    ['rate_limit', 'Rate limit', 'Delete Rate limit “daily” to match the displayed before state?'],
 ])('explains the effect of restoring an empty %s state', async (asset, label, prompt) => {
-        const change = { asset, key: 'project', name: '', action: 'created', after: { value: true } }
+        const name = asset === 'rate_limit' ? 'daily' : ''
+        const change = { asset, key: name || 'project', name, action: 'created', after: { value: true } }
         const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
         request.mockResolvedValueOnce({data: { versions: [{ id: '7', created_at: '2026-01-03', change_count: 1 }] }})
             .mockResolvedValue({data: {head: '9', changes: [change]}})
@@ -24,7 +26,7 @@ it.each([
         render(<QueryClientProvider client={client}><ProjectVersions project="2" /></QueryClientProvider>)
         fireEvent.click(screen.getByText('API versions'))
         fireEvent.change(await screen.findByLabelText('Version'), {target: {value: '7'}})
-        fireEvent.click(await screen.findByRole('button', {name: label + ' · created'}))
+        fireEvent.click(await screen.findByRole('button', {name: [label, name, 'created'].filter(Boolean).join(' · ')}))
         fireEvent.click(await screen.findByRole('button', {name: 'Restore before state'}))
         expect(confirm).toHaveBeenCalledWith(prompt)
         expect(request).toHaveBeenCalledTimes(3)

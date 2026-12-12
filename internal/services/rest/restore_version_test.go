@@ -21,7 +21,8 @@ type restoreTestStore struct {
 func (s *restoreTestStore) RestoreVersionAsset(_ context.Context, p int, v int64, r models.VersionRestore) (int64, error) {
 	s.calls++
 	if p != 9 || v != 7 || r.Head != 9007199254740993 || r.Compare != "latest" || r.Side != "before" ||
-		(r.Asset == "rest_stub" && r.Key != "8") || (r.Asset != "rest_stub" && r.Key != "project") {
+		(r.Asset == "rest_stub" && r.Key != "8") || (r.Asset == "rate_limit" && r.Key != "daily budget") ||
+		(r.Asset != "rest_stub" && r.Asset != "rate_limit" && r.Key != "project") {
 		return 0, sql.ErrNoRows
 	}
 	return r.Head + 1, s.err
@@ -52,6 +53,13 @@ func TestRestoreVersionHTTP(t *testing.T) {
 		}
 	}
 	store.err = nil
+	rate := strings.Replace(valid, "rest_stub", "rate_limit", 1)
+	if w := call(strings.Replace(rate, `"8"`, `"daily budget"`, 1)); w.Code != 200 {
+		t.Fatal(w)
+	}
+	if w := call(strings.Replace(rate, `"8"`, `" daily budget"`, 1)); w.Code != 400 {
+		t.Fatal(w)
+	}
 	for _, asset := range []string{"chaos", "delay", "journal_settings", "graphql", "openapi"} {
 		body := strings.Replace(valid, "rest_stub", asset, 1)
 		if w := call(body); w.Code != 400 {

@@ -18,6 +18,7 @@ function restoreQueryKeys(item: Change, project: string): string[][] {
     switch (item.asset) {
         case 'rest_stub': return [['getRestStubs', project], ['getStubById', project, item.key], ['restScenarios', project]]
         case 'openapi': return [['openapiContract', project]]
+        case 'rate_limit': return [['restRateLimits', project], ['getRestStubs', project]]
         case 'graphql': {
             const url = BASE_URL + `/projects/${project}/graphql-schema`
             return [['graphqlSchema', project], ['graphqlRecording', url], ['graphqlGeneration', url], ['graphqlValidation', url]]
@@ -56,14 +57,14 @@ function RestoreControls({ change, latest, url, head, onRestored }: {
         onSuccess: result => onRestored(result.head),
     })
     function button(side: 'before' | 'after', label: string) {
-        const isStub = change.asset === 'rest_stub'
+        const named = change.asset === 'rest_stub' || change.asset === 'rate_limit'
         const isContract = change.asset === 'graphql' || change.asset === 'openapi'
         let name = labels[change.asset]
-        if (isStub) name = `REST stub “${change.name || '#' + change.key}”`
+        if (named) name = `${name} “${change.name || change.key}”`
         else if (!isContract) name = name.toLowerCase()
         let action = `Apply the displayed ${label.toLowerCase()} state to ${name}?`
         if (!change[side]) {
-            if (isStub) action = `Delete ${name} to match the displayed ${label.toLowerCase()} state?`
+            if (named) action = `Delete ${name} to match the displayed ${label.toLowerCase()} state?`
             else if (isContract) action = `Remove the ${name} from this project?`
             else action = `Reset ${name} to project defaults?`
         }

@@ -25,6 +25,8 @@ func validRestoreKey(asset, key string) bool {
 	case "rest_stub":
 		id, err := strconv.ParseInt(key, 10, 32)
 		return err == nil && id > 0 && strconv.FormatInt(id, 10) == key
+	case "rate_limit":
+		return models.ValidRateLimitName(key)
 	default:
 		return false
 	}

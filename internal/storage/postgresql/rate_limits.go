@@ -51,6 +51,10 @@ func (s *Storage) beginRateLimitWrite(ctx context.Context, project int) (*sqlx.T
 	return tx, nil
 }
 
+const updateRateLimitOnConflict = ` ON CONFLICT(project_id,name) DO UPDATE SET
+	rate=EXCLUDED.rate, unit=EXCLUDED.unit, burst=EXCLUDED.burst, is_default=EXCLUDED.is_default,
+	sampled_at=CASE WHEN (r.rate,r.unit,r.burst)=(EXCLUDED.rate,EXCLUDED.unit,EXCLUDED.burst) THEN r.sampled_at END`
+
 func (s *Storage) ReplaceRateLimits(ctx context.Context, project int, settings models.RateLimits) error {
 	if err := settings.Validate(); err != nil {
 		return err
@@ -72,9 +76,7 @@ func (s *Storage) ReplaceRateLimits(ctx context.Context, project int, settings m
 	}
 	for name, limit := range settings.Limits {
 		_, err := tx.ExecContext(ctx, `INSERT INTO rest_rate_limits AS r(project_id,name,rate,unit,burst,is_default)
-			VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(project_id,name) DO UPDATE SET
-			rate=EXCLUDED.rate, unit=EXCLUDED.unit, burst=EXCLUDED.burst, is_default=EXCLUDED.is_default,
-			sampled_at=CASE WHEN (r.rate,r.unit,r.burst)=(EXCLUDED.rate,EXCLUDED.unit,EXCLUDED.burst) THEN r.sampled_at END`,
+			VALUES($1,$2,$3,$4,$5,$6)`+updateRateLimitOnConflict,
 			project, name, limit.Rate, limit.Unit, limit.Burst, name == settings.Default)
 		if err != nil {
 			return err

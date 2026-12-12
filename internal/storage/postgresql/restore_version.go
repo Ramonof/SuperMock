@@ -36,6 +36,9 @@ var versionSettings = map[string]struct{ table, columns string }{
 }
 
 func applyVersionSnapshot(ctx context.Context, tx *sqlx.Tx, project int, asset, key string, snapshot []byte) error {
+	if asset == "rate_limit" {
+		return restoreRateLimit(ctx, tx, project, key, snapshot)
+	}
 	if setting, ok := versionSettings[asset]; ok {
 		if key != "project" {
 			return sql.ErrNoRows
@@ -63,6 +66,34 @@ func applyVersionSnapshot(ctx context.Context, tx *sqlx.Tx, project int, asset, 
 		return err
 	}
 	result, err := tx.ExecContext(ctx, restoreRestSnapshot, project, string(snapshot))
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return storage.ErrConflict
+	}
+	return err
+}
+
+func restoreRateLimit(ctx context.Context, tx *sqlx.Tx, project int, name string, snapshot []byte) error {
+	if snapshot != nil {
+		_, err := tx.ExecContext(ctx, `INSERT INTO rest_rate_limits AS r(project_id,name,rate,unit,burst,is_default)
+			SELECT $1,name,rate,unit,burst,is_default FROM jsonb_populate_record(NULL::rest_rate_limits,$2::jsonb)`+updateRateLimitOnConflict, project, string(snapshot))
+		return err
+	}
+	// A single-asset restore must preserve bindings on existing stubs. Take
+	// the row lock before checking references so a concurrent FK insert waits.
+	var locked string
+	err := tx.GetContext(ctx, &locked, "SELECT name FROM rest_rate_limits WHERE project_id=$1 AND name=$2 FOR UPDATE", project, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM rest_rate_limits WHERE project_id=$1 AND name=$2 AND NOT EXISTS
+		(SELECT 1 FROM reststubs WHERE project_id=$1 AND rate_limit_name=$2)`, project, name)
 	if err != nil {
 		return err
 	}
