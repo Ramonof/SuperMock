@@ -1,6 +1,8 @@
 package rest
 
 import (
+	"encoding/json"
+	"math"
 	"net/http/httptest"
 	"regexp"
 	"strconv"
@@ -40,6 +42,32 @@ func TestTemplateFakerPhoneNumber(t *testing.T) {
 		if !regexp.MustCompile(pattern).MatchString(got) {
 			t.Errorf("%s generated %q", name, got)
 		}
+	}
+}
+
+func TestTemplateFakerNumber(t *testing.T) {
+	req := httptest.NewRequest("GET", "/", nil)
+	for key, bounds := range map[string][2]int64{
+		"randomDigit": {0, 9}, "randomDigitNotZero": {1, 9},
+		"positive": {1, math.MaxInt32 - 1}, "negative": {math.MinInt32, -1},
+		"randomNumber": {math.MinInt64, math.MaxInt64},
+	} {
+		got, err := RenderMessageTemplate(`{"n":{{random 'Number.`+key+`'}}}`, req, nil)
+		var result struct{ N *int64 }
+		if err != nil || json.Unmarshal(got, &result) != nil || result.N == nil || *result.N < bounds[0] || *result.N > bounds[1] {
+			t.Errorf("%s: %s, %v", key, got, err)
+		}
+	}
+	got, err := RenderMessageTemplate(`{"digit":{{random 'Number.digit'}}}`, req, nil)
+	if err != nil || !regexp.MustCompile(`^\{"digit":"[0-9]"\}$`).Match(got) {
+		t.Fatal(string(got), err)
+	}
+	if n := fakerHTTPValue(t, "Number.negative"); !strings.HasPrefix(n, "-") {
+		t.Fatal(n)
+	}
+	r := templateRenderer{randomBytes: maxTemplateOutput}
+	if _, err := r.render(`{{random 'Number.randomDigit'}}`, 32); err == nil {
+		t.Fatal("numeric generator exceeded response budget")
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -12,11 +13,12 @@ import (
 
 // Cloud's response-template keys use different names from OpenAPI x-faker.
 var templateFakers = map[string]func() string{
+	"Number.digit": func() string { return gofakeit.DigitN(1) },
 	"Internet.url": gofakeit.URL,
 	"Internet.image": func() string {
 		return fmt.Sprintf("https://picsum.photos/%d/%d", gofakeit.Number(64, 1024), gofakeit.Number(64, 1024))
 	},
-	"Internet.port": func() string { return strconv.Itoa(gofakeit.Number(0, 65535)) },
+
 	"Internet.domainWord": func() string {
 		name, _, _ := strings.Cut(gofakeit.DomainName(), ".")
 		return name
@@ -113,16 +115,33 @@ func fakerNationalPhone() string {
 	return "(" + n[:3] + ") " + n[3:6] + "-" + n[6:]
 }
 
-func templateFaker(value any) (func() string, error) {
+var templateIntegerFakers = map[string]func() int64{
+	"Internet.port":             func() int64 { return int64(gofakeit.Number(0, 65535)) },
+	"Number.randomDigit":        func() int64 { return int64(gofakeit.Number(0, 9)) },
+	"Number.randomDigitNotZero": func() int64 { return int64(gofakeit.Number(1, 9)) },
+	"Number.positive":           func() int64 { return int64(gofakeit.Number(1, math.MaxInt32-1)) },
+	"Number.negative":           func() int64 { return int64(gofakeit.Number(math.MinInt32, -1)) },
+	"Number.randomNumber":       func() int64 { return int64(gofakeit.Uint64()) },
+}
+
+func templateFaker(value any) (func() (any, int), error) {
 	key, ok := value.(string)
 	if !ok {
 		return nil, errors.New("random requires a string Faker key")
 	}
-	generate := templateFakers[key]
-	if generate == nil {
-		return nil, fmt.Errorf("unsupported Faker key %.80q", key)
+	if generate := templateFakers[key]; generate != nil {
+		return func() (any, int) {
+			v := generate()
+			return v, len(v)
+		}, nil
 	}
-	return generate, nil
+	if generate := templateIntegerFakers[key]; generate != nil {
+		return func() (any, int) {
+			v := strconv.FormatInt(generate(), 10)
+			return json.Number(v), len(v)
+		}, nil
+	}
+	return nil, fmt.Errorf("unsupported Faker key %.80q", key)
 }
 
 func (p *templateParser) parseFaker(args, close string, depth int) (*templateHelperCall, string, error) {
@@ -155,13 +174,10 @@ func (r *templateRenderer) fakerValue(key templatePart, scope []loopItem, limit 
 	if err != nil {
 		return nil, err
 	}
-	result := generate()
-	if len(result) > limit || len(result) > maxTemplateOutput-r.randomBytes {
+	result, size := generate()
+	if size > limit || size > maxTemplateOutput-r.randomBytes {
 		return nil, errors.New("generated template values exceed size limit")
 	}
-	r.randomBytes += len(result)
-	if value == "Internet.port" {
-		return json.Number(result), nil
-	}
+	r.randomBytes += size
 	return result, nil
 }
