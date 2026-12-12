@@ -27,7 +27,7 @@ export type RestStub = {
 };
 
 type NearMiss = { stub_id: number; name: string; method: string; path: string; differences: string[] };
-type RequestLog = { id: number; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[] };
+type RequestLog = { request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[] };
 
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const [showLogs, setShowLogs] = useState(false);
@@ -37,6 +37,14 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const resetLog = useMutation({
 		mutationFn: (project: string) => apiClient({ url: BASE_URL + `/projects/${project}/stub-requests`, method: "DELETE" }),
 		onSuccess: (_, project) => queryClient.invalidateQueries({ queryKey: ["restRequestLogs", project] }),
+	});
+	const deleteEntry = useMutation({
+		mutationFn: ({project, id}: {project: string; id: string}) => apiClient({
+			url: BASE_URL + `/projects/${project}/stub-requests/${id}`,
+			method: "DELETE",
+			validateStatus: (status: number) => status === 204 || status === 404,
+		}),
+		onSuccess: (_, { project }) => queryClient.invalidateQueries({ queryKey: ["restRequestLogs", project] }),
 	});
 	const { data: requestLogs, isError: logError, isLoading: loadingLog } = useQuery<RequestLog[]>({
 		queryKey: ["restRequestLogs", ProjectId, matchFilter],
@@ -118,7 +126,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					{resetLog.isError && <Text role="alert">Could not clear the request log.</Text>}
 					{logError && <Text role="alert">Could not load the request log.</Text>}
 					{loadingLog && <Spinner aria-label="Loading request log" />}
-					{requestLogs?.map((entry) => <Box key={entry.id}>
+					{requestLogs?.map((entry) => <Box key={entry.request_id}>
 						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status} {entry.matched ? "matched" : "unmatched"}</Text>
 						{!!entry.near_misses?.length && <details>
 							<summary>Closest stubs</summary>
@@ -126,6 +134,13 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 								<strong>{stub.name}</strong> · {stub.method} {stub.path} · Mismatch: {stub.differences.join(", ")}
 							</li>)}</ol>
 						</details>}
+						<Button size="xs" aria-label={`Delete request ${entry.request_id}`} disabled={deleteEntry.isPending} onClick={() => {
+							if (window.confirm(`Delete recorded request ${entry.method} ${entry.path}?`)) {
+								deleteEntry.mutate({project: ProjectId, id: entry.request_id});
+							}
+						}}>Delete request</Button>
+						{deleteEntry.isError && deleteEntry.variables?.project === ProjectId && deleteEntry.variables.id === entry.request_id &&
+							<Text role="alert">Could not delete this request.</Text>}
 					</Box>)}
 					{!logError && requestLogs?.length === 0 && <Text>{matchFilter ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>}

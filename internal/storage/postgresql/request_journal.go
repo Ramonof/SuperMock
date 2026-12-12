@@ -12,6 +12,15 @@ func (storage *Storage) ResetRestRequests(ctx context.Context, projectID string)
 	return err
 }
 
+func (storage *Storage) DeleteRestRequest(ctx context.Context, project int, id int64) (bool, error) {
+	result, err := storage.db.ExecContext(ctx, "DELETE FROM rest_request_logs WHERE project_id=$1 AND id=$2", project, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
+}
+
 func journalQuery(projectID string, filter models.RequestLogFilter, columns ...string) squirrel.SelectBuilder {
 	conditions := squirrel.Eq{"project_id": projectID}
 	if filter.Method != "" {

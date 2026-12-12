@@ -46,4 +46,19 @@ func TestJournalFiltersBeforeLimitAndScopesCountToProject(t *testing.T) {
 	if err != nil || logs == nil || len(logs) != 0 {
 		t.Fatalf("empty collection = %#v, err = %v", logs, err)
 	}
+	for _, check := range []struct {
+		project int
+		want    bool
+	}{{2, false}, {1, true}, {1, false}} {
+		deleted, err := store.DeleteRestRequest(ctx, check.project, 2)
+		if err != nil || deleted != check.want {
+			t.Fatalf("delete in project %d: %v, %v", check.project, deleted, err)
+		}
+	}
+	for project, want := range map[string]int64{"1": 4, "2": 1} {
+		count, err := store.CountRestRequests(ctx, project, models.RequestLogFilter{})
+		if err != nil || count != want {
+			t.Fatalf("project %s: %d, %v", project, count, err)
+		}
+	}
 }

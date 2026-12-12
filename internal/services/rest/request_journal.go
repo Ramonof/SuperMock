@@ -22,6 +22,39 @@ type journalResetter interface {
 	ResetRestRequests(context.Context, string) error
 }
 
+type journalEntryDeleter interface {
+	DeleteRestRequest(context.Context, int, int64) (bool, error)
+}
+
+func (service *Rest) DeleteRestRequest(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	vars := mux.Vars(r)
+	project, projectErr := strconv.Atoi(vars["project_id"])
+	id, idErr := strconv.ParseInt(vars["request_id"], 10, 64)
+	if projectErr != nil || project < 1 || idErr != nil || id < 1 || r.URL.RawQuery != "" {
+		http.Error(w, "expected positive project and request IDs without filters", http.StatusBadRequest)
+		return
+	}
+	store, ok := service.stubProvider.(journalEntryDeleter)
+	if !ok {
+		http.Error(w, "request logging unavailable", http.StatusInternalServerError)
+		return
+	}
+	deleted, err := store.DeleteRestRequest(r.Context(), project, id)
+	if err != nil {
+		http.Error(w, "failed to delete request log entry", http.StatusInternalServerError)
+		return
+	}
+	if !deleted {
+		http.NotFound(w, r)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (service *Rest) ResetRestRequestLogs(w http.ResponseWriter, r *http.Request) {
 	if r.URL.RawQuery != "" {
 		http.Error(w, "reset applies to the entire project journal and accepts no filters", http.StatusBadRequest)
