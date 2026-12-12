@@ -174,13 +174,13 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 	if client == nil {
 		client = recordingClient
 	}
-	return forwardRecording(w, r, project, target, *base, client, func(ctx context.Context, stub models.RestStub) error {
+	return forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub) error {
 		_, err := s.stubSaver.SaveStub(ctx, stub)
 		return err
 	})
 }
 
-func forwardRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget, base url.URL, client *http.Client, save func(context.Context, models.RestStub) error) int {
+func forwardRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget, base url.URL, client *http.Client, rewrite *originRewrite, save func(context.Context, models.RestStub) error) int {
 	fail := func(status int, message string) int { http.Error(w, message, status); return status }
 	if r.Header.Get(recorderHop) != "" {
 		return fail(508, "recording loop")
@@ -220,6 +220,9 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 		return fail(400, "invalid recording request")
 	}
 	out.Header = recordingHeaders(r.Header)
+	if rewrite != nil && out.Header.Get("Range") == "" {
+		out.Header.Set("Accept-Encoding", "identity")
+	}
 	if save == nil {
 		out.ContentLength = r.ContentLength
 	}
@@ -249,6 +252,7 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 		}
 	}
 	if save == nil {
+		changeBody := rewrite.prepare(headers, r.Method, response.StatusCode)
 		writeRecordingHead(w, headers, response.StatusCode, "forwarded")
 		var dest io.Writer = w
 		if response.ContentLength < 0 || strings.HasPrefix(strings.ToLower(headers.Get("Content-Type")), "text/event-stream") {
@@ -259,7 +263,7 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 				panic(http.ErrAbortHandler)
 			}
 		}
-		if _, err := io.Copy(dest, response.Body); err != nil {
+		if err := rewrite.copyBody(dest, response.Body, changeBody); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 		return response.StatusCode
@@ -281,8 +285,11 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 	if err != nil {
 		disposition = "conflict"
 	}
+	changeBody := rewrite.prepare(headers, r.Method, response.StatusCode)
 	writeRecordingHead(w, headers, response.StatusCode, disposition)
-	_, _ = w.Write(reply)
+	if err := rewrite.copyBody(w, bytes.NewReader(reply), changeBody); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 	return response.StatusCode
 }
 

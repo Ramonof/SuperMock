@@ -37,6 +37,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags := flag.NewFlagSet("record", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&o.target.URL, "target", "", "upstream HTTP(S) base URL")
+	flags.BoolVar(&o.target.NoRewriteOriginHostname, "no-rewrite-origin-hostname", false, "keep original hostnames in live responses")
 	flags.IntVar(&o.port, "port", 8000, "local loopback port (0 chooses a free port)")
 	flags.StringVar(&o.directory, "out", "", "directory for WireMock JSON mappings")
 	flags.StringVar(&o.api, "api", "", "SuperMock server URL (defaults to http://127.0.0.1:8080 for a project)")

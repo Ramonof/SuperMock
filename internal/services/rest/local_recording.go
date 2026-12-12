@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 
@@ -12,6 +13,7 @@ import (
 
 type LocalRecordingTarget struct {
 	URL, CertFile, KeyFile, CAFile string
+	NoRewriteOriginHostname        bool
 }
 
 // Handler forwards origin-form requests to a fixed upstream. Each completed
@@ -57,6 +59,10 @@ func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte)
 			return
 		}
 		target := requestTarget{path: r.URL.EscapedPath(), full: r.URL.RequestURI()}
-		forwardRecording(w, r, 0, target, *base, client, saveMapping)
+		var rewrite *originRewrite
+		if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && !t.NoRewriteOriginHostname {
+			rewrite = newOriginRewrite(base, addr.String())
+		}
+		forwardRecording(w, r, 0, target, *base, client, rewrite, saveMapping)
 	}), nil
 }

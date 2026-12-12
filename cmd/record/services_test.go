@@ -25,7 +25,7 @@ func TestForwardOnlyDeliversAnEventBeforeTheNextEvent(t *testing.T) {
 	release := make(chan struct{})
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: first\n\n")
+		fmt.Fprintf(w, "data: http://%s/first\n\n", r.Host)
 		w.(http.Flusher).Flush()
 		select {
 		case <-release:
@@ -51,7 +51,7 @@ func TestForwardOnlyDeliversAnEventBeforeTheNextEvent(t *testing.T) {
 	defer response.Body.Close()
 	reader := bufio.NewReader(response.Body)
 	line, err := reader.ReadString('\n')
-	if err != nil || line != "data: first\n" {
+	if err != nil || line != "data: "+proxy.URL+"/first\n" {
 		t.Fatal(line, err)
 	}
 	unblock()

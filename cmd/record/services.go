@@ -20,15 +20,19 @@ import (
 )
 
 type recorderManifest struct {
+	Global struct {
+		RewriteOriginHostname bool `yaml:"rewriteOriginHostname"`
+	} `yaml:"global"`
 	API      string `yaml:"api"`
 	Services map[string]struct {
-		Target  string `yaml:"target"`
-		Port    int    `yaml:"port"`
-		Project int    `yaml:"project"`
-		Out     string `yaml:"out"`
-		Cert    string `yaml:"cert"`
-		Key     string `yaml:"key"`
-		CA      string `yaml:"ca"`
+		Target                string `yaml:"target"`
+		Port                  int    `yaml:"port"`
+		Project               int    `yaml:"project"`
+		Out                   string `yaml:"out"`
+		Cert                  string `yaml:"cert"`
+		Key                   string `yaml:"key"`
+		CA                    string `yaml:"ca"`
+		RewriteOriginHostname *bool  `yaml:"rewriteOriginHostname"`
 	} `yaml:"services"`
 }
 
@@ -68,6 +72,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	decoder := yaml.NewDecoder(file)
 	decoder.KnownFields(true)
 	var manifest recorderManifest
+	manifest.Global.RewriteOriginHostname = true
 	if err := decoder.Decode(&manifest); err != nil {
 		return nil, err
 	}
@@ -99,6 +104,11 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		s := manifest.Services[name]
 		o := options{name: name, port: s.Port, project: s.Project, directory: resolve(s.Out), target: rest.LocalRecordingTarget{URL: s.Target, CertFile: resolve(s.Cert), KeyFile: resolve(s.Key), CAFile: resolve(s.CA)}}
 		o.forwardOnly = selected != nil && !selected[name]
+		rewrite := manifest.Global.RewriteOriginHostname
+		if s.RewriteOriginHostname != nil {
+			rewrite = *s.RewriteOriginHostname
+		}
+		o.target.NoRewriteOriginHostname = !rewrite
 		if o.port == -1 {
 			o.port = 0
 		}
