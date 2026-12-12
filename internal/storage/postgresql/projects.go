@@ -10,7 +10,7 @@ func (storage *Storage) SaveProject(ctx context.Context, stub models.Project) (i
 	const op = "storage.postgres.SaveStub"
 
 	_, err := storage.db.NamedExec(
-		"INSERT INTO projects (name, created_at) VALUES (:name, :created_at)",
+		"INSERT INTO projects (name) VALUES (:name)",
 		&stub,
 	)
 	if err != nil {
