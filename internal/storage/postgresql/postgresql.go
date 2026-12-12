@@ -175,12 +175,3 @@ func (storage *Storage) RecordRestRequest(ctx context.Context, entry models.Rest
 	_, err := storage.db.ExecContext(ctx, `INSERT INTO rest_request_logs (project_id, stub_id, method, path, status, matched) VALUES ($1,$2,$3,$4,$5,$6)`, entry.ProjectID, entry.StubID, entry.Method, entry.Path, entry.Status, entry.Matched)
 	return err
 }
-
-func (storage *Storage) RestRequestLogs(ctx context.Context, projectID string, limit int) ([]models.RestRequestLog, error) {
-	if limit < 1 || limit > 500 {
-		limit = 100
-	}
-	var logs []models.RestRequestLog
-	err := storage.db.SelectContext(ctx, &logs, `SELECT id, project_id, stub_id, method, path, status, matched, created_at::text FROM rest_request_logs WHERE project_id=$1 ORDER BY created_at DESC LIMIT $2`, projectID, limit)
-	return logs, err
-}

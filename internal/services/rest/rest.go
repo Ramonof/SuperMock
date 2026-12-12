@@ -69,7 +69,6 @@ type Rest struct {
 
 type requestLogger interface {
 	RecordRestRequest(context.Context, models.RestRequestLog) error
-	RestRequestLogs(context.Context, string, int) ([]models.RestRequestLog, error)
 }
 
 type responseSequencer interface {
@@ -417,29 +416,6 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, Method: method, Path: path, Status: http.StatusNotFound, Matched: false})
 	}
 	http.Error(w, "No such stub", http.StatusNotFound)
-}
-
-func (service *Rest) GetRestRequestLogs(w http.ResponseWriter, r *http.Request) {
-	logger, ok := service.stubProvider.(requestLogger)
-	if !ok {
-		http.Error(w, "request logging unavailable", http.StatusInternalServerError)
-		return
-	}
-	limit := 100
-	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
-		parsed, parseErr := strconv.Atoi(rawLimit)
-		if parseErr != nil || parsed < 1 || parsed > 500 {
-			http.Error(w, "limit must be between 1 and 500", http.StatusBadRequest)
-			return
-		}
-		limit = parsed
-	}
-	logs, err := logger.RestRequestLogs(r.Context(), mux.Vars(r)["project_id"], limit)
-	if err != nil {
-		http.Error(w, "failed to load request logs", http.StatusInternalServerError)
-		return
-	}
-	_ = json.NewEncoder(w).Encode(logs)
 }
 
 func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {

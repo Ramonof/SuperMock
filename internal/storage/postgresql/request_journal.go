@@ -1,0 +1,46 @@
+package postgresql
+
+import (
+	"context"
+
+	"SuperStub/internal/domain/models"
+	"github.com/Masterminds/squirrel"
+)
+
+func journalQuery(projectID string, filter models.RequestLogFilter, columns ...string) squirrel.SelectBuilder {
+	conditions := squirrel.Eq{"project_id": projectID}
+	if filter.Method != "" {
+		conditions["method"] = filter.Method
+	}
+	if filter.Path != "" {
+		conditions["path"] = filter.Path
+	}
+	if filter.Status != 0 {
+		conditions["status"] = filter.Status
+	}
+	if filter.Matched != nil {
+		conditions["matched"] = *filter.Matched
+	}
+	return queryBuilder.Select(columns...).From("rest_request_logs").Where(conditions)
+}
+
+func (storage *Storage) FindRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter, limit int) ([]models.RestRequestLog, error) {
+	query, args, err := journalQuery(projectID, filter, "id", "project_id", "stub_id", "method", "path", "status", "matched", "created_at::text").
+		OrderBy("created_at DESC", "id DESC").Limit(uint64(limit)).ToSql()
+	if err != nil {
+		return nil, err
+	}
+	logs := []models.RestRequestLog{}
+	err = storage.db.SelectContext(ctx, &logs, query, args...)
+	return logs, err
+}
+
+func (storage *Storage) CountRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter) (int64, error) {
+	query, args, err := journalQuery(projectID, filter, "COUNT(*)").ToSql()
+	if err != nil {
+		return 0, err
+	}
+	var count int64
+	err = storage.db.GetContext(ctx, &count, query, args...)
+	return count, err
+}

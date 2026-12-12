@@ -26,10 +26,14 @@ type RequestLog = { id: number; method: string; path: string; status: number; ma
 
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const [showLogs, setShowLogs] = useState(false);
-	const { data: requestLogs } = useQuery<RequestLog[]>({
-		queryKey: ["restRequestLogs", ProjectId],
+	const [matchFilter, setMatchFilter] = useState("");
+	const { data: requestLogs, isError: logError, isLoading: loadingLog } = useQuery<RequestLog[]>({
+		queryKey: ["restRequestLogs", ProjectId, matchFilter],
 		enabled: showLogs,
-		queryFn: async () => (await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub-requests?limit=500`, method: "GET" })).data || [],
+		queryFn: async () => (await apiClient({
+			url: BASE_URL + `/projects/${ProjectId}/stub-requests`,
+			params: { limit: 500, matched: matchFilter || undefined },
+		})).data,
 	});
 	const exportMappings = async (format: "openapi" | "wiremock") => {
 		try {
@@ -89,7 +93,15 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 				</HStack>
 			</div>
 			{showLogs && <Box className="request-log">
-					{requestLogs?.length ? requestLogs.map((entry) => <Text key={entry.id}>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status} {entry.matched ? "matched" : "unmatched"}</Text>) : <Text>No requests recorded yet.</Text>}
+					<label>Show requests <select value={matchFilter} onChange={(event) => setMatchFilter(event.target.value)}>
+						<option value="">All</option>
+						<option value="true">Matched</option>
+						<option value="false">Unmatched</option>
+					</select></label>
+					{logError && <Text role="alert">Could not load the request log.</Text>}
+					{loadingLog && <Spinner aria-label="Loading request log" />}
+					{requestLogs?.map((entry) => <Text key={entry.id}>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status} {entry.matched ? "matched" : "unmatched"}</Text>)}
+					{!logError && requestLogs?.length === 0 && <Text>{matchFilter ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>}
 			<div className="stub-list">
 				{restStubs?.map((Project) => <RestStubItem key={Project.id} Project={Project} />)}

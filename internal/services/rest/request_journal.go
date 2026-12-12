@@ -1,0 +1,100 @@
+package rest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"SuperStub/internal/domain/models"
+	"github.com/gorilla/mux"
+)
+
+type journalReader interface {
+	FindRestRequests(context.Context, string, models.RequestLogFilter, int) ([]models.RestRequestLog, error)
+	CountRestRequests(context.Context, string, models.RequestLogFilter) (int64, error)
+}
+
+type journalOptions struct {
+	filter models.RequestLogFilter
+	limit  int
+	count  bool
+}
+
+func parseJournalQuery(raw string) (journalOptions, error) {
+	options := journalOptions{limit: 100}
+	params, err := url.ParseQuery(raw)
+	if err != nil {
+		return options, errors.New("invalid request log query")
+	}
+	for key, values := range params {
+		if len(values) != 1 || values[0] == "" {
+			return options, errors.New("each request log parameter must have one nonempty value")
+		}
+		value := values[0]
+		switch key {
+		case "limit":
+			options.limit, err = strconv.Atoi(value)
+			if err != nil || options.limit < 1 || options.limit > 500 {
+				return options, errors.New("limit must be between 1 and 500")
+			}
+		case "method":
+			options.filter.Method = strings.ToUpper(value)
+		case "path":
+			if !strings.HasPrefix(value, "/") {
+				return options, errors.New("path must start with /")
+			}
+			options.filter.Path = value
+		case "status":
+			options.filter.Status, err = strconv.Atoi(value)
+			if err != nil || options.filter.Status < 100 || options.filter.Status > 599 {
+				return options, errors.New("status must be between 100 and 599")
+			}
+		case "matched":
+			if value != "true" && value != "false" {
+				return options, errors.New("matched must be true or false")
+			}
+			matched := value == "true"
+			options.filter.Matched = &matched
+		case "view":
+			if value != "count" {
+				return options, errors.New("supported view is count")
+			}
+			options.count = true
+		default:
+			return options, errors.New("unknown request log parameter")
+		}
+	}
+	return options, nil
+}
+
+func (service *Rest) GetRestRequestLogs(w http.ResponseWriter, r *http.Request) {
+	options, err := parseJournalQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	journal, ok := service.stubProvider.(journalReader)
+	if !ok {
+		http.Error(w, "request logging unavailable", http.StatusInternalServerError)
+		return
+	}
+	projectID := mux.Vars(r)["project_id"]
+	var result any
+	if options.count {
+		var count int64
+		count, err = journal.CountRestRequests(r.Context(), projectID, options.filter)
+		result = map[string]int64{"count": count}
+	} else {
+		result, err = journal.FindRestRequests(r.Context(), projectID, options.filter, options.limit)
+	}
+	if err != nil {
+		http.Error(w, "failed to load request logs", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(result)
+}

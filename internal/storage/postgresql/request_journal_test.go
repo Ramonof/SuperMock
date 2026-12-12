@@ -1,0 +1,49 @@
+package postgresql
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"SuperStub/internal/domain/models"
+	"github.com/jmoiron/sqlx"
+)
+
+func TestJournalFiltersBeforeLimitAndScopesCountToProject(t *testing.T) {
+	dsn := os.Getenv("SUPERMOCK_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set SUPERMOCK_TEST_DATABASE_URL for PostgreSQL integration")
+	}
+	db, err := sqlx.Connect("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`CREATE TEMP TABLE rest_request_logs(
+		id serial, project_id int, stub_id int, method text, path text, status int,
+		matched boolean, created_at timestamptz default now());
+		INSERT INTO rest_request_logs(project_id,method,path,status,matched) VALUES
+		(1,'GET','/same',404,false),(1,'GET','/same',404,false),(2,'GET','/same',404,false),
+		(1,'POST','/same',404,false),(1,'GET','/other',404,false),(1,'GET','/same',200,true)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := Storage{db: db}
+	matched := false
+	filter := models.RequestLogFilter{Method: "GET", Path: "/same", Status: 404, Matched: &matched}
+	ctx := context.Background()
+	logs, err := store.FindRestRequests(ctx, "1", filter, 1)
+	if err != nil || len(logs) != 1 || logs[0].ID != 2 {
+		t.Fatalf("limited matching rows = %+v, err = %v", logs, err)
+	}
+	count, err := store.CountRestRequests(ctx, "1", filter)
+	if err != nil || count != 2 {
+		t.Fatalf("count = %d, err = %v", count, err)
+	}
+	filter.Path = "/missing"
+	logs, err = store.FindRestRequests(ctx, "1", filter, 1)
+	if err != nil || logs == nil || len(logs) != 0 {
+		t.Fatalf("empty collection = %#v, err = %v", logs, err)
+	}
+}

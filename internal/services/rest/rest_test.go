@@ -65,13 +65,6 @@ func (s *testStore) RecordRestRequest(_ context.Context, entry models.RestReques
 	return nil
 }
 
-func (s *testStore) RestRequestLogs(_ context.Context, _ string, limit int) ([]models.RestRequestLog, error) {
-	if limit < len(s.logs) {
-		return s.logs[len(s.logs)-limit:], nil
-	}
-	return s.logs, nil
-}
-
 func (s *testStore) NextRestResponse(_ context.Context, stub models.RestStub) (models.RestStub, error) {
 	var variants []models.RestStub
 	if err := json.Unmarshal([]byte(stub.ResponseSequence), &variants); err != nil || len(variants) == 0 {

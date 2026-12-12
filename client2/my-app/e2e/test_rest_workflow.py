@@ -46,6 +46,23 @@ class RestWorkflow(unittest.TestCase):
                 page.goto(f"{ui}/project/{project_id}/rest/stubs")
                 page.get_by_role("button", name="Show request log").click()
                 expect(page.locator(".request-log p")).to_contain_text(re.compile(r"GET /hello\s*·\s*200\s+(?:·\s*)?matched\b"))
+                missing = page.request.get(f"{api}/projects/{project_id}/missing")
+                self.assertEqual(missing.status, 404)
+                page.get_by_label("Show requests").select_option("false")
+                expect(page.locator(".request-log p")).to_contain_text("GET /missing")
+                page.get_by_label("Show requests").select_option("true")
+                expect(page.locator(".request-log p")).to_contain_text("GET /hello")
+                journal = f"{api}/api/v1/projects/{project_id}/stub-requests"
+                token = page.evaluate("localStorage.getItem('auth-token')")
+                auth = {"Authorization": f"Bearer {token}"}
+                for filters, count in [
+                    ({"limit": "1"}, 2),
+                    ({"method": "get", "path": "/hello", "status": "200", "matched": "true"}, 1),
+                    ({"path": "/hello", "matched": "false"}, 0),
+                ]:
+                    result = page.request.get(journal, params={"view": "count", **filters}, headers=auth)
+                    self.assertEqual(result.status, 200)
+                    self.assertEqual(result.json(), {"count": count})
 
                 with page.expect_download() as event:
                     page.get_by_role("button", name="Export WireMock").click()
