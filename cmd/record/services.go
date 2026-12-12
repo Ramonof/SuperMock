@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -27,6 +26,9 @@ type recorderManifest struct {
 	API      string `yaml:"api"`
 	Services map[string]struct {
 		Target                string `yaml:"target"`
+		Type                  string `yaml:"type"`
+		Descriptor            string `yaml:"descriptor"`
+		Path                  string `yaml:"path"`
 		Port                  int    `yaml:"port"`
 		Project               int    `yaml:"project"`
 		Out                   string `yaml:"out"`
@@ -107,6 +109,22 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		s := manifest.Services[name]
 		o := options{name: name, port: s.Port, project: s.Project, directory: resolve(s.Out), target: rest.LocalRecordingTarget{URL: s.Target, CertFile: resolve(s.Cert), KeyFile: resolve(s.Key), CAFile: resolve(s.CA)}}
 		o.forwardOnly = selected != nil && !selected[name]
+		switch strings.ToLower(s.Type) {
+		case "grpc":
+			if (s.Descriptor == "") == (s.Path == "") {
+				return nil, fmt.Errorf("service %s: provide a descriptor file or a path containing grpc.dsc", name)
+			}
+			o.descriptor = resolve(s.Descriptor)
+			if s.Path != "" {
+				o.descriptor = filepath.Join(resolve(s.Path), "grpc.dsc")
+			}
+		case "", "http", "rest", "graphql", "unstructured":
+			if s.Descriptor != "" || s.Path != "" {
+				return nil, fmt.Errorf("service %s: descriptor and path require type gRPC", name)
+			}
+		default:
+			return nil, fmt.Errorf("service %s: unknown type %q", name, s.Type)
+		}
 		o.batchLimits = limits
 		rewrite := manifest.Global.RewriteOriginHostname
 		if s.RewriteOriginHostname != nil {
@@ -135,18 +153,37 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	return services, nil
 }
 
+type recorderServer struct {
+	serve func(context.Context, net.Listener) error
+	close func() error
+	flush func(context.Context) error
+}
+
+func (o options) prepare(stderr io.Writer) (recorderServer, error) {
+	if o.descriptor != "" {
+		return o.grpcRecorder(stderr)
+	}
+	handler, flush, err := o.handler(stderr)
+	return recorderServer{serve: func(ctx context.Context, l net.Listener) error {
+		return serveRecorder(ctx, l, handler)
+	}, flush: flush}, err
+}
+
 func run(ctx context.Context, services []options, stdout, stderr io.Writer) error {
 	type endpoint struct {
 		label    string
 		listener net.Listener
-		handler  http.Handler
-		flush    func(context.Context) error
+		scheme   string
+		recorderServer
 	}
 	endpoints := make([]endpoint, 0, len(services))
 	for _, o := range services {
-		handler, flush, err := o.handler(stderr)
+		server, err := o.prepare(stderr)
 		if err != nil {
 			return fmt.Errorf("prepare recorder %q: %w", o.name, err)
+		}
+		if server.close != nil {
+			defer server.close()
 		}
 		listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(o.port)))
 		if err != nil {
@@ -160,16 +197,20 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 		if o.name != "" {
 			label += " " + o.name
 		}
-		endpoints = append(endpoints, endpoint{label, listener, handler, flush})
+		scheme := "http"
+		if o.descriptor != "" {
+			scheme = "grpc"
+		}
+		endpoints = append(endpoints, endpoint{label, listener, scheme, server})
 	}
 	group, stop := context.WithCancel(ctx)
 	defer stop()
 	done := make(chan error, len(endpoints))
 	for _, e := range endpoints {
-		go func() { done <- serveRecorder(group, e.listener, e.handler) }()
+		go func() { done <- e.serve(group, e.listener) }()
 	}
 	for _, e := range endpoints {
-		fmt.Fprintf(stdout, "%s at http://%s\n", e.label, e.listener.Addr())
+		fmt.Fprintf(stdout, "%s at %s://%s\n", e.label, e.scheme, e.listener.Addr())
 	}
 	var result error
 	for range endpoints {

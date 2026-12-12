@@ -85,6 +85,10 @@ func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.G
 		panic(err)
 	}
 
+	return serveGrpcOn(lis, storage, log)
+}
+
+func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger) *grpc.Server {
 	newService := dynamic.NewService("dynamic.Service")
 	protoCache := &protoDescriptorCache{}
 

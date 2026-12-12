@@ -27,6 +27,7 @@ import (
 type options struct {
 	batchLimits
 	forwardOnly    bool
+	descriptor     string
 	name           string
 	target         rest.LocalRecordingTarget
 	port, project  int
@@ -92,7 +93,11 @@ func (o options) sink() (mappingSink, error) {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
 		return nil, errors.New("invalid SuperMock server URL")
 	}
-	endpoint := strings.TrimSuffix(u.String(), "/") + "/api/v1/projects/" + strconv.Itoa(o.project) + "/wiremock"
+	resource := "/wiremock"
+	if o.descriptor != "" {
+		resource = "/grpc/stub"
+	}
+	endpoint := strings.TrimSuffix(u.String(), "/") + "/api/v1/projects/" + strconv.Itoa(o.project) + resource
 	token := os.Getenv("SUPERMOCK_TOKEN")
 	if token == "" {
 		return nil, errors.New("set SUPERMOCK_TOKEN for project recording")

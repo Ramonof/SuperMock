@@ -2,6 +2,7 @@ package rest
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net"
@@ -16,6 +17,21 @@ type LocalRecordingTarget struct {
 	NoRewriteOriginHostname        bool
 }
 
+// TLSConfig loads optional upstream credentials for an HTTP or gRPC recorder.
+func (t LocalRecordingTarget) TLSConfig(scheme string) (*tls.Config, error) {
+	if t.CertFile == "" && t.KeyFile == "" && t.CAFile == "" {
+		return nil, nil
+	}
+	if scheme != "https" {
+		return nil, errors.New("TLS settings require an HTTPS target")
+	}
+	p := recordingTLSProfile{CertFile: t.CertFile, KeyFile: t.KeyFile, CAFile: t.CAFile}
+	if p.KeyFile == "" {
+		p.KeyFile = p.CertFile
+	}
+	return p.load(".")
+}
+
 // Handler forwards origin-form requests to a fixed upstream. Each completed
 // exchange is exported as one mapping. A nil sink streams both directions
 // without building a mapping.
@@ -25,18 +41,11 @@ func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte)
 		return nil, errors.New("expected an HTTP(S) target without credentials, fragment or query")
 	}
 	client := recordingClient
-	if t.CertFile != "" || t.KeyFile != "" || t.CAFile != "" {
-		if base.Scheme != "https" {
-			return nil, errors.New("TLS settings require an HTTPS target")
-		}
-		p := recordingTLSProfile{CertFile: t.CertFile, KeyFile: t.KeyFile, CAFile: t.CAFile}
-		if p.KeyFile == "" {
-			p.KeyFile = p.CertFile
-		}
-		cfg, err := p.load(".")
-		if err != nil {
-			return nil, err
-		}
+	cfg, err := t.TLSConfig(base.Scheme)
+	if err != nil {
+		return nil, err
+	}
+	if cfg != nil {
 		client = newRecordingClient(cfg)
 	}
 	var saveMapping func(context.Context, models.RestStub) (string, error)
