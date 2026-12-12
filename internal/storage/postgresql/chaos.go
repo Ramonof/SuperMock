@@ -33,7 +33,7 @@ func (s *Storage) PutChaosSettings(ctx context.Context, project int, settings mo
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO project_chaos(project_id,settings) VALUES($1,$2)
+	_, err = s.execAuditedChange(ctx, `INSERT INTO project_chaos(project_id,settings) VALUES($1,$2)
 		ON CONFLICT(project_id) DO UPDATE SET settings=EXCLUDED.settings`, project, string(raw))
 	return err
 }

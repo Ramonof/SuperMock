@@ -24,7 +24,12 @@ func (s *Storage) UpdateJournalSettings(ctx context.Context, project int, u mode
 	if err := u.Validate(); err != nil {
 		return settings, err
 	}
-	err := s.db.QueryRowContext(ctx, `INSERT INTO project_journal_capture(project_id,record_bodies,header_names,query_names,cookie_names,record_url,record_origin,include_binary_bodies)
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return settings, err
+	}
+	defer tx.Rollback()
+	err = tx.QueryRowContext(ctx, `INSERT INTO project_journal_capture(project_id,record_bodies,header_names,query_names,cookie_names,record_url,record_origin,include_binary_bodies)
 		VALUES($1,COALESCE($2,false),COALESCE($3::text[],'{}'),COALESCE($4::text[],'{}'),COALESCE($5::text[],'{}'),COALESCE($6,false),COALESCE($7,false),COALESCE($8,false))
 		ON CONFLICT(project_id) DO UPDATE SET
 			record_bodies=COALESCE($2,project_journal_capture.record_bodies),
@@ -36,5 +41,8 @@ func (s *Storage) UpdateJournalSettings(ctx context.Context, project int, u mode
 			include_binary_bodies=COALESCE($8,project_journal_capture.include_binary_bodies)
 		RETURNING record_bodies,header_names,query_names,cookie_names,record_url,record_origin,include_binary_bodies`, project, u.RecordBodies, pq.Array(u.HeaderNames), pq.Array(u.QueryNames), pq.Array(u.CookieNames), u.RecordURL, u.RecordOrigin, u.IncludeBinaryBodies).
 		Scan(&settings.RecordBodies, pq.Array(&settings.HeaderNames), pq.Array(&settings.QueryNames), pq.Array(&settings.CookieNames), &settings.RecordURL, &settings.RecordOrigin, &settings.IncludeBinaryBodies)
-	return settings, err
+	if err != nil {
+		return settings, err
+	}
+	return settings, tx.Commit()
 }

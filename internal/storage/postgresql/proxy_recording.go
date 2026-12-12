@@ -20,16 +20,24 @@ func (s *Storage) ProxyRecording(ctx context.Context, project int) (models.Proxy
 
 func (s *Storage) StartProxyRecording(ctx context.Context, project int, target string) (models.ProxyRecording, error) {
 	var session models.ProxyRecording
-	err := s.db.GetContext(ctx, &session, `INSERT INTO project_proxy_recording(project_id,target) VALUES($1,$2)
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return session, err
+	}
+	defer tx.Rollback()
+	err = tx.GetContext(ctx, &session, `INSERT INTO project_proxy_recording(project_id,target) VALUES($1,$2)
 		ON CONFLICT(project_id) DO NOTHING RETURNING session_id,target`, project, target)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = storage.ErrConflict
 	}
-	return session, err
+	if err != nil {
+		return session, err
+	}
+	return session, tx.Commit()
 }
 
 func (s *Storage) StopProxyRecording(ctx context.Context, project int, id int64) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM project_proxy_recording WHERE project_id=$1 AND session_id=$2", project, id)
+	result, err := s.execAuditedChange(ctx, "DELETE FROM project_proxy_recording WHERE project_id=$1 AND session_id=$2", project, id)
 	if err != nil {
 		return err
 	}

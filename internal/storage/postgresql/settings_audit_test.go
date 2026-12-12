@@ -1,0 +1,78 @@
+package postgresql
+
+import (
+	"context"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/audit"
+	"SuperStub/internal/domain/models"
+)
+
+func TestProjectSettingsAudit(t *testing.T) {
+	s := auditTestStorage(t, 45)
+	ctx := audit.WithActor(context.Background(), "operator")
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	chaos := models.DefaultChaosSettings()
+	check(s.PutChaosSettings(ctx, 1, chaos))
+	check(s.PutChaosSettings(ctx, 1, chaos))
+	chaos.Enabled = true
+	check(s.PutChaosSettings(ctx, 1, chaos))
+	ms := 18
+	check(s.PutProjectDelay(ctx, 1, models.DelayDistribution{Type: "fixed", Milliseconds: &ms}))
+	check(s.PutProjectDelay(ctx, 1, models.DelayDistribution{Type: "none"}))
+	on := true
+	_, err := s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{RecordBodies: &on})
+	check(err)
+	_, err = s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{HeaderNames: []string{"x-test"}})
+	check(err)
+	session, err := s.StartProxyRecording(ctx, 1, "https://example.com")
+	check(err)
+	if _, err = s.StartProxyRecording(ctx, 1, "https://example.com"); err == nil {
+		t.Fatal("expected active session conflict")
+	}
+	check(s.StopProxyRecording(ctx, 1, session.ID))
+	rule := models.NamedRateLimit{ID: "slow", RateLimit: models.RateLimit{Rate: 5, Unit: "seconds"}}
+	check(s.CreateRateLimit(ctx, 1, rule))
+	_, err = s.db.Exec("SELECT take_rest_rate_limit(1,'slow')")
+	check(err)
+	rule.Burst = 1
+	check(s.UpdateRateLimit(ctx, 1, rule))
+	check(s.ReplaceRateLimits(ctx, 1, models.RateLimits{Limits: map[string]models.RateLimit{"slow": rule.RateLimit}, Default: "slow"}))
+	check(s.DeleteRateLimit(ctx, 1, "slow"))
+	events, err := s.ProjectAuditEvents(ctx, 1, 0, 100, true)
+	check(err)
+	slices.Reverse(events)
+	var got []string
+	for _, e := range events {
+		if e.Actor == nil || *e.Actor != "operator" {
+			t.Fatalf("event without operator: %+v", e)
+		}
+		got = append(got, strings.Join([]string{e.ResourceType, e.ResourceName, e.Action, strings.Join(e.ChangedFields, ",")}, "/"))
+	}
+	want := []string{
+		"setting/Chaos/created/", "setting/Chaos/updated/settings", "setting/Response delay/created/", "setting/Response delay/deleted/",
+		"setting/Request journal/created/", "setting/Request journal/updated/header_names",
+		"setting/Proxy recording/created/", "setting/Proxy recording/deleted/",
+		"rate_limit/slow/created/", "rate_limit/slow/updated/burst", "rate_limit/slow/updated/is_default", "rate_limit/slow/deleted/",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("history: %v", got)
+	}
+	down, err := os.ReadFile("../../../migrations/45_project_settings_audit.down.sql")
+	check(err)
+	_, err = s.db.Exec(string(down))
+	check(err)
+	check(s.CreateRateLimit(ctx, 1, rule))
+	after, err := s.ProjectAuditEvents(ctx, 1, 0, 100, true)
+	if err != nil || len(after) != len(want) {
+		t.Fatal(after, err)
+	}
+}

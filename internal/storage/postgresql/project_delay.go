@@ -22,10 +22,10 @@ func (s *Storage) PutProjectDelay(ctx context.Context, project int, delay models
 		return err
 	}
 	if delay.Type == "none" {
-		_, err := s.db.ExecContext(ctx, "DELETE FROM project_response_delays WHERE project_id=$1", project)
+		_, err := s.execAuditedChange(ctx, "DELETE FROM project_response_delays WHERE project_id=$1", project)
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO project_response_delays(project_id,distribution) VALUES($1,$2)
+	_, err := s.execAuditedChange(ctx, `INSERT INTO project_response_delays(project_id,distribution) VALUES($1,$2)
 		ON CONFLICT(project_id) DO UPDATE SET distribution=EXCLUDED.distribution`, project, delay)
 	return err
 }

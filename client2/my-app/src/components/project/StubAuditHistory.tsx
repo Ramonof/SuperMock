@@ -7,7 +7,7 @@ import apiClient from '@/utils/request'
 type AuditEvent = {
     id: string
     occurred_at: string
-    resource_type?: 'stub' | 'data_source'
+    resource_type?: 'stub' | 'data_source' | 'setting' | 'rate_limit'
     resource_name?: string
     protocol?: 'REST' | 'gRPC'
     stub_id?: number
@@ -17,6 +17,7 @@ type AuditEvent = {
     actor?: string
 }
 
+const resourceLabels = { data_source: 'CSV data source', setting: 'Project setting', rate_limit: 'Rate limit' }
 type AuditPage = { events: AuditEvent[]; next_before?: string }
 
 export default function StubAuditHistory({ project }: { project: string }) {
@@ -47,7 +48,7 @@ export default function StubAuditHistory({ project }: { project: string }) {
             {events && events.length > 0 && <ol aria-label="Project changes">
                 {events.map(event => <li key={event.id}>
                     <strong>{event.resource_name ?? event.stub_name}</strong>
-                    {' · '}{event.resource_type === 'data_source' ? 'CSV data source' : `${event.protocol} #${event.stub_id}`}
+                    {' · '}{event.resource_type && event.resource_type !== 'stub' ? resourceLabels[event.resource_type] : `${event.protocol} #${event.stub_id}`}
                     {' · '}{event.action}
                     {event.actor && <> by {event.actor}</>}
                     {' · '}<time dateTime={event.occurred_at}>{new Date(event.occurred_at).toLocaleString()}</time>

@@ -7,6 +7,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -37,8 +38,8 @@ func (s *Storage) RateLimits(ctx context.Context, project int) (models.RateLimit
 	return result, rows.Err()
 }
 
-func (s *Storage) beginRateLimitWrite(ctx context.Context, project int) (*sql.Tx, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+func (s *Storage) beginRateLimitWrite(ctx context.Context, project int) (*sqlx.Tx, error) {
+	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return nil, err
 	}

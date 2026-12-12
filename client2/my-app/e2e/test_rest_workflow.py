@@ -440,6 +440,13 @@ class RestWorkflow(unittest.TestCase):
                 expect(rows).to_have_count(4)
                 expect(rows.first).to_contain_text(f"CSV data source · created by {username}")
                 expect(rows.first).not_to_contain_text("private-sample")
+                journal = f"{api}/api/v1/projects/{project}/journal-settings"
+                self.assertTrue(page.request.put(journal, headers=headers, data={"recordUrl": True}).ok)
+                self.assertTrue(page.request.put(journal, headers=headers, data={"recordUrl": False}).ok)
+                page.get_by_role("button", name="Refresh history").click()
+                expect(rows).to_have_count(6)
+                expect(rows.first).to_contain_text(f"Request journal · Project setting · updated by {username}")
+                expect(rows.first).to_contain_text("record_url")
             finally:
                 browser.close()
 
