@@ -11,6 +11,14 @@ type ScenarioRule struct {
 	Next     string `json:"newState,omitempty"`
 }
 
+type ScenarioState struct {
+	Name           string   `json:"name"`
+	State          string   `json:"state"`
+	PossibleStates []string `json:"possibleStates"`
+}
+
+var ErrUnknownScenarioState = errors.New("state is not declared by the scenario")
+
 func (s *ScenarioRule) Validate() error {
 	if s == nil {
 		return nil

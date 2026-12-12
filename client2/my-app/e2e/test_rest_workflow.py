@@ -266,6 +266,36 @@ class RestWorkflow(unittest.TestCase):
                     self.assertEqual(sorted(clients.map(add_item, range(8))), [200] * 7 + [201])
                 self.assertEqual(page.request.get(cart).text(), "filled")
                 self.assertEqual(page.request.get(f"{api}/projects/{other_id}/cart").text(), "empty")
+                scenarios = f"{api}/api/v1/projects/{project_id}/scenarios"
+                self.assertEqual(page.request.get(scenarios).status, 401)
+                snapshot = page.request.get(scenarios, headers=auth).json()
+                self.assertEqual(snapshot, [{"name": "Cart", "state": "Full", "possibleStates": ["Full", "Started"]}])
+                for change, status in [({"name": "Cart", "state": "unknown"}, 400),
+                                       ({"name": "Missing", "state": "Started"}, 404),
+                                       ({"name": "Cart"}, 400)]:
+                    self.assertEqual(page.request.put(scenarios, headers=auth, data=change).status, status)
+                self.assertEqual(page.request.post(scenarios + "/reset?name=Cart", headers=auth).status, 400)
+                self.assertEqual(page.request.post(scenarios + "/reset", headers=auth, data={"name": "Cart"}).status, 400)
+                self.assertEqual(page.request.get(cart).text(), "filled")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.get_by_role("button", name="Show scenarios").click()
+                state = page.get_by_label("State of Cart")
+                expect(state).to_have_value("Full")
+                with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/scenarios")) as updated:
+                    state.select_option("Started")
+                self.assertEqual(updated.value.status, 204)
+                self.assertEqual(page.request.get(cart).text(), "empty")
+                self.assertEqual(page.request.post(cart + "/add", data="item").status, 201)
+                page.get_by_role("button", name="Refresh states").click()
+                expect(state).to_have_value("Full")
+                other_cart = f"{api}/projects/{other_id}/cart"
+                self.assertEqual(page.request.post(other_cart + "/add", data="item").status, 201)
+                page.once("dialog", lambda dialog: dialog.accept())
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/scenarios/reset")) as reset:
+                    page.get_by_role("button", name="Reset all scenarios").click()
+                self.assertEqual(reset.value.status, 204)
+                expect(state).to_have_value("Started")
+                self.assertEqual(page.request.get(other_cart).text(), "filled")
             finally:
                 browser.close()
 

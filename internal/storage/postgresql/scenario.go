@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"context"
+	"database/sql"
 
 	"SuperStub/internal/domain/models"
 	"github.com/lib/pq"
@@ -57,4 +58,54 @@ func (s *Storage) SelectRestScenario(ctx context.Context, project int, candidate
 		return stub, true, tx.Commit()
 	}
 	return models.RestStub{}, false, nil
+}
+
+func (s *Storage) ListRestScenarios(ctx context.Context, project int) ([]models.ScenarioState, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT s.name, s.state, array_agg(DISTINCT v.value ORDER BY v.value)
+		FROM rest_scenarios s JOIN reststubs r ON r.project_id=s.project_id AND r.request_conditions #>> '{scenario,name}'=s.name
+		CROSS JOIN LATERAL (VALUES ('Started'),(r.request_conditions #>> '{scenario,requiredState}'),(r.request_conditions #>> '{scenario,newState}')) v(value)
+		WHERE s.project_id=$1 AND v.value IS NOT NULL AND v.value <> '' GROUP BY s.name, s.state ORDER BY s.name`, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []models.ScenarioState{}
+	for rows.Next() {
+		var item models.ScenarioState
+		if err := rows.Scan(&item.Name, &item.State, pq.Array(&item.PossibleStates)); err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	return result, rows.Err()
+}
+
+func (s *Storage) SetRestScenario(ctx context.Context, project int, name, state string) error {
+	var exists, updated bool
+	err := s.db.QueryRowContext(ctx, `WITH target AS MATERIALIZED (
+		SELECT name FROM rest_scenarios WHERE project_id=$1 AND name=$2 FOR UPDATE
+	), changed AS (
+		UPDATE rest_scenarios s SET state=$3 FROM target
+		WHERE s.project_id=$1 AND s.name=target.name AND ($3='Started' OR EXISTS (
+			SELECT 1 FROM reststubs r WHERE r.project_id=$1 AND r.request_conditions #>> '{scenario,name}'=$2
+			AND $3 IN (r.request_conditions #>> '{scenario,requiredState}', r.request_conditions #>> '{scenario,newState}')
+		)) RETURNING 1
+	) SELECT EXISTS(SELECT 1 FROM target), EXISTS(SELECT 1 FROM changed)`, project, name, state).Scan(&exists, &updated)
+	switch {
+	case err != nil:
+		return err
+	case !exists:
+		return sql.ErrNoRows
+	case !updated:
+		return models.ErrUnknownScenarioState
+	default:
+		return nil
+	}
+}
+
+func (s *Storage) ResetRestScenarios(ctx context.Context, project int) error {
+	_, err := s.db.ExecContext(ctx, `WITH locked AS MATERIALIZED (
+		SELECT name FROM rest_scenarios WHERE project_id=$1 ORDER BY name FOR UPDATE
+	) UPDATE rest_scenarios s SET state='Started' FROM locked WHERE s.project_id=$1 AND s.name=locked.name`, project)
+	return err
 }

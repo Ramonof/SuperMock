@@ -3,6 +3,7 @@ import { Flex, Spinner, Text, Button, HStack, Box } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
+import ScenarioPanel from "./ScenarioPanel";
 import apiClient from "@/utils/request";
 import { useState } from "react";
 
@@ -29,6 +30,7 @@ type RequestLog = { id: number; method: string; path: string; status: number; ma
 
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const [showLogs, setShowLogs] = useState(false);
+	const [showScenarios, setShowScenarios] = useState(false);
 	const [matchFilter, setMatchFilter] = useState("");
 	const queryClient = useQueryClient();
 	const resetLog = useMutation({
@@ -60,6 +62,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 			const contents = await file.text();
 			await apiClient({ url: BASE_URL + `/projects/${ProjectId}/${format}`, method: "POST", headers: { "Content-Type": format === "openapi" ? "application/yaml" : "application/json" }, data: contents });
 			setRestStubs((await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub`, method: "GET" })).data || []);
+			await queryClient.invalidateQueries({ queryKey: ["restScenarios", ProjectId] });
 		} catch { alert(`${format.toUpperCase()} import failed. Check the file for unsupported or conflicting routes.`); }
 		event.target.value = "";
 	};
@@ -98,8 +101,10 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button as="label">Import WireMock<input hidden type="file" accept=".json" onChange={importArchive("wiremock")} /></Button>
                     <Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
+					<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
 				</HStack>
 			</div>
+			{showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
 			{showLogs && <Box className="request-log">
 					<label>Show requests <select value={matchFilter} onChange={(event) => setMatchFilter(event.target.value)}>
 						<option value="">All</option>
