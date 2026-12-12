@@ -76,6 +76,11 @@ func (p *templateParser) operand(args string, depth int) (templatePart, string, 
 		return part, rest, err
 	}
 	if sub, ok := strings.CutPrefix(args, "("); ok {
+		if values, ok := nowStart(sub, ")"); ok {
+			call, rest, err := p.parseNow(values, ")", depth)
+			part.field, part.now = "now", call
+			return part, rest, err
+		}
 		if name, values := randomHelperStart(sub); name != "" {
 			call, rest, err := p.parseRandomHelper(name, values, ")", depth)
 			part.field, part.random = name, call
@@ -185,6 +190,9 @@ func (r *templateRenderer) evaluatePredicate(p templatePart, scope []loopItem) (
 }
 
 func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, error) {
+	if p.now != nil {
+		return r.currentDate(p.now, scope)
+	}
 	if p.random != nil {
 		return r.randomValue(p.random, scope, maxTemplateOutput)
 	}

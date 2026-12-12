@@ -128,7 +128,7 @@ func (r *templateRenderer) conditionValue(test *templatePart, scope []loopItem) 
 }
 
 func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error) {
-	if p.random != nil {
+	if p.random != nil || p.now != nil {
 		value, err := r.operandValue(p, scope)
 		return jsonTruthy(value), err
 	}

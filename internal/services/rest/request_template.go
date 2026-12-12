@@ -23,6 +23,7 @@ const maxTemplateOutput = 4 << 20
 var requestExpression = regexp.MustCompile(`^request\.(?:(method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path)\.\[([0-9]+)\]|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[([0-9]+)\]|([0-9]+|first|last)))?)$`)
 
 type templatePart struct {
+	now        *nowTemplate
 	literal    string
 	field      string
 	key        string

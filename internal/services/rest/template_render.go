@@ -7,11 +7,13 @@ import (
 	"html"
 	"strconv"
 	"strings"
+	"time"
 
 	"SuperStub/internal/domain/models"
 )
 
 type templateRenderer struct {
+	instant           time.Time
 	jsonOutput        *jsonStringState
 	request           requestMetadata
 	rows              models.CSVTable
@@ -207,6 +209,13 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 }
 
 func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (string, error) {
+	if p.now != nil {
+		v, err := r.currentDate(p.now, scope)
+		if err != nil {
+			return "", err
+		}
+		return jsonTemplateText(v)
+	}
 	if p.random != nil {
 		v, err := r.randomValue(p.random, scope, limit)
 		if err != nil {
