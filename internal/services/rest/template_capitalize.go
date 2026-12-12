@@ -46,7 +46,7 @@ func (r *templateRenderer) changeCase(call *templateHelperCall, scope []loopItem
 		if start && !space {
 			ch = unicode.ToTitle(ch)
 		}
-		start = space
+		start = space && call.name == "capitalize"
 		if utf8.RuneLen(ch) > limit-out.Len() {
 			return "", errors.New("capitalized value exceeds size limit")
 		}

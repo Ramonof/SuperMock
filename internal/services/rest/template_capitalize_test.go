@@ -65,3 +65,26 @@ func TestCaseConversionLimitsAndArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestCapitalizeFirstInMessageTemplates(t *testing.T) {
+	req := httptest.NewRequest("GET", "/?city=%D1%91%D0%BB%D0%BA%D0%B0+in+MAY", nil)
+	got, err := RenderMessageTemplate(`{"title":{{capitalizeFirst request.query.city}}}`, req, nil)
+	if err != nil || string(got) != `{"title":"Ёлка in MAY"}` {
+		t.Fatal(string(got), err)
+	}
+	r := templateRenderer{}
+	for input, want := range map[string]string{
+		`{{capitalizeFirst ' padded text'}}`: " padded text",
+		`{{capitalizeFirst 'ǳuro smith'}}`:   "ǲuro smith",
+		`{{capitalizeFirst ''}}`:             "",
+	} {
+		if got, err := r.render(input, 128); err != nil || got != want {
+			t.Fatal(input, got, err)
+		}
+	}
+	for _, bad := range []string{`{{capitalizeFirst}}`, `{{capitalizeFirst 'a' fully=true}}`, `{{capitalizeFirst 'a' 'b'}}`} {
+		if ValidateMessageTemplate(bad) == nil {
+			t.Fatal(bad)
+		}
+	}
+}
