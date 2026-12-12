@@ -316,12 +316,10 @@ func pathSpecificity(pattern string) int {
 	return score
 }
 
-func querySpecificity(config string) int {
+func conditionSpecificity(stub models.RestStub) int {
 	var query map[string]string
-	if json.Unmarshal([]byte(config), &query) != nil {
-		return 0
-	}
-	return len(query)
+	_ = json.Unmarshal([]byte(stub.QueryParams), &query)
+	return len(query) + stub.RequestConditions.Count()
 }
 
 func matchesQuery(config string, actual map[string][]string) bool {
@@ -361,7 +359,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 
 	matching := make([]models.RestStub, 0)
 	for _, stub := range stubs {
-		if matchesPath(stub.Path, path) && matchesQuery(stub.QueryParams, r.URL.Query()) && (stub.Method == "ANY" || stub.Method == method) {
+		if matchesPath(stub.Path, path) && matchesQuery(stub.QueryParams, r.URL.Query()) && (stub.Method == "ANY" || stub.Method == method) && stub.RequestConditions.MatchesRequest(r) {
 			matching = append(matching, stub)
 		}
 	}
@@ -375,7 +373,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		if (matching[i].Method == method) != (matching[j].Method == method) {
 			return matching[i].Method == method
 		}
-		if a, b := querySpecificity(matching[i].QueryParams), querySpecificity(matching[j].QueryParams); a != b {
+		if a, b := conditionSpecificity(matching[i]), conditionSpecificity(matching[j]); a != b {
 			return a > b
 		}
 		return matching[i].ID < matching[j].ID
@@ -439,7 +437,7 @@ func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {
 	doc := map[string]interface{}{"openapi": "3.0.3", "info": map[string]string{"title": "SuperMock project " + projectID, "version": "1.0.0"}, "paths": map[string]interface{}{}}
 	paths := doc["paths"].(map[string]interface{})
 	sort.SliceStable(stubs, func(i, j int) bool {
-		if a, b := querySpecificity(stubs[i].QueryParams), querySpecificity(stubs[j].QueryParams); a != b {
+		if a, b := conditionSpecificity(stubs[i]), conditionSpecificity(stubs[j]); a != b {
 			return a < b
 		}
 		return stubs[i].ID < stubs[j].ID

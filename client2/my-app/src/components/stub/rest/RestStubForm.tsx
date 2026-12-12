@@ -7,6 +7,7 @@ import { useState } from "react";
 import { IoMdAdd } from "react-icons/io";
 
 const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
+	const [conditions, setConditions] = useState("{}");
 	const [priority, setPriority] = useState(5);
 	const [newRestStubName, setNewRestStubName] = useState("");
 	const [newRestStubPath, setNewRestStubPath] = useState("");
@@ -27,7 +28,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ priority, name: newRestStubName, path: newRestStubPath, method, type: "json", response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: delayMs }),
+					data: JSON.stringify({ request_conditions: JSON.parse(conditions), priority, name: newRestStubName, path: newRestStubPath, method, type: "json", response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: delayMs }),
 				});
 
 				setNewRestStubName("");
@@ -82,6 +83,9 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Text>
 					Body
 				</Text>
+				<label>Request header and cookie conditions (JSON)
+				    <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
+				</label>
 				<label>Priority (1 is highest)
 				    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
 				</label>

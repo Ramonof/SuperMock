@@ -2,6 +2,7 @@ package rest
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,11 +31,13 @@ func (u *wireURL) UnmarshalJSON(data []byte) error {
 }
 
 type wireRequest struct {
-	Method   string               `json:"method"`
-	Path     wireURL              `json:"urlPath,omitempty"`
-	Template wireURL              `json:"urlPathTemplate,omitempty"`
-	Pattern  wireURL              `json:"urlPattern,omitempty"`
-	Query    map[string]wireQuery `json:"queryParameters,omitempty"`
+	Headers  map[string]models.StringMatcher `json:"headers,omitempty"`
+	Cookies  map[string]models.StringMatcher `json:"cookies,omitempty"`
+	Method   string                          `json:"method"`
+	Path     wireURL                         `json:"urlPath,omitempty"`
+	Template wireURL                         `json:"urlPathTemplate,omitempty"`
+	Pattern  wireURL                         `json:"urlPattern,omitempty"`
+	Query    map[string]wireQuery            `json:"queryParameters,omitempty"`
 }
 type wireResponse struct {
 	Transformers []string          `json:"transformers,omitempty"`
@@ -68,6 +71,10 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		return wireMapping{}, errors.New("response sequences cannot be exported as a static mapping")
 	}
 	req := wireRequest{Method: s.Method, Path: wireURL(s.Path)}
+	if s.RequestConditions != nil {
+		req.Headers = s.RequestConditions.Headers
+		req.Cookies = s.RequestConditions.Cookies
+	}
 	if s.Path == anyURL {
 		req.Path = ""
 		req.Pattern = ".*"
@@ -149,6 +156,13 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		req.Method = "ANY"
 	}
 	s := models.RestStub{Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, ResponseSequence: "[]"}
+	if len(req.Headers)+len(req.Cookies) > 0 {
+		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies)
+		if err != nil {
+			return s, err
+		}
+		s.RequestConditions = &conditions
+	}
 	if s.ResponseStatus == 0 {
 		s.ResponseStatus = 200
 	}
@@ -172,6 +186,10 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		}
 		if s.EffectivePriority() != 5 {
 			s.Name += fmt.Sprintf(" (priority %d)", s.EffectivePriority())
+		}
+		if s.RequestConditions.Count() > 0 {
+			key := sha256.Sum256([]byte(importRouteKey(s)))
+			s.Name += fmt.Sprintf(" (%x)", key[:12])
 		}
 	}
 	bodies := 0

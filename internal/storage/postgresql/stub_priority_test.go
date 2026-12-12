@@ -27,8 +27,8 @@ func TestPersistPriorityThroughRESTAndImportWriters(t *testing.T) {
 	_, err = db.Exec(`CREATE TEMP TABLE reststubs(id serial PRIMARY KEY, name text, project_id int,
 		created_at timestamptz DEFAULT now(), path text, method text, type text, response_body text,
 		response_status int, response_headers text, response_sequence text, query_params text,
-		response_delay_ms int, response_sequence_index int DEFAULT 0, priority int NOT NULL DEFAULT 5,
-		UNIQUE(project_id,path,method,query_params,priority))`)
+		response_delay_ms int, response_sequence_index int DEFAULT 0, priority int NOT NULL DEFAULT 5, request_conditions jsonb NOT NULL DEFAULT '{}',
+		UNIQUE(project_id,path,method,query_params,priority,request_conditions))`)
 	if err != nil {
 		t.Fatal(err)
 	}

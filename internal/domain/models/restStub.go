@@ -1,21 +1,22 @@
 package models
 
 type RestStub struct {
-	Priority              *int32 `json:"priority,omitempty" db:"priority"`
-	ID                    int    `json:"id" db:"id"`
-	Name                  string `json:"name" db:"name"`
-	ProjectId             int    `json:"project_id" db:"project_id"`
-	CreatedAt             string `json:"created_at" db:"created_at"`
-	Path                  string `json:"path" db:"path"`
-	Method                string `json:"method" db:"method"`
-	Type                  string `json:"type" db:"type"`
-	ResponseBody          string `json:"response_body" db:"response_body"`
-	ResponseStatus        int    `json:"response_status" db:"response_status"`
-	ResponseHeaders       string `json:"response_headers" db:"response_headers"`
-	ResponseSequence      string `json:"response_sequence" db:"response_sequence"`
-	QueryParams           string `json:"query_params" db:"query_params"`
-	ResponseDelayMs       int    `json:"response_delay_ms" db:"response_delay_ms"`
-	ResponseSequenceIndex int64  `json:"-" db:"response_sequence_index"`
+	RequestConditions     *RequestConditions `json:"request_conditions,omitempty" db:"request_conditions"`
+	Priority              *int32             `json:"priority,omitempty" db:"priority"`
+	ID                    int                `json:"id" db:"id"`
+	Name                  string             `json:"name" db:"name"`
+	ProjectId             int                `json:"project_id" db:"project_id"`
+	CreatedAt             string             `json:"created_at" db:"created_at"`
+	Path                  string             `json:"path" db:"path"`
+	Method                string             `json:"method" db:"method"`
+	Type                  string             `json:"type" db:"type"`
+	ResponseBody          string             `json:"response_body" db:"response_body"`
+	ResponseStatus        int                `json:"response_status" db:"response_status"`
+	ResponseHeaders       string             `json:"response_headers" db:"response_headers"`
+	ResponseSequence      string             `json:"response_sequence" db:"response_sequence"`
+	QueryParams           string             `json:"query_params" db:"query_params"`
+	ResponseDelayMs       int                `json:"response_delay_ms" db:"response_delay_ms"`
+	ResponseSequenceIndex int64              `json:"-" db:"response_sequence_index"`
 }
 
 type RestRequestLog struct {

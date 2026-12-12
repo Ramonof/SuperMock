@@ -20,6 +20,7 @@ export type RestStub = {
 	response_headers: string;
 	response_sequence: string;
 	query_params: string;
+	request_conditions?: Record<string, unknown>;
 	response_delay_ms: number;
 	priority?: number;
 };

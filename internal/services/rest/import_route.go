@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -8,5 +9,9 @@ import (
 )
 
 func importRouteKey(s models.RestStub) string {
-	return strings.Join([]string{s.Path, s.Method, s.QueryParams, strconv.FormatInt(int64(s.EffectivePriority()), 10)}, "\x00")
+	var conditions []byte
+	if s.RequestConditions.Count() > 0 {
+		conditions, _ = json.Marshal(s.RequestConditions)
+	}
+	return strings.Join([]string{s.Path, s.Method, s.QueryParams, strconv.FormatInt(int64(s.EffectivePriority()), 10), string(conditions)}, "\x00")
 }

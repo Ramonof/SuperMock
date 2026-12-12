@@ -166,6 +166,34 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.post(f"{api}/projects/{project_id}/new/deep?x=1").json(), {"fallback": True})
                 self.assertEqual(page.request.get(f"{api}/projects/{project_id}/hello").json(), {"hello": "world"})
                 self.assertEqual(page.request.get(f"{api}/projects/{other_id}/new/deep").status, 404)
+
+                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.get_by_role("link", name="Add stub").click()
+                page.get_by_label("Stub name").fill("Preview hello")
+                page.get_by_label("Request path", exact=True).fill("/hello")
+                page.get_by_label("Priority (1 is highest)").fill("7")
+                conditions = {"headers": {"X-Mode": {"equalTo": "preview"}}, "cookies": {"tier": {"equalTo": "gold"}}}
+                editor = page.get_by_label("Request header and cookie conditions (JSON)")
+                editor.fill(json.dumps(conditions))
+                page.get_by_label("Response body", exact=True).fill('{"preview":true}')
+                page.locator('form.stub-form button[type="submit"]').click()
+                save = page.get_by_role("button", name="Save", exact=True)
+                expect(save).to_be_visible()
+                expect(editor).to_have_value(re.compile(r'"gold"'))
+                target = f"{api}/projects/{project_id}/hello"
+                for mode, tier, expected in [
+                    ("preview", "gold", {"preview": True}),
+                    ("preview", "silver", {"hello": "world"}),
+                    ("standard", "gold", {"hello": "world"}),
+                ]:
+                    result = page.request.get(target, headers={"X-Mode": mode, "Cookie": f"tier={tier}"})
+                    self.assertEqual(result.json(), expected)
+                conditions["cookies"]["tier"] = {"equalTo": "silver"}
+                editor.fill(json.dumps(conditions))
+                with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as changed:
+                    save.click()
+                self.assertEqual(changed.value.json()["request_conditions"], conditions)
+                self.assertEqual(page.request.get(target, headers={"X-Mode": "preview", "Cookie": "tier=silver"}).json(), {"preview": True})
             finally:
                 browser.close()
 

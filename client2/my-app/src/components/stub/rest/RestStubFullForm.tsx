@@ -18,6 +18,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     const color = useColorModeValue("gray.800", "yellow.100")
     const { colorMode } = useColorMode();
     
+    const [conditions, setConditions] = useState("{}");
     const [priority, setPriority] = useState(5);
     const [newRestStubName, setNewRestStubName] = useState("");
     const [newRestStubPath, setNewRestStubPath] = useState("");
@@ -80,6 +81,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         setResponseStatus(stub.response_status || 200);
         setResponseHeaders(stub.response_headers || "{}");
         setResponseSequence(stub.response_sequence || "[]");
+        setConditions(JSON.stringify(stub.request_conditions ?? {}, null, 2));
         setQueryParams(stub.query_params || "{}");
         setPriority(stub.priority ?? 5);
         setResponseDelayMs(stub.response_delay_ms || 0);
@@ -97,7 +99,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     headers: {
                         "Content-Type": "application/json",
                     },
-                    data: JSON.stringify({ priority, name: newRestStubName, path: newRestStubPath, method: newRestStubMethod, type: newRestStubType, response_body: newRestStubResponseBody, response_status: responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: responseDelayMs }),
+                    data: JSON.stringify({ request_conditions: JSON.parse(conditions), priority, name: newRestStubName, path: newRestStubPath, method: newRestStubMethod, type: newRestStubType, response_body: newRestStubResponseBody, response_status: responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: responseDelayMs }),
 				});
 
                 setRestStubs(restStubs.map(item => (item.id == res.data.id ? res.data : item)));
@@ -157,6 +159,9 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 <Text color={getColor()}  fontSize='xl'>
                     Response
                 </Text>
+                <label>Request header and cookie conditions (JSON)
+                    <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
+                </label>
                 <label>Priority (1 is highest)
                     <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
                 </label>
