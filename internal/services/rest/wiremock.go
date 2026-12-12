@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -89,6 +88,7 @@ type wireResponse struct {
 	Body         *string                    `json:"body,omitempty"`
 	JSON         json.RawMessage            `json:"jsonBody,omitempty"`
 	Base64       *string                    `json:"base64Body,omitempty"`
+	FileName     *string                    `json:"bodyFileName,omitempty"`
 }
 type wireMapping struct {
 	ScenarioName  string          `json:"scenarioName,omitempty"`
@@ -220,6 +220,9 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	req, res := m.Request, m.Response
 	if res == nil || req == nil {
 		return models.RestStub{}, errors.New("expected request and response objects")
+	}
+	if res.FileName != nil {
+		return models.RestStub{}, errors.New("bodyFileName requires a project containing __files")
 	}
 	path, urlRule, err := req.route()
 	if err != nil {
@@ -357,36 +360,19 @@ func (service *Rest) ImportWireMock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid project", 400)
 		return
 	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
+	mappings, err := readWireImport(w, r)
 	if err != nil {
-		http.Error(w, "cannot read mappings (5 MiB maximum)", 413)
-		return
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(data, &fields) != nil || fields == nil {
-		http.Error(w, "expected a WireMock mapping or mappings object", 400)
-		return
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	var bundle wireBundle
-	if _, bulk := fields["mappings"]; bulk {
-		err = decoder.Decode(&bundle)
-		if err == nil && bundle.Mappings == nil {
-			err = errors.New("mappings must be an array")
+		status := http.StatusBadRequest
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			status = http.StatusRequestEntityTooLarge
 		}
-	} else {
-		var m wireMapping
-		err = decoder.Decode(&m)
-		bundle.Mappings = []wireMapping{m}
-	}
-	if err != nil {
-		http.Error(w, "invalid or unsupported WireMock mapping: "+err.Error(), 400)
+		http.Error(w, err.Error(), status)
 		return
 	}
-	stubs := make([]models.RestStub, 0, len(bundle.Mappings))
+	stubs := make([]models.RestStub, 0, len(mappings))
 	names, routes := map[string]bool{}, map[string]bool{}
-	for i, m := range bundle.Mappings {
+	for i, m := range mappings {
 		s, err := m.stub(project)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("mapping %d: %v", i+1, err), 400)
