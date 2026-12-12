@@ -673,12 +673,12 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (service *Rest) handleJsonResponse(w http.ResponseWriter, r *http.Request, stub models.RestStub) {
-	var value interface{}
-	if err := json.Unmarshal([]byte(stub.ResponseBody), &value); err != nil {
+	body := []byte(stub.ResponseBody)
+	if !json.Valid(body) {
 		http.Error(w, "Invalid JSON response configured for stub", http.StatusInternalServerError)
 		return
 	}
-	service.writeStubResponse(w, r, stub, []byte(stub.ResponseBody), "application/json")
+	service.writeStubResponse(w, r, stub, body, "application/json")
 }
 
 func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, stub models.RestStub, body []byte, defaultContentType string) {
