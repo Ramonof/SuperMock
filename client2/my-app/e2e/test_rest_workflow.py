@@ -563,6 +563,18 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_role("button", name="REST stub · Stock check · deleted").click()
                 expect(diff.get_by_role("row").filter(has_text="response_body")).to_contain_text("unavailable")
                 expect(diff.get_by_role("columnheader", name="Latest version")).to_be_visible()
+                restore = page.get_by_role("button", name="Restore selected state")
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                restore.click()
+                self.assertEqual(page.request.get(versions_url, headers=headers).json()["versions"], versions)
+                page.once("dialog", lambda dialog: dialog.accept())
+                restore.click()
+                expect(page.get_by_text("Restore completed at version #", exact=False)).to_be_visible()
+                public = page.request.get(f"{api}/projects/{project}/stock")
+                self.assertEqual((public.status, public.text()), (200, "unavailable"))
+                after_restore = page.request.get(versions_url, headers=headers).json()["versions"]
+                self.assertEqual(len(after_restore), 7)
+                self.assertEqual(after_restore[0]["actor"], username)
             finally:
                 browser.close()
 
