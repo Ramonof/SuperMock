@@ -38,7 +38,7 @@ func TestWireMockResponseTemplateRoundTrip(t *testing.T) {
 	}
 }
 func TestImportWireMockRejectsUnsupportedTransformerBehavior(t *testing.T) {
-	for _, response := range []string{`{"transformers":["other"]}`, `{"transformers":["response-template"],"headers":{"X-Tag":"{{request.path}}"}}`, `{"transformers":["response-template"],"body":"{{unknownHelper}}"}`} {
+	for _, response := range []string{`{"transformers":["other"]}`, `{"transformers":["response-template"],"headers":{"{{request.path}}":"invalid dynamic name"}}`, `{"transformers":["response-template"],"body":"{{unknownHelper}}"}`} {
 		var m wireMapping
 		if err := json.Unmarshal([]byte(`{"request":{"urlPath":"/hello"},"response":`+response+`}`), &m); err != nil {
 			t.Fatal(err)

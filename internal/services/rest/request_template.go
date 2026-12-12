@@ -2,8 +2,10 @@ package rest
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/net/http/httpguts"
 	"html"
 	"io"
 	"net/http"
@@ -95,11 +97,6 @@ func templateValueAt(values []string, index int) string {
 }
 
 func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request, stub models.RestStub, path string) {
-	parts, err := parseRequestTemplate(stub.ResponseBody)
-	if err != nil {
-		http.Error(w, "invalid configured response template", 500)
-		return
-	}
 	segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	query := r.URL.Query()
 	cookies := map[string][]string{}
@@ -108,59 +105,121 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 	}
 	var body, encoded string
 	var bodyRead bool
-	var out strings.Builder
-	for _, part := range parts {
-		var value string
-		switch part.field {
-		case "method":
-			value = r.Method
-		case "url":
-			value = path
-			if r.URL.RawQuery != "" || r.URL.ForceQuery {
-				value += "?" + r.URL.RawQuery
-			}
-		case "path":
-			value = path
-		case "segment":
-			value = templateValueAt(segments, part.index)
-		case "query":
-			value = templateValueAt(query[part.key], part.index)
-		case "headers":
-			value = templateValueAt(r.Header.Values(part.key), part.index)
-		case "cookies":
-			value = templateValueAt(cookies[part.key], part.index)
-		case "body", "bodyAsBase64":
-			if !bodyRead {
-				data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-				if err != nil {
-					var tooLarge *http.MaxBytesError
-					if errors.As(err, &tooLarge) {
-						http.Error(w, "request body exceeds 1 MiB", 413)
-					} else {
-						http.Error(w, "cannot read request body", 400)
+	render := func(source string, limit int) (string, error) {
+		parts, err := parseRequestTemplate(source)
+		if err != nil {
+			return "", err
+		}
+		var out strings.Builder
+		for _, part := range parts {
+			var value string
+			switch part.field {
+			case "method":
+				value = r.Method
+			case "url":
+				value = path
+				if r.URL.RawQuery != "" || r.URL.ForceQuery {
+					value += "?" + r.URL.RawQuery
+				}
+			case "path":
+				value = path
+			case "segment":
+				value = templateValueAt(segments, part.index)
+			case "query":
+				value = templateValueAt(query[part.key], part.index)
+			case "headers":
+				value = templateValueAt(r.Header.Values(part.key), part.index)
+			case "cookies":
+				value = templateValueAt(cookies[part.key], part.index)
+			case "body", "bodyAsBase64":
+				if !bodyRead {
+					data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+					if err != nil {
+						return "", err
 					}
-					return
+					body = string(data)
+					bodyRead = true
 				}
-				body = string(data)
-				bodyRead = true
-			}
-			value = body
-			if part.field == "bodyAsBase64" {
-				if encoded == "" {
-					encoded = base64.StdEncoding.EncodeToString([]byte(body))
+				value = body
+				if part.field == "bodyAsBase64" {
+					if encoded == "" {
+						encoded = base64.StdEncoding.EncodeToString([]byte(body))
+					}
+					value = encoded
 				}
-				value = encoded
 			}
+			if !part.raw {
+				value = html.EscapeString(value)
+			}
+			if out.Len()+len(part.literal)+len(value) > limit {
+				return "", errors.New("rendered template exceeds size limit")
+			}
+			out.WriteString(part.literal)
+			out.WriteString(value)
 		}
-		if !part.raw {
-			value = html.EscapeString(value)
-		}
-		if out.Len()+len(part.literal)+len(value) > maxTemplateOutput {
-			http.Error(w, "rendered response exceeds 4 MiB", 500)
+		return out.String(), nil
+	}
+	var headers map[string]string
+	if stub.ResponseHeaders != "" {
+		if err := json.Unmarshal([]byte(stub.ResponseHeaders), &headers); err != nil {
+			http.Error(w, "invalid configured headers", 500)
 			return
 		}
-		out.WriteString(part.literal)
-		out.WriteString(value)
 	}
-	service.writeStubResponse(w, stub, []byte(out.String()), "text/plain; charset=utf-8")
+	remaining := 64 << 10
+	for name, source := range headers {
+		value, err := render(source, remaining-len(name))
+		if err != nil {
+			writeTemplateError(w, err)
+			return
+		}
+		if !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
+			http.Error(w, "template produced an invalid HTTP header", 400)
+			return
+		}
+		remaining -= len(name) + len(value)
+		if remaining < 0 {
+			http.Error(w, "rendered headers exceed size limit", 500)
+			return
+		}
+		headers[name] = value
+	}
+	rendered, err := render(stub.ResponseBody, maxTemplateOutput)
+	if err != nil {
+		writeTemplateError(w, err)
+		return
+	}
+	if headers != nil {
+		data, _ := json.Marshal(headers)
+		stub.ResponseHeaders = string(data)
+	}
+	service.writeStubResponse(w, stub, []byte(rendered), "text/plain; charset=utf-8")
+}
+
+func writeTemplateError(w http.ResponseWriter, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		http.Error(w, "request body exceeds 1 MiB", 413)
+		return
+	}
+	http.Error(w, "failed to render configured template", 500)
+}
+
+func validateHeaderTemplates(source string) error {
+	if source == "" {
+		return nil
+	}
+	var headers map[string]string
+	if err := json.Unmarshal([]byte(source), &headers); err != nil {
+		return err
+	}
+	for key, value := range headers {
+		if strings.Contains(key, "{{") || !httpguts.ValidHeaderFieldName(key) {
+			return errors.New("template header names must be literal HTTP field names")
+		}
+		if _, err := parseRequestTemplate(value); err != nil {
+			return fmt.Errorf("header %s: %w", key, err)
+		}
+	}
+	return nil
 }

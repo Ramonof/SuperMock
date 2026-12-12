@@ -71,6 +71,7 @@ class RestWorkflow(unittest.TestCase):
                     "name": "Greeting template",
                     "request": {"method": "GET", "urlPathTemplate": "/greet/{name}"},
                     "response": {"body": "Hello {{request.path.[1]}}!",
+                                 "headers": {"X-Greeting": "{{request.path.[1]}}"},
                                  "transformers": ["response-template"]},
                 }
                 upload.set_input_files({
@@ -81,6 +82,7 @@ class RestWorkflow(unittest.TestCase):
                 response = imported.goto(f"{api}/projects/{project_id}/greet/Ada")
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.text(), "Hello Ada!")
+                self.assertEqual(response.header_value("x-greeting"), "Ada")
             finally:
                 browser.close()
 

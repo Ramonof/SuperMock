@@ -220,6 +220,9 @@ func validateRestStub(stub models.RestStub) error {
 		return errors.New("JSON response body must contain valid JSON")
 	}
 	if stub.Type == "template" {
+		if err := validateHeaderTemplates(stub.ResponseHeaders); err != nil {
+			return err
+		}
 		if _, err := parseRequestTemplate(stub.ResponseBody); err != nil {
 			return err
 		}

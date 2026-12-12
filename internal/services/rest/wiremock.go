@@ -88,9 +88,6 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		defaultType = "application/json"
 	case "template":
 		res.Transformers = []string{"response-template"}
-		if err := checkStaticHeaders(res.Headers); err != nil {
-			return wireMapping{}, err
-		}
 		fallthrough
 	case "text":
 		res.Body = &s.ResponseBody
@@ -111,15 +108,6 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		res.Headers["Content-Type"] = defaultType
 	}
 	return wireMapping{Name: s.Name, Request: req, Response: &res}, nil
-}
-
-func checkStaticHeaders(headers map[string]string) error {
-	for k, v := range headers {
-		if strings.Contains(k, "{{") || strings.Contains(v, "{{") {
-			return errors.New("templated response headers are unsupported")
-		}
-	}
-	return nil
 }
 
 func (m wireMapping) stub(project int) (models.RestStub, error) {
@@ -181,9 +169,6 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		}
 		if res.JSON != nil || res.Base64 != nil {
 			return s, errors.New("response-template requires a text body")
-		}
-		if err := checkStaticHeaders(res.Headers); err != nil {
-			return s, err
 		}
 		s.Type = "template"
 	}
