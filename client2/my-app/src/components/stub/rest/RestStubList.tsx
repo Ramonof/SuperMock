@@ -75,6 +75,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [urlFilter, setUrlFilter] = useState("");
 	const [urlMode, setUrlMode] = useState("url");
 	const [cookiePatterns, setCookiePatterns] = useState("");
+	const [multipartPatterns, setMultipartPatterns] = useState("");
 	const [formPatterns, setFormPatterns] = useState("");
 	const [queryPatterns, setQueryPatterns] = useState("");
 	const [statusFilter, setStatusFilter] = useState("");
@@ -87,6 +88,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	if (port) filters.set("port", port);
 	if (urlFilter) filters.set(urlMode, urlFilter);
 	if (cookiePatterns.trim()) filters.set("cookies", cookiePatterns);
+	if (multipartPatterns.trim()) filters.set("multipartPatterns", multipartPatterns);
 	if (formPatterns.trim()) filters.set("formParameters", formPatterns);
 	if (queryPatterns.trim()) filters.set("queryParameters", queryPatterns);
 	if (matchFilter) filters.set("matched", matchFilter);
@@ -96,7 +98,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const validPathStatus = (!pathFilter || pathFilter.startsWith("/")) && (!statusFilter || /^[1-5]\d{2}$/.test(statusFilter));
 	const validPatterns = validMatcherJSON(bodyPatterns, "array");
 	const validFields = [headerPatterns, queryPatterns, cookiePatterns, formPatterns].every(value => validMatcherJSON(value, "object"));
-	const validFilters = validPathStatus && validPatterns && validFields;
+	const validMultipart = validMatcherJSON(multipartPatterns, "array");
+	const validFilters = validPathStatus && validPatterns && validFields && validMultipart;
 	const queryClient = useQueryClient();
 	const convert = useMutation({
 		mutationFn: async ({project,id}: {project:string; id:string}) =>
@@ -240,12 +243,14 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
                     </select></label>
                     <label>Recorded URL filter <input value={urlFilter} onChange={e => setUrlFilter(e.target.value)} /></label>
                     <label>Recorded header patterns <textarea placeholder={'{"X-Region":{"equalTo":"west"}}'} value={headerPatterns} onChange={e => setHeaderPatterns(e.target.value)} /></label>
+					<label>Recorded multipart patterns <textarea placeholder={'[{"name":"receipt","bodyPatterns":[{"contains":"tea"}]}]'} value={multipartPatterns} onChange={e => setMultipartPatterns(e.target.value)} /></label>
 					<label>Recorded form parameters <textarea placeholder={'{"sku":{"equalTo":"tea"}}'} value={formPatterns} onChange={e => setFormPatterns(e.target.value)} /></label>
 					<label>Recorded cookie patterns <textarea placeholder={'{"tier":{"equalTo":"gold"}}'} value={cookiePatterns} onChange={e => setCookiePatterns(e.target.value)} /></label>
 					<label>Recorded query patterns <textarea placeholder={'{"tag":{"contains":"blue"}}'} value={queryPatterns} onChange={e => setQueryPatterns(e.target.value)} /></label>
 					<label>Log path <input value={pathFilter} onChange={e => setPathFilter(e.target.value)} /></label>
 					<label>Log status <input inputMode="numeric" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} /></label>
 					{!validPathStatus && <Text role="alert">Use a path starting with / and a status between 100 and 599.</Text>}
+					{!validMultipart && <Text role="alert">Enter a nonempty JSON array of multipart matchers.</Text>}
 					{!validPatterns && <Text role="alert">Enter a nonempty JSON array of body matchers.</Text>}
 					{!validFields && <Text role="alert">Enter a JSON object with at least one named field matcher.</Text>}
 					{filters.size > 0 && <Button disabled={!validFilters || !requestLogs?.length || !!logError || deleteFiltered.isPending} onClick={() => {

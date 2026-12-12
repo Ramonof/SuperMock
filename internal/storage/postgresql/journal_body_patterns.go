@@ -11,7 +11,7 @@ import (
 )
 
 func recordedFieldsQuery(selection squirrel.SelectBuilder, rules *models.RequestConditions) (string, []any, error) {
-	needsContentType := len(rules.FormParameters) > 0
+	needsContentType := len(rules.FormParameters)+len(rules.MultipartPatterns) > 0
 	if needsContentType || len(rules.BodyPatterns) > 0 {
 		selection = selection.Column("request_body").Where("request_body IS NOT NULL")
 	}

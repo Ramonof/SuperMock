@@ -158,6 +158,20 @@ func journalHostname(value string) (string, error) {
 	return strings.ToLower(value), nil
 }
 
+func parseJournalPatterns[T any](value string) ([]T, error) {
+	if !utf8.ValidString(value) {
+		return nil, errors.New("patterns must be valid UTF-8")
+	}
+	var patterns []T
+	if err := json.Unmarshal([]byte(value), &patterns); err != nil {
+		return nil, err
+	}
+	if len(patterns) == 0 {
+		return nil, errors.New("provide a nonempty array of matchers")
+	}
+	return patterns, nil
+}
+
 func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 	options := journalOptions{limit: 100}
 	params, err := url.ParseQuery(raw)
@@ -255,21 +269,18 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 					options.filter.Rules.QueryParameters = fields
 				}
 			}
-		case "bodyPatterns":
-			if !utf8.ValidString(value) {
-				return options, errors.New("bodyPatterns must be valid UTF-8")
-			}
-			var patterns []models.BodyMatcher
-			if err := json.Unmarshal([]byte(value), &patterns); err != nil {
-				return options, err
-			}
-			if len(patterns) == 0 {
-				return options, errors.New("bodyPatterns requires a nonempty array of body matchers")
-			}
+		case "bodyPatterns", "multipartPatterns":
 			if options.filter.Rules == nil {
 				options.filter.Rules = &models.RequestConditions{}
 			}
-			options.filter.Rules.BodyPatterns = patterns
+			if key == "multipartPatterns" {
+				options.filter.Rules.MultipartPatterns, err = parseJournalPatterns[models.MultipartPattern](value)
+			} else {
+				options.filter.Rules.BodyPatterns, err = parseJournalPatterns[models.BodyMatcher](value)
+			}
+			if err != nil {
+				return options, err
+			}
 		case "search", "bodyContains":
 			if (key == "search" && strings.TrimSpace(value) == "") || strings.ContainsRune(value, 0) || !utf8.ValidString(value) {
 				return options, errors.New("search must contain text")
