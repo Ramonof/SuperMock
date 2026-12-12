@@ -221,6 +221,18 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.post(target, data='{"items":[2,3,2],"id":9007199254740993,"sku":"SKU-8"}').json(), {"fallback": True})
                 self.assertEqual(page.request.post(target, data='{"items":[1,2],"id":9007199254740992,"sku":"SKU-42"}').json(), {"fallback": True})
                 self.assertEqual(page.request.post(target, data='{"items":[1,2],"id":9007199254740993,"sku":"SKU-X"}').json(), {"fallback": True})
+
+                query = {"name": "Orders awaiting shipment", "request": {"method": "POST", "urlPath": "/shipping",
+                         "bodyPatterns": [{"matchesJsonPath": "$.orders[?(@.status == 'paid')].address.zip"}]},
+                         "response": {"status": 202, "body": "ready"}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as written:
+                    upload.set_input_files({"name": "shipping.json", "mimeType": "application/json", "buffer": json.dumps(query).encode()})
+                self.assertTrue(written.value.ok, written.value.text())
+                target = f"{api}/projects/{project_id}/shipping"
+                order = {"status": "paid", "address": {"zip": "101000"}}
+                self.assertEqual(page.request.post(target, data={"orders": [order]}).status, 202)
+                order["status"] = "draft"
+                self.assertEqual(page.request.post(target, data={"orders": [order]}).json(), {"fallback": True})
             finally:
                 browser.close()
 

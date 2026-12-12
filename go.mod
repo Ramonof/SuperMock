@@ -10,6 +10,7 @@ require (
 	github.com/jhump/protoreflect v1.17.0
 	github.com/jmoiron/sqlx v1.4.0
 	github.com/lib/pq v1.10.9
+	github.com/ohler55/ojg v1.28.10
 	google.golang.org/grpc v1.70.0
 	google.golang.org/protobuf v1.36.6
 )

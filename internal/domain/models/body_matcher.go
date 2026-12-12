@@ -12,12 +12,24 @@ type BodyMatcher struct {
 	text     StringMatcher
 	binary   []byte
 	jsonBody *jsonBodyPattern
+	jsonPath *jsonPathPattern
 }
 
 func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
+	}
+	if raw, ok := fields["matchesJsonPath"]; ok {
+		if len(fields) != 1 {
+			return errors.New("matchesJsonPath requires a single matcher")
+		}
+		path, err := newJSONPathPattern(raw)
+		if err != nil {
+			return err
+		}
+		*m = BodyMatcher{jsonPath: path}
+		return nil
 	}
 	if raw, ok := fields["equalToJson"]; ok {
 		delete(fields, "equalToJson")
@@ -63,6 +75,9 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 }
 
 func (m BodyMatcher) MarshalJSON() ([]byte, error) {
+	if m.jsonPath != nil {
+		return json.Marshal(map[string]string{"matchesJsonPath": m.jsonPath.source})
+	}
 	if m.jsonBody != nil {
 		fields := map[string]any{"equalToJson": m.jsonBody.source}
 		if m.jsonBody.ignoreExtra {
@@ -82,8 +97,22 @@ func (m BodyMatcher) MarshalJSON() ([]byte, error) {
 func (c *RequestConditions) MatchesBody(body []byte) bool {
 	var actual any
 	var parsed bool
+	var pathDocument any
+	var pathParsed bool
 	for _, matcher := range c.BodyPatterns {
 		switch {
+		case matcher.jsonPath != nil:
+			if !pathParsed {
+				var err error
+				pathDocument, err = parsePathDocument(body)
+				if err != nil {
+					return false
+				}
+				pathParsed = true
+			}
+			if !matcher.jsonPath.matches(pathDocument) {
+				return false
+			}
 		case matcher.jsonBody != nil:
 			if !parsed {
 				var err error
