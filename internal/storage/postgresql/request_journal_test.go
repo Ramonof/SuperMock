@@ -79,6 +79,46 @@ func TestJournalOrdersByInstantAcrossClockChange(t *testing.T) {
 	}
 }
 
+func TestJournalSearchesRecordedValues(t *testing.T) {
+	db := journalTestDB(t)
+	_, err := db.Exec(`INSERT INTO rest_request_logs(project_id, method, path, status, matched, near_misses, validation_issues) VALUES
+		(1,'GET','/cart/%_A',404,false,'[{"name":"Order lookup","differences":["Wrong \"region\""]}]',NULL),
+		(1,'POST','/lookup',422,false,NULL,'[{"httpMessage":"request","rule":"Order total","field":"amount"}]'),
+		(1,'POST','/other',200,true,NULL,NULL),
+		(2,'GET','/other',200,true,'[{"name":"Order lookup"}]',NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := Storage{db: db}
+	ctx := context.Background()
+	for _, tc := range []struct {
+		search, method string
+		count, latest  int
+	}{
+		{"oRdEr", "", 2, 2}, {"order", "GET", 1, 1}, {"%_", "", 1, 1}, {`"region"`, "", 1, 1},
+		{"amount", "", 1, 2}, {"httpMessage", "", 0, 0}, {"lookup", "", 2, 2},
+		{"22", "", 1, 2}, {"pOsT", "", 2, 3}, {"other", "", 1, 3}, {"' OR true", "", 0, 0},
+	} {
+		filter := models.RequestLogFilter{Search: tc.search, Method: tc.method}
+		n, err := store.CountRestRequests(ctx, "1", filter)
+		if err != nil || n != int64(tc.count) {
+			t.Fatalf("%q: count %d, %v", tc.search, n, err)
+		}
+		rows, err := store.FindRestRequests(ctx, "1", filter, 1)
+		if err != nil || len(rows) != min(tc.count, 1) || (len(rows) > 0 && rows[0].ID != int64(tc.latest)) {
+			t.Fatal(tc, rows, err)
+		}
+	}
+	if n, err := store.DeleteFilteredRestRequests(ctx, "1", models.RequestLogFilter{Search: "Order"}); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	for _, project := range []string{"1", "2"} {
+		if n, err := store.CountRestRequests(ctx, project, models.RequestLogFilter{}); err != nil || n != 1 {
+			t.Fatal(project, n, err)
+		}
+	}
+}
+
 func TestJournalFiltersBeforeLimitAndScopesCountToProject(t *testing.T) {
 	db := journalTestDB(t)
 	_, err := db.Exec(`INSERT INTO rest_request_logs(project_id,method,path,status,matched) VALUES

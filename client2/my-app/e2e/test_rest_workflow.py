@@ -201,6 +201,11 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.locator(".request-log p")).to_contain_text("GET /missing")
                 page.get_by_text("Closest stubs", exact=True).click()
                 expect(page.locator(".request-log li")).to_contain_text("Hello · GET /hello · Mismatch: path")
+                page.get_by_label("Search log").fill("hElLo")
+                expect(page.locator(".request-log p")).to_contain_text("GET /missing")
+                page.get_by_label("Search log").fill("missing%_")
+                expect(page.get_by_text("No requests match this filter.")).to_be_visible()
+                page.get_by_label("Search log").fill("")
                 page.get_by_label("Show requests").select_option("true")
                 expect(page.locator(".request-log p")).to_contain_text("GET /hello")
                 journal = f"{api}/api/v1/projects/{project_id}/stub-requests"
@@ -210,6 +215,8 @@ class RestWorkflow(unittest.TestCase):
                     ({"limit": "1"}, 2),
                     ({"method": "get", "path": "/hello", "status": "200", "matched": "true"}, 1),
                     ({"path": "/hello", "matched": "false"}, 0),
+                    ({"search": "hElLo"}, 2),
+                    ({"search": "missing", "matched": "true"}, 0),
                 ]:
                     result = page.request.get(journal, params={"view": "count", **filters}, headers=auth)
                     self.assertEqual(result.status, 200)

@@ -54,8 +54,10 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [matchFilter, setMatchFilter] = useState("");
 	const [methodFilter, setMethodFilter] = useState("");
 	const [pathFilter, setPathFilter] = useState("");
+	const [searchFilter, setSearchFilter] = useState("");
 	const [statusFilter, setStatusFilter] = useState("");
 	const filters = new URLSearchParams();
+	if (searchFilter.trim()) filters.set("search", searchFilter);
 	if (matchFilter) filters.set("matched", matchFilter);
 	if (methodFilter) filters.set("method", methodFilter);
 	if (pathFilter) filters.set("path", pathFilter);
@@ -190,6 +192,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 						<option value="false">Unmatched</option>
 					</select></label>
 					<label>Log method <input value={methodFilter} onChange={e => setMethodFilter(e.target.value.toUpperCase())} /></label>
+					<label>Search log <input type="search" placeholder="Path, method, status or diagnostics" value={searchFilter} onChange={e => setSearchFilter(e.target.value)} /></label>
 					<label>Log path <input value={pathFilter} onChange={e => setPathFilter(e.target.value)} /></label>
 					<label>Log status <input inputMode="numeric" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} /></label>
 					{!validFilters && <Text role="alert">Use a path starting with / and a status between 100 and 599.</Text>}

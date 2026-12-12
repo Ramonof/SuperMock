@@ -19,6 +19,7 @@ func TestJournalRejectsInvalidFilters(t *testing.T) {
 		"limit=0", "limit=501", "status=99", "status=600", "status=two",
 		"matched=no", "matched=true&matched=false", "method=", "path=relative",
 		"view=approximate", "path=%xx", "unknown=1",
+		"search=", "search=%20", "search=%00", "search=%ff", "search=a&search=b",
 	} {
 		t.Run(query, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/stub-requests?"+query, nil)
@@ -28,6 +29,15 @@ func TestJournalRejectsInvalidFilters(t *testing.T) {
 				t.Fatalf("status %d, body %q", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestJournalParsesLiteralSearch(t *testing.T) {
+	for _, filtersOnly := range []bool{false, true} {
+		options, err := parseJournalQuery("search=%20Q%25_%2B%20&method=get", filtersOnly)
+		if err != nil || options.filter.Search != " Q%_+ " || options.filter.Method != "GET" {
+			t.Fatal(options, err)
+		}
 	}
 }
 

@@ -24,7 +24,7 @@ func (storage *Storage) DeleteRestRequest(ctx context.Context, project int, id i
 	return n == 1, err
 }
 
-func journalConditions(projectID string, filter models.RequestLogFilter) squirrel.Eq {
+func journalConditions(projectID string, filter models.RequestLogFilter) squirrel.Sqlizer {
 	conditions := squirrel.Eq{"project_id": projectID}
 	if filter.Method != "" {
 		conditions["method"] = filter.Method
@@ -38,7 +38,22 @@ func journalConditions(projectID string, filter models.RequestLogFilter) squirre
 	if filter.Matched != nil {
 		conditions["matched"] = *filter.Matched
 	}
-	return conditions
+	if filter.Search == "" {
+		return conditions
+	}
+	// Search the displayed values, including nested diagnostic strings, without
+	// exposing JSON field names or turning user text into a LIKE pattern.
+	return squirrel.And{conditions, squirrel.Expr(`EXISTS (
+		SELECT 1 FROM (
+			SELECT unnest(ARRAY[method, path, status::text]) AS value
+			UNION ALL
+			SELECT diagnostic #>> '{}' FROM jsonb_path_query(
+				jsonb_build_array(near_misses, validation_issues),
+				'strict $.** ?? (@.type() == "string")'
+			) AS diagnostic
+		) AS searchable
+		WHERE strpos(lower(value), lower(?)) > 0
+	)`, filter.Search)}
 }
 
 func journalQuery(projectID string, filter models.RequestLogFilter, columns ...string) squirrel.SelectBuilder {
