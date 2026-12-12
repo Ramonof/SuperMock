@@ -101,6 +101,13 @@ class RestWorkflow(unittest.TestCase):
                 missing_entry, = page.request.get(journal, params={"matched": "false"}, headers=auth).json()
                 entry_id = missing_entry["request_id"]
                 self.assertEqual(entry_id, str(missing_entry["id"]))
+                entry_url = f"{journal}/{entry_id}"
+                fetched = page.request.get(entry_url, headers=auth)
+                self.assertEqual(fetched.status, 200)
+                self.assertEqual(fetched.json(), missing_entry)
+                self.assertEqual(page.request.get(f"{entry_url}?limit=1", headers=auth).status, 400)
+                self.assertEqual(page.request.get(f"{journal}/invalid", headers=auth).status, 400)
+                self.assertEqual(page.request.get(f"{api}/api/v1/projects/{other_id}/stub-requests/{entry_id}", headers=auth).status, 404)
                 self.assertEqual(page.request.delete(f"{api}/api/v1/projects/{other_id}/stub-requests/{entry_id}", headers=auth).status, 404)
                 page.get_by_label("Show requests").select_option("false")
                 remove = page.get_by_role("button", name=f"Delete request {entry_id}", exact=True)
@@ -111,6 +118,7 @@ class RestWorkflow(unittest.TestCase):
                 remove.click()
                 expect(page.get_by_text("No requests match this filter.")).to_be_visible()
                 self.assertEqual(page.request.delete(f"{journal}/{entry_id}", headers=auth).status, 404)
+                self.assertEqual(page.request.get(entry_url, headers=auth).status, 404)
                 self.assertEqual([entry["path"] for entry in page.request.get(journal, headers=auth).json()], ["/hello"])
                 for _ in range(2):
                     self.assertEqual(page.request.get(f"{api}/projects/{project_id}/bulk").status, 404)

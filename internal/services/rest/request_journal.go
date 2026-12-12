@@ -26,6 +26,10 @@ type journalEntryDeleter interface {
 	DeleteRestRequest(context.Context, int, int64) (bool, error)
 }
 
+type journalEntryReader interface {
+	GetRestRequest(context.Context, int, int64) (*models.RestRequestLog, error)
+}
+
 type filteredJournalDeleter interface {
 	DeleteFilteredRestRequests(context.Context, string, models.RequestLogFilter) (int64, error)
 }
@@ -53,16 +57,46 @@ func (service *Rest) DeleteFilteredRestRequests(w http.ResponseWriter, r *http.R
 	writeJSON(w, map[string]int64{"deleted": count})
 }
 
-func (service *Rest) DeleteRestRequest(w http.ResponseWriter, r *http.Request) {
+func journalEntryIDs(w http.ResponseWriter, r *http.Request) (int, int64, bool) {
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
-		return
+		return 0, 0, false
 	}
 	vars := mux.Vars(r)
 	project, projectErr := strconv.Atoi(vars["project_id"])
 	id, idErr := strconv.ParseInt(vars["request_id"], 10, 64)
 	if projectErr != nil || project < 1 || idErr != nil || id < 1 || r.URL.RawQuery != "" {
 		http.Error(w, "expected positive project and request IDs without filters", http.StatusBadRequest)
+		return 0, 0, false
+	}
+	return project, id, true
+}
+
+func (service *Rest) GetRestRequest(w http.ResponseWriter, r *http.Request) {
+	project, id, ok := journalEntryIDs(w, r)
+	if !ok {
+		return
+	}
+	store, ok := service.stubProvider.(journalEntryReader)
+	if !ok {
+		http.Error(w, "request logging unavailable", http.StatusInternalServerError)
+		return
+	}
+	entry, err := store.GetRestRequest(r.Context(), project, id)
+	if err != nil {
+		http.Error(w, "failed to read request log entry", http.StatusInternalServerError)
+		return
+	}
+	if entry == nil {
+		http.NotFound(w, r)
+		return
+	}
+	writeJSON(w, entry)
+}
+
+func (service *Rest) DeleteRestRequest(w http.ResponseWriter, r *http.Request) {
+	project, id, ok := journalEntryIDs(w, r)
+	if !ok {
 		return
 	}
 	store, ok := service.stubProvider.(journalEntryDeleter)
