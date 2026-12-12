@@ -64,6 +64,8 @@ services:
     build:
       context: ./client2/my-app # Use an image built from the specified dockerfile in the current directory.
       dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: "${VITE_API_BASE_URL:-}"
     ports:
       - "5173:5173"
 #    depends_on:

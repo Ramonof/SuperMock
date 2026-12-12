@@ -6,8 +6,12 @@ import reportWebVitals from './reportWebVitals.ts'
 import { useAuth, AuthProvider } from './context/auth.tsx'
 import { createRouter } from './router.tsx'
 
-// export const BASE_URL = import.meta.env.MODE === "development" ? "http://localhost:8080/api/v1" : "/api/v1";
-export const BASE_URL = import.meta.env.MODE === "development" ? "http://localhost:8080/api/v1" : "http://localhost:8080/api/v1";
+import { apiBaseURL } from './utils/apiBaseURL'
+
+export const BASE_URL = apiBaseURL(
+  import.meta.env.VITE_API_BASE_URL,
+  typeof window === 'undefined' ? 'http://localhost' : window.location.href,
+)
 
 const router = createRouter()
 
