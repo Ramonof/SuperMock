@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -36,8 +36,8 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 		return p.parseFaker(args, close, depth)
 	}
 	call, tail, err := p.parseHelperArguments(name, args, close, depth, nil)
-	if err == nil && name == "jsonMerge" && len(call.args) != 2 {
-		return nil, "", errors.New("jsonMerge requires two objects")
+	if err == nil && isJSONEditBlock(name) && len(call.args) != 2 {
+		return nil, "", fmt.Errorf("%s requires a document and a value", name)
 	}
 	if err == nil && name == "parseJson" {
 		switch len(call.args) {
@@ -150,7 +150,7 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 				return nil, "", err
 			}
 		}
-		if (key == "padding" || key == "decode" || key == "urlDecode" || key == "fully" || key == "removeNulls") && part.field == "constant" {
+		if (key == "padding" || key == "decode" || key == "urlDecode" || key == "fully" || key == "removeNulls" || key == "flatten") && part.field == "constant" {
 			if _, err := booleanValue(part.constant); err != nil {
 				return nil, "", err
 			}
@@ -173,6 +173,8 @@ func validHelperOption(name, key string) bool {
 		return key == "" || key == "fully"
 	case "jsonSort":
 		return key == "" || key == "order" || key == "nulls"
+	case "jsonArrayAdd":
+		return key == "" || key == "jsonPath" || key == "flatten" || key == "maxItems"
 	case "jsonMerge":
 		return key == "" || key == "removeNulls"
 	case "val":
@@ -205,6 +207,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "jsonArrayAdd":
+		return r.addJSONItem(call, scope, limit)
 	case "jsonMerge":
 		return r.mergeJSON(call, scope, limit)
 	case "jsonSort":

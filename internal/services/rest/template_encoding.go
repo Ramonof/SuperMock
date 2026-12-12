@@ -9,10 +9,12 @@ import (
 
 func isEncodingHelper(name string) bool { return name == "base64" || name == "urlEncode" }
 
+func isJSONEditBlock(name string) bool { return name == "jsonMerge" || name == "jsonArrayAdd" }
+
 func textBlockStart(source string) (string, string) {
 	rest, ok := strings.CutPrefix(strings.TrimLeft(source, " \t\r\n"), "#")
 	if ok {
-		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "assign" || name == "parseJson" || name == "formatJson" || name == "jsonMerge" {
+		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "assign" || name == "parseJson" || name == "formatJson" || isJSONEditBlock(name) {
 			return name, args
 		}
 	}
@@ -35,9 +37,9 @@ func (p *templateParser) parseTextBlock(name, args string, part *templatePart) e
 		if len(call.args) > 1 {
 			return errors.New("parseJson block accepts an optional variable name")
 		}
-	} else if name == "jsonMerge" {
+	} else if isJSONEditBlock(name) {
 		if len(call.args) != 1 {
-			return errors.New("jsonMerge block requires one base object")
+			return fmt.Errorf("%s block requires one base document", name)
 		}
 	} else if len(call.args) != 0 {
 		return fmt.Errorf("%s block takes its input from the body", name)
@@ -57,7 +59,7 @@ func (p *templateParser) parseTextBlock(name, args string, part *templatePart) e
 			return err
 		}
 	}
-	if name != "jsonMerge" {
+	if !isJSONEditBlock(name) {
 		call.args = nil
 	}
 	call.body = body

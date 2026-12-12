@@ -11,24 +11,11 @@ func (r *templateRenderer) mergeJSON(call *templateHelperCall, scope []loopItem,
 	if !ok {
 		return "", errors.New("jsonMerge requires a base object")
 	}
-	var patch *templateJSONDocument
-	if len(call.args) == 2 {
-		patch, err = r.pathDocument(templatePart{pathSource: &call.args[1]}, scope)
-	} else {
-		var input string
-		input, err = r.renderJSONBlock(call.body, scope)
-		if err == nil {
-			err = r.checkJSONInput(input)
-		}
-		patch = new(templateJSONDocument)
-		if err == nil {
-			err = patch.parse(input)
-		}
-	}
+	value, err := r.jsonEditInput(call, scope)
 	if err != nil {
 		return "", err
 	}
-	right, ok := patch.value.(*templateJSONObject)
+	right, ok := value.(*templateJSONObject)
 	if !ok {
 		return "", errors.New("jsonMerge requires an object to merge")
 	}
