@@ -11,8 +11,9 @@ import (
 )
 
 type jsonBodyPattern struct {
-	source   string
-	expected any
+	source      string
+	expected    any
+	ignoreExtra bool
 }
 
 func newJSONBodyPattern(raw json.RawMessage) (*jsonBodyPattern, error) {
@@ -87,7 +88,7 @@ func compileJSONPlaceholder(source string) (any, error) {
 	return nil, errors.New("unsupported JSON placeholder")
 }
 
-func matchesJSONValue(expected, actual any) bool {
+func (p *jsonBodyPattern) matchesValue(expected, actual any) bool {
 	switch v := expected.(type) {
 	case jsonPlaceholder:
 		switch v {
@@ -108,22 +109,22 @@ func matchesJSONValue(expected, actual any) bool {
 		return ok && v.MatchString(s)
 	case []any:
 		items, ok := actual.([]any)
-		if !ok || len(items) != len(v) {
+		if !ok || len(items) < len(v) || (!p.ignoreExtra && len(items) != len(v)) {
 			return false
 		}
 		for i, item := range v {
-			if !matchesJSONValue(item, items[i]) {
+			if !p.matchesValue(item, items[i]) {
 				return false
 			}
 		}
 		return true
 	case map[string]any:
 		fields, ok := actual.(map[string]any)
-		if !ok || len(fields) != len(v) {
+		if !ok || (!p.ignoreExtra && len(fields) != len(v)) {
 			return false
 		}
 		for key, item := range v {
-			if field, present := fields[key]; !present || !matchesJSONValue(item, field) {
+			if field, present := fields[key]; !present || !p.matchesValue(item, field) {
 				return false
 			}
 		}

@@ -74,6 +74,11 @@ func TestBodyPatternsSurviveMappingAndVariantRoundTrip(t *testing.T) {
 		{`{"equalToJson":"{\"id\":9007199254740993}"}`, []byte(`{"id":9007199254740992}`), false},
 		{`{"equalToJson":"[1,2]"}`, []byte(`[2,1]`), false},
 		{`{"equalToJson":{}}`, []byte(`{"extra":null}`), false},
+		{`{"equalToJson":{"items":[{"id":"${json-unit.any-number}"}]},"ignoreExtraElements":true}`, []byte(`{"new":false,"items":[{"qty":2,"id":17},{"id":4}]}`), true},
+		{`{"equalToJson":{"id":null},"ignoreExtraElements":true}`, []byte(`{"extra":null}`), false},
+		{`{"equalToJson":[1,2],"ignoreExtraElements":true}`, []byte(`[1,3,2]`), false},
+		{`{"equalToJson":[1,2],"ignoreExtraElements":true}`, []byte(`[1]`), false},
+		{`{"equalToJson":[],"ignoreExtraElements":false}`, []byte(`[1]`), false},
 		{`{"equalToJson":"null"}`, []byte(`null`), true},
 		{`{"equalToJson":"null"}`, nil, false},
 		{`{"equalToJson":"false"}`, []byte("false true"), false},
@@ -137,6 +142,8 @@ func TestInvalidJSONBodyPatterns(t *testing.T) {
 		`{"equalToJson":{"id":"${json-unit.regex}["}}`,
 		`{"equalToJson":["${json-unit.unknown}"]}`,
 		`{"equalToJson":{},"equalTo":"{}"}`,
+		`{"equalToJson":{},"ignoreExtraElements":"true"}`,
+		`{"equalToJson":{},"ignoreExtraElements":null}`,
 		`{"equalToJson":"1e` + strings.Repeat("9", 1025) + `"}`,
 	} {
 		var condition models.BodyMatcher

@@ -19,13 +19,23 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if raw, ok := fields["equalToJson"]; ok {
-		if len(fields) != 1 {
+		delete(fields, "equalToJson")
+		var ignoreExtra bool
+		if flag, ok := fields["ignoreExtraElements"]; ok {
+			if string(flag) != "true" && string(flag) != "false" {
+				return errors.New("ignoreExtraElements requires a boolean")
+			}
+			ignoreExtra = string(flag) == "true"
+			delete(fields, "ignoreExtraElements")
+		}
+		if len(fields) > 0 {
 			return errors.New("unsupported equalToJson options")
 		}
 		pattern, err := newJSONBodyPattern(raw)
 		if err != nil {
 			return err
 		}
+		pattern.ignoreExtra = ignoreExtra
 		*m = BodyMatcher{jsonBody: pattern}
 		return nil
 	}
@@ -51,7 +61,11 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 
 func (m BodyMatcher) MarshalJSON() ([]byte, error) {
 	if m.jsonBody != nil {
-		return json.Marshal(map[string]string{"equalToJson": m.jsonBody.source})
+		fields := map[string]any{"equalToJson": m.jsonBody.source}
+		if m.jsonBody.ignoreExtra {
+			fields["ignoreExtraElements"] = true
+		}
+		return json.Marshal(fields)
 	}
 	if m.binary != nil {
 		return json.Marshal(map[string]string{"binaryEqualTo": base64.StdEncoding.EncodeToString(m.binary)})
@@ -73,7 +87,7 @@ func (c *RequestConditions) MatchesBody(body []byte) bool {
 				}
 				parsed = true
 			}
-			if !matchesJSONValue(matcher.jsonBody.expected, actual) {
+			if !matcher.jsonBody.matchesValue(matcher.jsonBody.expected, actual) {
 				return false
 			}
 		case matcher.binary != nil:
