@@ -64,11 +64,32 @@ class RestWorkflow(unittest.TestCase):
         self.assertTrue(changed.ok, changed.text())
         self.assertEqual(page.request.get(endpoint).json(), [{"sku": 3, "qty": None, "active": False}])
 
+    def check_grpc_source_restore(self, page, root, auth):
+        schema = b'syntax="proto3"; package archive; message Item{} service Catalog {rpc Read(Item) returns(Item);}'
+        saved = page.request.post(root + "/grpc/upload-proto", headers=auth, multipart={
+            "proto": {"name": "catalog.proto", "mimeType": "text/plain", "buffer": schema}})
+        self.assertTrue(saved.ok, saved.text())
+        versions_url = root + "/versions"
+        first = page.request.get(versions_url, headers=auth).json()["versions"][0]["id"]
+        page.get_by_text("API versions", exact=True).click()
+        page.get_by_label("Version", exact=True).select_option(first)
+        for side, present in [("before", False), ("after", True), ("before", False)]:
+            page.get_by_role("button", name="Protobuf definition · archive · created").click()
+            page.once("dialog", lambda dialog: dialog.accept())
+            with page.expect_response(lambda r: r.url.endswith("/restore") and r.request.method == "POST") as response:
+                page.get_by_role("button", name=f"Restore {side} state").click()
+            self.assertTrue(response.value.ok)
+            methods = page.request.get(root + "/grpc/methods", headers=auth).json()
+            self.assertEqual("archive.Catalog.Read" in methods, present)
+            expect(page.get_by_role("table", name="Changed version fields")).not_to_be_visible()
+        page.get_by_text("API versions", exact=True).click()
+
     def check_grpc_status_editor(self, page, api):
         project = re.search(r"/project/(\d+)", page.url).group(1)
         token = page.evaluate("localStorage.getItem('auth-token')")
         auth = {"Authorization": f"Bearer {token}"}
         url = f"{api}/api/v1/projects/{project}/grpc"
+        self.check_grpc_source_restore(page, f"{api}/api/v1/projects/{project}", auth)
         page.get_by_role("button", name="gRPC stubs").click()
         # items.proto imports items-types.proto, which defines demo.Msg.
         descriptor = base64.b64decode("CjYKEWl0ZW1zLXR5cGVzLnByb3RvEgRkZW1vIhMKA01zZxIMCgR0ZXh0GAEgASgJYgZwcm90bzMKVAoLaXRlbXMucHJvdG8SBGRlbW8aEWl0ZW1zLXR5cGVzLnByb3RvMiQKBUl0ZW1zEhsKA0dldBIJLmRlbW8uTXNnGgkuZGVtby5Nc2diBnByb3RvMw==")

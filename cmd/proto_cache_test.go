@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"SuperStub/internal/domain/models"
@@ -31,6 +32,11 @@ func TestProtoDescriptorCacheReusesParsedDescriptor(t *testing.T) {
 	}
 	if first.Methods["/example.v1.Greeter/Hello"] == nil {
 		t.Fatal("expected Greeter service in descriptor")
+	}
+	record.ProtoFile = strings.Replace(testProto, "rpc Hello", "rpc Restored", 1)
+	changed, err := cache.get(context.Background(), record, nil)
+	if err != nil || changed.Methods["/example.v1.Greeter/Restored"] == nil || changed.Methods["/example.v1.Greeter/Hello"] != nil || len(cache.order) != 1 {
+		t.Fatal(changed, err)
 	}
 }
 

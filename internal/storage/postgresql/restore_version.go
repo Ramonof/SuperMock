@@ -36,6 +36,9 @@ var versionSettings = map[string]struct{ table, columns string }{
 }
 
 func applyVersionSnapshot(ctx context.Context, tx *sqlx.Tx, project int, asset, key string, snapshot []byte) error {
+	if asset == "grpc_proto" {
+		return restoreProtoSnapshot(ctx, tx, project, key, snapshot)
+	}
 	if asset == "rate_limit" {
 		return restoreRateLimit(ctx, tx, project, key, snapshot)
 	}

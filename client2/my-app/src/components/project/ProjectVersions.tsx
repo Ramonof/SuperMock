@@ -18,6 +18,7 @@ function restoreQueryKeys(item: Change, project: string): string[][] {
     switch (item.asset) {
         case 'rest_stub': return [['getRestStubs', project], ['getStubById', project, item.key], ['restScenarios', project]]
         case 'openapi': return [['openapiContract', project]]
+        case 'grpc_proto': return [['grpcMethods', project]]
         case 'rate_limit': return [['restRateLimits', project], ['getRestStubs', project]]
         case 'graphql': {
             const url = BASE_URL + `/projects/${project}/graphql-schema`
@@ -57,7 +58,7 @@ function RestoreControls({ change, latest, url, head, onRestored }: {
         onSuccess: result => onRestored(result.head),
     })
     function button(side: 'before' | 'after', label: string) {
-        const named = change.asset === 'rest_stub' || change.asset === 'rate_limit'
+        const named = change.asset === 'rest_stub' || change.asset === 'rate_limit' || change.asset === 'grpc_proto'
         const isContract = change.asset === 'graphql' || change.asset === 'openapi'
         let name = labels[change.asset]
         if (named) name = `${name} “${change.name || change.key}”`
