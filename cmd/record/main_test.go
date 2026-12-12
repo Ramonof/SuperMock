@@ -108,7 +108,7 @@ func startTestRecorder(t *testing.T, args []string) (string, context.CancelFunc)
 	ready, message := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := run(ctx, o, message, io.Discard)
+		err := run(ctx, []options{o}, message, io.Discard)
 		message.CloseWithError(err)
 		done <- err
 	}()

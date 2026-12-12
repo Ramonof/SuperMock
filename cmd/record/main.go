@@ -25,6 +25,7 @@ import (
 )
 
 type options struct {
+	name           string
 	target         rest.LocalRecordingTarget
 	port, project  int
 	directory, api string
@@ -45,17 +46,25 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	if err := flags.Parse(args); err != nil {
 		return o, err
 	}
-	if o.target.URL == "" || flags.NArg() != 0 || o.port < 0 || o.port > 65535 {
-		return o, errors.New("use -target URL and a port between 0 and 65535")
+	if flags.NArg() != 0 {
+		return o, errors.New("unexpected recorder arguments")
+	}
+	err := o.validate()
+	return o, err
+}
+
+func (o *options) validate() error {
+	if o.target.URL == "" || o.port < 0 || o.port > 65535 {
+		return errors.New("use a target URL and a port between 0 and 65535")
 	}
 	local, remote := o.directory != "", o.project > 0
 	if o.project < 0 || local == remote || local && o.api != "" {
-		return o, errors.New("choose -out DIRECTORY or -project ID with optional -api URL")
+		return errors.New("choose -out DIRECTORY or -project ID with optional -api URL")
 	}
 	if o.project > 0 && o.api == "" {
 		o.api = "http://127.0.0.1:8080"
 	}
-	return o, nil
+	return nil
 }
 
 type mappingSink func(context.Context, string, []byte) error
@@ -128,27 +137,22 @@ func saveFile(dir, name string, data []byte) error {
 	return err
 }
 
-func run(ctx context.Context, o options, stdout, stderr io.Writer) error {
+func (o options) handler(stderr io.Writer) (http.Handler, error) {
 	sink, err := o.sink()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	handler, err := o.target.Handler(func(ctx context.Context, name string, data []byte) error {
+	return o.target.Handler(func(ctx context.Context, name string, data []byte) error {
 		err := sink(ctx, name, data)
 		if err != nil && !errors.Is(err, storage.ErrConflict) {
 			fmt.Fprintln(stderr, "Could not save recording:", err)
 		}
 		return err
 	})
-	if err != nil {
-		return err
-	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(o.port)))
-	if err != nil {
-		return err
-	}
+}
+
+func serveRecorder(ctx context.Context, listener net.Listener, handler http.Handler) error {
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
-	fmt.Fprintln(stdout, "Recording at http://"+listener.Addr().String())
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	select {
@@ -169,7 +173,7 @@ func run(ctx context.Context, o options, stdout, stderr io.Writer) error {
 }
 
 func main() {
-	o, err := parseOptions(os.Args[1:], os.Stderr)
+	services, err := parseServices(os.Args[1:], os.Stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return
 	}
@@ -184,7 +188,7 @@ func main() {
 				}
 			}()
 		}
-		err = run(ctx, o, os.Stdout, os.Stderr)
+		err = run(ctx, services, os.Stdout, os.Stderr)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
