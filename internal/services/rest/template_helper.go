@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "parseJson", "formatJson", "toJson":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "parseJson", "formatJson", "toJson", "jsonSort":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -77,6 +77,9 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 			}
 		}
 		if tail, ok := strings.CutPrefix(args, close); ok {
+			if name == "jsonSort" && len(call.args) != 2 {
+				return nil, "", errors.New("jsonSort requires a document and a path")
+			}
 			if name == "range" && len(call.args) != 2 {
 				return nil, "", errors.New("range requires lower and upper bounds")
 			}
@@ -165,6 +168,8 @@ func validHelperOption(name, key string) bool {
 	switch name {
 	case "capitalize":
 		return key == "" || key == "fully"
+	case "jsonSort":
+		return key == "" || key == "order" || key == "nulls"
 	case "val":
 		return key == "" || key == "or" || key == "default" || key == "assign"
 	case "formatJson":
@@ -195,6 +200,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "jsonSort":
+		return r.sortJSON(call, scope)
 	case "toJson":
 		part := call.args[0]
 		v, err := r.operandValue(part, scope)

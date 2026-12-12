@@ -97,7 +97,7 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 				return nil, "", err
 			}
 			part.field, part.helper, p.source = name, call, rest
-			if name == "formatJson" || name == "toJson" {
+			if name == "formatJson" || name == "toJson" || name == "jsonSort" {
 				part.raw = true
 			}
 		} else if op, args := predicateStart(tail); op != "" {
@@ -186,7 +186,7 @@ func (p *templateParser) parseLoop(kind, args string, part *templatePart) error 
 			return err
 		}
 		switch source.field {
-		case "jsonPath", "xPath", "soapXPath", "pickRandom", "split", "array", "arrayAdd", "arrayRemove", "range", "formData", "val", "parseJson":
+		case "jsonPath", "xPath", "soapXPath", "pickRandom", "split", "array", "arrayAdd", "arrayRemove", "range", "formData", "val", "parseJson", "jsonSort":
 			part.field, part.path, part.pathSource, part.xmlPath, part.helper = source.field, source.path, source.pathSource, source.xmlPath, source.helper
 		default:
 			return errors.New("each requires a collection")
