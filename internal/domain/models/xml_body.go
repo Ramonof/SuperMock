@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,13 +17,15 @@ type xmlBodyPattern struct {
 	options  xmlBodyOptions
 	expected xmlValue
 	markers  map[string]xmlMarker
+	exempt   map[string]bool
 }
 
 type xmlBodyOptions struct {
-	Source  string `json:"equalToXml"`
-	Enable  bool   `json:"enablePlaceholders,omitempty"`
-	Opening string `json:"placeholderOpeningDelimiterRegex,omitempty"`
-	Closing string `json:"placeholderClosingDelimiterRegex,omitempty"`
+	Source     string   `json:"equalToXml"`
+	Enable     bool     `json:"enablePlaceholders,omitempty"`
+	Opening    string   `json:"placeholderOpeningDelimiterRegex,omitempty"`
+	Closing    string   `json:"placeholderClosingDelimiterRegex,omitempty"`
+	Exemptions []string `json:"exemptedComparisons,omitempty"`
 }
 
 func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, error) {
@@ -39,6 +42,17 @@ func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, erro
 	for _, raw := range fields {
 		if string(raw) == "null" {
 			return nil, errors.New("XML matcher options must not be null")
+		}
+	}
+	for _, comparison := range p.options.Exemptions {
+		switch comparison {
+		case "ATTR_VALUE", "TEXT_VALUE", "PROCESSING_INSTRUCTION_TARGET", "PROCESSING_INSTRUCTION_DATA":
+			if p.exempt == nil {
+				p.exempt = make(map[string]bool)
+			}
+			p.exempt[comparison] = true
+		default:
+			return nil, fmt.Errorf("unsupported XML comparison exemption %q", comparison)
 		}
 	}
 	doc, err := parseXMLDocument([]byte(p.options.Source))
@@ -112,7 +126,7 @@ func normalizeXML(n *xmlquery.Node) xmlValue {
 }
 
 func (p *xmlBodyPattern) matches(actual xmlValue) bool {
-	if len(p.markers) == 0 {
+	if len(p.markers) == 0 && len(p.exempt) == 0 {
 		return reflect.DeepEqual(p.expected, actual)
 	}
 	return p.compare(p.expected, actual)

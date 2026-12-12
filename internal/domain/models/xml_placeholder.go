@@ -86,11 +86,18 @@ func (p *xmlBodyPattern) acceptsValue(expected, actual string, present bool) boo
 }
 
 func (p *xmlBodyPattern) compare(expected, actual xmlValue) bool {
-	if expected.name != actual.name || expected.kind != actual.kind {
+	if expected.kind != actual.kind {
+		return false
+	}
+	if expected.kind == xmlquery.ProcessingInstruction {
+		return (p.exempt["PROCESSING_INSTRUCTION_TARGET"] || expected.name == actual.name) &&
+			(p.exempt["PROCESSING_INSTRUCTION_DATA"] || expected.text == actual.text)
+	}
+	if expected.name != actual.name {
 		return false
 	}
 	if expected.kind == xmlquery.TextNode {
-		return p.acceptsValue(expected.text, actual.text, true)
+		return p.exempt["TEXT_VALUE"] || p.acceptsValue(expected.text, actual.text, true)
 	}
 	if expected.text != actual.text {
 		return false
@@ -98,7 +105,7 @@ func (p *xmlBodyPattern) compare(expected, actual xmlValue) bool {
 	matched := 0
 	for key, value := range expected.attrs {
 		attr, present := actual.attrs[key]
-		if !p.acceptsValue(value, attr, present) {
+		if !(present && p.exempt["ATTR_VALUE"]) && !p.acceptsValue(value, attr, present) {
 			return false
 		}
 		if present {
