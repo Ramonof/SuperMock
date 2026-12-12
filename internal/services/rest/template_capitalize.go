@@ -10,12 +10,8 @@ import (
 	"golang.org/x/text/language"
 )
 
-func (r *templateRenderer) capitalize(call *templateHelperCall, scope []loopItem, limit int) (string, error) {
+func (r *templateRenderer) changeCase(call *templateHelperCall, scope []loopItem, limit int) (string, error) {
 	input, err := r.helperText(call, scope)
-	if err != nil {
-		return "", err
-	}
-	fully, err := r.booleanOption(call, "fully", scope, false)
 	if err != nil {
 		return "", err
 	}
@@ -24,6 +20,21 @@ func (r *templateRenderer) capitalize(call *templateHelperCall, scope []loopItem
 		return "", errors.New("template capitalization work limit exceeded")
 	}
 	r.steps += work
+	if call.name == "lower" || call.name == "upper" {
+		casing := cases.Lower(language.Und)
+		if call.name == "upper" {
+			casing = cases.Upper(language.Und)
+		}
+		converted := casing.String(input)
+		if len(converted) > limit {
+			return "", errors.New("converted text exceeds size limit")
+		}
+		return converted, nil
+	}
+	fully, err := r.booleanOption(call, "fully", scope, false)
+	if err != nil {
+		return "", err
+	}
 	if fully {
 		input = cases.Lower(language.Und).String(input)
 	}

@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"SuperStub/internal/domain/models"
 	"net/http/httptest"
 	"testing"
 )
@@ -31,6 +32,36 @@ func TestCapitalizeWordBoundaries(t *testing.T) {
 	for _, s := range []string{`{{capitalize}}`, `{{capitalize 'a' 'b'}}`, `{{capitalize 'a' fully='invalid'}}`} {
 		if ValidateMessageTemplate(s) == nil {
 			t.Errorf("accepted %s", s)
+		}
+	}
+}
+
+func TestCaseConversionInResponseBodyAndHeaders(t *testing.T) {
+	stub := models.RestStub{Name: "case", Path: "/case", Method: "GET", Type: "template",
+		ResponseBody: `{{lower request.query.word}}`, ResponseHeaders: `{"X-Upper":"{{upper request.query.word}}"}`}
+	if err := validateRestStub(stub); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/projects/1/case?word=Stra%C3%9Fe", nil)
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, req)
+	if w.Code != 200 || w.Body.String() != "straße" || w.Header().Get("X-Upper") != "STRASSE" {
+		t.Fatal(w.Code, w.Body.String(), w.Header())
+	}
+}
+
+func TestCaseConversionLimitsAndArguments(t *testing.T) {
+	r := templateRenderer{}
+	got, err := r.render(`{{lower (upper 'ёж')}}{{upper ''}}`, 4)
+	if err != nil || got != "ёж" {
+		t.Fatal(got, err)
+	}
+	if _, err = r.render(`{{upper 'ﬃ'}}`, 2); err == nil {
+		t.Fatal("uppercase result exceeded output limit")
+	}
+	for _, bad := range []string{`{{lower}}`, `{{upper 'a' 'b'}}`, `{{upper 'a' fully=true}}`} {
+		if ValidateMessageTemplate(bad) == nil {
+			t.Fatal(bad)
 		}
 	}
 }

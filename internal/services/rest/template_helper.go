@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -59,7 +59,7 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	if err == nil && name == "formData" {
 		err = p.formDeclaration(call)
 	}
-	if err == nil && (isEncodingHelper(name) || name == "capitalize" || name == "formatJson" || name == "toJson") && len(call.args) != 1 {
+	if err == nil && (isEncodingHelper(name) || name == "capitalize" || name == "lower" || name == "upper" || name == "formatJson" || name == "toJson") && len(call.args) != 1 {
 		return nil, "", fmt.Errorf("%s requires one input", name)
 	}
 	return call, tail, err
@@ -189,7 +189,7 @@ func validHelperOption(name, key string) bool {
 		return key == "" || key == "decode" || key == "padding"
 	case "arrayAdd", "arrayRemove":
 		return key == "" || key == "position"
-	case "split", "array", "size", "range", "assign", "parseJson", "toJson", "jsonRemove":
+	case "lower", "upper", "split", "array", "size", "range", "assign", "parseJson", "toJson", "jsonRemove":
 		return key == ""
 	case "randomValue":
 		return key == "type" || key == "length" || key == "uppercase"
@@ -232,8 +232,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.formatJSON(call, scope, limit)
 	case "parseJson":
 		return r.parseJSONValue(call, scope)
-	case "capitalize":
-		return r.capitalize(call, scope, limit)
+	case "capitalize", "lower", "upper":
+		return r.changeCase(call, scope, limit)
 	case "val":
 		return r.templateVal(call, scope)
 	case "assign":

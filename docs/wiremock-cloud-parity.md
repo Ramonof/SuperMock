@@ -101,6 +101,8 @@ go run ./cmd/audit-delivery -project 7 -bucket example-audit-events
 
 `{{parseJson request.headers.Payload 'payload'}}{{payload.id}}` читает поле объекта JSON из заголовка. В блочной форме JSON можно собрать внутри `{{#parseJson 'payload'}}…{{/parseJson}}`. Без имени переменной функция возвращает объект или массив, пригодный для `each`, `with` и шаблонов gRPC. [Разбор JSON в WireMock Cloud](https://docs.wiremock.io/response-templating/json)
 
+Функции `lower` и `upper` меняют регистр текста в теле и заголовках ответа. Например, `{{upper request.query.city}}` выводит `МОСКВА` для значения `Москва`. [Строковые шаблоны WireMock Cloud](https://docs.wiremock.io/response-templating/string-helpers#lower-and-upper-case)
+
 `{{capitalize request.query.search}}` превращает `mock my API` в `Mock My API`. Параметр `fully=true` приводит остальные буквы к нижнему регистру и даёт `Mock My Api`. [Преобразование строк в WireMock Cloud](https://docs.wiremock.io/response-templating/string-helpers#capitalisation)
 
 `{{#with (jsonPath request.body '$.customer')}}{{name}}{{else}}гость{{/with}}` выводит имя клиента из вложенного объекта. Внутри блока доступны `this`, ссылка на родительский контекст через `../` и именованный параметр `as |customer|`. [Блок with в WireMock Cloud](https://docs.wiremock.io/response-templating/misc-helpers#with)
