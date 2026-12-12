@@ -14,14 +14,26 @@ func urlFormLiteral(c byte) bool {
 }
 
 func templateURL(input, charset string, decode bool, limit int) (string, error) {
+	codec, err := urlCharset(charset)
+	if err != nil {
+		return "", err
+	}
+	return transformURL(input, codec, decode, limit)
+}
+
+func urlCharset(charset string) (encoding.Encoding, error) {
 	var codec encoding.Encoding
 	if !strings.EqualFold(charset, "UTF-8") && !strings.EqualFold(charset, "UTF8") {
 		var err error
 		codec, err = ianaindex.IANA.Encoding(charset)
 		if err != nil || codec == nil {
-			return "", errors.New("unknown URL character encoding")
+			return nil, errors.New("unknown URL character encoding")
 		}
 	}
+	return codec, nil
+}
+
+func transformURL(input string, codec encoding.Encoding, decode bool, limit int) (string, error) {
 	var out strings.Builder
 	const hex = "0123456789ABCDEF"
 	for len(input) > 0 {

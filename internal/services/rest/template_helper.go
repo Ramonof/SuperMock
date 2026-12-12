@@ -12,6 +12,7 @@ type templateHelperCall struct {
 	options map[string]templatePart
 	args    []templatePart
 	body    []templatePart
+	assign  string
 }
 
 func templateHelperStart(source string) (string, string) {
@@ -21,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -32,6 +33,9 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 		return p.parseFaker(args, close, depth)
 	}
 	call, tail, err := p.parseHelperArguments(name, args, close, depth, nil)
+	if err == nil && name == "formData" {
+		err = p.formDeclaration(call)
+	}
 	if err == nil && isEncodingHelper(name) && len(call.args) != 1 {
 		return nil, "", fmt.Errorf("%s requires one input", name)
 	}
@@ -115,7 +119,7 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 				return nil, "", err
 			}
 		}
-		if (key == "padding" || key == "decode") && part.field == "constant" {
+		if (key == "padding" || key == "decode" || key == "urlDecode") && part.field == "constant" {
 			if _, err := encodingFlag(part.constant); err != nil {
 				return nil, "", err
 			}
@@ -134,6 +138,8 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 
 func validHelperOption(name, key string) bool {
 	switch name {
+	case "formData":
+		return key == "" || key == "urlDecode" || key == "encoding"
 	case "urlEncode":
 		return key == "" || key == "decode" || key == "encoding"
 	case "base64":
@@ -158,6 +164,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "formData":
+		return r.formData(call, scope)
 	case "range":
 		return r.templateRange(call.args, scope)
 	case "size":

@@ -200,6 +200,8 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 		return r.evaluatePredicate(p, scope)
 	}
 	switch p.field {
+	case "formField":
+		return r.formValue(p), nil
 	case "constant":
 		return p.constant, nil
 	case "jsonItem":

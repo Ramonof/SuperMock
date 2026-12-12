@@ -16,6 +16,7 @@ type templateParser struct {
 	count    int
 	nesting  int
 	scopes   []loopBinding
+	forms    map[string]bool
 }
 
 func parseRequestTemplate(source string) ([]templatePart, error) {
@@ -156,7 +157,7 @@ func (p *templateParser) parseLoop(kind, args string, part *templatePart) error 
 			return err
 		}
 		switch source.field {
-		case "jsonPath", "xPath", "soapXPath", "pickRandom", "split", "array", "arrayAdd", "arrayRemove", "range":
+		case "jsonPath", "xPath", "soapXPath", "pickRandom", "split", "array", "arrayAdd", "arrayRemove", "range", "formData":
 			part.field, part.path, part.xmlPath, part.helper = source.field, source.path, source.xmlPath, source.helper
 		default:
 			return errors.New("each requires a collection")
@@ -178,13 +179,13 @@ func (p *templateParser) parseLoop(kind, args string, part *templatePart) error 
 	if part.field == "" {
 		if options == "errors" && p.contract {
 			part.field = "errors"
-		} else if err := p.field(options, part); err != nil || (part.field != "jsonItem" && !part.collection) {
+		} else if err := p.field(options, part); err != nil || (part.field != "jsonItem" && part.field != "formField" && !part.collection) {
 			return errors.New("each requires a collection")
 		}
 	} else if options != "" {
 		return errors.New("invalid each block parameter")
 	}
-	binding.json = part.field == "jsonPath" || part.field == "jsonItem" || part.helper != nil || part.collection
+	binding.json = part.field == "formField" || part.field == "jsonPath" || part.field == "jsonItem" || part.helper != nil || part.collection
 	if binding.key != "" && (!binding.json || binding.key == binding.value) {
 		return errors.New("invalid each key parameter")
 	}
@@ -238,7 +239,7 @@ func (p *templateParser) field(expr string, part *templatePart) error {
 				break
 			}
 		}
-		if depth == -1 {
+		if depth == -1 && !p.forms[head] {
 			switch head {
 			case "this":
 				depth = 0
@@ -272,6 +273,12 @@ func (p *templateParser) field(expr string, part *templatePart) error {
 			}
 			return nil
 		}
+	}
+	if head, path, _ := strings.Cut(expr, "."); p.forms[head] {
+		part.field, part.key = "formField", head
+		var err error
+		part.properties, err = parseJSONProperties(path)
+		return err
 	}
 	if p.contract {
 		switch expr {

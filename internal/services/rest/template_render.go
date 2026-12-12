@@ -25,6 +25,8 @@ type templateRenderer struct {
 	xmlDoc            models.XMLTemplateDocument
 	iterations, steps int
 	randomBytes       int
+	forms             map[string]*templateJSONObject
+	formBytes         int
 	loopItems         map[*templateLoop][]loopItem
 	pathConditions    map[*templatePart]bool
 }
@@ -43,6 +45,8 @@ func (r *templateRenderer) render(source string, limit int) (string, error) {
 		return "", err
 	}
 	var out strings.Builder
+	r.forms = nil
+	r.formBytes = 0
 	r.loopItems = nil
 	r.pathConditions = nil
 	if err := r.write(&out, parts, nil, limit); err != nil {
@@ -89,6 +93,12 @@ func (r *templateRenderer) write(out *strings.Builder, parts []templatePart, sco
 			continue
 		}
 		if p.field == "" {
+			continue
+		}
+		if p.helper != nil && p.helper.assign != "" {
+			if _, err := r.helperValue(p.helper, scope, maxTemplateOutput); err != nil {
+				return err
+			}
 			continue
 		}
 		var value string
@@ -199,7 +209,7 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 			values = append(values, v)
 		}
 		return jsonLoopItems(values, remaining)
-	case "pickRandom", "split", "array", "arrayAdd", "arrayRemove", "range":
+	case "pickRandom", "split", "array", "arrayAdd", "arrayRemove", "range", "formData":
 		v, err := r.helperValue(p.helper, scope, maxTemplateOutput)
 		if err != nil {
 			return nil, err
@@ -224,6 +234,12 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 			items[i].detail = &r.contract.details[i]
 		}
 		return items, nil
+	case "formField":
+		v := r.formValue(p)
+		if s, ok := v.(string); ok && len(p.properties) == 1 {
+			v = []any{s}
+		}
+		return jsonLoopItems(v, remaining)
 	case "jsonItem":
 		return jsonLoopItems(scopedJSONValue(p, scope), remaining)
 	}
@@ -283,6 +299,12 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		return strconv.FormatBool(matched), err
 	}
 	switch p.field {
+	case "formField":
+		v := r.formValue(p)
+		if values, ok := v.([]any); ok && len(values) > 0 {
+			v = values[0]
+		}
+		return jsonTemplateText(v)
 	case "jsonItem":
 		return jsonTemplateText(scopedJSONValue(p, scope))
 	case "@key", "loopKey":
