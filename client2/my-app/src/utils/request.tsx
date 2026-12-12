@@ -1,37 +1,15 @@
-import axios from 'axios';
+import axios from 'axios'
+import { BASE_URL } from '@/main'
 
-function getToken() {
-    const token = localStorage.getItem('auth-token')
+const apiClient = axios.create()
 
-    return token
-}
+apiClient.interceptors.request.use(config => {
+    config.baseURL ??= BASE_URL
+    const token = typeof window === 'undefined' ? null : window.localStorage.getItem('auth-token')
+    if (token && !config.headers.has('Authorization')) {
+        config.headers.set('Authorization', `Bearer ${token}`)
+    }
+    return config
+})
 
-// axios.defaults.baseURL = 'http://localhost:1010/'
-// axios.defaults.headers.common = {'Authorization': `Bearer ${getToken()}`}
-
-import { BASE_URL } from '@/main';
-
-const baseApiClient = axios.create({
-    baseURL: BASE_URL,
-    headers: {'Authorization': `Bearer ${getToken()}`},
-});
-
-const apiClient = ({ ...options }) => {
-    const onSuccess = (response: any) => response;
-
-    // const onError = (error: { response: { status: number; }; }) => {
-    //     if (error.response.status === SESSION_EXPIRED_STATUS_CODE) {
-    //         // Navigate to Login screen
-    //     }
-
-    //     return Promise.reject(error);
-    // };
-
-    return baseApiClient(options)
-        .then(onSuccess);
-        // .catch(onError);
-};
-
-export default apiClient;
-
-// export default axios;
+export default apiClient
