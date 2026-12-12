@@ -279,6 +279,15 @@ class RestWorkflow(unittest.TestCase):
                 mappings_url = f"{api}/api/v1/projects/{project_id}/wiremock"
                 exported_rules, = [m for m in page.request.get(mappings_url, headers=auth).json()["mappings"] if m["name"] == combined["name"]]
                 self.assertEqual(exported_rules["request"], combined["request"])
+                date_rule = {"name": "Calendar cutoff", "request": {"method": "GET", "urlPath": "/cutoff",
+                    "queryParameters": {"at": {"before": "2027-01-01T00:00:00Z"}}},
+                    "response": {"status": 203, "body": "before cutoff"}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as dates:
+                    upload.set_input_files({"name": "dates.json", "mimeType": "application/json", "buffer": json.dumps(date_rule).encode()})
+                self.assertTrue(dates.value.ok, dates.value.text())
+                cutoff = f"{api}/projects/{project_id}/cutoff"
+                self.assertEqual(page.request.get(cutoff, params={"at": "2027-01-01T00:30:00+01:00"}).status, 203)
+                self.assertEqual(page.request.get(cutoff, params={"at": "2027-01-01T01:00:00+01:00"}).status, 200)
 
                 form_mapping = {"name": "Form order", "request": {"method": "POST", "urlPath": "/submit-form",
                     "formParameters": {"sku": {"equalTo": "A+B C"}, "draft": {"absent": True}}},

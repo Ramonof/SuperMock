@@ -16,6 +16,11 @@ import (
 )
 
 type StringMatcher struct {
+	Before          *string `json:"before,omitempty"`
+	After           *string `json:"after,omitempty"`
+	EqualToDateTime *string `json:"equalToDateTime,omitempty"`
+	ActualFormat    string  `json:"actualFormat,omitempty"`
+	date            *dateComparison
 	EqualTo         *string         `json:"equalTo,omitempty"`
 	CaseInsensitive bool            `json:"caseInsensitive,omitempty"`
 	Contains        *string         `json:"contains,omitempty"`
@@ -67,7 +72,15 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
 		return err
 	}
 	parsed := wire.fields
+	date, err := compileDate(parsed.Before, parsed.After, parsed.EqualToDateTime, parsed.ActualFormat)
+	if err != nil {
+		return err
+	}
+	parsed.date = date
 	count := 0
+	if date != nil {
+		count++
+	}
 	for _, field := range []bool{parsed.EqualTo != nil, parsed.Contains != nil, parsed.DoesNotContain != nil, parsed.Matches != nil, parsed.DoesNotMatch != nil, parsed.Absent != nil, wire.And != nil, wire.Or != nil, wire.Not != nil} {
 		if field {
 			count++
@@ -158,6 +171,8 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 		return !present
 	case !present && !body:
 		return false
+	case m.date != nil:
+		return m.date.matches(value)
 	case m.EqualTo != nil:
 		return value == *m.EqualTo || (m.CaseInsensitive && strings.EqualFold(value, *m.EqualTo))
 	case m.Contains != nil:

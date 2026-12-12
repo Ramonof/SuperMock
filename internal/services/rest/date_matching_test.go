@@ -1,0 +1,52 @@
+package rest
+
+import (
+	"SuperStub/internal/domain/models"
+	"encoding/json"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestDateMappingDispatchAndRoundTrip(t *testing.T) {
+	const source = `{"request":{"method":"POST","urlPath":"/book","queryParameters":{"on":{"equalToDateTime":"2024-02-29","actualFormat":"dd/MM/yyyy"}},"headers":{"X-Booked":{"before":"2024-03-01T00:00:00Z"}},"bodyPatterns":[{"matchesJsonPath":{"expression":"$.expiry","after":"2024-03-01"}}]},"response":{"status":201}}`
+	var mapping wireMapping
+	if err := json.Unmarshal([]byte(source), &mapping); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := mapping.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported, err := mappingFromStub(stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := json.Marshal(mapping.Request)
+	after, _ := json.Marshal(exported.Request)
+	var want, got any
+	json.Unmarshal(before, &want)
+	json.Unmarshal(after, &got)
+	if !reflect.DeepEqual(want, got) {
+		t.Fatalf("mapping %s became %s", before, after)
+	}
+	s := newTestService(&testStore{stubs: []models.RestStub{stub}})
+	for _, tc := range []struct {
+		query, header, body string
+		status              int
+	}{
+		{"29/02/2024", "2024-03-01T00:30:00+01:00", "2024-03-02", 201},
+		{"29/02/2024", "2024-03-01T01:00:00+01:00", "2024-03-02", 404},
+		{"29/02/2024", "2024-02-29", "2024-03-01", 404},
+		{"2024-02-29", "2024-02-29", "2024-03-02", 404},
+	} {
+		r := httptest.NewRequest("POST", "/projects/1/book?on="+tc.query, strings.NewReader(`{"expiry":"`+tc.body+`"}`))
+		r.Header.Set("X-Booked", tc.header)
+		w := httptest.NewRecorder()
+		s.ServeStub(w, r)
+		if w.Code != tc.status {
+			t.Errorf("%v returned %d", tc, w.Code)
+		}
+	}
+}
