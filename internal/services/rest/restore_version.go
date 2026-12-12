@@ -15,7 +15,19 @@ import (
 )
 
 type versionRestorer interface {
-	RestoreRestVersion(context.Context, int, int64, models.VersionRestore) (int64, error)
+	RestoreVersionAsset(context.Context, int, int64, models.VersionRestore) (int64, error)
+}
+
+func validRestoreKey(asset, key string) bool {
+	switch asset {
+	case "chaos", "delay", "journal_settings":
+		return key == "project"
+	case "rest_stub":
+		id, err := strconv.ParseInt(key, 10, 32)
+		return err == nil && id > 0 && strconv.FormatInt(id, 10) == key
+	default:
+		return false
+	}
 }
 
 func (s *Rest) RestoreVersion(w http.ResponseWriter, r *http.Request) {
@@ -31,13 +43,9 @@ func (s *Rest) RestoreVersion(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 	if projectErr != nil || project < 1 || versionErr != nil || version < 1 ||
 		decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF || req.Head < 1 ||
-		req.Asset != "rest_stub" || (req.Side != "before" && req.Side != "after") ||
+		!validRestoreKey(req.Asset, req.Key) || (req.Side != "before" && req.Side != "after") ||
 		(req.Compare != "" && req.Compare != "latest") {
 		http.Error(w, "invalid version restore request", http.StatusBadRequest)
-		return
-	}
-	if key, err := strconv.ParseInt(req.Key, 10, 32); err != nil || key < 1 || strconv.FormatInt(key, 10) != req.Key {
-		http.Error(w, "invalid stub ID", http.StatusBadRequest)
 		return
 	}
 	store, ok := s.stubProvider.(versionRestorer)
@@ -45,14 +53,14 @@ func (s *Rest) RestoreVersion(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "version storage unavailable", http.StatusInternalServerError)
 		return
 	}
-	head, err := store.RestoreRestVersion(r.Context(), project, version, req)
+	head, err := store.RestoreVersionAsset(r.Context(), project, version, req)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		http.NotFound(w, r)
 	case errors.Is(err, storage.ErrConflict):
-		http.Error(w, "the project changed or the stub conflicts with its current configuration", http.StatusConflict)
+		http.Error(w, "the project changed or the selected state conflicts with its current configuration", http.StatusConflict)
 	case err != nil:
-		http.Error(w, "could not restore stub", http.StatusInternalServerError)
+		http.Error(w, "could not restore versioned asset", http.StatusInternalServerError)
 	default:
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, map[string]string{"head": strconv.FormatInt(head, 10)})

@@ -10,7 +10,7 @@ import (
 	"SuperStub/internal/storage"
 )
 
-func TestRestoreRestVersion(t *testing.T) {
+func TestRestoreVersionAsset(t *testing.T) {
 	s := auditTestStorage(t, 50)
 	ctx := context.Background()
 	run := func(q string) {
@@ -42,7 +42,7 @@ func TestRestoreRestVersion(t *testing.T) {
 	second, edited := head(), state()
 	restore := func(version, expected int64, side, compare string, want error) int64 {
 		t.Helper()
-		v, err := s.RestoreRestVersion(ctx, 1, version, models.VersionRestore{Head: expected, Asset: "rest_stub", Key: "1", Side: side, Compare: compare})
+		v, err := s.RestoreVersionAsset(ctx, 1, version, models.VersionRestore{Head: expected, Asset: "rest_stub", Key: "1", Side: side, Compare: compare})
 		if !errors.Is(err, want) {
 			t.Fatalf("restore got %v, want %v", err, want)
 		}
@@ -92,7 +92,7 @@ func TestRestoreRestVersion(t *testing.T) {
 	if head() != h || state() != "absent" {
 		t.Fatal("restore moved another project's stub")
 	}
-	if _, err := s.RestoreRestVersion(ctx, 2, first, models.VersionRestore{Head: h, Key: "1", Side: "after"}); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := s.RestoreVersionAsset(ctx, 2, first, models.VersionRestore{Head: h, Asset: "rest_stub", Key: "1", Side: "after"}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal(err)
 	}
 	restore(first, h, "before", "latest", storage.ErrConflict)

@@ -7,6 +7,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -25,7 +26,47 @@ const restoreRestSnapshot = `WITH snapshot AS (
 		THEN 0 ELSE reststubs.response_sequence_index END
 	WHERE reststubs.project_id=EXCLUDED.project_id`
 
-func (s *Storage) RestoreRestVersion(ctx context.Context, project int, version int64, request models.VersionRestore) (int64, error) {
+// Only these schema-defined identifiers may be interpolated into restore SQL.
+var versionSettings = map[string]struct{ table, columns string }{
+	"chaos":            {"project_chaos", "settings"},
+	"delay":            {"project_response_delays", "distribution"},
+	"journal_settings": {"project_journal_capture", "record_bodies,header_names,query_names,cookie_names,record_url,record_origin,include_binary_bodies"},
+}
+
+func applyVersionSnapshot(ctx context.Context, tx *sqlx.Tx, project int, asset, key string, snapshot []byte) error {
+	if setting, ok := versionSettings[asset]; ok {
+		if key != "project" {
+			return sql.ErrNoRows
+		}
+		if snapshot == nil {
+			_, err := tx.ExecContext(ctx, "DELETE FROM "+setting.table+" WHERE project_id=$1", project)
+			return err
+		}
+		query := "WITH snapshot AS (SELECT * FROM jsonb_populate_record(NULL::" + setting.table + ",$2::jsonb)) " +
+			"INSERT INTO " + setting.table + " (project_id," + setting.columns + ") SELECT $1," + setting.columns + " FROM snapshot " +
+			"ON CONFLICT (project_id) DO UPDATE SET (" + setting.columns + ")=(SELECT " + setting.columns + " FROM snapshot)"
+		_, err := tx.ExecContext(ctx, query, project, string(snapshot))
+		return err
+	}
+	if asset != "rest_stub" {
+		return sql.ErrNoRows
+	}
+	if snapshot == nil {
+		_, err := tx.ExecContext(ctx, "DELETE FROM reststubs WHERE project_id=$1 AND id=$2", project, key)
+		return err
+	}
+	result, err := tx.ExecContext(ctx, restoreRestSnapshot, project, string(snapshot))
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return storage.ErrConflict
+	}
+	return err
+}
+
+func (s *Storage) RestoreVersionAsset(ctx context.Context, project int, version int64, request models.VersionRestore) (int64, error) {
 	tx, err := s.beginAuditedChange(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return 0, err
@@ -49,26 +90,11 @@ func (s *Storage) RestoreRestVersion(ctx context.Context, project int, version i
 	}
 	var snapshot []byte
 	err = tx.QueryRowContext(ctx, query+`SELECT CASE WHEN $5='before' THEN previous ELSE following END
-		FROM diff`, project, version, "rest_stub", request.Key, request.Side).Scan(&snapshot)
+		FROM diff`, project, version, request.Asset, request.Key, request.Side).Scan(&snapshot)
 	if err != nil {
 		return 0, err
 	}
-	if snapshot == nil {
-		_, err = tx.ExecContext(ctx, "DELETE FROM reststubs WHERE project_id=$1 AND id=$2", project, request.Key)
-	} else {
-		var result sql.Result
-		result, err = tx.ExecContext(ctx, restoreRestSnapshot, project, string(snapshot))
-		if err == nil {
-			count, countErr := result.RowsAffected()
-			if countErr != nil {
-				return 0, countErr
-			}
-			if count == 0 {
-				return 0, storage.ErrConflict
-			}
-		}
-	}
-	if err != nil {
+	if err := applyVersionSnapshot(ctx, tx, project, request.Asset, request.Key, snapshot); err != nil {
 		var pg *pq.Error
 		if errors.As(err, &pg) && (pg.Code.Class() == "23" || pg.Code == "40P01") {
 			return 0, storage.ErrConflict
