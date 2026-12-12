@@ -26,6 +26,33 @@ type journalEntryDeleter interface {
 	DeleteRestRequest(context.Context, int, int64) (bool, error)
 }
 
+type filteredJournalDeleter interface {
+	DeleteFilteredRestRequests(context.Context, string, models.RequestLogFilter) (int64, error)
+}
+
+func (service *Rest) DeleteFilteredRestRequests(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	options, err := parseJournalQuery(r.URL.RawQuery, true)
+	if err != nil || options.filter == (models.RequestLogFilter{}) || r.ContentLength != 0 {
+		http.Error(w, "provide one or more request filters in the URL and an empty body", http.StatusBadRequest)
+		return
+	}
+	store, ok := service.stubProvider.(filteredJournalDeleter)
+	if !ok {
+		http.Error(w, "request logging unavailable", http.StatusInternalServerError)
+		return
+	}
+	count, err := store.DeleteFilteredRestRequests(r.Context(), mux.Vars(r)["project_id"], options.filter)
+	if err != nil {
+		http.Error(w, "failed to delete filtered requests", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]int64{"deleted": count})
+}
+
 func (service *Rest) DeleteRestRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
@@ -78,7 +105,7 @@ type journalOptions struct {
 	count  bool
 }
 
-func parseJournalQuery(raw string) (journalOptions, error) {
+func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 	options := journalOptions{limit: 100}
 	params, err := url.ParseQuery(raw)
 	if err != nil {
@@ -89,6 +116,9 @@ func parseJournalQuery(raw string) (journalOptions, error) {
 			return options, errors.New("each request log parameter must have one nonempty value")
 		}
 		value := values[0]
+		if filtersOnly && (key == "limit" || key == "view") {
+			return options, errors.New("limit and view apply only when reading the journal")
+		}
 		switch key {
 		case "limit":
 			options.limit, err = strconv.Atoi(value)
@@ -126,7 +156,7 @@ func parseJournalQuery(raw string) (journalOptions, error) {
 }
 
 func (service *Rest) GetRestRequestLogs(w http.ResponseWriter, r *http.Request) {
-	options, err := parseJournalQuery(r.URL.RawQuery)
+	options, err := parseJournalQuery(r.URL.RawQuery, false)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

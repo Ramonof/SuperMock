@@ -33,6 +33,15 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [showLogs, setShowLogs] = useState(false);
 	const [showScenarios, setShowScenarios] = useState(false);
 	const [matchFilter, setMatchFilter] = useState("");
+	const [methodFilter, setMethodFilter] = useState("");
+	const [pathFilter, setPathFilter] = useState("");
+	const [statusFilter, setStatusFilter] = useState("");
+	const filters = new URLSearchParams();
+	if (matchFilter) filters.set("matched", matchFilter);
+	if (methodFilter) filters.set("method", methodFilter);
+	if (pathFilter) filters.set("path", pathFilter);
+	if (statusFilter) filters.set("status", statusFilter);
+	const validFilters = (!pathFilter || pathFilter.startsWith("/")) && (!statusFilter || /^[1-5]\d{2}$/.test(statusFilter));
 	const queryClient = useQueryClient();
 	const resetLog = useMutation({
 		mutationFn: (project: string) => apiClient({ url: BASE_URL + `/projects/${project}/stub-requests`, method: "DELETE" }),
@@ -46,12 +55,18 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 		}),
 		onSuccess: (_, { project }) => queryClient.invalidateQueries({ queryKey: ["restRequestLogs", project] }),
 	});
+	const deleteFiltered = useMutation({
+		mutationFn: async ({project, criteria}: {project: string; criteria: string}) => (await apiClient({
+			url: BASE_URL + `/projects/${project}/stub-requests/remove?${criteria}`, method: "POST",
+		})).data as {deleted: number},
+		onSuccess: (_, {project}) => queryClient.invalidateQueries({queryKey: ["restRequestLogs", project]}),
+	});
 	const { data: requestLogs, isError: logError, isLoading: loadingLog } = useQuery<RequestLog[]>({
-		queryKey: ["restRequestLogs", ProjectId, matchFilter],
-		enabled: showLogs,
+		queryKey: ["restRequestLogs", ProjectId, filters.toString()],
+		enabled: showLogs && validFilters,
 		queryFn: async () => (await apiClient({
 			url: BASE_URL + `/projects/${ProjectId}/stub-requests`,
-			params: { limit: 500, matched: matchFilter || undefined },
+			params: { limit: 500, ...Object.fromEntries(filters) },
 		})).data,
 	});
 	const exportMappings = async (format: "openapi" | "wiremock") => {
@@ -120,6 +135,20 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 						<option value="true">Matched</option>
 						<option value="false">Unmatched</option>
 					</select></label>
+					<label>Log method <input value={methodFilter} onChange={e => setMethodFilter(e.target.value.toUpperCase())} /></label>
+					<label>Log path <input value={pathFilter} onChange={e => setPathFilter(e.target.value)} /></label>
+					<label>Log status <input inputMode="numeric" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} /></label>
+					{!validFilters && <Text role="alert">Use a path starting with / and a status between 100 and 599.</Text>}
+					{filters.size > 0 && <Button disabled={!validFilters || !requestLogs?.length || logError || deleteFiltered.isPending} onClick={() => {
+						const description = Array.from(filters, ([key, value]) => `${key}=${value}`).join(", ");
+						if (window.confirm(`Delete all project requests matching ${description}, including matches beyond the displayed list?`)) {
+							deleteFiltered.mutate({project: ProjectId, criteria: filters.toString()});
+						}
+					}}>Delete filtered requests</Button>}
+					{deleteFiltered.variables?.project === ProjectId && deleteFiltered.variables.criteria === filters.toString() && <>
+						{deleteFiltered.isError && <div role="alert">Could not delete filtered requests.</div>}
+						{deleteFiltered.isSuccess && <div role="status">Deleted {deleteFiltered.data.deleted} matching requests.</div>}
+					</>}
 					<Button disabled={resetLog.isPending} onClick={() => {
 						if (window.confirm("Clear all recorded requests for this project?")) resetLog.mutate(ProjectId);
 					}}>Clear request log</Button>
@@ -142,7 +171,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 						{deleteEntry.isError && deleteEntry.variables?.project === ProjectId && deleteEntry.variables.id === entry.request_id &&
 							<Text role="alert">Could not delete this request.</Text>}
 					</Box>)}
-					{!logError && requestLogs?.length === 0 && <Text>{matchFilter ? "No requests match this filter." : "No requests recorded yet."}</Text>}
+					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>}
 			<div className="stub-list">
 				{restStubs?.map((Project) => <RestStubItem key={Project.id} Project={Project} />)}

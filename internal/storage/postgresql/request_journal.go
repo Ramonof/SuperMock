@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"context"
+	"errors"
 
 	"SuperStub/internal/domain/models"
 	"github.com/Masterminds/squirrel"
@@ -21,7 +22,7 @@ func (storage *Storage) DeleteRestRequest(ctx context.Context, project int, id i
 	return n == 1, err
 }
 
-func journalQuery(projectID string, filter models.RequestLogFilter, columns ...string) squirrel.SelectBuilder {
+func journalConditions(projectID string, filter models.RequestLogFilter) squirrel.Eq {
 	conditions := squirrel.Eq{"project_id": projectID}
 	if filter.Method != "" {
 		conditions["method"] = filter.Method
@@ -35,7 +36,26 @@ func journalQuery(projectID string, filter models.RequestLogFilter, columns ...s
 	if filter.Matched != nil {
 		conditions["matched"] = *filter.Matched
 	}
-	return queryBuilder.Select(columns...).From("rest_request_logs").Where(conditions)
+	return conditions
+}
+
+func journalQuery(projectID string, filter models.RequestLogFilter, columns ...string) squirrel.SelectBuilder {
+	return queryBuilder.Select(columns...).From("rest_request_logs").Where(journalConditions(projectID, filter))
+}
+
+func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter) (int64, error) {
+	if filter == (models.RequestLogFilter{}) {
+		return 0, errors.New("request filter required")
+	}
+	query, args, err := queryBuilder.Delete("rest_request_logs").Where(journalConditions(projectID, filter)).ToSql()
+	if err != nil {
+		return 0, err
+	}
+	result, err := storage.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 func (storage *Storage) FindRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter, limit int) ([]models.RestRequestLog, error) {

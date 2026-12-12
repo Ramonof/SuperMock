@@ -61,4 +61,23 @@ func TestJournalFiltersBeforeLimitAndScopesCountToProject(t *testing.T) {
 			t.Fatalf("project %s: %d, %v", project, count, err)
 		}
 	}
+	if _, err := db.Exec(`INSERT INTO rest_request_logs(project_id,method,path,status,matched)
+		SELECT 1,'GET','/same',404,false FROM generate_series(1,501);
+		INSERT INTO rest_request_logs(project_id,method,path,status,matched) VALUES (1,'GET','/same',503,false)`); err != nil {
+		t.Fatal(err)
+	}
+	filter.Path = "/same"
+	if n, err := store.DeleteFilteredRestRequests(ctx, "1", models.RequestLogFilter{}); err == nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	for _, want := range []int64{502, 0} {
+		if n, err := store.DeleteFilteredRestRequests(ctx, "1", filter); err != nil || n != want {
+			t.Fatalf("deleted %d, want %d, err=%v", n, want, err)
+		}
+	}
+	for project, want := range map[string]int64{"1": 4, "2": 1} {
+		if n, err := store.CountRestRequests(ctx, project, models.RequestLogFilter{}); err != nil || n != want {
+			t.Fatal(project, n, err)
+		}
+	}
 }

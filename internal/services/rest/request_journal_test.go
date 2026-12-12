@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"SuperStub/internal/domain/models"
@@ -27,6 +28,51 @@ func TestJournalRejectsInvalidFilters(t *testing.T) {
 				t.Fatalf("status %d, body %q", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+type filteredDeleteStore struct {
+	*testStore
+	calls   int
+	project string
+	filter  models.RequestLogFilter
+}
+
+func (s *filteredDeleteStore) DeleteFilteredRestRequests(_ context.Context, project string, filter models.RequestLogFilter) (int64, error) {
+	s.calls++
+	s.project, s.filter = project, filter
+	return 501, nil
+}
+
+func TestDeleteFilteredJournalRequiresExplicitSelectors(t *testing.T) {
+	for _, tc := range []struct {
+		method, query, body string
+		want                int
+	}{
+		{"POST", "?method=get&path=%2Fcart&status=404&matched=false", "", 200},
+		{"POST", "?matched=true", "", 200}, {"POST", "", "", 400},
+		{"POST", "?matched=false&limit=5", "", 400}, {"POST", "?path=/cart&view=count", "", 400},
+		{"POST", "?path=/cart&typo=x", "", 400}, {"POST", "?status=800", "", 400},
+		{"POST", "?method=POST", `{"path":"/cart"}`, 400}, {"POST", "?method=GET&method=POST", "", 400},
+		{"OPTIONS", "?matched=false", "", 204},
+	} {
+		store := &filteredDeleteStore{testStore: &testStore{}}
+		req := mux.SetURLVars(httptest.NewRequest(tc.method, "/remove"+tc.query, strings.NewReader(tc.body)), map[string]string{"project_id": "8"})
+		w := httptest.NewRecorder()
+		New(nil, store, store, store, store).DeleteFilteredRestRequests(w, req)
+		if w.Code != tc.want {
+			t.Fatalf("%s: %d %s", tc.query, w.Code, w.Body.String())
+		}
+		if w.Code == 200 {
+			if store.calls != 1 || store.project != "8" || strings.TrimSpace(w.Body.String()) != `{"deleted":501}` {
+				t.Fatal(store, w.Body.String())
+			}
+			if strings.Contains(tc.query, "method") && (store.filter.Method != "GET" || store.filter.Path != "/cart" || store.filter.Status != 404 || store.filter.Matched == nil || *store.filter.Matched) {
+				t.Fatal(store.filter)
+			}
+		} else if store.calls != 0 {
+			t.Fatal("unexpected deletion", tc)
+		}
 	}
 }
 
