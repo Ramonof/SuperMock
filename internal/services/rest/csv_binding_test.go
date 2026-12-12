@@ -127,6 +127,37 @@ func TestCSVBetweenWithTypedBounds(t *testing.T) {
 	}
 }
 
+func TestCSVNullChecksDistinguishMissingCellsFromEmptyStrings(t *testing.T) {
+	table, err := (models.CSVSourceData{Contents: "id,units sold,note\na,,\nb,0,\nc,2,sample", ColumnTypes: models.CSVColumnTypes{"units sold": {Type: "INTEGER"}}}).Table()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ where, want string }{
+		{`"units sold" is null`, "a"},
+		{`"units sold" IS NOT NULL AND "units sold" BETWEEN 0 AND 1`, "b"},
+		{`NOT ("units sold" IS NOT NULL) OR id = 'c'`, "ac"},
+		{"note IS NOT NULL", "abc"}, {"note IS NULL", ""},
+		{"missing IS NULL", ""}, {"NOT missing IS NULL", ""},
+	} {
+		f, err := parseCSVFilter(&models.CSVBinding{Name: "source", Where: tc.where})
+		if err != nil {
+			t.Fatal(tc, err)
+		}
+		var got string
+		for _, row := range f.selectRows(table, requestMetadata{}).Rows {
+			got += row[0]
+		}
+		if got != tc.want {
+			t.Fatal(tc, got)
+		}
+	}
+	for _, bad := range []string{"id IS", "id IS NOT", "id IS NULLS", "id IS NULL 'extra'"} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "source", Where: bad}); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+
 func TestCSVSelectionAndMappingRoundTrip(t *testing.T) {
 	table, err := models.ParseCSVTable("First Name,rank\nA,1\nB,2\nC,3\n")
 	if err != nil {

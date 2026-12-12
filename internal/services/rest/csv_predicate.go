@@ -13,6 +13,7 @@ const csvOperand = `(?:'((?:''|[^'])*)'|(true\b|false\b|[+-]?(?:[0-9]+(?:\.[0-9]
 
 var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s*(==|=|<>|!=|<=|>=|<|>|\b(?:NOT\s+)?BETWEEN\b)\s*` + csvOperand)
 var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*` + csvOperand)
+var csvNullCheck = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+IS\s+(NOT\s+)?NULL\b`)
 
 type csvPredicate struct {
 	op, column, operand string
@@ -84,6 +85,14 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 	}
 	m := csvComparison.FindStringSubmatch(p.rest)
 	if m == nil {
+		if check := csvNullCheck.FindStringSubmatch(p.rest); check != nil {
+			p.advance(len(check[0]))
+			op := "IS NULL"
+			if check[2] != "" {
+				op = "IS NOT NULL"
+			}
+			return &csvPredicate{op: op, column: csvColumn(check[1])}, nil
+		}
 		if !p.keyword("NOT") {
 			return nil, errors.New("expected a CSV column comparison")
 		}
@@ -171,12 +180,24 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 		}
 	}
 	column := slices.Index(table.Columns, p.column)
+	if column < 0 {
+		return func([]string) csvTruth { return csvUnknown }
+	}
+	if p.op == "IS NULL" || p.op == "IS NOT NULL" {
+		wantNull := p.op == "IS NULL"
+		return func(row []string) csvTruth {
+			if table.Cell(column, row[column]).Null() == wantNull {
+				return csvTrue
+			}
+			return csvFalse
+		}
+	}
 	operand, present := p.operand, true
 	if p.ref != nil {
 		operand, present = meta.lookup(*p.ref)
 	}
 	value, err := table.Operand(column, operand)
-	if column < 0 || !present || err != nil || value.Null() {
+	if !present || err != nil || value.Null() {
 		return func([]string) csvTruth { return csvUnknown }
 	}
 	return func(row []string) csvTruth {

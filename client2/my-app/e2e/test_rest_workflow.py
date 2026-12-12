@@ -26,7 +26,7 @@ class RestWorkflow(unittest.TestCase):
     def check_typed_csv(self, page, api, project, auth):
         name = "stock-values"
         target = f"{api}/api/v1/projects/{project}/csv-sources/{name}"
-        content = b"\xef\xbb\xbfsku,qty,active\r\n001,10,true\r\n002,2,false\r\n"
+        content = b"\xef\xbb\xbfsku,qty,active\r\n001,10,true\r\n002,2,false\r\n003,,false\r\n"
         page.get_by_label("Source name", exact=True).fill(name)
         page.get_by_label("CSV file", exact=True).set_input_files({
             "name": "stock.csv", "mimeType": "text/csv", "buffer": content})
@@ -58,6 +58,11 @@ class RestWorkflow(unittest.TestCase):
             page.get_by_role("button", name="Save column types").click()
         self.assertTrue(updated.value.ok, updated.value.text())
         self.assertEqual(page.request.get(mock).json(), [{**row, "sku": int(row["sku"])} for row in expected])
+        stub["request_conditions"]["dataSource"]["where"] = "qty IS NULL AND active IS NOT NULL"
+        stub_url = f"{api}/api/v1/projects/{project}/stub/{saved.json()['id']}"
+        changed = page.request.put(stub_url, data=stub, headers=auth)
+        self.assertTrue(changed.ok, changed.text())
+        self.assertEqual(page.request.get(endpoint).json(), [{"sku": 3, "qty": None, "active": False}])
 
     def check_grpc_status_editor(self, page, api):
         project = re.search(r"/project/(\d+)", page.url).group(1)
