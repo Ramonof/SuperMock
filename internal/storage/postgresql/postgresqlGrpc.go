@@ -107,8 +107,13 @@ func (storage *Storage) SaveProto(ctx context.Context, projectId string, fileNam
 	if err != nil {
 		return 0, err
 	}
+	tx, err := storage.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", op, err)
+	}
+	defer tx.Rollback()
 	var protoID int64
-	err = storage.db.QueryRowContext(ctx, "INSERT INTO grpc_protos (service_name, project_id, proto_file) VALUES ($1,$2,$3) RETURNING id", file.Package(), id, string(data)).Scan(&protoID)
+	err = tx.QueryRowContext(ctx, "INSERT INTO grpc_protos (service_name, project_id, proto_file) VALUES ($1,$2,$3) RETURNING id", file.Package(), id, string(data)).Scan(&protoID)
 	if err != nil {
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
@@ -117,5 +122,8 @@ func (storage *Storage) SaveProto(ctx context.Context, projectId string, fileNam
 		return 0, fmt.Errorf("%s: %w", op, err)
 	}
 
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("%s: %w", op, err)
+	}
 	return protoID, nil
 }

@@ -15,7 +15,7 @@ func (storage *Storage) DescriptorForProto(ctx context.Context, id int) ([]byte,
 }
 
 func (storage *Storage) ReplaceDescriptorSet(ctx context.Context, projectID int, data []byte, packages []string) error {
-	tx, err := storage.db.BeginTxx(ctx, nil)
+	tx, err := storage.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return err
 	}
