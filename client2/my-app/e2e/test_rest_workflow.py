@@ -51,6 +51,15 @@ class RestWorkflow(unittest.TestCase):
         saved, = page.request.get(url + "/stub", headers=auth).json()
         self.assertEqual((saved.get("status_code", 0), saved.get("status_reason", ""), saved["response_body"]), (0, "", "{}"))
         self.assertEqual(saved["request_matcher"], {"matchesJsonPath":"$"})
+        page.get_by_role("button", name="Missing item").click()
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        page.get_by_role("button", name="Delete gRPC stub").click()
+        expect(page.get_by_role("button", name="Missing item")).to_be_visible()
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name="Delete gRPC stub").click()
+        expect(page.get_by_text("gRPC stub deleted.")).to_be_visible()
+        expect(page.get_by_role("button", name="Missing item")).to_have_count(0)
+        self.assertEqual(page.request.delete(f"{url}/stub/{saved['id']}", headers=auth).status, 404)
 
     def check_proxy_recording(self, page, api, project, other_project, auth):
         page.get_by_role("button", name="Record traffic").click()

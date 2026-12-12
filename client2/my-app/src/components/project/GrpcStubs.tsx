@@ -33,8 +33,18 @@ export default function GrpcStubs({ project }: { project: string }) {
             setMatcher('')
         },
     })
+    const remove = useMutation({
+        mutationFn: async (id: number) => apiClient({ url: `${url}/${id}`, method: 'DELETE' }),
+        onSuccess: async () => {
+            await cache.invalidateQueries({ queryKey: key })
+            setStub(blank)
+            setMatcher('')
+            save.reset()
+        },
+    })
     const edit = (value: Stub) => {
         save.reset()
+        remove.reset()
         setStub(value)
         setMatcher(value.request_matcher ? JSON.stringify(value.request_matcher, null, 2) : '')
     }
@@ -42,11 +52,11 @@ export default function GrpcStubs({ project }: { project: string }) {
         <h2>gRPC stubs</h2>
         {list.isError && <p role="alert">Could not load gRPC stubs.</p>}
         <ul>{list.data?.map(s => <li key={s.id}>
-            <button type="button" disabled={save.isPending} onClick={() => edit(s)}>{s.name}</button>
-            {' · '}{s.path}{' · '}{codes[s.status_code ?? 0]}
+            <button type="button" disabled={save.isPending || remove.isPending} onClick={() => edit(s)}>{s.name}</button>
+            {' В· '}{s.path}{' В· '}{codes[s.status_code ?? 0]}
         </li>)}</ul>
-        <form onSubmit={e => { e.preventDefault(); save.mutate(stub) }}>
-            <fieldset disabled={save.isPending}>
+        <form onSubmit={e => { e.preventDefault(); remove.reset(); save.mutate(stub) }}>
+            <fieldset disabled={save.isPending || remove.isPending}>
                 <legend>{stub.id ? 'Edit gRPC stub' : 'New gRPC stub'}</legend>
                 <label>Stub name <input required value={stub.name} onChange={e => setStub({ ...stub, name: e.target.value })} /></label>
                 <label>Protobuf method <input required placeholder="package.Service.Method" value={stub.path} onChange={e => setStub({ ...stub, path: e.target.value })} /></label>
@@ -60,9 +70,14 @@ export default function GrpcStubs({ project }: { project: string }) {
                     <label>Response JSON <textarea required value={stub.response_body} onChange={e => setStub({ ...stub, response_body: e.target.value })} /></label>}
                 <button type="submit">Save gRPC stub</button>
                 {stub.id && <button type="button" onClick={() => edit(blank)}>Cancel edit</button>}
+                {stub.id && <button type="button" onClick={() => {
+                    if (stub.id && window.confirm(`Delete gRPC stub вЂњ${stub.name}вЂќ?`)) remove.mutate(stub.id)
+                }}>Delete gRPC stub</button>}
             </fieldset>
         </form>
         {save.isSuccess && <p role="status">gRPC stub saved.</p>}
+        {remove.isSuccess && <p role="status">gRPC stub deleted.</p>}
+        {remove.isError && <p role="alert">Could not delete gRPC stub.</p>}
         {save.isError && <p role="alert">{isAxiosError(save.error) && typeof save.error.response?.data === 'string'
             ? save.error.response.data : save.error instanceof SyntaxError ? 'Enter valid JSON for the request matcher.' : 'Could not save gRPC stub.'}</p>}
     </section>

@@ -100,4 +100,13 @@ func TestProjectGrpcWriterSerializesDuplicateMethods(t *testing.T) {
 	if _, err := store.writeGrpcStub(ctx, base, false); err != nil {
 		t.Fatal(err)
 	}
+	for _, tc := range []struct {
+		project string
+		want    int64
+	}{{"2", 0}, {"1", 1}, {"1", 0}} {
+		n, err := store.DeleteGrpcStub(ctx, tc.project, fmt.Sprint(saved.ID))
+		if err != nil || n != tc.want {
+			t.Fatalf("delete in project %s: rows=%d, err=%v", tc.project, n, err)
+		}
+	}
 }

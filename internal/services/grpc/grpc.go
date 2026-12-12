@@ -184,9 +184,13 @@ func (service *Grpc) DeleteGrpcStub(w http.ResponseWriter, r *http.Request) {
 	id := params["id"]
 	projectId := params["project_id"]
 
-	_, err := service.stubDeleter.DeleteGrpcStub(context.TODO(), projectId, id)
+	deleted, err := service.stubDeleter.DeleteGrpcStub(r.Context(), projectId, id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if deleted == 0 {
+		http.NotFound(w, r)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
