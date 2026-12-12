@@ -19,20 +19,33 @@ type randomTemplateCall struct {
 func randomHelperStart(source string) (string, string) {
 	source = strings.TrimLeft(source, " \t\r\n")
 	i := strings.IndexAny(source, " \t\r\n)}")
-	if i < 0 || source[:i] != "randomValue" {
+	if i < 0 {
 		return "", ""
 	}
-	return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
+	switch source[:i] {
+	case "randomValue", "randomInt", "randomDecimal":
+		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
+	}
+	return "", ""
 }
 
 func (p *templateParser) parseRandomHelper(name, args, close string, depth int) (*randomTemplateCall, string, error) {
 	call := &randomTemplateCall{name: name, options: map[string]templatePart{}}
 	for {
 		if tail, ok := strings.CutPrefix(args, close); ok {
+			if name != "randomValue" {
+				if _, _, err := call.numberBounds(nil, nil); err != nil {
+					return nil, "", err
+				}
+			}
 			return call, tail, nil
 		}
 		key, value, ok := strings.Cut(args, "=")
-		if !ok || (key != "type" && key != "length" && key != "uppercase") {
+		valid := key == "lower" || key == "upper"
+		if name == "randomValue" {
+			valid = key == "type" || key == "length" || key == "uppercase"
+		}
+		if !ok || !valid {
 			return nil, "", fmt.Errorf("invalid %s option", name)
 		}
 		if _, exists := call.options[key]; exists {
@@ -46,7 +59,7 @@ func (p *templateParser) parseRandomHelper(name, args, close string, depth int) 
 		if err != nil {
 			return nil, "", err
 		}
-		if part.field == "constant" {
+		if name == "randomValue" && part.field == "constant" {
 			cfg := defaultRandomString()
 			if err := cfg.set(key, part.constant); err != nil {
 				return nil, "", err
@@ -108,6 +121,9 @@ func (s *randomStringSettings) set(key string, value any) error {
 }
 
 func (r *templateRenderer) randomValue(call *randomTemplateCall, scope []loopItem, limit int) (any, error) {
+	if call.name != "randomValue" {
+		return r.randomNumber(call, scope)
+	}
 	cfg := defaultRandomString()
 	for key, part := range call.options {
 		value, err := r.operandValue(part, scope)

@@ -128,6 +128,10 @@ func (r *templateRenderer) conditionValue(test *templatePart, scope []loopItem) 
 }
 
 func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error) {
+	if p.random != nil {
+		value, err := r.operandValue(p, scope)
+		return jsonTruthy(value), err
+	}
 	if p.operands != nil {
 		return r.evaluatePredicate(p, scope)
 	}

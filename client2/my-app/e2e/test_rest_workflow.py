@@ -656,6 +656,7 @@ class RestWorkflow(unittest.TestCase):
                 packing = {"name": "Packing list", "request": {"method": "POST", "urlPath": "/packing"},
                            "response": {"transformers": ["response-template"],
                                         "headers": {"X-Packing-Id": "{{randomValue type='UUID'}}",
+                                                    "X-Batch": "{{randomInt lower=10 upper=11}}/{{lt (randomDecimal lower=0 upper=1) 1}}",
                                                     "X-Bins": "{{#each (jsonPath request.body '$.bins') as |v k|}}{{k}}{{#unless @last}},{{/unless}}{{/each}}",
                                                     "X-Priority": "{{#and (gte (jsonPath request.body '$.priority') 10) (not request.query.preview)}}high{{else eq (jsonPath request.body '$.priority') 5}}medium{{else}}low{{/and}}"},
                                         "body": "{{#each (jsonPath request.body '$.lines') as |line|}}{{line.id}}={{line.qty}};{{else}}empty{{/each}}"}}
@@ -668,6 +669,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual((response.status, response.text(), response.headers.get("x-bins"),
                                   response.headers.get("x-priority")), (200, "tea=3;milk=2;", "west,east", "high"))
                 packing_id = uuid.UUID(response.headers["x-packing-id"])
+                self.assertEqual(response.headers["x-batch"], "10/true")
                 self.assertEqual(packing_id.version, 4)
                 for priority, expected in [(5, "medium"), (0, "low")]:
                     response = page.request.post(packing_url, data={"lines": [], "priority": priority})
