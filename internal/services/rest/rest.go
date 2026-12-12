@@ -4,6 +4,7 @@ import (
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/goroovy"
 	storageerrors "SuperStub/internal/storage"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -359,7 +360,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 
 	matching := make([]models.RestStub, 0)
 	for _, stub := range stubs {
-		if matchesPath(stub.Path, path) && matchesQuery(stub.QueryParams, r.URL.Query()) && (stub.Method == "ANY" || stub.Method == method) && stub.RequestConditions.MatchesRequest(r) {
+		if matchesPath(stub.Path, path) && matchesQuery(stub.QueryParams, r.URL.Query()) && (stub.Method == "ANY" || stub.Method == method) && stub.RequestConditions.MatchesHeadersAndCookies(r) {
 			matching = append(matching, stub)
 		}
 	}
@@ -378,7 +379,28 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		return matching[i].ID < matching[j].ID
 	})
+	var matchBody []byte
 	for _, stub := range matching {
+		if stub.RequestConditions != nil && len(stub.RequestConditions.BodyPatterns) > 0 {
+			if matchBody == nil {
+				matchBody, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+				if err != nil {
+					var tooLarge *http.MaxBytesError
+					if errors.As(err, &tooLarge) {
+						http.Error(w, "request body exceeds 1 MiB", http.StatusRequestEntityTooLarge)
+					} else {
+						http.Error(w, "cannot read request body", http.StatusBadRequest)
+					}
+					return
+				}
+				// Let the selected response handler read the same bytes from the beginning.
+				r = r.WithContext(r.Context())
+				r.Body = io.NopCloser(bytes.NewReader(matchBody))
+			}
+			if !stub.RequestConditions.MatchesBody(matchBody) {
+				continue
+			}
+		}
 		if sequencer, ok := service.stubProvider.(responseSequencer); ok && stub.ResponseSequence != "" && stub.ResponseSequence != "[]" {
 			selected, sequenceErr := sequencer.NextRestResponse(r.Context(), stub)
 			if sequenceErr != nil {

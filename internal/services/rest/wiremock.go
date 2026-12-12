@@ -31,13 +31,14 @@ func (u *wireURL) UnmarshalJSON(data []byte) error {
 }
 
 type wireRequest struct {
-	Headers  map[string]models.StringMatcher `json:"headers,omitempty"`
-	Cookies  map[string]models.StringMatcher `json:"cookies,omitempty"`
-	Method   string                          `json:"method"`
-	Path     wireURL                         `json:"urlPath,omitempty"`
-	Template wireURL                         `json:"urlPathTemplate,omitempty"`
-	Pattern  wireURL                         `json:"urlPattern,omitempty"`
-	Query    map[string]wireQuery            `json:"queryParameters,omitempty"`
+	BodyPatterns []models.BodyMatcher            `json:"bodyPatterns,omitempty"`
+	Headers      map[string]models.StringMatcher `json:"headers,omitempty"`
+	Cookies      map[string]models.StringMatcher `json:"cookies,omitempty"`
+	Method       string                          `json:"method"`
+	Path         wireURL                         `json:"urlPath,omitempty"`
+	Template     wireURL                         `json:"urlPathTemplate,omitempty"`
+	Pattern      wireURL                         `json:"urlPattern,omitempty"`
+	Query        map[string]wireQuery            `json:"queryParameters,omitempty"`
 }
 type wireResponse struct {
 	Transformers []string          `json:"transformers,omitempty"`
@@ -74,6 +75,7 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if s.RequestConditions != nil {
 		req.Headers = s.RequestConditions.Headers
 		req.Cookies = s.RequestConditions.Cookies
+		req.BodyPatterns = s.RequestConditions.BodyPatterns
 	}
 	if s.Path == anyURL {
 		req.Path = ""
@@ -156,8 +158,8 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		req.Method = "ANY"
 	}
 	s := models.RestStub{Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, ResponseSequence: "[]"}
-	if len(req.Headers)+len(req.Cookies) > 0 {
-		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies)
+	if len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns) > 0 {
+		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
 		}

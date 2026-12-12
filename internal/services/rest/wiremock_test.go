@@ -45,7 +45,7 @@ func TestWireMockUnsupportedBehaviorDoesNotPartiallyImport(t *testing.T) {
 		status  int
 	}{
 		{good, 200},
-		{`{"mappings":[` + good + `,{"request":{"urlPath":"/other","bodyPatterns":[{"equalTo":"only"}]},"response":{}}]}`, 400},
+		{`{"mappings":[` + good + `,{"request":{"urlPath":"/other","bodyPatterns":[{"matchesXPath":"//entry"}]},"response":{}}]}`, 400},
 		{`{"mappings":[` + good + `,` + good + `]}`, 409},
 		{`{"request":{"urlPath":"/test"},"response":{"bodyFileName":"external.txt"}}`, 400},
 	} {

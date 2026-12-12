@@ -173,7 +173,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Request path", exact=True).fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("7")
                 conditions = {"headers": {"X-Mode": {"equalTo": "preview"}}, "cookies": {"tier": {"equalTo": "gold"}}}
-                editor = page.get_by_label("Request header and cookie conditions (JSON)")
+                editor = page.get_by_label("Request conditions (headers, cookies, bodyPatterns)")
                 editor.fill(json.dumps(conditions))
                 page.get_by_label("Response body", exact=True).fill('{"preview":true}')
                 page.locator('form.stub-form button[type="submit"]').click()
@@ -194,6 +194,18 @@ class RestWorkflow(unittest.TestCase):
                     save.click()
                 self.assertEqual(changed.value.json()["request_conditions"], conditions)
                 self.assertEqual(page.request.get(target, headers={"X-Mode": "preview", "Cookie": "tier=silver"}).json(), {"preview": True})
+
+                echo = {"name": "Conditional echo", "request": {"method": "POST", "urlPath": "/echo",
+                        "bodyPatterns": [{"contains": "marker"}, {"matches": "start.*end"}]},
+                        "response": {"status": 201, "body": "{{{request.body}}}", "transformers": ["response-template"]}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as written:
+                    upload.set_input_files({"name": "echo.json", "mimeType": "application/json", "buffer": json.dumps(echo).encode()})
+                self.assertTrue(written.value.ok, written.value.text())
+                target = f"{api}/projects/{project_id}/echo"
+                echoed = page.request.post(target, data="start marker\nend")
+                self.assertEqual(echoed.status, 201)
+                self.assertEqual(echoed.text(), "start marker\nend")
+                self.assertEqual(page.request.post(target, data="start end").json(), {"fallback": True})
             finally:
                 browser.close()
 

@@ -32,7 +32,7 @@ func TestHeaderAndCookieConditions(t *testing.T) {
 		if err := json.Unmarshal([]byte(tc.raw), &c); err != nil {
 			t.Fatal(err)
 		}
-		if got := c.MatchesRequest(r); got != tc.want {
+		if got := c.MatchesHeadersAndCookies(r); got != tc.want {
 			t.Errorf("%s: matched = %v, want %v", tc.raw, got, tc.want)
 		}
 	}

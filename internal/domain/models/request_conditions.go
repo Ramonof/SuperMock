@@ -90,8 +90,9 @@ func (m StringMatcher) accepts(values []string) bool {
 }
 
 type RequestConditions struct {
-	Headers map[string]StringMatcher `json:"headers,omitempty"`
-	Cookies map[string]StringMatcher `json:"cookies,omitempty"`
+	BodyPatterns []BodyMatcher            `json:"bodyPatterns,omitempty"`
+	Headers      map[string]StringMatcher `json:"headers,omitempty"`
+	Cookies      map[string]StringMatcher `json:"cookies,omitempty"`
 }
 
 func (c *RequestConditions) UnmarshalJSON(data []byte) error {
@@ -102,7 +103,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	if err := dec.Decode(&parsed); err != nil {
 		return err
 	}
-	normalized, err := NewRequestConditions(parsed.Headers, parsed.Cookies)
+	normalized, err := NewRequestConditions(parsed.Headers, parsed.Cookies, parsed.BodyPatterns)
 	if err != nil {
 		return err
 	}
@@ -110,8 +111,8 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func NewRequestConditions(headers, cookies map[string]StringMatcher) (RequestConditions, error) {
-	c := RequestConditions{Cookies: cookies}
+func NewRequestConditions(headers, cookies map[string]StringMatcher, body []BodyMatcher) (RequestConditions, error) {
+	c := RequestConditions{Cookies: cookies, BodyPatterns: body}
 	if len(headers) > 0 {
 		c.Headers = make(map[string]StringMatcher, len(headers))
 	}
@@ -137,10 +138,10 @@ func (c *RequestConditions) Count() int {
 	if c == nil {
 		return 0
 	}
-	return len(c.Headers) + len(c.Cookies)
+	return len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns)
 }
 
-func (c *RequestConditions) MatchesRequest(r *http.Request) bool {
+func (c *RequestConditions) MatchesHeadersAndCookies(r *http.Request) bool {
 	if c == nil {
 		return true
 	}

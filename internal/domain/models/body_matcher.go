@@ -1,0 +1,65 @@
+package models
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+)
+
+type BodyMatcher struct {
+	text   StringMatcher
+	binary []byte
+}
+
+func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if raw, ok := fields["binaryEqualTo"]; ok {
+		var encoded *string
+		if len(fields) != 1 || json.Unmarshal(raw, &encoded) != nil || encoded == nil {
+			return errors.New("binaryEqualTo requires a single base64 string")
+		}
+		value, err := base64.StdEncoding.DecodeString(*encoded)
+		if err != nil {
+			return errors.New("invalid binaryEqualTo base64")
+		}
+		*m = BodyMatcher{binary: value}
+		return nil
+	}
+	var text StringMatcher
+	if err := json.Unmarshal(data, &text); err != nil {
+		return err
+	}
+	*m = BodyMatcher{text: text}
+	return nil
+}
+
+func (m BodyMatcher) MarshalJSON() ([]byte, error) {
+	if m.binary != nil {
+		return json.Marshal(map[string]string{"binaryEqualTo": base64.StdEncoding.EncodeToString(m.binary)})
+	}
+	return json.Marshal(m.text)
+}
+
+func (c *RequestConditions) MatchesBody(body []byte) bool {
+	for _, matcher := range c.BodyPatterns {
+		switch {
+		case matcher.binary != nil:
+			if !bytes.Equal(body, matcher.binary) {
+				return false
+			}
+		case matcher.text.Absent != nil:
+			if len(body) != 0 {
+				return false
+			}
+		default:
+			if !matcher.text.accepts([]string{string(body)}) {
+				return false
+			}
+		}
+	}
+	return true
+}
