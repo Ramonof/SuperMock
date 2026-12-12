@@ -50,3 +50,42 @@ func TestDateMappingDispatchAndRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestZonedCustomDateFormatFromMapping(t *testing.T) {
+	const pattern = "EEE, dd MMM uuuu HH:mm[:ss] XXX"
+	source := `{"request":{"method":"GET","urlPath":"/due","headers":{"X-Due":{"equalToDateTime":"2024-02-29T18:30:00Z","actualFormat":"` + pattern + `"}}},"response":{"status":202}}`
+	var mapping wireMapping
+	if err := json.Unmarshal([]byte(source), &mapping); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := mapping.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported, err := mappingFromStub(stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(exported)
+	if err != nil || !strings.Contains(string(b), pattern) {
+		t.Fatal(string(b), err)
+	}
+	s := newTestService(&testStore{stubs: []models.RestStub{stub}})
+	for _, tc := range []struct {
+		header string
+		code   int
+	}{
+		{"Fri, 01 Mar 2024 00:00 +05:30", 202},
+		{"Thu, 29 Feb 2024 18:30:00 Z", 202},
+		{"Fri, 01 Mar 2024 00:00 +04:30", 404},
+		{"Thu, 01 Mar 2024 00:00 +05:30", 404},
+	} {
+		req := httptest.NewRequest("GET", "/projects/1/due", nil)
+		req.Header.Set("X-Due", tc.header)
+		w := httptest.NewRecorder()
+		s.ServeStub(w, req)
+		if w.Code != tc.code {
+			t.Errorf("%s: got %d want %d", tc.header, w.Code, tc.code)
+		}
+	}
+}

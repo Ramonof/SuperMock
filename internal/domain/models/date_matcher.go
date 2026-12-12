@@ -13,11 +13,10 @@ type dateComparison struct {
 	expected time.Time
 	zoned    bool
 	now      bool
-	format   string
+	pattern  *datePattern
 }
 
-// Go and Java format strings are different languages. Accept explicit supported
-// Java layouts so an unknown pattern cannot silently produce different dates.
+// Preserve the parsing behavior of the original eight published formats.
 var actualDateLayouts = map[string]string{
 	"yyyy-MM-dd": time.DateOnly, "dd/MM/yyyy": "02/01/2006", "MM/dd/yyyy": "01/02/2006",
 	"yyyyMMdd": "20060102", "yyyy-MM-dd HH:mm:ss": time.DateTime,
@@ -38,13 +37,13 @@ func compileDate(before, after, equal *string, format string, adjust DateAdjustm
 		if rule != nil {
 			return nil, errors.New("supply exactly one date matcher")
 		}
-		rule = &dateComparison{operator: entry.op, format: format}
+		rule = &dateComparison{operator: entry.op}
 		var err error
 		if rule.adjust, rule.now, err = adjust.compile(*entry.value); err != nil {
 			return nil, err
 		}
 		if !rule.now {
-			rule.expected, rule.zoned, err = parseDate(*entry.value, "")
+			rule.expected, rule.zoned, err = parseDate(*entry.value)
 			if err != nil {
 				return nil, fmt.Errorf("invalid %s date", entry.op)
 			}
@@ -57,19 +56,16 @@ func compileDate(before, after, equal *string, format string, adjust DateAdjustm
 		if rule == nil {
 			return nil, errors.New("actualFormat requires a date matcher")
 		}
-		if _, ok := actualDateLayouts[format]; !ok {
-			return nil, fmt.Errorf("unsupported date format %q", format)
+		var err error
+		rule.pattern, err = compileDatePattern(format)
+		if err != nil {
+			return nil, err
 		}
 	}
 	return rule, nil
 }
 
-func parseDate(value, format string) (time.Time, bool, error) {
-	if format != "" {
-		layout := actualDateLayouts[format]
-		t, err := time.Parse(layout, value)
-		return t, format == "yyyy-MM-dd'T'HH:mm:ssXXX" || format == "yyyy-MM-dd'T'HH:mm:ss.SSSXXX", err
-	}
+func parseDate(value string) (time.Time, bool, error) {
 	if t, err := time.Parse(time.RFC3339Nano, value); err == nil {
 		return t, true, nil
 	}
@@ -93,7 +89,14 @@ func (m *dateComparison) matches(value string) bool {
 }
 
 func (m *dateComparison) matchesAt(value string, now time.Time) bool {
-	actual, actualZoned, err := parseDate(value, m.format)
+	var actual time.Time
+	var actualZoned bool
+	var err error
+	if m.pattern != nil {
+		actual, actualZoned, err = m.pattern.parse(value)
+	} else {
+		actual, actualZoned, err = parseDate(value)
+	}
 	if err != nil {
 		return false
 	}

@@ -1,0 +1,47 @@
+package models
+
+import (
+	"testing"
+	"time"
+)
+
+func TestJavaCalendarDatePatterns(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, input, want string
+		zoned                bool
+	}{
+		{"EEE, d MMM yyyy hh:mm:ss a Z", "Thu, 29 Feb 2024 11:03:05 PM +0530", "2024-02-29T23:03:05+05:30", true},
+		{"uuuu-DDD['T'HH:mm[:ss[.SSSSSS]]XXX]", "2024-060", "2024-02-29T00:00:00Z", false},
+		{"uuuu-DDD['T'HH:mm[:ss[.SSSSSS]]XXX]", "2024-060T09:15:02.123456Z", "2024-02-29T09:15:02.123456Z", true},
+		{"d MMMM yy 'at' H:m VV", "1 July 79 at 9:4 Europe/Berlin", "2079-07-01T09:04:00+02:00", true},
+		{"yyyy 'Jan 2006''s' MM dd", "2024 Jan 2006's 02 29", "2024-02-29T00:00:00Z", false},
+		{"yyyy/MM/dd HH:mm XXX VV", "2024/10/27 02:30 +01:00 Europe/Berlin", "2024-10-27T02:30:00+01:00", true},
+	} {
+		p, err := compileDatePattern(tc.pattern)
+		if err != nil {
+			t.Fatal(tc, err)
+		}
+		got, z, err := p.parse(tc.input)
+		if err != nil || z != tc.zoned || got.Format(time.RFC3339Nano) != tc.want {
+			t.Errorf("%s %s: %v %v %v", tc.pattern, tc.input, got, z, err)
+		}
+	}
+	for _, tc := range []struct{ pattern, input string }{
+		{"EEE yyyy/MM/dd", "Fri 2024/02/29"}, {"yyyy/MM/dd", "2023/02/29"},
+		{"yyyy/MM/dd XXX", "2024/02/29 +22:60"}, {"yyyy/MM/dd VV", "2024/02/29 Unknown/Zone"},
+		{"yyyy/MM/dd XXX VV", "2024/07/01 +01:00 Europe/Berlin"},
+	} {
+		p, err := compileDatePattern(tc.pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := p.parse(tc.input); err == nil {
+			t.Errorf("accepted %v", tc)
+		}
+	}
+	for _, pattern := range []string{"yyyy-MM-dd 'oops", "yyyy-MM-dd[", "yyyy-MM-dd]", "yyyy-MM-dd j"} {
+		if _, err := compileDatePattern(pattern); err == nil {
+			t.Errorf("accepted %q", pattern)
+		}
+	}
+}
