@@ -3,6 +3,9 @@ import base64
 import json
 import os
 import re
+import shlex
+import shutil
+import tempfile
 import subprocess
 import time
 import unittest
@@ -92,6 +95,7 @@ class RestWorkflow(unittest.TestCase):
         result = page.locator('[aria-label="gRPC result"]')
         expect(result).to_contain_text("gRPC status 0")
         self.assertEqual(json.loads(result.locator("pre").inner_text()), {"text":"reply"})
+        self.check_grpcurl(page, project)
         saved, = page.request.get(url + "/stub", headers=auth).json()
         self.assertEqual((saved.get("status_code", 0), saved.get("status_reason", ""), saved["response_body"]), (0, "", '{"text":"reply"}'))
         self.assertEqual(saved["request_matcher"], {"matchesJsonPath":"$.text"})
@@ -104,6 +108,51 @@ class RestWorkflow(unittest.TestCase):
         expect(page.get_by_text("gRPC stub deleted.")).to_be_visible()
         expect(page.get_by_role("button", name="Missing item")).to_have_count(0)
         self.assertEqual(page.request.delete(f"{url}/stub/{saved['id']}", headers=auth).status, 404)
+
+    def check_grpcurl(self, page, project):
+        body = json.dumps({"text":"O'Brien — заказ"}, ensure_ascii=False)
+        page.get_by_label("Request JSON", exact=True).fill(body)
+        page.get_by_label("RPC metadata (optional JSON)").fill('{"x-trace":["first","second"]}')
+        page.get_by_text("Run with grpcurl", exact=True).click()
+        endpoint = os.environ.get("SUPERMOCK_E2E_GRPCURL_ADDR", "localhost:50051")
+        page.get_by_label("gRPC endpoint").fill(endpoint)
+        terminal = page.get_by_label("Terminal", exact=True)
+        terminal.select_option("POSIX")
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Download grpcurl schema").click()
+        filename = "demo.Items.Get.protoset"
+        self.assertEqual(download.value.suggested_filename, filename)
+        origin = urlsplit(page.url)
+        page.context.grant_permissions(["clipboard-read","clipboard-write"], origin=f"{origin.scheme}://{origin.netloc}")
+        page.get_by_role("button", name="Copy grpcurl command").click()
+        expect(page.get_by_text("Command copied.")).to_be_visible()
+        command = page.evaluate("navigator.clipboard.readText()")
+        prefix = ["grpcurl", "-plaintext", "-protoset", filename, "-H", f"x-project-id: {project}",
+                  "-H", "x-trace: first", "-H", "x-trace: second", "-d"]
+        target = [endpoint,"demo.Items/Get"]
+        self.assertEqual(shlex.split(command), prefix + [body] + target)
+        page.get_by_label("Use TLS").check()
+        expect(page.get_by_label("grpcurl command", exact=True)).not_to_contain_text("-plaintext")
+        page.get_by_label("Use TLS").uncheck()
+        terminal.select_option("PowerShell")
+        powershell = page.get_by_label("grpcurl command", exact=True).inner_text()
+        ascii_body = json.dumps(json.loads(body), ensure_ascii=True)
+        def quote(value):
+            return "'" + value.replace("'", "''") + "'"
+        expected = " ".join(part if part.startswith("-") or part == "grpcurl" else quote(part) for part in prefix + ["@"] + target)
+        self.assertEqual(powershell, quote(ascii_body) + " | " + expected)
+        if os.environ.get("SUPERMOCK_E2E_GRPCURL_ADDR"):
+            with tempfile.TemporaryDirectory() as work:
+                download.value.save_as(Path(work) / filename)
+                run = subprocess.run(shlex.split(command), cwd=work, capture_output=True, text=True, timeout=20)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(json.loads(run.stdout), {"text":"reply"})
+                if shutil.which("pwsh"):
+                    run = subprocess.run(["pwsh","-NoProfile","-Command",powershell], cwd=work,
+                                         capture_output=True, text=True, timeout=20)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(json.loads(run.stdout), {"text":"reply"})
+        page.get_by_text("Run with grpcurl", exact=True).click()
 
     def check_proxy_recording(self, page, api, project, other_project, auth):
         page.get_by_role("button", name="Record traffic").click()

@@ -22,13 +22,14 @@ var ErrPackageConflict = errors.New("a descriptor package already has a separate
 const MaxBytes = 16 << 20
 
 type Schema struct {
+	files    *protoregistry.Files
 	Methods  map[string]protoreflect.MethodDescriptor
 	Types    *dynamicpb.Types
 	Packages []string
 }
 
 func compile(files *protoregistry.Files) *Schema {
-	s := &Schema{Methods: make(map[string]protoreflect.MethodDescriptor), Types: dynamicpb.NewTypes(files)}
+	s := &Schema{files: files, Methods: make(map[string]protoreflect.MethodDescriptor), Types: dynamicpb.NewTypes(files)}
 	packages := map[string]bool{}
 	files.RangeFiles(func(f protoreflect.FileDescriptor) bool {
 		for i := 0; i < f.Services().Len(); i++ {
@@ -117,4 +118,14 @@ func ParseSource(source string) (protoreflect.FileDescriptor, error) {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidSource, err)
 	}
 	return files[0].UnwrapFile(), nil
+}
+
+func (s *Schema) DescriptorSet() ([]byte, error) {
+	var set descriptorpb.FileDescriptorSet
+	s.files.RangeFiles(func(file protoreflect.FileDescriptor) bool {
+		set.File = append(set.File, protodesc.ToFileDescriptorProto(file))
+		return true
+	})
+	sort.Slice(set.File, func(i, j int) bool { return set.File[i].GetName() < set.File[j].GetName() })
+	return proto.MarshalOptions{Deterministic: true}.Marshal(&set)
 }

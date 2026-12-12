@@ -1,3 +1,4 @@
+import GrpcurlCommand from './GrpcurlCommand'
 import { useGrpcExamples, useGrpcMethods } from './grpcMethods'
 import { useState } from 'react'
 import { isAxiosError } from 'axios'
@@ -9,6 +10,7 @@ type Reply = { code: number; reason?: string; body?: unknown }
 export default function GrpcRequester({ project }: { project: string }) {
     const url = BASE_URL + `/projects/${project}/grpc`
     const methods = useGrpcMethods(project)
+    const [showCommand, setShowCommand] = useState(false)
     const [selection, setSelection] = useState('')
     const [body, setBody] = useState('{}')
     const [headers, setHeaders] = useState('')
@@ -40,6 +42,10 @@ export default function GrpcRequester({ project }: { project: string }) {
                 onChange={e => { setHeaders(e.target.value); call.reset() }} /></label>
             <button disabled={!method}>Send gRPC request</button>
         </fieldset>
+        <details onToggle={e => setShowCommand(e.currentTarget.open)}>
+            <summary>Run with grpcurl</summary>
+            {showCommand && <GrpcurlCommand project={project} method={method} body={body} headers={headers} />}
+        </details>
         {call.isError && <p role="alert">{isAxiosError(call.error) && typeof call.error.response?.data === 'string'
             ? call.error.response.data : call.error instanceof SyntaxError ? 'Enter valid JSON.' : 'Could not send request.'}</p>}
         {call.data && <div aria-label="gRPC result"><p role="status">gRPC status {call.data.code} {call.data.reason}</p>

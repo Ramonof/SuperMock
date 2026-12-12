@@ -58,3 +58,24 @@ func (service *Grpc) UploadDescriptor(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
+
+func (service *Grpc) MethodDescriptorSet(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+	id, err := strconv.Atoi(params["project_id"])
+	if err != nil || id < 1 {
+		http.Error(w, "invalid project ID", 400)
+		return
+	}
+	schema, rpc := service.unaryMethod(r.Context(), w, id, params["method"])
+	if rpc == nil {
+		return
+	}
+	data, err := schema.DescriptorSet()
+	if err != nil {
+		http.Error(w, "cannot encode descriptor set", 500)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+string(rpc.FullName())+`.protoset"`)
+	w.Write(data)
+}
