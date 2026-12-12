@@ -90,6 +90,9 @@ func (service *Rest) GetAllRestStubs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if stubs == nil {
+		stubs = []models.RestStub{}
+	}
 	json.NewEncoder(w).Encode(stubs)
 }
 

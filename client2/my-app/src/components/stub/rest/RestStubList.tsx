@@ -55,10 +55,10 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'get'
 				});
-				const data = res.data
+				const data = res.data ?? []
 
 				setRestStubs(data)
-				return data || [];
+				return data;
 			} catch (error) {
 				console.log(error);
 			}
