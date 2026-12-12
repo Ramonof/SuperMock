@@ -69,9 +69,7 @@ func (req wireRequest) route() (string, *models.URLCondition, error) {
 		path = string(req.Path)
 	case req.Template != "":
 		path = string(req.Template)
-		if req.PathParameters != nil {
-			rule, err = models.NewPathTemplateURL(path, req.PathParameters)
-		}
+		rule, err = models.NewPathTemplateURL(path, req.PathParameters)
 	}
 	if (req.Path != "" || req.Template != "") && !strings.HasPrefix(path, "/") {
 		return "", nil, errors.New("expected an absolute path")

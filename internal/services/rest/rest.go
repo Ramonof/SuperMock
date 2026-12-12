@@ -224,7 +224,8 @@ func validateRestStub(stub models.RestStub) error {
 	if strings.TrimSpace(stub.Name) == "" {
 		return errors.New("name is required")
 	}
-	if stub.Path != anyURL && (stub.Path == "/" || !strings.HasPrefix(stub.Path, "/")) {
+	rootTemplate := stub.Path == "/" && stub.URLCondition() != nil && stub.URLCondition().PathTemplate != nil
+	if stub.Path != anyURL && !rootTemplate && (stub.Path == "/" || !strings.HasPrefix(stub.Path, "/")) {
 		return errors.New("path must be a non-root absolute path or * for any URL")
 	}
 	if !utf8.ValidString(stub.ResponseBody) {

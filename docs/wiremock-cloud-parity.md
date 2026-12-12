@@ -363,3 +363,5 @@ CLI передаёт статус и прикладные метаданные �
 Для REST-заглушки выберите **Path template with parameter matchers**, укажите путь `/orders/{id}` и условие `{"pathParameters":{"id":{"matches":"[0-9]+"}}}` в **Request conditions**. Например, `/orders/42` попадёт в заглушку, а `/orders/new` сможет выбрать другой маршрут. При обмене WireMock mappings правила сохраняются в `request.urlPathTemplate` и `request.pathParameters`. [Сопоставление URL в WireMock Cloud](https://docs.wiremock.io/request-matching/url)
 
 В шаблоне ответа `{{request.path.id}}` возвращает значение переменной `{id}` выбранного маршрута. Это выражение работает в теле, заголовках ответа и фильтре CSV-источника. Для имени с точкой используйте `{{request.path.[item.id]}}`. Позиции доступны через `{{request.path.1}}` и `{{request.path.[1]}}`, счёт начинается с нуля. [Модель запроса WireMock Cloud](https://docs.wiremock.io/response-templating/request-model)
+
+В WireMock mapping поле `urlPathTemplate` работает и без `pathParameters`. Например, для `/files/{name}.{ext}` запрос `/files/a%2Fb.txt` даёт `name = a/b` и `ext = txt`. Шаблон `/` сопоставляется с корнем проекта.
