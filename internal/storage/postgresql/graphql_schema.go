@@ -15,7 +15,7 @@ func (s *Storage) GraphQLSchema(ctx context.Context, project int) (string, bool,
 }
 
 func (s *Storage) PutGraphQLSchema(ctx context.Context, project int, document string, federated bool) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO project_graphql_schemas(project_id,document,federated) VALUES($1,$2,$3)
+	_, err := s.execAuditedChange(ctx, `INSERT INTO project_graphql_schemas(project_id,document,federated) VALUES($1,$2,$3)
 		ON CONFLICT(project_id) DO UPDATE SET document=EXCLUDED.document, revision=EXCLUDED.revision,federated=EXCLUDED.federated`, project, document, federated)
 	return err
 }
@@ -30,17 +30,19 @@ func (s *Storage) GraphQLRuntime(ctx context.Context, project int, known int64) 
 }
 
 func (s *Storage) PutGraphQLRecording(ctx context.Context, project int, enabled bool) error {
-	var revision int64
-	return s.db.QueryRowContext(ctx, "UPDATE project_graphql_schemas SET record_calls=$2, revision=DEFAULT WHERE project_id=$1 RETURNING revision", project, enabled).Scan(&revision)
+	return s.updateGraphQLSetting(ctx, "UPDATE project_graphql_schemas SET record_calls=$2, revision=DEFAULT WHERE project_id=$1", project, enabled)
 }
 
 func (s *Storage) PutGraphQLValidation(ctx context.Context, project int, mode string) error {
-	var revision int64
-	return s.db.QueryRowContext(ctx, "UPDATE project_graphql_schemas SET validation_mode=$2,revision=DEFAULT WHERE project_id=$1 RETURNING revision", project, mode).Scan(&revision)
+	return s.updateGraphQLSetting(ctx, "UPDATE project_graphql_schemas SET validation_mode=$2,revision=DEFAULT WHERE project_id=$1", project, mode)
 }
 
 func (s *Storage) PutGraphQLGeneration(ctx context.Context, project int, settings string) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE project_graphql_schemas SET generation=$2::json, revision=DEFAULT WHERE project_id=$1", project, settings)
+	return s.updateGraphQLSetting(ctx, "UPDATE project_graphql_schemas SET generation=$2::json, revision=DEFAULT WHERE project_id=$1", project, settings)
+}
+
+func (s *Storage) updateGraphQLSetting(ctx context.Context, query string, project int, value any) error {
+	res, err := s.execAuditedChange(ctx, query, project, value)
 	if err != nil {
 		return err
 	}
@@ -53,6 +55,6 @@ func (s *Storage) PutGraphQLGeneration(ctx context.Context, project int, setting
 }
 
 func (s *Storage) DeleteGraphQLSchema(ctx context.Context, project int) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM project_graphql_schemas WHERE project_id=$1", project)
+	_, err := s.execAuditedChange(ctx, "DELETE FROM project_graphql_schemas WHERE project_id=$1", project)
 	return err
 }

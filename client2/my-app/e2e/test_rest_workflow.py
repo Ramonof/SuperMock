@@ -447,6 +447,12 @@ class RestWorkflow(unittest.TestCase):
                 expect(rows).to_have_count(6)
                 expect(rows.first).to_contain_text(f"Request journal · Project setting · updated by {username}")
                 expect(rows.first).to_contain_text("record_url")
+                schema = f"{api}/api/v1/projects/{project}/graphql-schema"
+                uploaded = page.request.put(schema, headers={**headers, "Content-Type": "application/graphql"}, data="type Query { hello: String }")
+                self.assertTrue(uploaded.ok, uploaded.text())
+                page.get_by_role("button", name="Refresh history").click()
+                expect(rows).to_have_count(7)
+                expect(rows.first).to_contain_text(f"GraphQL · API contract · created by {username}")
             finally:
                 browser.close()
 

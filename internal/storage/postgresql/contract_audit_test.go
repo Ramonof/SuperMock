@@ -1,0 +1,70 @@
+package postgresql
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/audit"
+	"SuperStub/internal/domain/models"
+)
+
+func TestSchemaAndContractAudit(t *testing.T) {
+	s := auditTestStorage(t, 46)
+	ctx := audit.WithActor(context.Background(), "api designer")
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	contract := models.OpenAPIContract{Document: "openapi: 3.0.0", Mode: "hard"}
+	check(s.PutOpenAPIContract(ctx, 1, contract))
+	check(s.PutOpenAPIContract(ctx, 1, contract))
+	contract.Mode = "soft"
+	contract.ValidateResponses = true
+	check(s.PutOpenAPIContract(ctx, 1, contract))
+	check(s.DeleteOpenAPIContract(ctx, 1))
+	const doc = "type Query { message: String }"
+	check(s.PutGraphQLSchema(ctx, 1, doc, false))
+	check(s.PutGraphQLSchema(ctx, 1, doc, false))
+	check(s.PutGraphQLSchema(ctx, 1, doc+"\ntype Product { id: ID! }", true))
+	check(s.PutGraphQLRecording(ctx, 1, true))
+	check(s.PutGraphQLValidation(ctx, 1, "soft"))
+	check(s.PutGraphQLGeneration(ctx, 1, `{"listSize":2}`))
+	check(s.PutGraphQLGeneration(ctx, 1, `{ "listSize" : 2 }`))
+	check(s.DeleteGraphQLSchema(ctx, 1))
+	if err := s.PutGraphQLValidation(ctx, 1, "hard"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	events, err := s.ProjectAuditEvents(ctx, 1, 0, 100, true)
+	check(err)
+	slices.Reverse(events)
+	var got []string
+	for _, e := range events {
+		if e.Actor == nil || *e.Actor != "api designer" || e.ResourceType != "contract" {
+			t.Fatal(e)
+		}
+		got = append(got, e.ResourceName+"/"+e.Action+"/"+strings.Join(e.ChangedFields, ","))
+	}
+	want := []string{
+		"OpenAPI/created/", "OpenAPI/updated/mode,validate_responses", "OpenAPI/deleted/",
+		"GraphQL/created/", "GraphQL/updated/document,federated", "GraphQL/updated/record_calls", "GraphQL/updated/validation_mode", "GraphQL/updated/generation", "GraphQL/deleted/",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("history = %v", got)
+	}
+	down, err := os.ReadFile("../../../migrations/46_contract_audit.down.sql")
+	check(err)
+	_, err = s.db.Exec(string(down))
+	check(err)
+	check(s.PutOpenAPIContract(ctx, 1, contract))
+	after, err := s.ProjectAuditEvents(ctx, 1, 0, 100, true)
+	if err != nil || len(after) != len(want) {
+		t.Fatal(after, err)
+	}
+}

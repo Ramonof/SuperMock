@@ -7,7 +7,7 @@ import apiClient from '@/utils/request'
 type AuditEvent = {
     id: string
     occurred_at: string
-    resource_type?: 'stub' | 'data_source' | 'setting' | 'rate_limit'
+    resource_type?: 'stub' | 'data_source' | 'setting' | 'rate_limit' | 'contract'
     resource_name?: string
     protocol?: 'REST' | 'gRPC'
     stub_id?: number
@@ -17,7 +17,7 @@ type AuditEvent = {
     actor?: string
 }
 
-const resourceLabels = { data_source: 'CSV data source', setting: 'Project setting', rate_limit: 'Rate limit' }
+const resourceLabels = { data_source: 'CSV data source', setting: 'Project setting', rate_limit: 'Rate limit', contract: 'API contract' }
 type AuditPage = { events: AuditEvent[]; next_before?: string }
 
 export default function StubAuditHistory({ project }: { project: string }) {

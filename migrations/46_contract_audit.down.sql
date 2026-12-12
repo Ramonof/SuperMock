@@ -1,0 +1,2 @@
+DROP TRIGGER audit_graphql_schema ON project_graphql_schemas;
+DROP TRIGGER audit_openapi_contract ON project_openapi_contracts;
