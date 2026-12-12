@@ -17,8 +17,8 @@ services:
       context: . # Use an image built from the specified dockerfile in the current directory.
       dockerfile: Dockerfile
     ports:
-      - "8080:8080"
-      - "50051:50051"
+      - "${SUPERMOCK_BIND_ADDRESS:-127.0.0.1}:8080:8080"
+      - "${SUPERMOCK_BIND_ADDRESS:-127.0.0.1}:50051:50051"
     depends_on:
       api-supemock-migrate:
         condition: service_completed_successfully
@@ -41,7 +41,7 @@ services:
       timeout: 3s
       retries: 12
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/data/postgres
     networks:
@@ -67,7 +67,7 @@ services:
       args:
         VITE_API_BASE_URL: "${VITE_API_BASE_URL:-}"
     ports:
-      - "5173:5173"
+      - "${SUPERMOCK_BIND_ADDRESS:-127.0.0.1}:5173:5173"
 #    depends_on:
 #      - postgres
     networks:
