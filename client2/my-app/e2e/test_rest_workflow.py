@@ -575,6 +575,16 @@ class RestWorkflow(unittest.TestCase):
                 after_restore = page.request.get(versions_url, headers=headers).json()["versions"]
                 self.assertEqual(len(after_restore), 7)
                 self.assertEqual(after_restore[0]["actor"], username)
+                page.get_by_label("Compare with latest").uncheck()
+                page.get_by_label("Version", exact=True).select_option(versions[1]["id"])
+                page.get_by_role("button", name="Journal settings · updated").click()
+                expect(diff.get_by_role("row").filter(has_text="record_url")).to_contain_text("true")
+                page.once("dialog", lambda dialog: dialog.accept())
+                with page.expect_response(lambda r: r.url.endswith("/restore") and r.request.method == "POST") as restored:
+                    page.get_by_role("button", name="Restore before state").click()
+                self.assertTrue(restored.value.ok)
+                self.assertTrue(page.request.get(journal, headers=headers).json()["recordUrl"])
+                expect(rows.first).to_contain_text("Request journal · Project setting · updated")
             finally:
                 browser.close()
 

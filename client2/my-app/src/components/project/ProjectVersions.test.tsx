@@ -9,6 +9,22 @@ vi.mock('@/main', () => ({ BASE_URL: '/api/v1' }))
 vi.mock('@/context/auth', () => ({ useAuth: () => ({ user: { user: 'alice' } }) }))
 afterEach(() => { cleanup(); request.mockReset(); vi.restoreAllMocks() })
 
+it.each([['chaos', 'Chaos settings'], ['delay', 'Response delay'], ['journal_settings', 'Journal settings']])(
+    'offers to reset %s to defaults when the selected side is empty', async (asset, label) => {
+        const change = { asset, key: 'project', name: '', action: 'created', after: { value: true } }
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+        request.mockResolvedValueOnce({data: { versions: [{ id: '7', created_at: '2026-01-03', change_count: 1 }] }})
+            .mockResolvedValue({data: {head: '9', changes: [change]}})
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+        render(<QueryClientProvider client={client}><ProjectVersions project="2" /></QueryClientProvider>)
+        fireEvent.click(screen.getByText('API versions'))
+        fireEvent.change(await screen.findByLabelText('Version'), {target: {value: '7'}})
+        fireEvent.click(await screen.findByRole('button', {name: label + ' · created'}))
+        fireEvent.click(await screen.findByRole('button', {name: 'Restore before state'}))
+        expect(confirm).toHaveBeenCalledWith(`Reset ${label.toLowerCase()} to project defaults?`)
+        expect(request).toHaveBeenCalledTimes(3)
+    })
+
 it('loads on expansion, fetches only selected payloads and changes the comparison', async () => {
     const id = '9007199254740993'
     const change = { asset: 'rest_stub', key: '7', name: 'Greeting', action: 'updated' }

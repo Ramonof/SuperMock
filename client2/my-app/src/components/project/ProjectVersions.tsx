@@ -12,6 +12,7 @@ type Diff = { head: string; changes: Change[] }
 const labels: Record<string, string> = { rest_stub: 'REST stub', grpc_stub: 'gRPC stub', grpc_proto: 'Protobuf definition',
     grpc_descriptor: 'gRPC descriptor', rate_limit: 'Rate limit', graphql: 'GraphQL schema', openapi: 'OpenAPI contract',
     chaos: 'Chaos settings', delay: 'Response delay', journal_settings: 'Journal settings' }
+const settingsQueries: Record<string, string> = { chaos: 'projectChaos', delay: 'projectDelay', journal_settings: 'journalSettings' }
 
 function display(value: unknown) {
     if (value === undefined) return '—'
@@ -43,9 +44,12 @@ function RestoreControls({ change, latest, url, head, onRestored }: {
         onSuccess: result => onRestored(result.head),
     })
     function button(side: 'before' | 'after', label: string) {
-        const name = change.name || '#' + change.key
-        const action = change[side] ? `Apply the displayed ${label.toLowerCase()} state to REST stub “${name}”?`
-            : `Delete REST stub “${name}” to match the displayed ${label.toLowerCase()} state?`
+        const isStub = change.asset === 'rest_stub'
+        const name = isStub ? `REST stub “${change.name || '#' + change.key}”` : labels[change.asset].toLowerCase()
+        let action = `Apply the displayed ${label.toLowerCase()} state to ${name}?`
+        if (!change[side]) {
+            action = isStub ? `Delete ${name} to match the displayed ${label.toLowerCase()} state?` : `Reset ${name} to project defaults?`
+        }
         return <button type="button" disabled={restore.isPending} onClick={() => {
             if (window.confirm(action)) restore.mutate(side)
         }}>Restore {label.toLowerCase()} state</button>
@@ -55,7 +59,7 @@ function RestoreControls({ change, latest, url, head, onRestored }: {
         {!latest && button('after', 'After')}
         {restore.isError && <p role="alert">{isAxiosError(restore.error) && restore.error.response?.status === 409
             ? 'Restore conflicted with the current project. Refresh versions and review the differences.'
-            : 'Could not restore the stub.'}</p>}
+            : 'Could not restore the selected state.'}</p>}
     </div>
 }
 
@@ -108,13 +112,15 @@ function VersionBrowser({ project, account }: { project: string; account: string
             {item && detail.isError && <p role="alert">Could not load version fields.</p>}
             {item && detail.data?.changes[0] && <>
                 <ChangedFields change={detail.data.changes[0]} latest={latest} />
-                {item.asset === 'rest_stub' && <RestoreControls key={JSON.stringify([selected, latest, item.key, detail.data.head])}
+                {(item.asset === 'rest_stub' || settingsQueries[item.asset]) && <RestoreControls key={JSON.stringify([selected, latest, item.asset, item.key, detail.data.head])}
                     change={detail.data.changes[0]} latest={latest} url={url + '/' + selected} head={detail.data.head}
                     onRestored={head => {
                         setRestoredHead(head)
                         setItem(null)
-                        for (const key of [queryKey, ['projectAudit', account, project], ['getRestStubs', project],
-                            ['getStubById', project, item.key], ['restScenarios', project]]) {
+                        const affected = item.asset === 'rest_stub'
+                            ? [['getRestStubs', project], ['getStubById', project, item.key], ['restScenarios', project]]
+                            : [[settingsQueries[item.asset], project]]
+                        for (const key of [queryKey, ['projectAudit', account, project], ...affected]) {
                             void client.invalidateQueries({ queryKey: key })
                         }
                     }} />}
