@@ -1,6 +1,11 @@
 package rest
 
-import "errors"
+import (
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+)
 
 func (r *templateRenderer) templateArray(args []templatePart, scope []loopItem) ([]any, error) {
 	items := make([]any, 0, len(args))
@@ -19,4 +24,78 @@ func (r *templateRenderer) templateArray(args []templatePart, scope []loopItem) 
 		items = append(items, v)
 	}
 	return items, nil
+}
+
+func arrayPosition(value any, last int) (int, error) {
+	var text string
+	switch v := value.(type) {
+	case string:
+		text = v
+	case json.Number:
+		text = v.String()
+	}
+	var index int
+	switch {
+	case strings.EqualFold(text, "end"):
+		index = last
+	case strings.EqualFold(text, "start"):
+		index = 0
+	default:
+		n, err := strconv.ParseInt(text, 10, 32)
+		if err != nil {
+			return 0, errors.New("position requires start, end or an integer")
+		}
+		index = int(n)
+	}
+	if index < 0 || index > last {
+		return 0, errors.New("position outside array bounds")
+	}
+	return index, nil
+}
+
+func (r *templateRenderer) arrayEditPosition(call *templateHelperCall, scope []loopItem, last int) (int, error) {
+	value := any("end")
+	if part, ok := call.options["position"]; ok {
+		var err error
+		value, err = r.operandValue(part, scope)
+		if err != nil {
+			return 0, err
+		}
+	}
+	return arrayPosition(value, last)
+}
+
+func (r *templateRenderer) arrayAdd(call *templateHelperCall, scope []loopItem) ([]any, error) {
+	source, err := r.operandValue(call.args[0], scope)
+	if err != nil {
+		return nil, err
+	}
+	if source == nil {
+		return []any{}, nil
+	}
+	items, ok := source.([]any)
+	if !ok {
+		return nil, errors.New("arrayAdd requires an array")
+	}
+	i, err := r.arrayEditPosition(call, scope, len(items))
+	if err != nil {
+		return nil, err
+	}
+	value, err := r.operandValue(call.args[1], scope)
+	if err != nil {
+		return nil, err
+	}
+	if len(items)+1 > 65536-r.steps {
+		return nil, errors.New("too many template array elements")
+	}
+	r.steps += len(items) + 1
+	remaining := maxTemplateOutput - 1
+	if !sampleFits(items, &remaining) || !sampleFits(value, &remaining) {
+		return nil, errors.New("generated array exceeds size limit")
+	}
+	result := make([]any, len(items)+1)
+	copy(result, items[:i])
+	result[i] = value
+	copy(result[i+1:], items[i:])
+	return result, nil
 }

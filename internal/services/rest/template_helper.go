@@ -3,6 +3,7 @@ package rest
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -19,7 +20,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -47,6 +48,9 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 			}
 		}
 		if tail, ok := strings.CutPrefix(args, close); ok {
+			if name == "arrayAdd" && len(call.args) != 2 {
+				return nil, "", errors.New("arrayAdd requires an array and a value")
+			}
 			if name == "split" && len(call.args) != 2 {
 				return nil, "", errors.New("split requires a string and a delimiter")
 			}
@@ -92,6 +96,11 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 				return nil, "", err
 			}
 		}
+		if key == "position" && part.field == "constant" {
+			if _, err := arrayPosition(part.constant, math.MaxInt32); err != nil {
+				return nil, "", err
+			}
+		}
 		if key == "" {
 			call.args = append(call.args, part)
 		} else {
@@ -106,6 +115,8 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 
 func validHelperOption(name, key string) bool {
 	switch name {
+	case "arrayAdd":
+		return key == "" || key == "position"
 	case "split", "array":
 		return key == ""
 	case "randomValue":
@@ -121,6 +132,8 @@ func validHelperOption(name, key string) bool {
 
 func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopItem, limit int) (any, error) {
 	switch call.name {
+	case "arrayAdd":
+		return r.arrayAdd(call, scope)
 	case "array":
 		return r.templateArray(call.args, scope)
 	case "split":
