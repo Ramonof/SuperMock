@@ -1,0 +1,53 @@
+"""Run against a disposable SuperMock stack with the indicated E2E settings."""
+import os
+import re
+import unittest
+import uuid
+
+from playwright.sync_api import expect, sync_playwright
+
+
+class RestWorkflow(unittest.TestCase):
+    def test_first_stub_and_request_log(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        project = f"browser-test-{uuid.uuid4().hex}"
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome")
+            )
+
+            page = browser.new_page()
+            try:
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                page.get_by_label("Project name").fill(project)
+                page.get_by_label("Create project").click()
+                page.get_by_role("link").filter(has_text=project).click()
+                page.get_by_role("link").filter(has_text="REST API").click()
+                expect(page.get_by_text("No request stubs yet")).to_be_visible()
+                project_id = re.search(r"/project/(\d+)/", page.url).group(1)
+                page.get_by_role("link", name="Add stub").click()
+                page.get_by_label("Stub name").fill("Hello")
+                page.get_by_label("Request path").fill("/hello")
+                page.get_by_label("Response body", exact=True).fill('{"hello":"world"}')
+                page.locator('form.stub-form button[type="submit"]').click()
+                page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
+
+                mock = browser.new_page()
+                response = mock.goto(f"{api}/projects/{project_id}/hello")
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.json(), {"hello": "world"})
+                mock.close()
+
+                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.get_by_role("button", name="Show request log").click()
+                expect(page.locator(".request-log p")).to_contain_text(re.compile(r"GET /hello\s*·\s*200\s+(?:·\s*)?matched\b"))
+            finally:
+                browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
