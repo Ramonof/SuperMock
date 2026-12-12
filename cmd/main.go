@@ -2,6 +2,7 @@ package app
 
 import (
 	"SuperStub/internal/config"
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/dynamic"
 	g "SuperStub/internal/services/grpc"
 	"SuperStub/internal/services/project"
@@ -12,18 +13,19 @@ import (
 	"errors"
 	"fmt"
 	"github.com/gorilla/mux"
-	"github.com/jhump/protoreflect/desc/protoparse"
 	_ "github.com/lib/pq"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/dynamicpb"
-	"io"
-	"log"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -84,6 +86,7 @@ func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.G
 	}
 
 	newService := dynamic.NewService("dynamic.Service")
+	protoCache := &protoDescriptorCache{}
 
 	interceptor := grpc.UnknownServiceHandler(func(srv any, stream grpc.ServerStream) error {
 		log.Debug("UnknownServiceHandler called")
@@ -95,54 +98,49 @@ func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.G
 		if sm != "" && sm[0] == '/' {
 			sm = sm[1:]
 		}
-		pos := strings.LastIndex(sm, "/")
-		if pos == -1 {
-			errMsg := fmt.Sprintf("malformed method name %q", sm)
-			return errors.New(errMsg)
+		service, method, err := parseRPCMethod(sm)
+		if err != nil {
+			return status.Error(codes.Unimplemented, "malformed RPC method")
 		}
-		service := sm[:pos]
-		method := sm[pos+1:]
-		protoName := service[:strings.LastIndex(sm, ".")]
+		serviceDot := strings.LastIndexByte(service, '.')
+		if serviceDot <= 0 {
+			return status.Error(codes.Unimplemented, "RPC service must use a package")
+		}
+		protoName := service[:serviceDot]
 		log.Info(fmt.Sprintf("service: %s, method: %s, proto: %s", service, method, protoName))
 
-		protoString, err := storage.GetProtoByName(context.TODO(), protoName)
+		protoRecord, err := getProtoForRPC(stream.Context(), storage, protoName)
+		if err != nil {
+			log.Error("Failed to load proto definition", "error", err)
+			return status.Error(codes.NotFound, "proto service is unavailable or ambiguous; provide x-project-id metadata")
+		}
+		fileDescriptor, err := protoCache.get(protoRecord)
 		if err != nil {
 			log.Error("Failed to parse proto files", "error", err)
-			return err
+			return status.Error(codes.Internal, "failed to load proto descriptor")
 		}
-
-		fileName := fmt.Sprintf("%s.proto", protoName)
-		err = createProtoFile(fileName, protoString)
-		if err != nil {
-			log.Error("Failed to parse proto files", "error", err)
-			return err
+		serviceFd := fileDescriptor.FindService(service)
+		if serviceFd == nil {
+			return status.Error(codes.Unimplemented, "unknown RPC service")
 		}
-		defer os.Remove(fileName)
-
-		protoFiles := []string{fmt.Sprintf("%s.proto", protoName)}
-		parser := protoparse.Parser{}
-		fileDescriptors, err := parser.ParseFiles(protoFiles...)
-		if err != nil {
-			log.Error("Failed to parse proto files", "error", err)
-			return err
-		}
-
-		serviceFd := fileDescriptors[0].FindService(service)
 		methodFd := serviceFd.FindMethodByName(method)
+		if methodFd == nil {
+			return status.Error(codes.Unimplemented, "unknown RPC method")
+		}
 		rqFdName := methodFd.GetInputType()
 		rsFdName := methodFd.GetOutputType()
 		messageRq := dynamicpb.NewMessage(rqFdName.UnwrapMessage())
 		messageRs := dynamicpb.NewMessage(rsFdName.UnwrapMessage())
 
 		if methodFd.IsClientStreaming() || methodFd.IsServerStreaming() {
-			//TODO separate unary and streaming
+			return status.Error(codes.Unimplemented, "streaming RPC methods are not supported")
 		}
 
 		if err := stream.RecvMsg(messageRq); err != nil {
 			return err
 		}
 
-		stub, err := storage.GetGrpcStubByFullPath(context.TODO(), fmt.Sprintf("%s.%s", service, method))
+		stub, err := storage.GetGrpcStubByFullPath(stream.Context(), protoRecord.ProjectId, fmt.Sprintf("%s.%s", service, method))
 		if err != nil {
 			log.Error("Failed to get grpc stub", "error", err)
 			return err
@@ -167,24 +165,39 @@ func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.G
 
 	s := dynamic.NewServer([]*dynamic.Service{newService}, interceptor)
 	log.Info("Starting grpc server listening at " + lis.Addr().String())
-	if err := s.Serve(lis); err != nil {
-		log.Error("failed to serve", "error", err)
-		panic(err)
-	}
+	go func() {
+		if err := s.Serve(lis); err != nil {
+			log.Error("gRPC server stopped", "error", err)
+		}
+	}()
 	return s
 }
 
-func createProtoFile(filename, protoString string) error {
-	dst, err := os.Create(filename)
-	if err != nil {
-		log.Println("error creating file", err)
-		return err
+type rpcProtoProvider interface {
+	GetProtoByName(context.Context, string) (models.GrpcProto, error)
+	GetProtoByNameInProject(context.Context, int, string) (models.GrpcProto, error)
+}
+
+func getProtoForRPC(ctx context.Context, storage rpcProtoProvider, serviceName string) (models.GrpcProto, error) {
+	if incoming, ok := metadata.FromIncomingContext(ctx); ok {
+		if projectIDs := incoming.Get("x-project-id"); len(projectIDs) > 0 {
+			projectID, err := strconv.Atoi(projectIDs[0])
+			if err != nil || projectID < 1 {
+				return models.GrpcProto{}, errors.New("invalid x-project-id metadata")
+			}
+			return storage.GetProtoByNameInProject(ctx, projectID, serviceName)
+		}
 	}
-	defer dst.Close()
-	if _, err := io.Copy(dst, strings.NewReader(protoString)); err != nil {
-		return err
+	return storage.GetProtoByName(ctx, serviceName)
+}
+
+func parseRPCMethod(fullMethod string) (service, method string, err error) {
+	fullMethod = strings.TrimPrefix(fullMethod, "/")
+	service, method, ok := strings.Cut(fullMethod, "/")
+	if !ok || service == "" || method == "" || strings.Contains(method, "/") {
+		return "", "", errors.New("invalid gRPC method path")
 	}
-	return nil
+	return service, method, nil
 }
 
 type MyServer struct {

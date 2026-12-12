@@ -16,13 +16,13 @@ func (storage *Storage) SaveGrpcStub(ctx context.Context, stub models.GrpcStub) 
 	return storage.writeGrpcStub(ctx, stub, false)
 }
 
-func (storage *Storage) GetGrpcStubByFullPath(ctx context.Context, path string) (models.GrpcStub, error) {
+func (storage *Storage) GetGrpcStubByFullPath(ctx context.Context, projectID int, path string) (models.GrpcStub, error) {
 	const op = "storage.postgres.GetGrpcStubByFullPath"
 
 	var newStub models.GrpcStub
-	err := storage.db.QueryRow(
-		"SELECT id, name, created_at, path, response_body FROM grpc_stubs WHERE path = $1 ORDER BY id LIMIT 1",
-		path,
+	err := storage.db.QueryRowxContext(ctx,
+		"SELECT id, name, created_at, path, response_body FROM grpc_stubs WHERE project_id = $1 AND path = $2 ORDER BY id LIMIT 1",
+		projectID, path,
 	).Scan(&newStub.ID, &newStub.Name, &newStub.CreatedAt, &newStub.Path, &newStub.ResponseBody)
 	if err != nil {
 		return models.GrpcStub{}, err
@@ -73,18 +73,19 @@ func (storage *Storage) DeleteGrpcStub(ctx context.Context, projectId string, st
 	return 0, nil
 }
 
-func (storage *Storage) GetProtoByName(ctx context.Context, name string) (string, error) {
-	const op = "storage.postgres.GetProtoByName"
-
-	var res string
-	err := storage.db.QueryRow(
-		"SELECT proto_file FROM grpc_protos WHERE service_name = $1",
-		name,
-	).Scan(&res)
+func (storage *Storage) GetProtoByName(ctx context.Context, name string) (models.GrpcProto, error) {
+	var rows []models.GrpcProto
+	err := storage.db.SelectContext(ctx, &rows, "SELECT id, service_name, project_id, created_at, proto_file FROM grpc_protos WHERE service_name = $1 ORDER BY id LIMIT 2", name)
 	if err != nil {
-		return "", err
+		return models.GrpcProto{}, err
 	}
-	return res, nil
+	if len(rows) == 0 {
+		return models.GrpcProto{}, sql.ErrNoRows
+	}
+	if len(rows) > 1 {
+		return models.GrpcProto{}, errors.New("proto package is registered in multiple projects")
+	}
+	return rows[0], nil
 }
 
 func (storage *Storage) SaveProto(ctx context.Context, projectId string, fileName string) (int64, error) {
