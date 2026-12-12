@@ -1,6 +1,7 @@
 package models
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -12,20 +13,45 @@ import (
 )
 
 type xmlBodyPattern struct {
-	source   string
+	options  xmlBodyOptions
 	expected xmlValue
+	markers  map[string]xmlMarker
+}
+
+type xmlBodyOptions struct {
+	Source  string `json:"equalToXml"`
+	Enable  bool   `json:"enablePlaceholders,omitempty"`
+	Opening string `json:"placeholderOpeningDelimiterRegex,omitempty"`
+	Closing string `json:"placeholderClosingDelimiterRegex,omitempty"`
 }
 
 func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, error) {
-	var source string
-	if len(fields) != 1 || json.Unmarshal(fields["equalToXml"], &source) != nil {
-		return nil, errors.New("equalToXml requires an XML document")
-	}
-	doc, err := parseXMLDocument([]byte(source))
+	var p xmlBodyPattern
+	data, err := json.Marshal(fields)
 	if err != nil {
 		return nil, err
 	}
-	return &xmlBodyPattern{source, normalizeXML(doc)}, nil
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&p.options); err != nil {
+		return nil, err
+	}
+	for _, raw := range fields {
+		if string(raw) == "null" {
+			return nil, errors.New("XML matcher options must not be null")
+		}
+	}
+	doc, err := parseXMLDocument([]byte(p.options.Source))
+	if err != nil {
+		return nil, err
+	}
+	p.expected = normalizeXML(doc)
+	if p.options.Enable {
+		if err := p.compileMarkers(); err != nil {
+			return nil, err
+		}
+	}
+	return &p, nil
 }
 
 type xmlValue struct {
@@ -85,4 +111,9 @@ func normalizeXML(n *xmlquery.Node) xmlValue {
 	return v
 }
 
-func (p *xmlBodyPattern) matches(actual xmlValue) bool { return reflect.DeepEqual(p.expected, actual) }
+func (p *xmlBodyPattern) matches(actual xmlValue) bool {
+	if len(p.markers) == 0 {
+		return reflect.DeepEqual(p.expected, actual)
+	}
+	return p.compare(p.expected, actual)
+}

@@ -68,6 +68,14 @@ func TestBodyPatternsSurviveMappingAndVariantRoundTrip(t *testing.T) {
 		{`{"binaryEqualTo":"AP8="}`, []byte{0, 254}, false},
 		{`{"binaryEqualTo":""}`, nil, true},
 		{`{"absent":true}`, nil, true},
+		{`{"equalToXml":"<o id='${xmlunit.ignore}'><name>${xmlunit.ignore}</name></o>","enablePlaceholders":true}`, []byte(`<o><name/></o>`), true},
+		{`{"equalToXml":"<o id='${xmlunit.ignore}'><name>${xmlunit.ignore}</name></o>","enablePlaceholders":true}`, []byte(`<o/>`), false},
+		{`{"equalToXml":"<o id='${xmlunit.ignore}'/>","enablePlaceholders":true}`, []byte(`<o extra="1"/>`), false},
+		{`{"equalToXml":"<o>${xmlunit.ignore}</o>"}`, []byte(`<o>different</o>`), false},
+		{`{"equalToXml":"<o amount='[[xmlunit.isNumber]]'>[[xmlunit.matchesRegex(X[0-9]{2})]]</o>","enablePlaceholders":true,"placeholderOpeningDelimiterRegex":"(\\[\\[)","placeholderClosingDelimiterRegex":"]]"}`, []byte(`<o amount="-1.25e3">X42</o>`), true},
+		{`{"equalToXml":"<o>${xmlunit.matchesRegex(X[0-9]+)}</o>","enablePlaceholders":true}`, []byte(`<o>X4x</o>`), false},
+		{`{"equalToXml":"<o amount='${xmlunit.isNumber}'/>","enablePlaceholders":true}`, []byte(`<o amount="one"/>`), false},
+		{`{"matchesXPath":{"expression":"/o/i","equalToXml":"<i>${xmlunit.ignore}</i>","enablePlaceholders":true}}`, []byte(`<o><i>any</i></o>`), true},
 		{`{"matchesXPath":"/o/i[@qty > 2]"}`, []byte(`<o><i qty="3"/></o>`), true},
 		{`{"matchesXPath":"/o/i[@qty > 2]"}`, []byte(`<o><i qty="1"/></o>`), false},
 		{`{"matchesXPath":"//r:id","xPathNamespaces":{"r":"urn:a"}}`, []byte(`<o xmlns="urn:a"><id/></o>`), true},
@@ -206,6 +214,8 @@ func TestInvalidJSONBodyPatterns(t *testing.T) {
 		`{"equalToXml":"<a><b></a>"}`, `{"equalToXml":"<a id='1' id='2'/>"}`,
 		`{"equalToXml":"<a xmlns:p='urn:id' xmlns:q='urn:id' p:n='1' q:n='2'/>"}`,
 		`{"equalToXml":"<x:o/>"}`, `{"equalToXml":"<!DOCTYPE o><o/>"}`, `{"equalToXml":"tail<o/>"}`,
+		`{"equalToXml":"<o/>","enablePlaceholders":"true"}`, `{"equalToXml":"<o/>","enablePlaceholders":true,"placeholderOpeningDelimiterRegex":"["}`,
+		`{"equalToXml":"<o>${xmlunit.unknown}</o>","enablePlaceholders":true}`, `{"equalToXml":"<o>${xmlunit.matchesRegex([)}</o>","enablePlaceholders":true}`,
 		`{"equalToJson":"1e` + strings.Repeat("9", 1025) + `"}`,
 	} {
 		var condition models.BodyMatcher

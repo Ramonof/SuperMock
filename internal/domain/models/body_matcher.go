@@ -103,7 +103,7 @@ func (m BodyMatcher) MarshalJSON() ([]byte, error) {
 		return json.Marshal(fields)
 	}
 	if m.xmlBody != nil {
-		return json.Marshal(map[string]string{"equalToXml": m.xmlBody.source})
+		return json.Marshal(m.xmlBody.options)
 	}
 	if m.jsonPath != nil {
 		return json.Marshal(map[string]json.RawMessage{"matchesJsonPath": m.jsonPath.source})

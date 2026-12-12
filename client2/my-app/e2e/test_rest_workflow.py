@@ -337,15 +337,17 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.get(report + "?view=long").json(), {"fallback": True})
                 page.goto(f"{ui}/project/{project_id}/rest/stubs")
                 invoice = {"name": "Approved XML invoice", "request": {"method": "POST", "urlPath": "/invoices",
-                           "bodyPatterns": [{"equalToXml": "<invoice xmlns='urn:billing'><id>42</id><paid/></invoice>"}]},
+                           "bodyPatterns": [{"equalToXml": "<invoice xmlns='urn:billing' rev='${xmlunit.isNumber}'><id>42</id><paid/></invoice>",
+                                             "enablePlaceholders": True}]},
                            "response": {"status": 201, "body": "accepted"}}
                 with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as imported:
                     upload.set_input_files({"name": "invoice.json", "mimeType": "application/json", "buffer": json.dumps(invoice).encode()})
                 self.assertTrue(imported.value.ok, imported.value.text())
                 target = f"{api}/projects/{project_id}/invoices"
-                payload = '<b:invoice xmlns:b="urn:billing">\n<b:paid/><b:id>42</b:id></b:invoice>'
+                payload = '<b:invoice xmlns:b="urn:billing" rev="7">\n<b:paid/><b:id>42</b:id></b:invoice>'
                 self.assertEqual(page.request.post(target, data=payload, headers={"Content-Type": "application/xml"}).status, 201)
                 self.assertEqual(page.request.post(target, data=payload.replace(">42<", ">24<")).json(), {"fallback": True})
+                self.assertEqual(page.request.post(target, data=payload.replace('rev="7"', 'rev="new"')).json(), {"fallback": True})
                 dispatch = {"name": "Dispatch XML parcel", "request": {"method": "POST", "urlPath": "/dispatch",
                             "bodyPatterns": [{"matchesXPath": {"expression": "//p:line[@ready='yes']/@code", "matches": "X[0-9]+"},
                                               "xPathNamespaces": {"p": "urn:parcels"}}]},
