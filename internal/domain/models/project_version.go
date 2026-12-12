@@ -26,3 +26,11 @@ type VersionDiff struct {
 	Head    int64           `json:"head,string"`
 	Changes []VersionChange `json:"changes"`
 }
+
+type VersionRestore struct {
+	Head    int64  `json:"head,string"`
+	Asset   string `json:"asset"`
+	Key     string `json:"key"`
+	Side    string `json:"side"`
+	Compare string `json:"compare,omitempty"`
+}

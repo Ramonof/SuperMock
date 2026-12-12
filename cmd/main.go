@@ -273,6 +273,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	subRouter.HandleFunc("/projects/{project_id}/audit-events", restService.GetStubAuditEvents).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/versions", restService.GetProjectVersions).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/versions/{version_id}", restService.GetProjectVersions).Methods("GET", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/versions/{version_id}/restore", restService.RestoreVersion).Methods("POST", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/stub-requests", restService.ResetRestRequestLogs).Methods("DELETE")
 	subRouter.HandleFunc("/projects/{project_id}/stub-requests/remove", restService.DeleteFilteredRestRequests).Methods("POST", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/journal-settings", restService.ManageJournalCapture).Methods("GET", "PUT", "OPTIONS")

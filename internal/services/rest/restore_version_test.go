@@ -1,0 +1,53 @@
+package rest
+
+import (
+	"context"
+	"database/sql"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
+	"github.com/gorilla/mux"
+)
+
+type restoreTestStore struct {
+	testStore
+	err   error
+	calls int
+}
+
+func (s *restoreTestStore) RestoreRestVersion(_ context.Context, p int, v int64, r models.VersionRestore) (int64, error) {
+	s.calls++
+	if p != 9 || v != 7 || r.Head != 9007199254740993 || r.Asset != "rest_stub" || r.Key != "8" || r.Compare != "latest" || r.Side != "before" {
+		return 0, sql.ErrNoRows
+	}
+	return r.Head + 1, s.err
+}
+
+func TestRestoreVersionHTTP(t *testing.T) {
+	store := new(restoreTestStore)
+	s := New(nil, store, store, store, store)
+	valid := `{"head":"9007199254740993","asset":"rest_stub","key":"8","side":"before","compare":"latest"}`
+	call := func(body string) *httptest.ResponseRecorder {
+		r := mux.SetURLVars(httptest.NewRequest("POST", "/restore", strings.NewReader(body)), map[string]string{"project_id": "9", "version_id": "7"})
+		w := httptest.NewRecorder()
+		s.RestoreVersion(w, r)
+		return w
+	}
+	if w := call(valid); w.Code != 200 || !strings.Contains(w.Body.String(), `"head":"9007199254740994"`) {
+		t.Fatal(w)
+	}
+	for _, bad := range []string{valid + "{}", strings.Replace(valid, "before", "both", 1), strings.Replace(valid, "latest", "other", 1), strings.Replace(valid, "rest_stub", "graphql", 1), strings.Replace(valid, `"8"`, `"00"`, 1), strings.Replace(valid, `"head"`, `"snapshot"`, 1)} {
+		if w := call(bad); w.Code != 400 || store.calls != 1 {
+			t.Fatal(bad, w)
+		}
+	}
+	for err, status := range map[error]int{sql.ErrNoRows: 404, storage.ErrConflict: 409} {
+		store.err = err
+		if w := call(valid); w.Code != status {
+			t.Fatal(w)
+		}
+	}
+}

@@ -1,0 +1,82 @@
+package postgresql
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
+	"github.com/lib/pq"
+)
+
+const restVersionFields = `name,created_at,path,method,type,response_body,response_status,response_headers,
+	response_sequence,query_params,response_delay_ms,delay_distribution,chunked_delay,fault,rate_limit_name,priority,request_conditions`
+
+// Populate only editable fields from the stored snapshot. PostgreSQL defaults
+// initialize a recreated sequence, and existing rows retain their request-log links.
+const restoreRestSnapshot = `WITH snapshot AS (
+	SELECT * FROM jsonb_populate_record(NULL::reststubs, $2::jsonb)
+) INSERT INTO reststubs (project_id,id,` + restVersionFields + `)
+	SELECT $1,id,` + restVersionFields + ` FROM snapshot
+	ON CONFLICT (id) DO UPDATE SET (` + restVersionFields + `) =
+		(SELECT ` + restVersionFields + ` FROM snapshot),
+	response_sequence_index = CASE WHEN reststubs.response_sequence IS DISTINCT FROM EXCLUDED.response_sequence
+		THEN 0 ELSE reststubs.response_sequence_index END
+	WHERE reststubs.project_id=EXCLUDED.project_id`
+
+func (s *Storage) RestoreRestVersion(ctx context.Context, project int, version int64, request models.VersionRestore) (int64, error) {
+	tx, err := s.beginAuditedChange(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(1735290731,$1::integer)", project); err != nil {
+		return 0, err
+	}
+	var head int64
+	err = tx.GetContext(ctx, &head, `SELECT (SELECT max(id) FROM project_versions WHERE project_id=$1)
+		FROM project_versions WHERE project_id=$1 AND id=$2`, project, version)
+	if err != nil {
+		return 0, err
+	}
+	if head != request.Head {
+		return 0, storage.ErrConflict
+	}
+	query := singleProjectVersion
+	if request.Compare == "latest" {
+		query = compareProjectVersions
+	}
+	var snapshot []byte
+	err = tx.QueryRowContext(ctx, query+`SELECT CASE WHEN $5='before' THEN previous ELSE following END
+		FROM diff`, project, version, "rest_stub", request.Key, request.Side).Scan(&snapshot)
+	if err != nil {
+		return 0, err
+	}
+	if snapshot == nil {
+		_, err = tx.ExecContext(ctx, "DELETE FROM reststubs WHERE project_id=$1 AND id=$2", project, request.Key)
+	} else {
+		var result sql.Result
+		result, err = tx.ExecContext(ctx, restoreRestSnapshot, project, string(snapshot))
+		if err == nil {
+			count, countErr := result.RowsAffected()
+			if countErr != nil {
+				return 0, countErr
+			}
+			if count == 0 {
+				return 0, storage.ErrConflict
+			}
+		}
+	}
+	if err != nil {
+		var pg *pq.Error
+		if errors.As(err, &pg) && (pg.Code.Class() == "23" || pg.Code == "40P01") {
+			return 0, storage.ErrConflict
+		}
+		return 0, err
+	}
+	if err := tx.GetContext(ctx, &head, "SELECT max(id) FROM project_versions WHERE project_id=$1", project); err != nil {
+		return 0, err
+	}
+	return head, tx.Commit()
+}
