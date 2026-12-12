@@ -38,11 +38,11 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 			link.href = url; link.download = `project-${ProjectId}-openapi.json`; link.click(); URL.revokeObjectURL(url);
 		} catch { alert("OpenAPI export failed."); }
 	};
-	const importArchive = (format: "openapi" | "har") => async (event: React.ChangeEvent<HTMLInputElement>) => {
+	const importArchive = (format: "openapi" | "har" | "postman") => async (event: React.ChangeEvent<HTMLInputElement>) => {
 		const file = event.target.files?.[0]; if (!file) return;
 		try {
 			const contents = await file.text();
-			await apiClient({ url: BASE_URL + `/projects/${ProjectId}/${format}`, method: "POST", headers: { "Content-Type": format === "har" ? "application/json" : "application/yaml" }, data: contents });
+			await apiClient({ url: BASE_URL + `/projects/${ProjectId}/${format}`, method: "POST", headers: { "Content-Type": format === "openapi" ? "application/yaml" : "application/json" }, data: contents });
 			setRestStubs((await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub`, method: "GET" })).data || []);
 		} catch { alert(`${format.toUpperCase()} import failed. Check the file for unsupported or conflicting routes.`); }
 		event.target.value = "";
@@ -78,6 +78,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button onClick={exportOpenAPI}>Export OpenAPI</Button>
 					<Button as="label">Import OpenAPI<input hidden type="file" accept="application/json,application/yaml,.json,.yaml,.yml" onChange={importArchive("openapi")} /></Button>
 					<Button as="label">Import HAR<input hidden type="file" accept=".har" onChange={importArchive("har")} /></Button>
+					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
 				</HStack>
 			</div>

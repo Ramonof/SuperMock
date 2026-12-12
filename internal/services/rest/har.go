@@ -104,6 +104,10 @@ func (service *Rest) ImportHAR(w http.ResponseWriter, r *http.Request) {
 		seen[key] = true
 		stubs = append(stubs, stub)
 	}
+	service.saveImportedStubs(w, r, stubs)
+}
+
+func (service *Rest) saveImportedStubs(w http.ResponseWriter, r *http.Request, stubs []models.RestStub) {
 	saver, ok := service.stubSaver.(StubBatchSaver)
 	if !ok {
 		http.Error(w, "batch import unavailable", 500)
@@ -113,7 +117,7 @@ func (service *Rest) ImportHAR(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, storage.ErrConflict) {
 			http.Error(w, "an imported route or name already exists", 409)
 		} else {
-			http.Error(w, "failed to import HAR", 500)
+			http.Error(w, "failed to import stubs", 500)
 		}
 		return
 	}
