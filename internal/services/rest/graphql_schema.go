@@ -3,6 +3,7 @@ package rest
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -13,7 +14,8 @@ import (
 )
 
 type graphqlSchemaStore interface {
-	GraphQLRuntime(context.Context, int, int64) (int64, string, string, error)
+	GraphQLRuntime(context.Context, int, int64) (int64, string, string, string, error)
+	PutGraphQLValidation(context.Context, int, string) error
 	PutGraphQLGeneration(context.Context, int, string) error
 	GraphQLSchema(context.Context, int) (string, error)
 	PutGraphQLSchema(context.Context, int, string) error
@@ -40,6 +42,9 @@ func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
 	case "":
 	case "generation":
 		manageGraphQLGeneration(w, r, store, project)
+		return
+	case "validation":
+		manageGraphQLValidation(w, r, store, project)
 		return
 	default:
 		http.Error(w, "unknown schema view", 400)
@@ -88,7 +93,7 @@ func manageGraphQLGeneration(w http.ResponseWriter, r *http.Request, store graph
 	switch r.Method {
 	case http.MethodGet:
 		var settings string
-		_, _, settings, err = store.GraphQLRuntime(r.Context(), project, -1)
+		_, _, settings, _, err = store.GraphQLRuntime(r.Context(), project, -1)
 		if err == nil {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, settings)
@@ -116,5 +121,46 @@ func manageGraphQLGeneration(w http.ResponseWriter, r *http.Request, store graph
 		http.Error(w, "schema storage unavailable", 500)
 	default:
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func manageGraphQLValidation(w http.ResponseWriter, r *http.Request, store graphqlSchemaStore, project int) {
+	var err error
+	switch r.Method {
+	case http.MethodGet:
+		var mode string
+		_, _, _, mode, err = store.GraphQLRuntime(r.Context(), project, -1)
+		if err == nil {
+			writeJSON(w, map[string]string{"mode": mode})
+			return
+		}
+	case http.MethodPut:
+		data, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
+		if readErr != nil {
+			contractReadError(w, readErr)
+			return
+		}
+		var setting map[string]string
+		if json.Unmarshal(data, &setting) != nil || len(setting) != 1 {
+			http.Error(w, "supply a validation mode", 400)
+			return
+		}
+		mode := setting["mode"]
+		if mode != "off" && mode != "soft" && mode != "hard" {
+			http.Error(w, "expected off, soft or hard", 400)
+			return
+		}
+		err = store.PutGraphQLValidation(r.Context(), project, mode)
+	default:
+		http.Error(w, "use GET or PUT for validation settings", 405)
+		return
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		http.Error(w, "project has no GraphQL schema", 404)
+	case err != nil:
+		http.Error(w, "schema storage unavailable", 500)
+	default:
+		w.WriteHeader(204)
 	}
 }

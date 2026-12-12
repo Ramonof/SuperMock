@@ -19,9 +19,25 @@ var ErrGetMutation = errors.New("use POST for a GraphQL mutation")
 var standardGeneration, _ = CompileGeneration([]byte("{}"))
 
 func Generate(schema *ast.Schema, r *http.Request, body []byte, settings *Generation) (map[string]any, error) {
+	op, err := Prepare(schema, r, body)
+	if err != nil {
+		return nil, err
+	}
 	if settings == nil {
 		settings = standardGeneration
 	}
+	g := generator{ctx: r.Context(), schema: schema, vars: op.vars, remaining: 24000, bytesLeft: 1 << 20, settings: settings}
+	return g.object(op.root, op.set, nil)
+}
+
+type PreparedOperation struct {
+	schema *ast.Schema
+	root   *ast.Definition
+	set    ast.SelectionSet
+	vars   map[string]any
+}
+
+func Prepare(schema *ast.Schema, r *http.Request, body []byte) (*PreparedOperation, error) {
 	query, name, vars, err := readOperation(r, body)
 	if err != nil {
 		return nil, err
@@ -60,8 +76,7 @@ func Generate(schema *ast.Schema, r *http.Request, body []byte, settings *Genera
 	if err != nil {
 		return nil, err
 	}
-	g := generator{ctx: r.Context(), schema: schema, vars: vars, remaining: 24000, bytesLeft: 1 << 20, settings: settings}
-	return g.object(root, op.SelectionSet, nil)
+	return &PreparedOperation{schema, root, op.SelectionSet, vars}, nil
 }
 
 // Bound fragment expansion before validation, including unused operations.
@@ -159,7 +174,7 @@ type selectedField struct {
 	children ast.SelectionSet
 }
 
-func (g *generator) object(def *ast.Definition, set ast.SelectionSet, meta any) (map[string]any, error) {
+func (g *generator) selectedFields(def *ast.Definition, set ast.SelectionSet) (map[string]*selectedField, error) {
 	fields := map[string]*selectedField{}
 	visited := map[string]bool{}
 	var collect func(ast.SelectionSet) error
@@ -197,6 +212,14 @@ func (g *generator) object(def *ast.Definition, set ast.SelectionSet, meta any) 
 		return nil
 	}
 	if err := collect(set); err != nil {
+		return nil, err
+	}
+	return fields, nil
+}
+
+func (g *generator) object(def *ast.Definition, set ast.SelectionSet, meta any) (map[string]any, error) {
+	fields, err := g.selectedFields(def, set)
+	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]any, len(fields))

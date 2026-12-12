@@ -397,6 +397,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			matching = append(matching, stub)
 		}
 	}
+	graph, accepted := service.acceptGraphQL(w, r, projectNumber, path, matching, &validation)
+	if !accepted {
+		return
+	}
 	sort.SliceStable(matching, func(i, j int) bool {
 		if a, b := matching[i].EffectivePriority(), matching[j].EffectivePriority(); a != b {
 			return a < b
@@ -466,7 +470,8 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if (path == "/" || path == "/graphql") && service.serveGraphQLDefault(w, r, projectNumber, path, validation) {
+	if (path == "/" || path == "/graphql") && graph != nil {
+		service.serveGraphQLDefault(w, r, projectNumber, path, validation, graph)
 		return
 	}
 	if logger, ok := service.stubProvider.(requestLogger); ok {
@@ -687,6 +692,16 @@ func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, s
 	targetHeaders := w.Header()
 	tracked, _ := w.(*responseStatusWriter)
 	validate := tracked != nil && tracked.validation.response != nil
+	if tracked != nil && tracked.validation.graph.mode != "" {
+		check := &tracked.validation
+		if err := check.graph.op.ValidateResponse(r.Context(), body); err != nil {
+			check.addGraphIssue("response", err)
+			if check.graph.mode == "hard" {
+				graphFailure(w, 500, err)
+				return
+			}
+		}
+	}
 	if validate {
 		targetHeaders = targetHeaders.Clone()
 	}

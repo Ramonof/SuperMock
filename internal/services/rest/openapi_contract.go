@@ -194,6 +194,7 @@ func contractReadError(w http.ResponseWriter, err error) int {
 }
 
 type contractCheck struct {
+	graph      graphValidation
 	response   *openapi3filter.RequestValidationInput
 	errorInput *openapi3filter.RequestValidationInput
 	errorMedia contractMediaIndex

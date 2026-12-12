@@ -193,7 +193,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					{requestLogs?.map((entry) => <Box key={entry.request_id}>
 						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status} {entry.matched ? "matched" : "unmatched"}</Text>
 						{!!entry.validation_issues?.length && <details>
-							<summary>OpenAPI validation issues</summary>
+							<summary>{entry.validation_issues.every(issue => issue.within === "GraphQL") ? "GraphQL" :
+								entry.validation_issues.some(issue => issue.within === "GraphQL") ? "API" : "OpenAPI"} validation issues</summary>
 							<ul>{entry.validation_issues.map((issue, index) => <li key={index}>
 								{issue.httpMessage === "request" ? "Request" : "Response"} · {issue.within}{issue.field && ` ${issue.field}`} · {issue.rule}
 							</li>)}</ul>

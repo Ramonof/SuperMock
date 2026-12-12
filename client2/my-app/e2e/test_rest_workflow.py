@@ -879,7 +879,48 @@ class RestWorkflow(unittest.TestCase):
                           "response": {"status": 202, "body": "queued"}}
                 self.assertTrue(page.request.post(management + "/wiremock", headers=auth, data=manual).ok)
                 self.assertEqual(page.request.post(endpoint, data={"query": "{books{title}}"}).status, 202)
+                modes = management + "/graphql-schema?view=validation"
+                self.assertEqual(page.request.get(modes, headers=auth).json(), {"mode": "off"})
+                def select_validation(mode):
+                    with page.expect_response(lambda r: r.request.method == "PUT" and "view=validation" in r.url) as saved:
+                        page.get_by_label("GraphQL validation mode").select_option(mode)
+                    self.assertEqual(saved.value.status, 204)
+                select_validation("soft")
+                warned = page.request.post(endpoint, data={"query": "{missing}"})
+                self.assertEqual((warned.status, warned.text()), (202, "queued"))
+                latest = page.request.get(management + "/stub-requests", headers=auth).json()[0]
+                self.assertEqual([(i["httpMessage"], i["within"]) for i in latest["validation_issues"]],
+                                 [("request", "GraphQL"), ("response", "GraphQL")])
+                oversized = {"query": "{books{title}}", "padding": "x" * (1 << 20)}
+                warned = page.request.post(endpoint, data=oversized)
+                self.assertEqual((warned.status, warned.text()), (202, "queued"))
+                select_validation("hard")
+                self.assertEqual(page.request.post(endpoint, data=oversized).status, 413)
+                invalid = page.request.post(endpoint, data={"query": "{missing}"})
+                self.assertEqual(invalid.status, 400)
+                self.assertIn("missing", invalid.json()["errors"][0]["message"])
+                invalid_reply = page.request.post(endpoint, data={"query": "{books{title}}"})
+                self.assertEqual(invalid_reply.status, 500)
+                self.assertIn("JSON", invalid_reply.json()["errors"][0]["message"])
+                history = page.request.get(management + "/stub-requests", headers=auth).json()
+                self.assertEqual([(e["status"], e["matched"]) for e in history[:2]], [(500, True), (400, False)])
+                self.assertEqual(history[0]["validation_issues"][0]["httpMessage"], "response")
+                step = {"name": "GraphQL transition", "priority": 1, "scenarioName": "GraphQL workflow",
+                        "requiredScenarioState": "Started", "newScenarioState": "Done",
+                        "request": {"method": "POST", "urlPath": "/graphql",
+                                    "headers": {"X-Graph-Flow": {"equalTo": "apply"}}},
+                        "response": {"status": 200, "jsonBody": {"data": {"books": []}}}}
+                self.assertTrue(page.request.post(management + "/wiremock", headers=auth, data=step).ok)
+                flow = {"X-Graph-Flow": "apply"}
+                self.assertEqual(page.request.post(endpoint, headers=flow, data={"query": "{missing}"}).status, 400)
+                advanced = page.request.post(endpoint, headers=flow, data={"query": "{books{title}}"})
+                self.assertEqual((advanced.status, advanced.json()), (200, {"data": {"books": []}}))
+                self.assertEqual(page.request.post(endpoint, headers=flow, data={"query": "{books{title}}"}).status, 500)
+                self.assertEqual(page.request.get(endpoint, params={"query": "{books{title}}"}).status, 200)
+                self.assertEqual(page.request.put(modes, headers=auth, data={"mode":"unknown"}).status, 400)
+                self.assertEqual(page.request.get(modes, headers=auth).json(), {"mode":"hard"})
                 self.assertEqual(page.request.put(management + "/graphql-schema", headers=auth, data="type Query { stock: Int! }").status, 204)
+                self.assertEqual(page.request.get(modes, headers=auth).json(), {"mode":"hard"})
                 self.assertIsInstance(page.request.get(endpoint, params={"query": "{stock}"}).json()["data"]["stock"], int)
                 self.assertEqual(page.request.delete(management + "/graphql-schema", headers=auth).status, 204)
                 self.assertEqual(page.request.get(endpoint, params={"query": "{stock}"}).status, 404)

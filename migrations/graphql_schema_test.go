@@ -17,6 +17,31 @@ var graphGenerationUp string
 //go:embed 23_graphql_generation.down.sql
 var graphGenerationDown string
 
+//go:embed 24_graphql_validation.up.sql
+var graphValidationUp string
+
+//go:embed 24_graphql_validation.down.sql
+var graphValidationDown string
+
+func TestGraphQLValidationUpgrade(t *testing.T) {
+	tx := migrationTx(t, "supermock_graphql_validation_test")
+	execSQL(t, tx, "CREATE TABLE projects(id integer PRIMARY KEY); INSERT INTO projects VALUES(1)")
+	execSQL(t, tx, graphqlSchemaUp)
+	execSQL(t, tx, graphGenerationUp)
+	execSQL(t, tx, `INSERT INTO project_graphql_schemas(project_id,document,generation) VALUES(1,'type Query {id:ID}','{"listSize":2}')`)
+	execSQL(t, tx, graphValidationUp)
+	var mode string
+	if err := tx.QueryRow("SELECT validation_mode FROM project_graphql_schemas").Scan(&mode); err != nil || mode != "off" {
+		t.Fatal(mode, err)
+	}
+	execSQL(t, tx, "UPDATE project_graphql_schemas SET validation_mode='hard'")
+	execSQL(t, tx, graphValidationDown)
+	var n int
+	if err := tx.QueryRow("SELECT (generation->>'listSize')::int FROM project_graphql_schemas").Scan(&n); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+}
+
 func TestGraphQLGenerationUpgrade(t *testing.T) {
 	tx := migrationTx(t, "supermock_graphql_generation_test")
 	execSQL(t, tx, "CREATE TABLE projects(id integer PRIMARY KEY); INSERT INTO projects VALUES(1)")
