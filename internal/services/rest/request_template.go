@@ -30,6 +30,7 @@ type templatePart struct {
 	index      int // -1 selects the last value
 	raw        bool
 	path       jp.Expr
+	pathSource *templatePart
 	xmlPath    *xpath.Expr
 	loop       *templateLoop
 	branches   []conditionalBranch
@@ -41,25 +42,40 @@ type templatePart struct {
 	depth      int // lexical distance to a loop variable
 }
 
-func parseBodyPath(tail, close string, part *templatePart) (rest string, found bool, err error) {
+func (p *templateParser) parseBodyPath(tail, close string, part *templatePart, depth int) (rest string, found bool, err error) {
 	for _, name := range []string{"jsonPath", "xPath", "soapXPath"} {
 		args, ok := cutTemplateWord(tail, name)
 		if !ok {
 			continue
 		}
-		expr, rest, err := parseBodyPathArgument(args, close)
-		if err != nil {
-			return "", true, err
-		}
 		part.field = name
 		if name == "jsonPath" {
+			source, tail, err := p.operand(args, depth+1)
+			if err != nil {
+				return "", true, err
+			}
+			pattern := strings.TrimLeft(tail, " \t\r\n")
+			if pattern == tail || len(pattern) == 0 || (pattern[0] != '\'' && pattern[0] != '"') {
+				return "", true, errors.New("JSONPath requires a quoted expression")
+			}
+			expr, rest, err := quotedTemplateArgument(pattern, close)
+			if err != nil {
+				return "", true, err
+			}
+			if source.field != "body" {
+				part.pathSource = &source
+			}
 			if !strings.HasPrefix(expr, "$") {
 				return "", true, errors.New("JSONPath must start with $")
 			}
 			part.path, err = jp.ParseString(expr)
-		} else {
-			part.xmlPath, err = xpath.Compile(expr)
+			return rest, true, err
 		}
+		expr, rest, err := parseBodyPathArgument(args, close)
+		if err != nil {
+			return "", true, err
+		}
+		part.xmlPath, err = xpath.Compile(expr)
 		return rest, true, err
 	}
 	return "", false, nil

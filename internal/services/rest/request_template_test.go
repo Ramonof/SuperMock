@@ -73,7 +73,7 @@ func TestJSONPathResponseTemplate(t *testing.T) {
 			t.Fatal(w.Header())
 		}
 	}
-	for _, source := range []string{`{{jsonPath request.body '$['}}`, `{{jsonPath request.body '$.id' extra}}`, `{{jsonPath request.body $.id}}`, `{{jsonPath request.path '$.id'}}`, `{{jsonPath request.body 'id'}}`, `{{jsonPath request.body '$.id}}`} {
+	for _, source := range []string{`{{jsonPath request.body '$['}}`, `{{jsonPath request.body '$.id' extra}}`, `{{jsonPath request.body $.id}}`, `{{jsonPath request.unknown '$.id'}}`, `{{jsonPath request.body 'id'}}`, `{{jsonPath request.body '$.id}}`} {
 		if _, err := parseRequestTemplate(source); err == nil {
 			t.Errorf("accepted %s", source)
 		}

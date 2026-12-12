@@ -61,6 +61,35 @@ type templateJSONDocument struct {
 	queryParsed bool
 }
 
+// Only request.body is immutable for the whole response. Variables and loop
+// items must be resolved in the scope where the path is evaluated.
+func (r *templateRenderer) pathDocument(p templatePart, scope []loopItem) (*templateJSONDocument, error) {
+	if p.pathSource == nil {
+		if err := r.loadBody(); err != nil {
+			return nil, err
+		}
+		return &r.document, r.document.parse(r.body)
+	}
+	source := *p.pathSource
+	v, err := r.operandValue(source, scope)
+	if err != nil {
+		return nil, err
+	}
+	if source.collection {
+		if items, ok := v.([]any); ok && len(items) == 1 {
+			v = items[0]
+		}
+	}
+	if input, ok := v.(string); ok {
+		if err := r.checkJSONInput(input); err != nil {
+			return nil, err
+		}
+		doc := new(templateJSONDocument)
+		return doc, doc.parse(input)
+	}
+	return &templateJSONDocument{parsed: true, value: v}, nil
+}
+
 func (doc *templateJSONDocument) parse(body string) error {
 	if !doc.parsed {
 		doc.parsed = true
@@ -76,10 +105,7 @@ func (doc *templateJSONDocument) parse(body string) error {
 	return nil
 }
 
-func (doc *templateJSONDocument) selectValue(body string, path jp.Expr, limit int) (string, error) {
-	if err := doc.parse(body); err != nil {
-		return "", err
-	}
+func (doc *templateJSONDocument) selectValue(path jp.Expr, limit int) (string, error) {
 	if doc.value == nil {
 		return "", nil
 	}

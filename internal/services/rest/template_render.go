@@ -258,17 +258,20 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 	if items, ok := r.loopItems[p.loop]; ok {
 		return items, nil
 	}
-	if err := r.loadBody(); err != nil {
-		return nil, err
-	}
 	var items []loopItem
 	if p.field == "jsonPath" {
-		var err error
-		items, err = r.document.items(r.body, p.path, remaining)
+		doc, err := r.pathDocument(p, scope)
+		if err != nil {
+			return nil, err
+		}
+		items, err = doc.items(p.path, remaining)
 		if err != nil {
 			return nil, err
 		}
 	} else {
+		if err := r.loadBody(); err != nil {
+			return nil, err
+		}
 		nodes, err := r.xmlDoc.Nodes(r.body, p.xmlPath, p.field == "soapXPath", remaining)
 		if err != nil {
 			return nil, err
@@ -279,7 +282,7 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 		}
 	}
 	// Only absolute body selections are invariant across outer iterations.
-	if len(scope) > 0 {
+	if len(scope) > 0 && p.pathSource == nil {
 		if r.loopItems == nil {
 			r.loopItems = make(map[*templateLoop][]loopItem)
 		}
@@ -360,13 +363,17 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 			return "", errors.New("no data source on validation errors")
 		}
 		return csvTemplateValue(r.rows, p, limit)
-	case "body", "bodyAsBase64", "jsonPath", "xPath", "soapXPath":
+	case "jsonPath":
+		doc, err := r.pathDocument(p, scope)
+		if err != nil {
+			return "", err
+		}
+		return doc.selectValue(p.path, limit)
+	case "body", "bodyAsBase64", "xPath", "soapXPath":
 		if err := r.loadBody(); err != nil {
 			return "", err
 		}
 		switch p.field {
-		case "jsonPath":
-			return r.document.selectValue(r.body, p.path, limit)
 		case "xPath", "soapXPath":
 			return r.xmlDoc.Select(r.body, p.xmlPath, p.field == "soapXPath", limit)
 		case "bodyAsBase64":

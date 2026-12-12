@@ -93,7 +93,7 @@ func (p *templateParser) operand(args string, depth int) (templatePart, string, 
 			}
 			return *comparison, rest, nil
 		}
-		tail, found, err := parseBodyPath(sub, ")", &part)
+		tail, found, err := p.parseBodyPath(sub, ")", &part, depth)
 		if !found {
 			return part, "", errors.New("unknown template subexpression")
 		}
@@ -238,17 +238,15 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 		}
 		return nil, nil
 	case "jsonPath":
-		if err := r.loadBody(); err != nil {
-			return nil, err
-		}
-		if err := r.document.parse(r.body); err != nil || r.document.value == nil {
+		doc, err := r.pathDocument(p, scope)
+		if err != nil || doc.value == nil {
 			return nil, err
 		}
 		if p.path.Normal() {
-			v, _ := p.path.FirstFound(r.document.value)
+			v, _ := p.path.FirstFound(doc.value)
 			return v, nil
 		}
-		hits, err := r.document.locations(p.path, 4097)
+		hits, err := doc.locations(p.path, 4097)
 		if err != nil {
 			return nil, err
 		}
@@ -257,7 +255,7 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 		}
 		items := make([]any, len(hits))
 		for i, hit := range hits {
-			items[i], _ = hit.FirstFound(r.document.value)
+			items[i], _ = hit.FirstFound(doc.value)
 		}
 		return items, nil
 	default:

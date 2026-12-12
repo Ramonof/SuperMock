@@ -19,6 +19,8 @@
 
 ## Воспроизводимые проверки
 
+Первым аргументом `jsonPath` может быть строка JSON, объект или массив. Например, после `{{parseJson request.headers.Payload 'doc'}}` выражение `{{jsonPath doc '$.items[0].id'}}` читает идентификатор из заголовка. Внутри `each` можно передать текущий элемент, например `{{jsonPath this '$.id'}}`.
+
 `{{toJson (array 1 2 3)}}` выводит `[ 1, 2, 3 ]`. Результат — строка JSON. Её можно сохранить через `val`, включить в строковое поле ответа или передать в `parseJson` для восстановления объекта или массива. [Запись JSON в строку в WireMock Cloud](https://docs.wiremock.io/response-templating/json#writing-data-as-a-json-string)
 
 `{{formatJson request.body}}` выводит JSON с отступами. Для компактной записи используйте `format='compact'`. В обоих режимах сохраняются порядок полей и точность целых чисел. Блок `{{#formatJson}}…{{/formatJson}}` принимает JSON с подстановками. [Форматирование JSON в WireMock Cloud](https://docs.wiremock.io/response-templating/json#formatting-json)

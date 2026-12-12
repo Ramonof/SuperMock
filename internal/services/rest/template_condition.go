@@ -111,7 +111,7 @@ func (r *templateRenderer) writeConditional(out *strings.Builder, branches []con
 
 func (r *templateRenderer) conditionValue(test *templatePart, scope []loopItem) (bool, error) {
 	// Path helpers read the same request body on every loop iteration.
-	if len(scope) == 0 || (test.xmlPath == nil && test.path == nil) {
+	if len(scope) == 0 || test.pathSource != nil || (test.xmlPath == nil && test.path == nil) {
 		return r.truth(*test, scope)
 	}
 	if value, ok := r.pathConditions[test]; ok {
@@ -163,15 +163,14 @@ func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error)
 			return false, errors.New("no data source on validation errors")
 		}
 		return len(r.rows.Rows) > 0, nil
-	case "jsonPath", "xPath", "soapXPath":
+	case "xPath", "soapXPath":
 		if err := r.loadBody(); err != nil {
 			return false, err
 		}
-		if p.xmlPath != nil {
-			return r.xmlDoc.Test(r.body, p.xmlPath, p.field == "soapXPath")
-		}
-		doc := &r.document
-		if err := doc.parse(r.body); err != nil || doc.value == nil {
+		return r.xmlDoc.Test(r.body, p.xmlPath, p.field == "soapXPath")
+	case "jsonPath":
+		doc, err := r.pathDocument(p, scope)
+		if err != nil || doc.value == nil {
 			return false, err
 		}
 		if !p.path.Normal() {

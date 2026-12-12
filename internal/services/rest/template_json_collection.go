@@ -184,9 +184,9 @@ func jsonLoopItems(value any, limit int) ([]loopItem, error) {
 	}
 }
 
-func (doc *templateJSONDocument) items(body string, path jp.Expr, limit int) ([]loopItem, error) {
-	if err := doc.parse(body); err != nil || doc.value == nil {
-		return nil, err
+func (doc *templateJSONDocument) items(path jp.Expr, limit int) ([]loopItem, error) {
+	if doc.value == nil {
+		return nil, nil
 	}
 	if path.Normal() {
 		v, _ := path.FirstFound(doc.value)

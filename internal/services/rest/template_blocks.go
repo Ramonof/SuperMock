@@ -107,7 +107,7 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			}
 			part.field, part.operands = op, expr.operands
 			p.source = rest
-		} else if rest, ok, err := parseBodyPath(tail, close, &part); ok {
+		} else if rest, ok, err := p.parseBodyPath(tail, close, &part, 0); ok {
 			if err != nil {
 				return nil, "", err
 			}
@@ -187,7 +187,7 @@ func (p *templateParser) parseLoop(kind, args string, part *templatePart) error 
 		}
 		switch source.field {
 		case "jsonPath", "xPath", "soapXPath", "pickRandom", "split", "array", "arrayAdd", "arrayRemove", "range", "formData", "val", "parseJson":
-			part.field, part.path, part.xmlPath, part.helper = source.field, source.path, source.xmlPath, source.helper
+			part.field, part.path, part.pathSource, part.xmlPath, part.helper = source.field, source.path, source.pathSource, source.xmlPath, source.helper
 		default:
 			return errors.New("each requires a collection")
 		}
