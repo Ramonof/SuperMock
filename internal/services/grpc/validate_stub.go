@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"SuperStub/internal/domain/models"
-	"github.com/jhump/protoreflect/desc/protoparse"
+	"SuperStub/internal/grpcschema"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
@@ -19,8 +19,8 @@ func (service *Grpc) validateStub(w http.ResponseWriter, r *http.Request, stub m
 		return false
 	}
 	method := protoreflect.FullName(stub.Path)
-	if !method.IsValid() || method.Parent().Parent() == "" {
-		http.Error(w, "expected package.Service.Method", http.StatusBadRequest)
+	if !method.IsValid() || method.Parent() == "" {
+		http.Error(w, "expected Service.Method with optional package", http.StatusBadRequest)
 		return false
 	}
 	schema, err := service.protoSaver.GetProtoByNameInProject(r.Context(), stub.ProjectId, string(method.Parent().Parent()))
@@ -32,23 +32,18 @@ func (service *Grpc) validateStub(w http.ResponseWriter, r *http.Request, stub m
 		http.Error(w, "cannot load project proto", http.StatusInternalServerError)
 		return false
 	}
-	parser := protoparse.Parser{Accessor: protoparse.FileContentsFromMap(map[string]string{"service.proto": schema.ProtoFile})}
-	files, err := parser.ParseFiles("service.proto")
+	reader, _ := service.protoSaver.(grpcschema.Reader)
+	compiled, err := grpcschema.Load(r.Context(), schema, reader)
 	if err != nil {
 		http.Error(w, "stored proto is unreadable", http.StatusInternalServerError)
 		return false
 	}
-	svc := files[0].FindService(string(method.Parent()))
-	if svc == nil {
-		http.Error(w, "unknown protobuf service", http.StatusBadRequest)
-		return false
-	}
-	rpc := svc.FindMethodByName(string(method.Name()))
+	rpc := compiled.Methods["/"+string(method.Parent())+"/"+string(method.Name())]
 	if rpc == nil {
 		http.Error(w, "unknown protobuf method", http.StatusBadRequest)
 		return false
 	}
-	if rpc.IsClientStreaming() || rpc.IsServerStreaming() {
+	if rpc.IsStreamingClient() || rpc.IsStreamingServer() {
 		http.Error(w, "only unary RPCs are supported", http.StatusBadRequest)
 		return false
 	}
@@ -67,8 +62,8 @@ func (service *Grpc) validateStub(w http.ResponseWriter, r *http.Request, stub m
 		http.Error(w, "status_reason requires a non-OK gRPC status", http.StatusBadRequest)
 		return false
 	}
-	output := dynamicpb.NewMessage(rpc.GetOutputType().UnwrapMessage())
-	if err := protojson.Unmarshal([]byte(stub.ResponseBody), output); err != nil {
+	output := dynamicpb.NewMessage(rpc.Output())
+	if err := (protojson.UnmarshalOptions{Resolver: compiled.Types}).Unmarshal([]byte(stub.ResponseBody), output); err != nil {
 		http.Error(w, "response_body does not match the protobuf output: "+err.Error(), http.StatusBadRequest)
 		return false
 	}

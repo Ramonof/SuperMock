@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/grpcschema"
 	"SuperStub/internal/storage"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -25,9 +26,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/descriptorpb"
+
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
@@ -73,45 +73,17 @@ func (o options) grpcUpstream() (*grpc.ClientConn, error) {
 	return grpc.NewClient("passthrough:///"+net.JoinHostPort(base.Hostname(), port), grpc.WithTransportCredentials(transport), grpc.WithStatsHandler(upstreamTrailers{}))
 }
 
-type grpcSchema struct {
-	methods map[string]protoreflect.MethodDescriptor
-	types   *dynamicpb.Types
-}
-
-func loadGRPCSchema(path string) (grpcSchema, error) {
+func loadGRPCSchema(path string) (*grpcschema.Schema, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return grpcSchema{}, err
+		return nil, err
 	}
 	defer file.Close()
-	const maxDescriptor = 16 << 20
-	data, err := io.ReadAll(io.LimitReader(file, maxDescriptor+1))
+	data, err := io.ReadAll(io.LimitReader(file, grpcschema.MaxBytes+1))
 	if err != nil {
-		return grpcSchema{}, err
+		return nil, err
 	}
-	var set descriptorpb.FileDescriptorSet
-	if len(data) > maxDescriptor || proto.Unmarshal(data, &set) != nil || len(set.File) == 0 {
-		return grpcSchema{}, errors.New("expected a protobuf FileDescriptorSet (16 MiB maximum)")
-	}
-	files, err := protodesc.NewFiles(&set)
-	if err != nil {
-		return grpcSchema{}, fmt.Errorf("load gRPC descriptor set: %w", err)
-	}
-	methods := map[string]protoreflect.MethodDescriptor{}
-	files.RangeFiles(func(f protoreflect.FileDescriptor) bool {
-		for i := 0; i < f.Services().Len(); i++ {
-			svc := f.Services().Get(i)
-			for j := 0; j < svc.Methods().Len(); j++ {
-				m := svc.Methods().Get(j)
-				methods["/"+string(svc.FullName())+"/"+string(m.Name())] = m
-			}
-		}
-		return true
-	})
-	if len(methods) == 0 {
-		return grpcSchema{}, errors.New("no RPC methods in descriptor set")
-	}
-	return grpcSchema{methods: methods, types: dynamicpb.NewTypes(files)}, nil
+	return grpcschema.Parse(data)
 }
 
 func (o options) grpcRecorder(stderr io.Writer) (recorderServer, error) {
@@ -163,7 +135,7 @@ func (o options) grpcRecorder(stderr io.Writer) (recorderServer, error) {
 }
 
 type grpcProxy struct {
-	grpcSchema
+	*grpcschema.Schema
 	conn        *grpc.ClientConn
 	sink        mappingSink
 	disposition string
@@ -172,7 +144,7 @@ type grpcProxy struct {
 
 func (p grpcProxy) handle(_ any, stream grpc.ServerStream) error {
 	path, _ := grpc.MethodFromServerStream(stream)
-	m := p.methods[path]
+	m := p.Methods[path]
 	if m == nil || m.IsStreamingClient() || m.IsStreamingServer() {
 		return status.Error(codes.Unimplemented, "expected a unary RPC from the configured descriptor")
 	}
@@ -239,7 +211,7 @@ type grpcRecording struct {
 
 func (p grpcProxy) saveCall(ctx context.Context, m protoreflect.MethodDescriptor, request, response proto.Message, rpcErr error) (string, error) {
 	path := string(m.FullName())
-	encoder := protojson.MarshalOptions{Resolver: p.types}
+	encoder := protojson.MarshalOptions{Resolver: p.Types}
 	message, err := encoder.Marshal(request)
 	if err != nil {
 		return "", err

@@ -1,53 +1,38 @@
 package app
 
 import (
-	"fmt"
-	"io"
-	"strings"
-	"sync"
-
 	"SuperStub/internal/domain/models"
-	"github.com/jhump/protoreflect/desc"
-	"github.com/jhump/protoreflect/desc/protoparse"
+	"SuperStub/internal/grpcschema"
+	"context"
+	"sync"
 )
 
 const maxCachedProtoDescriptors = 256
 
 type protoDescriptorCache struct {
 	mu    sync.Mutex
-	byID  map[int]*desc.FileDescriptor
+	byID  map[int]*grpcschema.Schema
 	order []int
 }
 
-func (cache *protoDescriptorCache) get(record models.GrpcProto) (*desc.FileDescriptor, error) {
+func (cache *protoDescriptorCache) get(ctx context.Context, record models.GrpcProto, reader grpcschema.Reader) (*grpcschema.Schema, error) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if cache.byID == nil {
-		cache.byID = make(map[int]*desc.FileDescriptor)
+		cache.byID = make(map[int]*grpcschema.Schema)
 	}
 	if descriptor := cache.byID[record.Id]; descriptor != nil {
 		return descriptor, nil
 	}
-	parser := protoparse.Parser{
-		Accessor: func(filename string) (io.ReadCloser, error) {
-			if filename != "service.proto" {
-				return nil, fmt.Errorf("proto import %q is unavailable", filename)
-			}
-			return io.NopCloser(strings.NewReader(record.ProtoFile)), nil
-		},
-	}
-	files, err := parser.ParseFiles("service.proto")
+	schema, err := grpcschema.Load(ctx, record, reader)
 	if err != nil {
 		return nil, err
-	}
-	if len(files) != 1 {
-		return nil, fmt.Errorf("proto returned %d file descriptors", len(files))
 	}
 	if len(cache.order) >= maxCachedProtoDescriptors {
 		delete(cache.byID, cache.order[0])
 		cache.order = cache.order[1:]
 	}
-	cache.byID[record.Id] = files[0]
+	cache.byID[record.Id] = schema
 	cache.order = append(cache.order, record.Id)
-	return files[0], nil
+	return schema, nil
 }

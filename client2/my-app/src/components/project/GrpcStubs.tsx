@@ -17,6 +17,11 @@ export default function GrpcStubs({ project }: { project: string }) {
     const list = useQuery<Stub[]>({ queryKey: key, queryFn: async () => (await apiClient({ url })).data ?? [] })
     const [stub, setStub] = useState<Stub>(blank)
     const [matcher, setMatcher] = useState('')
+    const [descriptor, setDescriptor] = useState<File | null>(null)
+    const upload = useMutation({
+        mutationFn: (file: File) => apiClient({ url: BASE_URL + `/projects/${project}/grpc/descriptor-set`,
+            method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, data: file }),
+    })
     const save = useMutation({
         mutationFn: async (s: Stub) => {
             const fields = JSON.stringify({ name: s.name, path: s.path, status_code: s.status_code ?? 0,
@@ -50,6 +55,15 @@ export default function GrpcStubs({ project }: { project: string }) {
     }
     return <section className="surface-card grpc-editor" aria-label="gRPC stubs">
         <h2>gRPC stubs</h2>
+        <form onSubmit={e => { e.preventDefault(); if (descriptor) upload.mutate(descriptor) }}>
+            <label>Protobuf descriptor set <input type="file" required accept=".dsc,.pb,.protoset,.bin" disabled={upload.isPending}
+                onChange={e => { setDescriptor(e.target.files?.[0] ?? null); upload.reset() }} /></label>
+            <small>Include imported files. Uploading replaces this project’s previous descriptor set.</small>
+            <button disabled={!descriptor || upload.isPending}>Upload descriptor set</button>
+            {upload.isSuccess && <p role="status">Descriptor set saved.</p>}
+            {upload.isError && <p role="alert">{isAxiosError(upload.error) && typeof upload.error.response?.data === 'string'
+                ? upload.error.response.data : 'Could not upload descriptor set.'}</p>}
+        </form>
         {list.isError && <p role="alert">Could not load gRPC stubs.</p>}
         <ul>{list.data?.map(s => <li key={s.id}>
             <button type="button" disabled={save.isPending || remove.isPending} onClick={() => edit(s)}>{s.name}</button>

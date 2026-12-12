@@ -71,14 +71,30 @@ func recordAndReplay(t *testing.T, recordError bool) {
 	message HealthCheckResponse {enum ServingStatus {UNKNOWN=0;SERVING=1;NOT_SERVING=2;} ServingStatus status=1;}
 	service Health {rpc Check(HealthCheckRequest) returns (HealthCheckResponse);}`
 	for _, q := range []string{
-		"CREATE TABLE " + schema + ".grpc_protos(id serial primary key, service_name text,project_id int,created_at timestamptz default now(),proto_file text)",
+		"CREATE TABLE " + schema + ".projects(id int primary key)",
+		"INSERT INTO " + schema + ".projects VALUES(7),(8)",
+		"CREATE TABLE " + schema + ".grpc_protos(id serial primary key, service_name text,project_id int,created_at timestamptz default now(),proto_file text,unique(project_id,service_name))",
 		"CREATE TABLE " + schema + ".grpc_stubs(id serial primary key,name text,project_id int, created_at timestamptz,path text,response_body text,status_code smallint default 0,status_reason text default '',request_matcher jsonb)",
 	} {
 		if _, err := admin.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := admin.Exec("INSERT INTO "+schema+".grpc_protos(service_name,project_id,proto_file) VALUES ('grpc.health.v1',7,$1)", source); err != nil {
+	if !recordError {
+		if _, err := admin.Exec("INSERT INTO "+schema+".grpc_protos(service_name,project_id,proto_file) VALUES ('grpc.health.v1',7,$1)", source); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	migration, err := os.ReadFile("../migrations/40_grpc_descriptor_sets.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(string(migration)); err != nil {
 		t.Fatal(err)
 	}
 	store, err := postgresql.New(dsn)
@@ -95,6 +111,7 @@ func recordAndReplay(t *testing.T, recordError bool) {
 		}
 		mgmt.CreateGrpcStub(w, r)
 	}).Methods("POST")
+	router.HandleFunc("/api/v1/projects/{project_id}/grpc/descriptor-set", mgmt.UploadDescriptor).Methods("PUT")
 	api := httptest.NewServer(router)
 	defer api.Close()
 	listen := func() net.Listener {
@@ -116,6 +133,9 @@ func recordAndReplay(t *testing.T, recordError bool) {
 	dsc, err := proto.Marshal(&descriptorpb.FileDescriptorSet{File: []*descriptorpb.FileDescriptorProto{protodesc.ToFileDescriptorProto(pb.File_grpc_health_v1_health_proto)}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if recordError {
+		checkProjectDescriptor(t, api.URL, store, db)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "grpc.dsc"), dsc, 0600); err != nil {
 		t.Fatal(err)
@@ -272,5 +292,97 @@ func recordAndReplay(t *testing.T, recordError bool) {
 	_, err = replayClient.Check(call, &pb.HealthCheckRequest{})
 	if status.Code(err) != codes.NotFound || status.Convert(err).Message() != "no gRPC stub matched this request" {
 		t.Fatal(err)
+	}
+}
+
+func checkProjectDescriptor(t *testing.T, api string, store *postgresql.Storage, db *sql.DB) {
+	t.Helper()
+	types := protodesc.ToFileDescriptorProto(pb.File_grpc_health_v1_health_proto)
+	service := types.Service[0]
+	types.Service = nil
+	health := &descriptorpb.FileDescriptorProto{
+		Name: proto.String("service.proto"), Syntax: proto.String("proto3"), Package: types.Package,
+		Dependency: []string{types.GetName()}, Service: []*descriptorpb.ServiceDescriptorProto{service},
+	}
+	plain := &descriptorpb.FileDescriptorProto{
+		Name: proto.String("plain.proto"), Syntax: proto.String("proto3"), Dependency: []string{types.GetName()},
+		Service: []*descriptorpb.ServiceDescriptorProto{{Name: proto.String("Ping"), Method: service.Method[:1]}},
+	}
+	upload := func(project int, want int, files ...*descriptorpb.FileDescriptorProto) {
+		t.Helper()
+		data, err := proto.Marshal(&descriptorpb.FileDescriptorSet{File: files})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(http.MethodPut, fmt.Sprintf("%s/api/v1/projects/%d/grpc/descriptor-set", api, project), bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			msg, _ := io.ReadAll(res.Body)
+			t.Fatalf("upload project %d: %d %s", project, res.StatusCode, msg)
+		}
+	}
+	upload(7, 204, health, plain, types)
+	upload(8, 204, plain, types)
+	upload(7, 400, health)
+	if _, err := db.Exec(`INSERT INTO grpc_protos(project_id, service_name,proto_file) VALUES (7,'legacy','syntax="proto3"; package legacy; message M {}')`); err != nil {
+		t.Fatal(err)
+	}
+	conflict := proto.Clone(plain).(*descriptorpb.FileDescriptorProto)
+	conflict.Package = proto.String("legacy")
+	upload(7, 409, conflict, types)
+	create, err := http.NewRequest("POST", api+"/api/v1/projects/7/grpc/stub", strings.NewReader(`{"name":"Ping from descriptor","path":"Ping.Check","response_body":"{\"status\":\"SERVING\"}"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	create.Header.Set("Authorization", "Bearer project-token")
+	res, err := http.DefaultClient.Do(create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("create: %d %s", res.StatusCode, b)
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := serveGrpcOn(listener, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	defer server.Stop()
+	conn, err := grpc.NewClient("passthrough:///"+listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var out pb.HealthCheckResponse
+	call := func(ctx context.Context) error {
+		return conn.Invoke(ctx, "/Ping/Check", &pb.HealthCheckRequest{}, &out)
+	}
+	if code := status.Code(call(ctx)); code != codes.NotFound {
+		t.Fatalf("ambiguous call: %v", code)
+	}
+	project := metadata.AppendToOutgoingContext(ctx, "x-project-id", "7")
+	if err := call(project); err != nil || out.GetStatus() != pb.HealthCheckResponse_SERVING {
+		t.Fatalf("package-less imported method: %v %v", err, &out)
+	}
+	upload(7, 204, health, types)
+	if code := status.Code(call(project)); code != codes.NotFound {
+		t.Fatalf("obsolete cached service: %v", code)
+	}
+	if _, err := store.GetProtoByNameInProject(ctx, 8, ""); err != nil {
+		t.Fatal("other project lost schema", err)
+	}
+	if _, err := store.GetProtoByNameInProject(ctx, 7, "legacy"); err != nil {
+		t.Fatal("native proto lost", err)
 	}
 }

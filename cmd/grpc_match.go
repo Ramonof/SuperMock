@@ -8,14 +8,14 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func matchGrpcRequest(stubs []models.GrpcStub, message proto.Message) (models.GrpcStub, error) {
+func matchGrpcRequest(stubs []models.GrpcStub, message proto.Message, encoder protojson.MarshalOptions) (models.GrpcStub, error) {
 	var body *models.RequestBody
 	for _, stub := range stubs {
 		if stub.RequestMatcher == nil {
 			return stub, nil
 		}
 		if body == nil {
-			data, err := protojson.Marshal(message)
+			data, err := encoder.Marshal(message)
 			if err != nil {
 				return models.GrpcStub{}, status.Error(codes.Internal, "cannot encode RPC input as JSON")
 			}

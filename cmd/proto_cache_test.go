@@ -18,18 +18,18 @@ service Greeter { rpc Hello(Request) returns (Response); }
 func TestProtoDescriptorCacheReusesParsedDescriptor(t *testing.T) {
 	cache := &protoDescriptorCache{}
 	record := models.GrpcProto{Id: 17, ProtoFile: testProto}
-	first, err := cache.get(record)
+	first, err := cache.get(context.Background(), record, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := cache.get(record)
+	second, err := cache.get(context.Background(), record, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first != second {
 		t.Fatal("descriptor cache returned a different descriptor on the second lookup")
 	}
-	if first.FindService("example.v1.Greeter") == nil {
+	if first.Methods["/example.v1.Greeter/Hello"] == nil {
 		t.Fatal("expected Greeter service in descriptor")
 	}
 }

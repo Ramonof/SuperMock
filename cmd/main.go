@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 	"log/slog"
 	"net"
@@ -106,11 +107,7 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 		if err != nil {
 			return status.Error(codes.Unimplemented, "malformed RPC method")
 		}
-		serviceDot := strings.LastIndexByte(service, '.')
-		if serviceDot <= 0 {
-			return status.Error(codes.Unimplemented, "RPC service must use a package")
-		}
-		protoName := service[:serviceDot]
+		protoName := string(protoreflect.FullName(service).Parent())
 		log.Info(fmt.Sprintf("service: %s, method: %s, proto: %s", service, method, protoName))
 
 		protoRecord, err := getProtoForRPC(stream.Context(), storage, protoName)
@@ -118,25 +115,19 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 			log.Error("Failed to load proto definition", "error", err)
 			return status.Error(codes.NotFound, "proto service is unavailable or ambiguous; provide x-project-id metadata")
 		}
-		fileDescriptor, err := protoCache.get(protoRecord)
+		schema, err := protoCache.get(stream.Context(), protoRecord, storage)
 		if err != nil {
 			log.Error("Failed to parse proto files", "error", err)
 			return status.Error(codes.Internal, "failed to load proto descriptor")
 		}
-		serviceFd := fileDescriptor.FindService(service)
-		if serviceFd == nil {
-			return status.Error(codes.Unimplemented, "unknown RPC service")
-		}
-		methodFd := serviceFd.FindMethodByName(method)
+		methodFd := schema.Methods["/"+service+"/"+method]
 		if methodFd == nil {
 			return status.Error(codes.Unimplemented, "unknown RPC method")
 		}
-		rqFdName := methodFd.GetInputType()
-		rsFdName := methodFd.GetOutputType()
-		messageRq := dynamicpb.NewMessage(rqFdName.UnwrapMessage())
-		messageRs := dynamicpb.NewMessage(rsFdName.UnwrapMessage())
+		messageRq := dynamicpb.NewMessage(methodFd.Input())
+		messageRs := dynamicpb.NewMessage(methodFd.Output())
 
-		if methodFd.IsClientStreaming() || methodFd.IsServerStreaming() {
+		if methodFd.IsStreamingClient() || methodFd.IsStreamingServer() {
 			return status.Error(codes.Unimplemented, "streaming RPC methods are not supported")
 		}
 
@@ -149,7 +140,7 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 			log.Error("Failed to get grpc stub", "error", err)
 			return err
 		}
-		stub, err := matchGrpcRequest(stubs, messageRq)
+		stub, err := matchGrpcRequest(stubs, messageRq, protojson.MarshalOptions{Resolver: schema.Types})
 		if err != nil {
 			return err
 		}
@@ -160,6 +151,7 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 
 		unmarshaler := protojson.UnmarshalOptions{
 			DiscardUnknown: true,
+			Resolver:       schema.Types,
 		}
 		if err := unmarshaler.Unmarshal(jsonData, messageRs); err != nil {
 			log.Error("Failed to unmarshal JSON", "error", err)
@@ -299,6 +291,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger) *mux.Router {
 	//subRouter.HandleFunc("/projects/{project_id}/{path}", restService.ServeStub).Methods("GET")
 
 	subRouter.HandleFunc("/projects/{project_id}/grpc/upload-proto", grpcService.UploadProto).Methods("POST")
+	subRouter.HandleFunc("/projects/{project_id}/grpc/descriptor-set", grpcService.UploadDescriptor).Methods("PUT", "OPTIONS")
 
 	subRouter.HandleFunc("/projects/{project_id}/grpc/stub", grpcService.GetAllGrpcStubs).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/grpc/stub/{id}", grpcService.GetGrpcStubById).Methods("GET", "OPTIONS")

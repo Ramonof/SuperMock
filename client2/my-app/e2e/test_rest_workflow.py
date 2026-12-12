@@ -24,11 +24,17 @@ class RestWorkflow(unittest.TestCase):
         token = page.evaluate("localStorage.getItem('auth-token')")
         auth = {"Authorization": f"Bearer {token}"}
         url = f"{api}/api/v1/projects/{project}/grpc"
-        proto = b'syntax="proto3"; package demo; message Msg {} service Items {rpc Get(Msg) returns (Msg);}'
-        upload = page.request.post(url + "/upload-proto", headers=auth, multipart={
-            "proto": {"name": "items.proto", "mimeType": "text/plain", "buffer": proto}})
-        self.assertTrue(upload.ok, upload.text())
         page.get_by_role("button", name="gRPC stubs").click()
+        # items.proto imports items-types.proto, which defines demo.Msg.
+        descriptor = base64.b64decode("CigKEWl0ZW1zLXR5cGVzLnByb3RvEgRkZW1vIgUKA01zZ2IGcHJvdG8zClQKC2l0ZW1zLnByb3RvEgRkZW1vGhFpdGVtcy10eXBlcy5wcm90bzIkCgVJdGVtcxIbCgNHZXQSCS5kZW1vLk1zZxoJLmRlbW8uTXNnYgZwcm90bzM=")
+        field = page.get_by_label("Protobuf descriptor set")
+        submit = page.get_by_role("button", name="Upload descriptor set")
+        field.set_input_files({"name":"items.dsc", "mimeType":"application/octet-stream", "buffer":descriptor})
+        submit.click()
+        expect(page.get_by_text("Descriptor set saved.")).to_be_visible()
+        field.set_input_files({"name":"bad.dsc", "mimeType":"application/octet-stream", "buffer":b"broken"})
+        submit.click()
+        expect(page.get_by_role("alert").filter(has_text="FileDescriptorSet")).to_be_visible()
         page.get_by_label("Stub name").fill("Missing item")
         page.get_by_label("Protobuf method").fill("demo.Items.Get")
         page.get_by_label("Request matcher (optional JSON)").fill('{"equalToJson":{}}')
