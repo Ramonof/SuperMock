@@ -219,7 +219,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Request path", exact=True).fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("7")
                 conditions = {"headers": {"X-Mode": {"equalTo": "preview"}}, "cookies": {"tier": {"equalTo": "gold"}}}
-                editor = page.get_by_label("Request conditions (headers, cookies, bodyPatterns, scenario)")
+                editor = page.get_by_label("Request conditions (queryParameters, headers, cookies, bodyPatterns, scenario)")
                 editor.fill(json.dumps(conditions))
                 page.get_by_label("Response body", exact=True).fill('{"preview":true}')
                 page.locator('form.stub-form button[type="submit"]').click()
@@ -252,6 +252,33 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(echoed.status, 201)
                 self.assertEqual(echoed.text(), "start marker\nend")
                 self.assertEqual(page.request.post(target, data="start end").json(), {"fallback": True})
+
+                combined = {"name": "Order rules", "request": {"method": "POST", "urlPath": "/order-rules",
+                    "queryParameters": {"region": {"or": [{"absent": True}, {"and": [
+                        {"matches": "eu-[a-z]+"}, {"not": {"equalTo": "eu-test"}}]}]}},
+                    "headers": {"X-Mode": {"and": [{"contains": "order"}, {"not": {"contains": "draft"}}]}},
+                    "bodyPatterns": [{"or": [{"matchesJsonPath": "$.sku"}, {"equalToXml": "<order/>"}]}]},
+                    "response": {"status": 202, "body": "accepted"}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as written:
+                    upload.set_input_files({"name": "rules.json", "mimeType": "application/json", "buffer": json.dumps(combined).encode()})
+                self.assertTrue(written.value.ok, written.value.text())
+                rules_url = f"{api}/projects/{project_id}/order-rules"
+                for query, mode, body, code in [
+                    ("", "order-live", '{"sku":"42"}', 202),
+                    ("?region=us&region=eu-west", "order-live", "<order/>", 202),
+                    ("?region=eu-test", "order-live", "<order/>", 200),
+                    ("", "order-draft", "<order/>", 200),
+                    ("", "order-live", "<other/>", 200),
+                ]:
+                    response = page.request.post(rules_url + query, data=body, headers={"X-Mode": mode})
+                    self.assertEqual(response.status, code)
+                    if code == 202:
+                        self.assertEqual(response.text(), "accepted")
+                    else:
+                        self.assertEqual(response.json(), {"fallback": True})
+                mappings_url = f"{api}/api/v1/projects/{project_id}/wiremock"
+                exported_rules, = [m for m in page.request.get(mappings_url, headers=auth).json()["mappings"] if m["name"] == combined["name"]]
+                self.assertEqual(exported_rules["request"], combined["request"])
 
                 semantic = {"name": "Match order", "request": {"method": "POST", "urlPath": "/order",
                             "bodyPatterns": [{"equalToJson": '{"id":9007199254740993,"items":[1,2],"sku":"${json-unit.regex}SKU-[0-9]+"}',

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -44,7 +45,7 @@ func nearestStubs(r *http.Request, path string, target requestTarget, stubs []mo
 				miss.Differences = append(miss.Differences, "query")
 			}
 			for key, want := range expected {
-				if values := query[key]; len(values) == 0 || values[0] != want {
+				if !slices.Contains(query[key], want) {
 					miss.Differences = append(miss.Differences, "query "+key)
 				}
 			}

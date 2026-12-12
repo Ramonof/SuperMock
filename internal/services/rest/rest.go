@@ -9,11 +9,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/gorilla/mux"
 	"gopkg.in/yaml.v3"
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -264,6 +266,13 @@ func validateRestStub(stub models.RestStub) error {
 		if err := json.Unmarshal([]byte(stub.QueryParams), &params); err != nil || params == nil {
 			return errors.New("query_params must be a JSON object of string values")
 		}
+		if stub.RequestConditions != nil {
+			for name := range stub.RequestConditions.QueryParameters {
+				if _, duplicate := params[name]; duplicate {
+					return fmt.Errorf("query parameter %q is configured twice", name)
+				}
+			}
+		}
 	}
 	if stub.ResponseHeaders == "" {
 		stub.ResponseHeaders = "{}"
@@ -350,7 +359,7 @@ func matchesQuery(config string, actual map[string][]string) bool {
 	}
 	for key, value := range expected {
 		values := actual[key]
-		if len(values) == 0 || values[0] != value {
+		if !slices.Contains(values, value) {
 			return false
 		}
 	}
@@ -383,7 +392,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 
 	matching := make([]models.RestStub, 0)
 	for _, stub := range stubs {
-		if matchesStubURL(stub, path, target) && matchesQuery(stub.QueryParams, r.URL.Query()) && (stub.Method == "ANY" || stub.Method == method) && stub.RequestConditions.MatchesHeadersAndCookies(r) {
+		if matchesStubURL(stub, path, target) && matchesQuery(stub.QueryParams, r.URL.Query()) && (stub.Method == "ANY" || stub.Method == method) && stub.RequestConditions.MatchesRequestFields(r) {
 			matching = append(matching, stub)
 		}
 	}

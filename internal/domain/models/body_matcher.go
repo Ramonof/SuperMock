@@ -11,6 +11,8 @@ import (
 )
 
 type BodyMatcher struct {
+	operator string
+	children []BodyMatcher
 	xmlPath  *xmlPathPattern
 	xmlBody  *xmlBodyPattern
 	text     StringMatcher
@@ -20,9 +22,39 @@ type BodyMatcher struct {
 }
 
 func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
+	remaining := 256
+	return m.decode(data, 0, &remaining)
+}
+
+func (m *BodyMatcher) decode(data []byte, depth int, remaining *int) error {
+	if depth > 16 || *remaining == 0 {
+		return errors.New("body matcher exceeds nesting or size limit")
+	}
+	*remaining--
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
+	}
+	for _, op := range []string{"and", "or", "not"} {
+		raw, ok := fields[op]
+		if !ok {
+			continue
+		}
+		if len(fields) != 1 {
+			return errors.New("logical condition requires a single matcher")
+		}
+		parts := []json.RawMessage{raw}
+		if op != "not" && (json.Unmarshal(raw, &parts) != nil || len(parts) < 2 || len(parts) > *remaining) {
+			return errors.New("and/or require an array of at least two body matchers within the size limit")
+		}
+		children := make([]BodyMatcher, len(parts))
+		for i := range parts {
+			if err := children[i].decode(parts[i], depth+1, remaining); err != nil {
+				return err
+			}
+		}
+		*m = BodyMatcher{operator: op, children: children}
+		return nil
 	}
 	if _, ok := fields["matchesXPath"]; ok {
 		p, err := newXMLPathPattern(fields)
@@ -95,6 +127,12 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 }
 
 func (m BodyMatcher) MarshalJSON() ([]byte, error) {
+	if m.operator == "not" {
+		return json.Marshal(map[string]BodyMatcher{"not": m.children[0]})
+	}
+	if m.operator != "" {
+		return json.Marshal(map[string][]BodyMatcher{m.operator: m.children})
+	}
 	if m.xmlPath != nil {
 		fields := map[string]any{"matchesXPath": m.xmlPath.source}
 		if len(m.xmlPath.namespaces) > 0 {
@@ -124,71 +162,73 @@ func (m BodyMatcher) MarshalJSON() ([]byte, error) {
 	return json.Marshal(m.text)
 }
 
+type bodyMatchInput struct {
+	body                              []byte
+	jsonParsed, pathParsed, xmlParsed bool
+	jsonValue, pathValue              any
+	jsonErr, pathErr                  error
+	xmlDoc                            *xmlquery.Node
+	xmlBody                           *xmlValue
+}
+
 func (c *RequestConditions) MatchesBody(body []byte) bool {
-	var actual any
-	var parsed bool
-	var pathDocument any
-	var pathParsed bool
-	var xmlBody *xmlValue
-	var xmlDoc *xmlquery.Node
+	input := bodyMatchInput{body: body}
 	for _, matcher := range c.BodyPatterns {
-		if (matcher.xmlBody != nil || matcher.xmlPath != nil) && xmlDoc == nil {
-			var err error
-			xmlDoc, err = parseXMLDocument(body)
-			if err != nil {
-				return false
-			}
-		}
-		switch {
-		case matcher.xmlPath != nil:
-			if !matcher.xmlPath.matches(xmlDoc) {
-				return false
-			}
-		case matcher.xmlBody != nil:
-			if xmlBody == nil {
-				value := normalizeXML(xmlDoc)
-				xmlBody = &value
-			}
-			if !matcher.xmlBody.matches(*xmlBody) {
-				return false
-			}
-		case matcher.jsonPath != nil:
-			if !pathParsed {
-				var err error
-				pathDocument, err = parsePathDocument(body)
-				if err != nil {
-					return false
-				}
-				pathParsed = true
-			}
-			if !matcher.jsonPath.matches(pathDocument) {
-				return false
-			}
-		case matcher.jsonBody != nil:
-			if !parsed {
-				var err error
-				actual, err = parseJSONBody(body, false)
-				if err != nil {
-					return false
-				}
-				parsed = true
-			}
-			if !matcher.jsonBody.matchesValue(matcher.jsonBody.expected, actual) {
-				return false
-			}
-		case matcher.binary != nil:
-			if !bytes.Equal(body, matcher.binary) {
-				return false
-			}
-		case matcher.text.Absent != nil:
-			if len(body) != 0 {
-				return false
-			}
-		default:
-			if !matcher.text.accepts([]string{string(body)}) {
-				return false
-			}
+		if !matcher.matches(&input) {
+			return false
 		}
 	}
 	return true
+}
+
+func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
+	switch m.operator {
+	case "not":
+		return !m.children[0].matches(input)
+	case "and", "or":
+		want := m.operator == "or"
+		for _, child := range m.children {
+			if child.matches(input) == want {
+				return want
+			}
+		}
+		return !want
+	}
+	switch {
+	case m.xmlBody != nil || m.xmlPath != nil:
+		if !input.xmlParsed {
+			input.xmlParsed = true
+			doc, err := parseXMLDocument(input.body)
+			if err == nil {
+				input.xmlDoc = doc
+			}
+		}
+		if input.xmlDoc == nil {
+			return false
+		}
+		if m.xmlPath != nil {
+			return m.xmlPath.matches(input.xmlDoc)
+		}
+		if input.xmlBody == nil {
+			value := normalizeXML(input.xmlDoc)
+			input.xmlBody = &value
+		}
+		return m.xmlBody.matches(*input.xmlBody)
+	case m.jsonPath != nil:
+		if !input.pathParsed {
+			input.pathValue, input.pathErr = parsePathDocument(input.body)
+			input.pathParsed = true
+		}
+		return input.pathErr == nil && m.jsonPath.matches(input.pathValue)
+	case m.jsonBody != nil:
+		if !input.jsonParsed {
+			input.jsonValue, input.jsonErr = parseJSONBody(input.body, false)
+			input.jsonParsed = true
+		}
+		return input.jsonErr == nil && m.jsonBody.matchesValue(m.jsonBody.expected, input.jsonValue)
+	case m.binary != nil:
+		return bytes.Equal(input.body, m.binary)
+	default:
+		return m.text.acceptsValue(string(input.body), len(input.body) != 0, true)
+	}
 }

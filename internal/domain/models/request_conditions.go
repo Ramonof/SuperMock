@@ -14,13 +14,16 @@ import (
 )
 
 type StringMatcher struct {
-	EqualTo         *string `json:"equalTo,omitempty"`
-	CaseInsensitive bool    `json:"caseInsensitive,omitempty"`
-	Contains        *string `json:"contains,omitempty"`
-	DoesNotContain  *string `json:"doesNotContain,omitempty"`
-	Matches         *string `json:"matches,omitempty"`
-	DoesNotMatch    *string `json:"doesNotMatch,omitempty"`
-	Absent          *bool   `json:"absent,omitempty"`
+	EqualTo         *string         `json:"equalTo,omitempty"`
+	CaseInsensitive bool            `json:"caseInsensitive,omitempty"`
+	Contains        *string         `json:"contains,omitempty"`
+	DoesNotContain  *string         `json:"doesNotContain,omitempty"`
+	Matches         *string         `json:"matches,omitempty"`
+	DoesNotMatch    *string         `json:"doesNotMatch,omitempty"`
+	Absent          *bool           `json:"absent,omitempty"`
+	And             []StringMatcher `json:"and,omitempty"`
+	Or              []StringMatcher `json:"or,omitempty"`
+	Not             *StringMatcher  `json:"not,omitempty"`
 	pattern         *regexp.Regexp
 }
 
@@ -40,15 +43,30 @@ func matchesFullValue(pattern *regexp.Regexp, value string) bool {
 }
 
 func (m *StringMatcher) UnmarshalJSON(data []byte) error {
+	remaining := 256
+	return m.decode(data, 0, &remaining)
+}
+
+func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
+	if depth > 16 || *remaining == 0 {
+		return errors.New("string matcher exceeds nesting or size limit")
+	}
+	*remaining--
 	type fields StringMatcher
-	var parsed fields
+	var wire struct {
+		fields
+		And json.RawMessage `json:"and"`
+		Or  json.RawMessage `json:"or"`
+		Not json.RawMessage `json:"not"`
+	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&parsed); err != nil {
+	if err := dec.Decode(&wire); err != nil {
 		return err
 	}
+	parsed := wire.fields
 	count := 0
-	for _, field := range []bool{parsed.EqualTo != nil, parsed.Contains != nil, parsed.DoesNotContain != nil, parsed.Matches != nil, parsed.DoesNotMatch != nil, parsed.Absent != nil} {
+	for _, field := range []bool{parsed.EqualTo != nil, parsed.Contains != nil, parsed.DoesNotContain != nil, parsed.Matches != nil, parsed.DoesNotMatch != nil, parsed.Absent != nil, wire.And != nil, wire.Or != nil, wire.Not != nil} {
 		if field {
 			count++
 		}
@@ -61,6 +79,33 @@ func (m *StringMatcher) UnmarshalJSON(data []byte) error {
 	}
 	if parsed.Absent != nil && !*parsed.Absent {
 		return errors.New("absent must be true")
+	}
+	if wire.Not != nil {
+		parsed.Not = &StringMatcher{}
+		if err := parsed.Not.decode(wire.Not, depth+1, remaining); err != nil {
+			return err
+		}
+	}
+	if wire.And != nil || wire.Or != nil {
+		raw := wire.And
+		if raw == nil {
+			raw = wire.Or
+		}
+		var parts []json.RawMessage
+		if json.Unmarshal(raw, &parts) != nil || len(parts) < 2 || len(parts) > *remaining {
+			return errors.New("and/or require an array of at least two matchers within the size limit")
+		}
+		children := make([]StringMatcher, len(parts))
+		for i := range parts {
+			if err := children[i].decode(parts[i], depth+1, remaining); err != nil {
+				return err
+			}
+		}
+		if wire.And != nil {
+			parsed.And = children
+		} else {
+			parsed.Or = children
+		}
 	}
 	expression := parsed.Matches
 	if expression == nil {
@@ -78,35 +123,59 @@ func (m *StringMatcher) UnmarshalJSON(data []byte) error {
 }
 
 func (m StringMatcher) accepts(values []string) bool {
-	if m.Absent != nil {
-		return len(values) == 0
+	if len(values) == 0 {
+		return m.acceptsValue("", false, false)
 	}
 	for _, value := range values {
-		var match bool
-		switch {
-		case m.EqualTo != nil:
-			match = value == *m.EqualTo || (m.CaseInsensitive && strings.EqualFold(value, *m.EqualTo))
-		case m.Contains != nil:
-			match = strings.Contains(value, *m.Contains)
-		case m.DoesNotContain != nil:
-			match = !strings.Contains(value, *m.DoesNotContain)
-		case m.pattern != nil:
-			match = matchesFullValue(m.pattern, value) == (m.Matches != nil)
-		}
-		if match {
+		if m.acceptsValue(value, true, false) {
 			return true
 		}
 	}
 	return false
 }
 
+func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
+	switch {
+	case m.Not != nil:
+		return !m.Not.acceptsValue(value, present, body)
+	case m.And != nil:
+		for _, child := range m.And {
+			if !child.acceptsValue(value, present, body) {
+				return false
+			}
+		}
+		return true
+	case m.Or != nil:
+		for _, child := range m.Or {
+			if child.acceptsValue(value, present, body) {
+				return true
+			}
+		}
+		return false
+	case m.Absent != nil:
+		return !present
+	case !present && !body:
+		return false
+	case m.EqualTo != nil:
+		return value == *m.EqualTo || (m.CaseInsensitive && strings.EqualFold(value, *m.EqualTo))
+	case m.Contains != nil:
+		return strings.Contains(value, *m.Contains)
+	case m.DoesNotContain != nil:
+		return !strings.Contains(value, *m.DoesNotContain)
+	case m.pattern != nil:
+		return matchesFullValue(m.pattern, value) == (m.Matches != nil)
+	}
+	return false
+}
+
 type RequestConditions struct {
-	DataSource   *CSVBinding              `json:"dataSource,omitempty"`
-	URL          *URLCondition            `json:"url,omitempty"`
-	Scenario     *ScenarioRule            `json:"scenario,omitempty"`
-	BodyPatterns []BodyMatcher            `json:"bodyPatterns,omitempty"`
-	Headers      map[string]StringMatcher `json:"headers,omitempty"`
-	Cookies      map[string]StringMatcher `json:"cookies,omitempty"`
+	DataSource      *CSVBinding              `json:"dataSource,omitempty"`
+	URL             *URLCondition            `json:"url,omitempty"`
+	Scenario        *ScenarioRule            `json:"scenario,omitempty"`
+	BodyPatterns    []BodyMatcher            `json:"bodyPatterns,omitempty"`
+	Headers         map[string]StringMatcher `json:"headers,omitempty"`
+	Cookies         map[string]StringMatcher `json:"cookies,omitempty"`
+	QueryParameters map[string]StringMatcher `json:"queryParameters,omitempty"`
 }
 
 func (c *RequestConditions) UnmarshalJSON(data []byte) error {
@@ -127,6 +196,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	normalized.Scenario = parsed.Scenario
 	normalized.DataSource = parsed.DataSource
 	normalized.URL = parsed.URL
+	normalized.QueryParameters = parsed.QueryParameters
 	if normalized.URL != nil && normalized.URL.Matches == ".*" {
 		normalized.URL = nil
 	}
@@ -161,7 +231,7 @@ func (c *RequestConditions) Count() int {
 	if c == nil {
 		return 0
 	}
-	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns)
+	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters)
 	if c.DataSource != nil && !c.DataSource.AllowEmpty {
 		count++
 	}
@@ -174,7 +244,7 @@ func (c *RequestConditions) Count() int {
 	return count
 }
 
-func (c *RequestConditions) MatchesHeadersAndCookies(r *http.Request) bool {
+func (c *RequestConditions) MatchesRequestFields(r *http.Request) bool {
 	return c.checkRequestFields(r, nil)
 }
 
@@ -188,6 +258,17 @@ func (c *RequestConditions) MismatchedRequestFields(r *http.Request) []string {
 func (c *RequestConditions) checkRequestFields(r *http.Request, differences *[]string) bool {
 	if c == nil {
 		return true
+	}
+	if len(c.QueryParameters) > 0 {
+		query := r.URL.Query()
+		for name, matcher := range c.QueryParameters {
+			if !matcher.accepts(query[name]) {
+				if differences == nil {
+					return false
+				}
+				*differences = append(*differences, "query "+name)
+			}
+		}
 	}
 	for name, matcher := range c.Headers {
 		values := r.Header.Values(name)

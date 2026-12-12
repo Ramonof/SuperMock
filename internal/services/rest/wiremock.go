@@ -16,9 +16,6 @@ import (
 	"github.com/gorilla/mux"
 )
 
-type wireQuery struct {
-	EqualTo *string `json:"equalTo"`
-}
 type wireURL string
 
 func (u *wireURL) UnmarshalJSON(data []byte) error {
@@ -40,7 +37,7 @@ type wireRequest struct {
 	Template     wireURL                         `json:"urlPathTemplate,omitempty"`
 	Pattern      wireURL                         `json:"urlPattern,omitempty"`
 	PathPattern  wireURL                         `json:"urlPathPattern,omitempty"`
-	Query        map[string]wireQuery            `json:"queryParameters,omitempty"`
+	Query        map[string]models.StringMatcher `json:"queryParameters,omitempty"`
 }
 
 func (req wireRequest) route() (string, *models.URLCondition, error) {
@@ -138,9 +135,17 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		if err := json.Unmarshal([]byte(s.QueryParams), &query); err != nil {
 			return wireMapping{}, err
 		}
-		req.Query = make(map[string]wireQuery, len(query))
+		req.Query = make(map[string]models.StringMatcher, len(query))
 		for k, v := range query {
-			req.Query[k] = wireQuery{EqualTo: &v}
+			req.Query[k] = models.StringMatcher{EqualTo: &v}
+		}
+	}
+	if s.RequestConditions != nil && len(s.RequestConditions.QueryParameters) > 0 {
+		if req.Query == nil {
+			req.Query = make(map[string]models.StringMatcher)
+		}
+		for k, matcher := range s.RequestConditions.QueryParameters {
+			req.Query[k] = matcher
 		}
 	}
 	res := wireResponse{ChunkedDelay: s.ChunkedDelay, Status: s.ResponseStatus, Delay: s.ResponseDelayMs, Distribution: s.DelayDistribution, Headers: map[string]string{}}
@@ -233,10 +238,17 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	}
 	query := map[string]string{}
 	for k, matcher := range req.Query {
-		if matcher.EqualTo == nil {
-			return s, errors.New("only equalTo query matchers are supported")
+		if matcher.EqualTo != nil && !matcher.CaseInsensitive {
+			query[k] = *matcher.EqualTo
+		} else {
+			if s.RequestConditions == nil {
+				s.RequestConditions = &models.RequestConditions{}
+			}
+			if s.RequestConditions.QueryParameters == nil {
+				s.RequestConditions.QueryParameters = make(map[string]models.StringMatcher)
+			}
+			s.RequestConditions.QueryParameters[k] = matcher
 		}
-		query[k] = *matcher.EqualTo
 	}
 	if res.Headers == nil {
 		res.Headers = map[string]string{}

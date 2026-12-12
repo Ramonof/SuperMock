@@ -36,7 +36,12 @@ func newJSONPathPattern(raw json.RawMessage) (*jsonPathPattern, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := json.Unmarshal(condition, &matcher); err != nil {
+			matcher = &BodyMatcher{}
+			if fields["equalToJson"] != nil {
+				if err := json.Unmarshal(condition, matcher); err != nil {
+					return nil, err
+				}
+			} else if err := json.Unmarshal(condition, &matcher.text); err != nil {
 				return nil, err
 			}
 		}
@@ -90,7 +95,7 @@ func (p *jsonPathPattern) matchesSelection(doc any) bool {
 		selection = matches
 	}
 	if selection == nil {
-		return p.value.text.Absent != nil
+		return p.value.text.accepts(nil)
 	}
 	if pattern := p.value.jsonBody; pattern != nil {
 		encoded, ok := pathValueString(selection)
@@ -113,7 +118,7 @@ func (p *jsonPathPattern) matchesSelection(doc any) bool {
 			}
 		}
 	}
-	return !haveValue && p.value.text.Absent != nil
+	return !haveValue && p.value.text.accepts(nil)
 }
 
 func pathValueString(value any) (string, bool) {
