@@ -22,10 +22,10 @@ func manageGraphQLRecording(w http.ResponseWriter, r *http.Request, store graphq
 	var err error
 	switch r.Method {
 	case http.MethodGet:
-		var enabled bool
-		_, _, _, _, enabled, err = store.GraphQLRuntime(r.Context(), project, -1)
+		var state models.GraphQLRuntime
+		state, err = store.GraphQLRuntime(r.Context(), project, -1)
 		if err == nil {
-			writeJSON(w, map[string]bool{"enabled": enabled})
+			writeJSON(w, map[string]bool{"enabled": state.Recording})
 			return
 		}
 	case http.MethodPut:

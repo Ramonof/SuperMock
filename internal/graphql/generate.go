@@ -18,7 +18,7 @@ var errComplex = errors.New("GraphQL operation exceeds the mock response complex
 var ErrGetMutation = errors.New("use POST for a GraphQL mutation")
 var standardGeneration, _ = CompileGeneration([]byte("{}"))
 
-func Generate(schema *ast.Schema, r *http.Request, body []byte, settings *Generation) (map[string]any, error) {
+func Generate(schema *Schema, r *http.Request, body []byte, settings *Generation) (map[string]any, error) {
 	op, err := Prepare(schema, r, body)
 	if err != nil {
 		return nil, err
@@ -26,18 +26,18 @@ func Generate(schema *ast.Schema, r *http.Request, body []byte, settings *Genera
 	if settings == nil {
 		settings = standardGeneration
 	}
-	g := generator{ctx: r.Context(), schema: schema, vars: op.vars, remaining: 24000, bytesLeft: 1 << 20, settings: settings}
+	g := generator{ctx: r.Context(), schema: schema.Schema, subgraph: schema.subgraph, vars: op.vars, remaining: 24000, bytesLeft: schema.ResponseLimit(), settings: settings}
 	return g.object(op.root, op.set, nil)
 }
 
 type PreparedOperation struct {
-	schema *ast.Schema
+	schema *Schema
 	root   *ast.Definition
 	set    ast.SelectionSet
 	vars   map[string]any
 }
 
-func Prepare(schema *ast.Schema, r *http.Request, body []byte) (*PreparedOperation, error) {
+func Prepare(schema *Schema, r *http.Request, body []byte) (*PreparedOperation, error) {
 	query, name, vars, err := readOperation(r, body)
 	if err != nil {
 		return nil, err
@@ -52,7 +52,7 @@ func Prepare(schema *ast.Schema, r *http.Request, body []byte) (*PreparedOperati
 	if err := boundSelections(doc); err != nil {
 		return nil, err
 	}
-	if problems := validator.ValidateWithRules(schema, doc, queryRules); len(problems) > 0 {
+	if problems := validator.ValidateWithRules(schema.Schema, doc, queryRules); len(problems) > 0 {
 		return nil, problems[0]
 	}
 	op := doc.Operations.ForName(name)
@@ -72,7 +72,7 @@ func Prepare(schema *ast.Schema, r *http.Request, body []byte) (*PreparedOperati
 	if root == nil {
 		return nil, errors.New("operation has no schema root")
 	}
-	vars, err = coerceVariables(schema, op, vars)
+	vars, err = coerceVariables(schema.Schema, op, vars)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +127,7 @@ func boundSelections(doc *ast.QueryDocument) error {
 }
 
 type generator struct {
+	subgraph             *subgraph
 	settings             *Generation
 	ctx                  context.Context
 	schema               *ast.Schema
@@ -235,7 +236,18 @@ func (g *generator) object(def *ast.Definition, set ast.SelectionSet, meta any) 
 			out[alias] = def.Name
 			continue
 		}
-		if meta != nil || f.Name == "__type" || f.Name == "__schema" {
+		if g.subgraph != nil {
+			value, handled, err := g.subgraphField(def, meta, sel)
+			if err != nil {
+				return nil, err
+			}
+			if handled {
+				out[alias] = value
+				continue
+			}
+		}
+		_, entity := meta.(representation)
+		if (meta != nil && !entity) || f.Name == "__type" || f.Name == "__schema" {
 			value, err := g.introspect(meta, f, sel.children)
 			if err != nil {
 				return nil, err

@@ -3,26 +3,30 @@ package postgresql
 import (
 	"context"
 	"database/sql"
+
+	"SuperStub/internal/domain/models"
 )
 
-func (s *Storage) GraphQLSchema(ctx context.Context, project int) (string, error) {
+func (s *Storage) GraphQLSchema(ctx context.Context, project int) (string, bool, error) {
+	var federated bool
 	var document string
-	err := s.db.QueryRowContext(ctx, "SELECT document FROM project_graphql_schemas WHERE project_id=$1", project).Scan(&document)
-	return document, err
+	err := s.db.QueryRowContext(ctx, "SELECT document,federated FROM project_graphql_schemas WHERE project_id=$1", project).Scan(&document, &federated)
+	return document, federated, err
 }
 
-func (s *Storage) PutGraphQLSchema(ctx context.Context, project int, document string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO project_graphql_schemas(project_id,document) VALUES($1,$2)
-		ON CONFLICT(project_id) DO UPDATE SET document=EXCLUDED.document, revision=EXCLUDED.revision`, project, document)
+func (s *Storage) PutGraphQLSchema(ctx context.Context, project int, document string, federated bool) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO project_graphql_schemas(project_id,document,federated) VALUES($1,$2,$3)
+		ON CONFLICT(project_id) DO UPDATE SET document=EXCLUDED.document, revision=EXCLUDED.revision,federated=EXCLUDED.federated`, project, document, federated)
 	return err
 }
 
-func (s *Storage) GraphQLRuntime(ctx context.Context, project int, known int64) (revision int64, document string, settings string, mode string, recording bool, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT revision,
+func (s *Storage) GraphQLRuntime(ctx context.Context, project int, known int64) (models.GraphQLRuntime, error) {
+	var state models.GraphQLRuntime
+	err := s.db.QueryRowContext(ctx, `SELECT revision,
 		CASE WHEN revision=$2 OR $2=-1 THEN '' ELSE document END,
-		CASE WHEN revision=$2 THEN '' ELSE generation::text END, validation_mode, record_calls
-		FROM project_graphql_schemas WHERE project_id=$1`, project, known).Scan(&revision, &document, &settings, &mode, &recording)
-	return
+		CASE WHEN revision=$2 THEN '' ELSE generation::text END, validation_mode, record_calls, federated
+		FROM project_graphql_schemas WHERE project_id=$1`, project, known).Scan(&state.Revision, &state.Document, &state.Generation, &state.Validation, &state.Recording, &state.Federated)
+	return state, err
 }
 
 func (s *Storage) PutGraphQLRecording(ctx context.Context, project int, enabled bool) error {

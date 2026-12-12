@@ -9,17 +9,18 @@ import (
 	"net/http"
 	"strconv"
 
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/graphql"
 	"github.com/gorilla/mux"
 )
 
 type graphqlSchemaStore interface {
-	GraphQLRuntime(context.Context, int, int64) (int64, string, string, string, bool, error)
+	GraphQLRuntime(context.Context, int, int64) (models.GraphQLRuntime, error)
 	PutGraphQLRecording(context.Context, int, bool) error
 	PutGraphQLValidation(context.Context, int, string) error
 	PutGraphQLGeneration(context.Context, int, string) error
-	GraphQLSchema(context.Context, int) (string, error)
-	PutGraphQLSchema(context.Context, int, string) error
+	GraphQLSchema(context.Context, int) (string, bool, error)
+	PutGraphQLSchema(context.Context, int, string, bool) error
 	DeleteGraphQLSchema(context.Context, int) error
 }
 
@@ -41,6 +42,11 @@ func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	switch r.URL.Query().Get("view") {
 	case "":
+	case "configuration":
+		if r.Method != http.MethodGet {
+			http.Error(w, "use GET for the schema configuration", 405)
+			return
+		}
 	case "generation":
 		manageGraphQLGeneration(w, r, store, project)
 		return
@@ -57,8 +63,13 @@ func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		var document string
-		document, err = store.GraphQLSchema(ctx, project)
+		var federated bool
+		document, federated, err = store.GraphQLSchema(ctx, project)
 		if err == nil {
+			if r.URL.Query().Get("view") == "configuration" {
+				writeJSON(w, map[string]any{"document": document, "federated": federated})
+				return
+			}
 			w.Header().Set("Content-Type", "application/graphql; charset=utf-8")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			_, _ = io.WriteString(w, document)
@@ -74,11 +85,19 @@ func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		document := string(data)
-		if _, validationErr := graphql.CompileSchema(document); validationErr != nil {
+		federated := false
+		if values, present := r.URL.Query()["federation"]; present {
+			if len(values) != 1 || values[0] != "true" && values[0] != "false" {
+				http.Error(w, "federation must be true or false", 400)
+				return
+			}
+			federated = values[0] == "true"
+		}
+		if _, validationErr := graphql.CompileProjectSchema(document, federated); validationErr != nil {
 			http.Error(w, validationErr.Error(), 400)
 			return
 		}
-		err = store.PutGraphQLSchema(ctx, project, document)
+		err = store.PutGraphQLSchema(ctx, project, document, federated)
 	case http.MethodDelete:
 		err = store.DeleteGraphQLSchema(ctx, project)
 	default:
@@ -96,11 +115,11 @@ func manageGraphQLGeneration(w http.ResponseWriter, r *http.Request, store graph
 	var err error
 	switch r.Method {
 	case http.MethodGet:
-		var settings string
-		_, _, settings, _, _, err = store.GraphQLRuntime(r.Context(), project, -1)
+		var state models.GraphQLRuntime
+		state, err = store.GraphQLRuntime(r.Context(), project, -1)
 		if err == nil {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, settings)
+			_, _ = io.WriteString(w, state.Generation)
 			return
 		}
 	case http.MethodPut:
@@ -132,10 +151,10 @@ func manageGraphQLValidation(w http.ResponseWriter, r *http.Request, store graph
 	var err error
 	switch r.Method {
 	case http.MethodGet:
-		var mode string
-		_, _, _, mode, _, err = store.GraphQLRuntime(r.Context(), project, -1)
+		var state models.GraphQLRuntime
+		state, err = store.GraphQLRuntime(r.Context(), project, -1)
 		if err == nil {
-			writeJSON(w, map[string]string{"mode": mode})
+			writeJSON(w, map[string]string{"mode": state.Validation})
 			return
 		}
 	case http.MethodPut:

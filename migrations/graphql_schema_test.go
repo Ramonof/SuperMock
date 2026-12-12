@@ -29,6 +29,30 @@ var graphJournalUp string
 //go:embed 25_graphql_journal.down.sql
 var graphJournalDown string
 
+//go:embed 26_graphql_federation.up.sql
+var graphFederationUp string
+
+//go:embed 26_graphql_federation.down.sql
+var graphFederationDown string
+
+func TestGraphQLFederationUpgrade(t *testing.T) {
+	tx := migrationTx(t, "supermock_graphql_federation_test")
+	execSQL(t, tx, "CREATE TABLE projects(id integer PRIMARY KEY); INSERT INTO projects VALUES(1)")
+	execSQL(t, tx, graphqlSchemaUp)
+	execSQL(t, tx, "INSERT INTO project_graphql_schemas(project_id,document) VALUES(1,'old schema')")
+	execSQL(t, tx, graphFederationUp)
+	var enabled bool
+	if err := tx.QueryRow("SELECT federated FROM project_graphql_schemas").Scan(&enabled); err != nil || enabled {
+		t.Fatal(enabled, err)
+	}
+	execSQL(t, tx, "UPDATE project_graphql_schemas SET federated=true")
+	execSQL(t, tx, graphFederationDown)
+	var doc string
+	if err := tx.QueryRow("SELECT document FROM project_graphql_schemas").Scan(&doc); err != nil || doc != "old schema" {
+		t.Fatal(doc, err)
+	}
+}
+
 func TestGraphQLRecordingUpgrade(t *testing.T) {
 	tx := migrationTx(t, "supermock_graphql_recording_test")
 	execSQL(t, tx, "CREATE TABLE projects(id integer PRIMARY KEY); INSERT INTO projects VALUES(1); CREATE TABLE rest_request_logs(id bigint); INSERT INTO rest_request_logs VALUES(1)")

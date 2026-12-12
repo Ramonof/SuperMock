@@ -11,13 +11,12 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/graphql"
-	"github.com/vektah/gqlparser/v2/ast"
 )
 
 type graphSchemaEntry struct {
 	project   int
 	revision  int64
-	schema    *ast.Schema
+	schema    *graphql.Schema
 	settings  *graphql.Generation
 	mode      string
 	recording bool
@@ -36,23 +35,23 @@ func (s *Rest) projectGraphQL(ctx context.Context, project int) (*graphSchemaEnt
 	if entry != nil && entry.project == project {
 		known = entry.revision
 	}
-	revision, document, settings, mode, recording, err := store.GraphQLRuntime(ctx, project, known)
+	state, err := store.GraphQLRuntime(ctx, project, known)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if known != revision {
-		schema, err := graphql.CompileSchema(document)
+	if known != state.Revision {
+		schema, err := graphql.CompileProjectSchema(state.Document, state.Federated)
 		if err != nil {
 			return nil, err
 		}
-		config, err := graphql.CompileGeneration([]byte(settings))
+		config, err := graphql.CompileGeneration([]byte(state.Generation))
 		if err != nil {
 			return nil, err
 		}
-		entry = &graphSchemaEntry{project, revision, schema, config, mode, recording}
+		entry = &graphSchemaEntry{project: project, revision: state.Revision, schema: schema, settings: config, mode: state.Validation, recording: state.Recording}
 		slot.Store(entry)
 	}
 	return entry, nil
@@ -101,8 +100,8 @@ func generatedGraphQLResponse(w http.ResponseWriter, r *http.Request, config *gr
 	if err != nil {
 		return failure(500, "cannot encode GraphQL response")
 	}
-	if len(payload) > 1<<20 {
-		return failure(400, "generated GraphQL response exceeds 1 MiB")
+	if len(payload) > config.schema.ResponseLimit() {
+		return failure(400, "generated GraphQL response exceeds the size limit")
 	}
 	return 200, payload
 }

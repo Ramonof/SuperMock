@@ -23,8 +23,12 @@ func issue(path, rule string) error    { return &ResponseIssue{Path: path, Rule:
 // A nil operation still permits validation of the response envelope after an
 // invalid request in warning mode.
 func (op *PreparedOperation) ValidateResponse(ctx context.Context, body []byte) error {
-	if len(body) > 1<<20 {
-		return issue("$", "response exceeds 1 MiB")
+	limit := 1 << 20
+	if op != nil {
+		limit = op.schema.ResponseLimit()
+	}
+	if len(body) > limit {
+		return issue("$", fmt.Sprintf("response exceeds %d bytes", limit))
 	}
 	if !utf8.Valid(body) || !json.Valid(body) {
 		return issue("$", "expected a JSON response")
@@ -104,7 +108,7 @@ func (op *PreparedOperation) ValidateResponse(ctx context.Context, body []byte) 
 	if op == nil {
 		return nil
 	}
-	g := generator{ctx: ctx, schema: op.schema, vars: op.vars, remaining: 80000}
+	g := generator{ctx: ctx, schema: op.schema.Schema, vars: op.vars, remaining: 80000}
 	return g.checkObject(op.root, op.set, object, "$.data")
 }
 

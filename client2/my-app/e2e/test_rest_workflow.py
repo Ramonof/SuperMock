@@ -2,11 +2,13 @@
 import json
 import os
 import re
+import subprocess
 import time
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from pathlib import Path
 from urllib.request import Request, urlopen
 
 from playwright.sync_api import expect, sync_playwright
@@ -949,6 +951,36 @@ class RestWorkflow(unittest.TestCase):
                 self.assertIsInstance(page.request.get(endpoint, params={"query": "{stock}"}).json()["data"]["stock"], int)
                 self.assertEqual(page.request.delete(management + "/graphql-schema", headers=auth).status, 204)
                 self.assertEqual(page.request.get(endpoint, params={"query": "{stock}"}).status, 404)
+                link = 'extend schema @link(url:"https://specs.apollo.dev/federation/v2.3", import:["@key"])'
+                catalog = link + ' type Query { featured: Product! } type Product @key(fields:"sku"){sku:ID! title:String!}'
+                reviews = link + ' type Product @key(fields:"sku"){sku:ID! score:Int!}'
+                page.reload()
+                page.get_by_role("button", name="GraphQL schema", exact=True).click()
+                page.get_by_label("Apollo Federation subgraph").check()
+                page.get_by_label("Schema definition (SDL)").fill(catalog)
+                page.get_by_role("button", name="Save schema").click()
+                expect(page.get_by_text("Schema saved.", exact=True)).to_be_visible()
+                page.reload()
+                page.get_by_role("button", name="GraphQL schema", exact=True).click()
+                expect(page.get_by_label("Apollo Federation subgraph")).to_be_checked()
+                product_endpoint = f"{api}/projects/{mock_id}/"
+                review_endpoint = f"{api}/projects/{other_id}/"
+                review_schema = f"{api}/api/v1/projects/{other_id}/graphql-schema"
+                self.assertEqual(page.request.put(review_schema + "?federation=true", headers=auth, data=reviews).status, 204)
+                self.assertEqual(page.request.put(review_schema + "?federation=true", headers=auth, data=reviews.replace('fields:"sku"', 'fields:"missing"')).status, 400)
+                discovered = page.request.post(review_endpoint, data={"query":"{ _service { sdl } }"})
+                self.assertEqual(discovered.json()["data"]["_service"]["sdl"], reviews)
+                for url, settings in [(management + "/graphql-schema", {"id":{"fixed":"P42"}, "string":{"fixed":"Atlas"}}),
+                                      (review_schema, {"int":{"min":7, "max":7}})]:
+                    self.assertEqual(page.request.put(url + "?view=generation", headers=auth, data=settings).status, 204)
+                ref = page.request.post(product_endpoint, data={"query":"{featured {__typename sku}}"}).json()["data"]["featured"]
+                self.assertEqual(ref, {"__typename":"Product", "sku":"P42"})
+                entity = page.request.post(review_endpoint, data={"query": "query($r:[_Any!]!){_entities(representations:$r){... on Product{sku score}}}",
+                                                                  "variables": {"r":[ref]}})
+                self.assertEqual(entity.json()["data"]["_entities"], [{"sku":"P42", "score":7}])
+                if os.environ.get("SUPERMOCK_APOLLO_TEST_DIR"):
+                    subprocess.run(["node", str(Path(__file__).with_name("federation_gateway.cjs")),
+                                    product_endpoint, review_endpoint], check=True, timeout=30)
             finally:
                 browser.close()
 
