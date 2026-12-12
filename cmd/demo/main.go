@@ -98,13 +98,13 @@ func ensureTestEnv(root string) error {
 	if err != nil {
 		return fmt.Errorf("read test.env.example: %w", err)
 	}
-	if err := os.WriteFile(testEnv, template, 0o600); err != nil {
+	if err := createDemoCredentials(testEnv, template); err != nil {
 		if fileExists(testEnv) {
 			return nil
 		}
 		return fmt.Errorf("create local test.env: %w", err)
 	}
-	fmt.Println("Created local test.env from test.env.example")
+	fmt.Println("Demo login details are in test.env (AUTH_USER and AUTH_PASSWORD)")
 	return nil
 }
 
