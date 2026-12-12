@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"SuperStub/internal/storage"
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -26,6 +28,24 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
+
+// gRPC maps both transport failures and application errors to status codes.
+// Only a completed response from the upstream can become an error stub.
+type upstreamTrailers struct{}
+type trailerSeenKey struct{}
+
+func (upstreamTrailers) TagRPC(ctx context.Context, _ *stats.RPCTagInfo) context.Context { return ctx }
+func (upstreamTrailers) TagConn(ctx context.Context, _ *stats.ConnTagInfo) context.Context {
+	return ctx
+}
+func (upstreamTrailers) HandleConn(context.Context, stats.ConnStats) {}
+func (upstreamTrailers) HandleRPC(ctx context.Context, event stats.RPCStats) {
+	if _, ok := event.(*stats.InTrailer); ok {
+		if seen, _ := ctx.Value(trailerSeenKey{}).(*atomic.Bool); seen != nil {
+			seen.Store(true)
+		}
+	}
+}
 
 func (o options) grpcUpstream() (*grpc.ClientConn, error) {
 	base, err := url.Parse(o.target.URL)
@@ -48,7 +68,7 @@ func (o options) grpcUpstream() (*grpc.ClientConn, error) {
 		port = "80"
 	}
 
-	return grpc.NewClient("passthrough:///"+net.JoinHostPort(base.Hostname(), port), grpc.WithTransportCredentials(transport))
+	return grpc.NewClient("passthrough:///"+net.JoinHostPort(base.Hostname(), port), grpc.WithTransportCredentials(transport), grpc.WithStatsHandler(upstreamTrailers{}))
 }
 
 type grpcSchema struct {
@@ -176,7 +196,9 @@ func (p grpcProxy) handle(_ any, stream grpc.ServerStream) error {
 	defer cancel()
 	var headers, trailers metadata.MD
 	response := dynamicpb.NewMessage(m.Output())
-	err := p.conn.Invoke(ctx, path, req, response, grpc.Header(&headers), grpc.Trailer(&trailers))
+	var seen atomic.Bool
+	ctx = context.WithValue(ctx, trailerSeenKey{}, &seen)
+	rpcErr := p.conn.Invoke(ctx, path, req, response, grpc.Header(&headers), grpc.Trailer(&trailers))
 	if h := grpcApplicationMetadata(headers); len(h) > 0 {
 		if e := stream.SetHeader(h); e != nil {
 			return e
@@ -185,31 +207,57 @@ func (p grpcProxy) handle(_ any, stream grpc.ServerStream) error {
 	trailers = grpcApplicationMetadata(trailers)
 	trailers.Delete("x-supermock-recording")
 	stream.SetTrailer(trailers)
-	if err != nil {
-		return err
+	if rpcErr != nil && (!seen.Load() || ctx.Err() != nil) {
+		return rpcErr
 	}
 	outcome := "forwarded"
 	if p.sink != nil {
-		body, err := (protojson.MarshalOptions{Resolver: p.types}).Marshal(response)
+		var err error
+		outcome, err = p.saveCall(stream.Context(), m, response, rpcErr)
 		if err != nil {
-			return status.Error(codes.Internal, "cannot encode upstream response")
-		}
-		path := string(m.FullName())
-		name := "Recorded " + path
-		data, err := json.Marshal(map[string]string{"name": name, "path": path, "response_body": string(body)})
-		if err == nil {
-			err = p.sink(stream.Context(), name, data)
-		}
-		outcome = p.disposition
-		if errors.Is(err, storage.ErrConflict) {
-			outcome = "conflict"
-		} else if err != nil {
 			fmt.Fprintln(p.stderr, "Could not save gRPC recording:", err)
 			return status.Error(codes.Internal, "upstream replied but the recording could not be saved")
 		}
 	}
 	stream.SetTrailer(metadata.Pairs("x-supermock-recording", outcome))
+	if rpcErr != nil {
+		return rpcErr
+	}
 	return stream.SendMsg(response)
+}
+
+type grpcRecording struct {
+	Name         string `json:"name"`
+	Path         string `json:"path"`
+	ResponseBody string `json:"response_body,omitempty"`
+	StatusCode   int    `json:"status_code,omitempty"`
+	StatusReason string `json:"status_reason,omitempty"`
+}
+
+func (p grpcProxy) saveCall(ctx context.Context, m protoreflect.MethodDescriptor, response proto.Message, rpcErr error) (string, error) {
+	path := string(m.FullName())
+	stub := grpcRecording{Name: "Recorded " + path, Path: path}
+	if rpcErr == nil {
+		body, err := (protojson.MarshalOptions{Resolver: p.types}).Marshal(response)
+		if err != nil {
+			return "", err
+		}
+		stub.ResponseBody = string(body)
+	} else {
+		st := status.Convert(rpcErr)
+		stub.StatusCode, stub.StatusReason = int(st.Code()), st.Message()
+		if stub.StatusCode > 16 || strings.TrimSpace(stub.StatusReason) == "" || strings.ContainsRune(stub.StatusReason, 0) {
+			return "skipped", nil
+		}
+	}
+	data, err := json.Marshal(stub)
+	if err == nil {
+		err = p.sink(ctx, stub.Name, data)
+	}
+	if errors.Is(err, storage.ErrConflict) {
+		return "conflict", nil
+	}
+	return p.disposition, err
 }
 
 func grpcApplicationMetadata(md metadata.MD) metadata.MD {

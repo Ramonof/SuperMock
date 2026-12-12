@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
+
 	"testing"
 	"time"
 
@@ -52,6 +52,9 @@ func TestGRPCRecorderMetadataTLSAndDestinations(t *testing.T) {
 		if len(md.Get("authorization")) != 0 || len(md.Get("cookie")) != 0 || !slices.Equal(md.Get("trace-bin"), []string{"\x00\xff"}) {
 			return nil, status.Error(codes.InvalidArgument, "metadata")
 		}
+		if req.(*pb.HealthCheckRequest).Service == "empty-reason" {
+			return nil, status.Error(codes.Unavailable, "")
+		}
 		grpc.SetHeader(ctx, metadata.Pairs("x-region", "test"))
 		grpc.SetTrailer(ctx, metadata.Pairs("receipt-bin", "\x00\xab"))
 		return handler(ctx, req)
@@ -59,7 +62,7 @@ func TestGRPCRecorderMetadataTLSAndDestinations(t *testing.T) {
 	pb.RegisterHealthServer(up, health.NewServer())
 	go up.Serve(origin)
 	defer up.Stop()
-	for _, mode := range []string{"immediate", "batched", "forward"} {
+	for _, mode := range []string{"immediate", "batched", "forward", "offline"} {
 		t.Run(mode, func(t *testing.T) {
 			cfg := filepath.Join(dir, mode+".yaml")
 			out := filepath.Join(dir, mode)
@@ -104,13 +107,33 @@ func TestGRPCRecorderMetadataTLSAndDestinations(t *testing.T) {
 			call, cancel := context.WithTimeout(metadata.AppendToOutgoingContext(ctx, "trace-bin", "\x00\xff", "authorization", "private", "cookie", "private"), 5*time.Second)
 			defer cancel()
 			client := pb.NewHealthClient(conn)
+			if mode == "offline" {
+				up.Stop()
+				_, err := client.Check(call, &pb.HealthCheckRequest{})
+				files, readErr := os.ReadDir(out)
+				if status.Code(err) != codes.Unavailable || readErr != nil || len(files) != 0 {
+					t.Fatal("transport failure recorded", err, files, readErr)
+				}
+				return
+			}
 			var h, tr metadata.MD
+			_, err = client.Check(call, &pb.HealthCheckRequest{Service: "empty-reason"}, grpc.Trailer(&tr))
+			emptyDisposition := "skipped"
+			if mode == "forward" {
+				emptyDisposition = "forwarded"
+			}
+			if status.Code(err) != codes.Unavailable || status.Convert(err).Message() != "" || !slices.Equal(tr.Get("x-supermock-recording"), []string{emptyDisposition}) {
+				t.Fatal("empty reason", err, tr)
+			}
+			want := map[string]string{"immediate": "created", "batched": "accepted", "forward": "forwarded"}[mode]
 			_, err = client.Check(call, &pb.HealthCheckRequest{Service: "absent"}, grpc.Header(&h), grpc.Trailer(&tr))
-			if status.Code(err) != codes.NotFound || !slices.Equal(h.Get("x-region"), []string{"test"}) || !slices.Equal(tr.Get("receipt-bin"), []string{"\x00\xab"}) {
+			if status.Code(err) != codes.NotFound || !slices.Equal(tr.Get("x-supermock-recording"), []string{want}) || !slices.Equal(h.Get("x-region"), []string{"test"}) || !slices.Equal(tr.Get("receipt-bin"), []string{"\x00\xab"}) {
 				t.Fatal(err, h, tr)
 			}
 			_, err = client.Check(call, &pb.HealthCheckRequest{}, grpc.Trailer(&tr))
-			want := map[string]string{"immediate": "created", "batched": "accepted", "forward": "forwarded"}[mode]
+			if mode == "immediate" {
+				want = "conflict"
+			}
 			if err != nil || !slices.Equal(tr.Get("x-supermock-recording"), []string{want}) {
 				t.Fatal(err, tr)
 			}
@@ -141,8 +164,8 @@ func TestGRPCRecorderMetadataTLSAndDestinations(t *testing.T) {
 				t.Fatal(files, err)
 			}
 			data, err := os.ReadFile(files[0])
-			var stub map[string]string
-			if err != nil || json.Unmarshal(data, &stub) != nil || stub["path"] != "grpc.health.v1.Health.Check" || !strings.Contains(stub["response_body"], "SERVING") {
+			var stub grpcRecording
+			if err != nil || json.Unmarshal(data, &stub) != nil || stub.Path != "grpc.health.v1.Health.Check" || stub.StatusCode != int(codes.NotFound) || stub.StatusReason != "unknown service" || stub.ResponseBody != "" {
 				t.Fatal(string(data), err)
 			}
 		})

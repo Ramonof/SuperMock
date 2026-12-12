@@ -35,6 +35,10 @@ import (
 )
 
 func TestRecordGRPCIntoProjectAndReplayOffline(t *testing.T) {
+	t.Run("response", func(t *testing.T) { recordAndReplay(t, false) })
+	t.Run("error", func(t *testing.T) { recordAndReplay(t, true) })
+}
+func recordAndReplay(t *testing.T, recordError bool) {
 	dsn := os.Getenv("SUPERMOCK_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set SUPERMOCK_TEST_DATABASE_URL for the project replay test")
@@ -162,6 +166,24 @@ func TestRecordGRPCIntoProjectAndReplayOffline(t *testing.T) {
 	}
 	req := &pb.HealthCheckRequest{Service: "orders"}
 	proxy := client(addr)
+	if recordError {
+		req.Service = "missing-service"
+		var trailers metadata.MD
+		_, err := proxy.Check(ctx, req, grpc.Trailer(&trailers))
+		if status.Code(err) != codes.NotFound || strings.Join(trailers.Get("x-supermock-recording"), ",") != "created" {
+			t.Fatal(err, trailers)
+		}
+		wantReason := status.Convert(err).Message()
+		up.Stop()
+		replay := listen()
+		srv := serveGrpcOn(replay, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		defer srv.Stop()
+		_, err = client(replay.Addr().String()).Check(metadata.AppendToOutgoingContext(ctx, "x-project-id", "7"), req)
+		if status.Code(err) != codes.NotFound || status.Convert(err).Message() != wantReason {
+			t.Fatal("offline error replay", err)
+		}
+		return
+	}
 	for i, want := range []string{"created", "conflict"} {
 		status := pb.HealthCheckResponse_SERVING
 		if i == 1 {
