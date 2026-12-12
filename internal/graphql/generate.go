@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
-	"strconv"
 
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/parser"
@@ -17,8 +16,12 @@ import (
 var queryRules = rules.NewDefaultRules()
 var errComplex = errors.New("GraphQL operation exceeds the mock response complexity limit")
 var ErrGetMutation = errors.New("use POST for a GraphQL mutation")
+var standardGeneration, _ = CompileGeneration([]byte("{}"))
 
-func Generate(schema *ast.Schema, r *http.Request, body []byte) (map[string]any, error) {
+func Generate(schema *ast.Schema, r *http.Request, body []byte, settings *Generation) (map[string]any, error) {
+	if settings == nil {
+		settings = standardGeneration
+	}
 	query, name, vars, err := readOperation(r, body)
 	if err != nil {
 		return nil, err
@@ -57,7 +60,7 @@ func Generate(schema *ast.Schema, r *http.Request, body []byte) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	g := generator{ctx: r.Context(), schema: schema, vars: vars, remaining: 24000, bytesLeft: 1 << 20}
+	g := generator{ctx: r.Context(), schema: schema, vars: vars, remaining: 24000, bytesLeft: 1 << 20, settings: settings}
 	return g.object(root, op.SelectionSet, nil)
 }
 
@@ -109,6 +112,7 @@ func boundSelections(doc *ast.QueryDocument) error {
 }
 
 type generator struct {
+	settings             *Generation
 	ctx                  context.Context
 	schema               *ast.Schema
 	vars                 map[string]any
@@ -232,7 +236,7 @@ func (g *generator) value(typ *ast.Type, set ast.SelectionSet) (any, error) {
 		return nil, err
 	}
 	if typ.Elem != nil {
-		items := make([]any, 3)
+		items := make([]any, g.settings.listSize)
 		for i := range items {
 			v, err := g.value(typ.Elem, set)
 			if err != nil {
@@ -264,15 +268,23 @@ func (g *generator) value(typ *ast.Type, set ast.SelectionSet) (any, error) {
 	default:
 		switch d.Name {
 		case "Int":
-			return rand.Int32(), nil
+			return g.settings.modelInt(), nil
 		case "Float":
-			return float64(rand.IntN(100000)) / 100, nil
+			v := g.settings.modelFloat()
+			return v, g.spend(len(v))
 		case "Boolean":
+			if g.settings.boolean != nil {
+				return *g.settings.boolean, nil
+			}
 			return rand.IntN(2) == 1, nil
 		case "ID":
-			return strconv.FormatUint(rand.Uint64(), 10), nil
+			v := g.settings.id()
+			return v, g.spend(len(v))
+		case "String":
+			v := g.settings.text()
+			return v, g.spend(len(v))
 		default:
-			return "mock-" + strconv.FormatUint(rand.Uint64(), 36), nil
+			return fmt.Sprintf("mock-%x", rand.Uint64()), nil
 		}
 	}
 }

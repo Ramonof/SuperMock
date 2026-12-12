@@ -26,7 +26,7 @@ func TestGeneratedOperation(t *testing.T) {
 	r := httptest.NewRequest("POST", "/graphql", nil)
 	q := `query Unused{old} query Pick($omit:Boolean!,$filter:Filter){ hits:results(filter:$filter){... on Book{...Info title @skip(if:$omit)}} hits:results(filter:$filter){__typename} item{ id ... on Book{score}} } fragment Info on Book { id pages status }`
 	body, _ := json.Marshal(map[string]any{"query": q, "operationName": "Pick", "variables": map[string]any{"omit": true, "filter": map[string]any{"status": "NEW"}}})
-	data, err := Generate(schema, r, body)
+	data, err := Generate(schema, r, body, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestGeneratedOperation(t *testing.T) {
 			t.Fatal(book)
 		}
 	}
-	next, err := Generate(schema, r, body)
+	next, err := Generate(schema, r, body, nil)
 	if err != nil || data["item"].(map[string]any)["id"] == next["item"].(map[string]any)["id"] {
 		t.Fatal(next, err)
 	}
@@ -51,13 +51,13 @@ func TestGeneratedOperation(t *testing.T) {
 		`{"query":"query($f:Filter){results(filter:$f){__typename}}","variables":{"f":{"count":1.000000000000000000001}}}`,
 		`{"query":"{item{...Cycle}} fragment Cycle on Item{...Cycle}"}`,
 	} {
-		if _, err := Generate(schema, r, []byte(bad)); err == nil {
+		if _, err := Generate(schema, r, []byte(bad), nil); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
 	}
 	deep := `{books{` + strings.Repeat("next{", 12) + "id" + strings.Repeat("}", 12) + "}}"
 	b, _ := json.Marshal(map[string]string{"query": deep})
-	if _, err := Generate(schema, r, b); err == nil {
+	if _, err := Generate(schema, r, b, nil); err == nil {
 		t.Fatal("unbounded response")
 	}
 }
@@ -73,7 +73,7 @@ func TestGeneratedIntrospection(t *testing.T) {
 	missing:__type(name:"Unknown"){name} statuses:__type(name:"Status"){all:enumValues(includeDeprecated:true){name deprecationReason} current:enumValues{name}}
 	search:__type(name:"Filter"){inputFields{name defaultValue}} }`
 	b, _ := json.Marshal(map[string]any{"query": query, "variables": map[string]string{"n": "Catalog"}})
-	data, err := Generate(schema, r, b)
+	data, err := Generate(schema, r, b, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

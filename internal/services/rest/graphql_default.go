@@ -14,9 +14,10 @@ import (
 )
 
 type graphSchemaEntry struct {
-	project int
-	source  string
-	schema  *ast.Schema
+	project  int
+	revision int64
+	schema   *ast.Schema
+	settings *graphql.Generation
 }
 
 type graphSchemaCache [16]atomic.Pointer[graphSchemaEntry]
@@ -26,7 +27,13 @@ func (s *Rest) serveGraphQLDefault(w http.ResponseWriter, r *http.Request, proje
 	if !ok {
 		return false
 	}
-	document, err := store.GraphQLSchema(r.Context(), project)
+	slot := &s.graphSchemas[project%len(s.graphSchemas)]
+	entry := slot.Load()
+	var known int64
+	if entry != nil && entry.project == project {
+		known = entry.revision
+	}
+	revision, document, settings, err := store.GraphQLRuntime(r.Context(), project, known)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false
 	}
@@ -34,18 +41,21 @@ func (s *Rest) serveGraphQLDefault(w http.ResponseWriter, r *http.Request, proje
 		http.Error(w, "schema storage unavailable", 500)
 		return true
 	}
-	slot := &s.graphSchemas[project%len(s.graphSchemas)]
-	entry := slot.Load()
-	if entry == nil || entry.project != project || entry.source != document {
+	if known != revision {
 		schema, err := graphql.CompileSchema(document)
 		if err != nil {
 			http.Error(w, "stored GraphQL schema is invalid", 500)
 			return true
 		}
-		entry = &graphSchemaEntry{project, document, schema}
+		config, err := graphql.CompileGeneration([]byte(settings))
+		if err != nil {
+			http.Error(w, "stored GraphQL generation settings are invalid", 500)
+			return true
+		}
+		entry = &graphSchemaEntry{project, revision, schema, config}
 		slot.Store(entry)
 	}
-	status, payload := generatedGraphQLResponse(w, r, entry.schema)
+	status, payload := generatedGraphQLResponse(w, r, entry)
 	response := &responseStatusWriter{ResponseWriter: w, validation: validation}
 	s.writeStubResponse(response, r, models.RestStub{ResponseStatus: status}, payload, "application/json; charset=utf-8")
 	if logger, ok := s.stubProvider.(requestLogger); ok {
@@ -54,7 +64,7 @@ func (s *Rest) serveGraphQLDefault(w http.ResponseWriter, r *http.Request, proje
 	return true
 }
 
-func generatedGraphQLResponse(w http.ResponseWriter, r *http.Request, schema *ast.Schema) (int, []byte) {
+func generatedGraphQLResponse(w http.ResponseWriter, r *http.Request, config *graphSchemaEntry) (int, []byte) {
 	failure := func(status int, message string) (int, []byte) {
 		body, _ := json.Marshal(map[string]any{"errors": []map[string]string{{"message": message}}})
 		return status, body
@@ -76,7 +86,7 @@ func generatedGraphQLResponse(w http.ResponseWriter, r *http.Request, schema *as
 		w.Header().Set("Allow", "GET, POST")
 		return failure(405, "use GET or POST for GraphQL requests")
 	}
-	data, err := graphql.Generate(schema, r, body)
+	data, err := graphql.Generate(config.schema, r, body, config.settings)
 	if errors.Is(err, graphql.ErrGetMutation) {
 		w.Header().Set("Allow", "POST")
 		return failure(405, err.Error())

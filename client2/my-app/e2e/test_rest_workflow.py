@@ -852,6 +852,29 @@ class RestWorkflow(unittest.TestCase):
                 self.assertIn("missing", invalid.json()["errors"][0]["message"])
                 log = page.request.get(management + "/stub-requests", headers=auth).json()
                 self.assertEqual([(e["status"], e["matched"]) for e in log[:2]], [(400, False), (200, True)])
+                page.goto(f"{ui}/project/{mock_id}/rest/stubs")
+                page.get_by_role("button", name="GraphQL schema", exact=True).click()
+                page.get_by_text("Generated values", exact=True).click()
+                page.get_by_label("String generation").select_option("fixed")
+                page.get_by_label("Fixed String", exact=True).fill("Warehouse")
+                page.get_by_label("ID generation").select_option("pattern")
+                page.get_by_label("ID pattern").fill("[A-Z]{2}[0-9]{4}")
+                page.get_by_label("Items per list").fill("2")
+                page.get_by_role("button", name="Save generation settings").click()
+                expect(page.get_by_text("Generation settings saved.", exact=True)).to_be_visible()
+                def generated_books():
+                    return page.request.get(endpoint, params={"query": "{books{title isbn}}"}).json()["data"]["books"]
+                configured = generated_books()
+                self.assertEqual([b["title"] for b in configured], ["Warehouse"] * 2)
+                self.assertTrue(all(re.fullmatch(r"[A-Z]{2}[0-9]{4}", b["isbn"]) for b in configured))
+                settings_url = management + "/graphql-schema?view=generation"
+                self.assertEqual(page.request.put(settings_url, headers=auth, data={"listSize": -2}).status, 400)
+                self.assertEqual(page.request.get(settings_url, headers=auth).json()["listSize"], 2)
+                self.assertEqual(page.request.put(management + "/graphql-schema", headers=auth, data=schema).status, 204)
+                self.assertEqual([b["title"] for b in generated_books()], ["Warehouse"] * 2)
+                with page.expect_response(lambda r: r.request.method == "PUT" and "view=generation" in r.url):
+                    page.get_by_role("button", name="Restore defaults").click()
+                self.assertEqual(len(generated_books()), 3)
                 manual = {"name": "Chosen response", "request": {"urlPath": "/graphql", "method": "POST"},
                           "response": {"status": 202, "body": "queued"}}
                 self.assertTrue(page.request.post(management + "/wiremock", headers=auth, data=manual).ok)
