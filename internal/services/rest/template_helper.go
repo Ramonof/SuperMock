@@ -22,13 +22,16 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
 }
 
 func (p *templateParser) parseTemplateHelper(name, args, close string, depth int) (*templateHelperCall, string, error) {
+	if name == "assign" {
+		return nil, "", errors.New("assign requires a block")
+	}
 	if name == "random" {
 		return p.parseFaker(args, close, depth)
 	}
@@ -146,7 +149,7 @@ func validHelperOption(name, key string) bool {
 		return key == "" || key == "decode" || key == "padding"
 	case "arrayAdd", "arrayRemove":
 		return key == "" || key == "position"
-	case "split", "array", "size", "range":
+	case "split", "array", "size", "range", "assign":
 		return key == ""
 	case "randomValue":
 		return key == "type" || key == "length" || key == "uppercase"
@@ -164,6 +167,12 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "assign":
+		value, err := r.renderBlockText(call.body, scope)
+		if err != nil {
+			return nil, err
+		}
+		return nil, r.bindVariable(call.assign, value, false)
 	case "formData":
 		return r.formData(call, scope)
 	case "range":

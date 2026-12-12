@@ -11,12 +11,12 @@ type templateLoop struct {
 }
 
 type templateParser struct {
-	source   string
-	contract bool
-	count    int
-	nesting  int
-	scopes   []loopBinding
-	forms    map[string]bool
+	source    string
+	contract  bool
+	count     int
+	nesting   int
+	scopes    []loopBinding
+	variables map[string]bool
 }
 
 func parseRequestTemplate(source string) ([]templatePart, error) {
@@ -76,8 +76,8 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			if err := p.parseLoop("arrayJoin", args, &part); err != nil {
 				return nil, "", err
 			}
-		} else if name, args := encodingBlockStart(tail); name != "" && !raw {
-			if err := p.parseEncodingBlock(name, args, &part); err != nil {
+		} else if name, args := textBlockStart(tail); name != "" && !raw {
+			if err := p.parseTextBlock(name, args, &part); err != nil {
 				return nil, "", err
 			}
 		} else if name, args := calendarStart(tail); name != "" {
@@ -179,13 +179,13 @@ func (p *templateParser) parseLoop(kind, args string, part *templatePart) error 
 	if part.field == "" {
 		if options == "errors" && p.contract {
 			part.field = "errors"
-		} else if err := p.field(options, part); err != nil || (part.field != "jsonItem" && part.field != "formField" && !part.collection) {
+		} else if err := p.field(options, part); err != nil || (part.field != "jsonItem" && part.field != "variable" && !part.collection) {
 			return errors.New("each requires a collection")
 		}
 	} else if options != "" {
 		return errors.New("invalid each block parameter")
 	}
-	binding.json = part.field == "formField" || part.field == "jsonPath" || part.field == "jsonItem" || part.helper != nil || part.collection
+	binding.json = part.field == "variable" || part.field == "jsonPath" || part.field == "jsonItem" || part.helper != nil || part.collection
 	if binding.key != "" && (!binding.json || binding.key == binding.value) {
 		return errors.New("invalid each key parameter")
 	}
@@ -239,7 +239,7 @@ func (p *templateParser) field(expr string, part *templatePart) error {
 				break
 			}
 		}
-		if depth == -1 && !p.forms[head] {
+		if depth == -1 && !p.variables[head] {
 			switch head {
 			case "this":
 				depth = 0
@@ -274,8 +274,8 @@ func (p *templateParser) field(expr string, part *templatePart) error {
 			return nil
 		}
 	}
-	if head, path, _ := strings.Cut(expr, "."); p.forms[head] {
-		part.field, part.key = "formField", head
+	if head, path, _ := strings.Cut(expr, "."); p.variables[head] {
+		part.field, part.key = "variable", head
 		var err error
 		part.properties, err = parseJSONProperties(path)
 		return err

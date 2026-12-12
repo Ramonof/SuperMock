@@ -44,8 +44,11 @@ func parseJSONProperties(s string) ([]string, error) {
 }
 
 func scopedJSONValue(p templatePart, scope []loopItem) any {
-	value := scope[len(scope)-1-p.depth].jsonValue
-	for _, key := range p.properties {
+	return jsonPropertyValue(scope[len(scope)-1-p.depth].jsonValue, p.properties)
+}
+
+func jsonPropertyValue(value any, path []string) any {
+	for _, key := range path {
 		switch v := value.(type) {
 		case *templateJSONObject:
 			value = v.fields[key]

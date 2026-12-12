@@ -19,6 +19,8 @@
 
 ## Воспроизводимые проверки
 
+`{{#assign 'label'}}order-{{request.query.id.first}}{{/assign}}{{label}}/{{label}}` вычисляет строку один раз. Для запроса с `?id=42` тело ответа будет `order-42/order-42`. Переменная доступна в шаблоне, который её объявил. [Переменные в WireMock Cloud](https://docs.wiremock.io/response-templating/misc-helpers#assignment)
+
 `{{formData request.body 'form' urlDecode=true}}{{form.tag.last}}` читает последнее значение `tag` из тела HTTP-формы. Для `tag=one&tag=two%2Bthree` результатом будет `two+three`. Повторяющиеся поля доступны также через `first`, числовой индекс и `each`. Без имени переменной `formData` возвращает объект для вложенной функции или JSON-ответа. [Формы в WireMock Cloud](https://docs.wiremock.io/response-templating/string-encodings#forms)
 
 `{{urlEncode request.query.search.first}}` кодирует строку для передачи в параметре URL. Пробел превращается в `+`, а буквальный плюс — в `%2B`. Обратное преобразование доступно через `decode=true`. Кодировка по умолчанию — UTF-8. Можно передать, например, `encoding='ISO-8859-1'`. [URL-кодирование в WireMock Cloud](https://docs.wiremock.io/response-templating/string-encodings)

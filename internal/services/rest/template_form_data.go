@@ -2,14 +2,11 @@ package rest
 
 import (
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"golang.org/x/text/encoding"
 )
-
-var formVariableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
 
 func (p *templateParser) formDeclaration(call *templateHelperCall) error {
 	if len(call.args) == 1 {
@@ -18,16 +15,7 @@ func (p *templateParser) formDeclaration(call *templateHelperCall) error {
 	if len(call.args) != 2 {
 		return errors.New("formData requires form text and an optional variable name")
 	}
-	name, ok := call.args[1].constant.(string)
-	if !ok || !formVariableName.MatchString(name) {
-		return errors.New("formData requires a literal variable name")
-	}
-	if p.forms == nil {
-		p.forms = make(map[string]bool)
-	}
-	p.forms[name] = true
-	call.assign = name
-	return nil
+	return p.declareVariable(call, call.args[1])
 }
 
 func (r *templateRenderer) formData(call *templateHelperCall, scope []loopItem) (any, error) {
@@ -84,17 +72,12 @@ func (r *templateRenderer) formData(call *templateHelperCall, scope []loopItem) 
 		}
 	}
 	if call.assign != "" {
-		if r.forms == nil {
-			r.forms = make(map[string]*templateJSONObject)
-		}
-		r.forms[call.assign] = form
-		return nil, nil
+		return nil, r.bindVariable(call.assign, form, true)
 	}
 	return form, nil
 }
 
-func (r *templateRenderer) formValue(p templatePart) any {
-	form := r.forms[p.key]
+func formValue(form *templateJSONObject, p templatePart) any {
 	if form == nil {
 		return nil
 	}

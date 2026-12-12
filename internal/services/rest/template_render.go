@@ -25,7 +25,8 @@ type templateRenderer struct {
 	xmlDoc            models.XMLTemplateDocument
 	iterations, steps int
 	randomBytes       int
-	forms             map[string]*templateJSONObject
+	variables         map[string]boundVariable
+	variableBytes     int
 	formBytes         int
 	loopItems         map[*templateLoop][]loopItem
 	pathConditions    map[*templatePart]bool
@@ -45,7 +46,8 @@ func (r *templateRenderer) render(source string, limit int) (string, error) {
 		return "", err
 	}
 	var out strings.Builder
-	r.forms = nil
+	r.variables = nil
+	r.variableBytes = 0
 	r.formBytes = 0
 	r.loopItems = nil
 	r.pathConditions = nil
@@ -234,9 +236,9 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 			items[i].detail = &r.contract.details[i]
 		}
 		return items, nil
-	case "formField":
-		v := r.formValue(p)
-		if s, ok := v.(string); ok && len(p.properties) == 1 {
+	case "variable":
+		v := r.variableValue(p)
+		if s, ok := v.(string); ok && r.variables[p.key].form && len(p.properties) == 1 {
 			v = []any{s}
 		}
 		return jsonLoopItems(v, remaining)
@@ -299,9 +301,9 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		return strconv.FormatBool(matched), err
 	}
 	switch p.field {
-	case "formField":
-		v := r.formValue(p)
-		if values, ok := v.([]any); ok && len(values) > 0 {
+	case "variable":
+		v := r.variableValue(p)
+		if values, ok := v.([]any); ok && r.variables[p.key].form && len(values) > 0 {
 			v = values[0]
 		}
 		return jsonTemplateText(v)

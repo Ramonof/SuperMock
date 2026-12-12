@@ -9,17 +9,17 @@ import (
 
 func isEncodingHelper(name string) bool { return name == "base64" || name == "urlEncode" }
 
-func encodingBlockStart(source string) (string, string) {
+func textBlockStart(source string) (string, string) {
 	rest, ok := strings.CutPrefix(strings.TrimLeft(source, " \t\r\n"), "#")
 	if ok {
-		if name, args := templateHelperStart(rest); isEncodingHelper(name) {
+		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "assign" {
 			return name, args
 		}
 	}
 	return "", ""
 }
 
-func (p *templateParser) parseEncodingBlock(name, args string, part *templatePart) error {
+func (p *templateParser) parseTextBlock(name, args string, part *templatePart) error {
 	if p.nesting >= 32 {
 		return errors.New("template blocks exceed nesting limit")
 	}
@@ -27,7 +27,11 @@ func (p *templateParser) parseEncodingBlock(name, args string, part *templatePar
 	if err != nil {
 		return err
 	}
-	if len(call.args) != 0 {
+	if name == "assign" {
+		if len(call.args) != 1 {
+			return errors.New("assign requires a variable name")
+		}
+	} else if len(call.args) != 0 {
 		return fmt.Errorf("%s block takes its input from the body", name)
 	}
 	p.source = rest
@@ -39,6 +43,11 @@ func (p *templateParser) parseEncodingBlock(name, args string, part *templatePar
 	}
 	if stop != "/"+name {
 		return fmt.Errorf("missing /%s", name)
+	}
+	if name == "assign" {
+		if err := p.declareVariable(call, call.args[0]); err != nil {
+			return err
+		}
 	}
 	call.body = body
 	part.field, part.helper, part.raw = name, call, true
@@ -80,12 +89,16 @@ func (r *templateRenderer) encodingInput(call *templateHelperCall, scope []loopI
 		}
 		return jsonTemplateText(v)
 	}
+	return r.renderBlockText(call.body, scope)
+}
+
+func (r *templateRenderer) renderBlockText(body []templatePart, scope []loopItem) (string, error) {
 	var inner strings.Builder
-	// The block produces text. Only its final encoded value belongs to the outer JSON document.
+	// Captured block text is independent of the surrounding JSON substitution state.
 	outer := r.jsonOutput
 	r.jsonOutput = nil
 	defer func() { r.jsonOutput = outer }()
-	err := r.write(&inner, call.body, scope, maxTemplateOutput)
+	err := r.write(&inner, body, scope, maxTemplateOutput)
 	return inner.String(), err
 }
 
