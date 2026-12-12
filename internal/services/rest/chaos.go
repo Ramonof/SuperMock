@@ -110,7 +110,7 @@ func (s *Rest) applyChaos(w http.ResponseWriter, r *http.Request, project int, p
 	default:
 		return false
 	}
-	if logger, ok := s.stubProvider.(requestLogger); ok {
+	if logger, ok := s.journalLogger(r); ok {
 		// Closing the transport can cancel the request before its journal write.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
 		defer cancel()

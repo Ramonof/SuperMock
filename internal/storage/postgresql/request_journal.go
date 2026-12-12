@@ -38,14 +38,18 @@ func journalConditions(projectID string, filter models.RequestLogFilter) squirre
 	if filter.Matched != nil {
 		conditions["matched"] = *filter.Matched
 	}
+	clauses := squirrel.And{conditions}
+	if filter.BodyContains != "" {
+		clauses = append(clauses, squirrel.Expr("strpos(request_body, ?) > 0", filter.BodyContains))
+	}
 	if filter.Search == "" {
-		return conditions
+		return clauses
 	}
 	// Search the displayed values, including nested diagnostic strings, without
 	// exposing JSON field names or turning user text into a LIKE pattern.
-	return squirrel.And{conditions, squirrel.Expr(`EXISTS (
+	return append(clauses, squirrel.Expr(`EXISTS (
 		SELECT 1 FROM (
-			SELECT unnest(ARRAY[method, path, status::text]) AS value
+			SELECT unnest(ARRAY[method, path, status::text, request_body]) AS value
 			UNION ALL
 			SELECT diagnostic #>> '{}' FROM jsonb_path_query(
 				jsonb_build_array(near_misses, validation_issues),
@@ -53,7 +57,7 @@ func journalConditions(projectID string, filter models.RequestLogFilter) squirre
 			) AS diagnostic
 		) AS searchable
 		WHERE strpos(lower(value), lower(?)) > 0
-	)`, filter.Search)}
+	)`, filter.Search))
 }
 
 func journalQuery(projectID string, filter models.RequestLogFilter, columns ...string) squirrel.SelectBuilder {
@@ -75,7 +79,7 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 	return result.RowsAffected()
 }
 
-var journalEntryColumns = []string{"id", "project_id", "stub_id", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert"}
+var journalEntryColumns = []string{"id", "project_id", "stub_id", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert", "request_body IS NOT NULL AS has_request_body"}
 
 func (storage *Storage) ReadGraphQLCapture(ctx context.Context, project int, id int64) (models.RestRequestLog, *models.GraphQLCapture, error) {
 	entry := models.RestRequestLog{ID: id, ProjectID: project}
@@ -90,7 +94,7 @@ func (storage *Storage) ReadGraphQLCapture(ctx context.Context, project int, id 
 }
 
 func (storage *Storage) GetRestRequest(ctx context.Context, project int, id int64) (*models.RestRequestLog, error) {
-	query, args, err := queryBuilder.Select(journalEntryColumns...).From("rest_request_logs").
+	query, args, err := queryBuilder.Select(journalEntryColumns...).Column("request_body").From("rest_request_logs").
 		Where(squirrel.Eq{"project_id": project, "id": id}).ToSql()
 	if err != nil {
 		return nil, err

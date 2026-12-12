@@ -25,6 +25,8 @@ type RestStub struct {
 }
 
 type RestRequestLog struct {
+	RequestBody      *string          `json:"request_body,omitempty" db:"request_body"`
+	HasRequestBody   bool             `json:"has_request_body,omitempty" db:"has_request_body"`
 	GraphQLCapture   *GraphQLCapture  `json:"-" db:"-"`
 	Convertible      bool             `json:"can_convert,omitempty" db:"can_convert"`
 	ValidationIssues ValidationIssues `json:"validation_issues,omitempty" db:"validation_issues"`

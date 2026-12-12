@@ -8,6 +8,7 @@ import ScenarioPanel from "./ScenarioPanel";
 import RateLimitsPanel from "./RateLimitsPanel";
 import ProjectDelayPanel from "./ProjectDelayPanel";
 import ChaosPanel from "./ChaosPanel";
+import { JournalCaptureSettings, RecordedBody } from "./JournalCapture";
 import CSVSourcePanel from "./CSVSourcePanel";
 import OpenAPIContractPanel from "./OpenAPIContractPanel";
 import GraphQLSchemaPanel from "./GraphQLSchemaPanel";
@@ -39,7 +40,7 @@ export type RestStub = {
 
 type NearMiss = { stub_id: number; name: string; method: string; path: string; differences: string[] };
 type ValidationIssue = { httpMessage: "request" | "response"; within: string; rule: string; field?: string };
-type RequestLog = { request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean };
+type RequestLog = { request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean };
 
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const [showLogs, setShowLogs] = useState(false);
@@ -186,13 +187,14 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} />}
 			{showGraphQL && <GraphQLSchemaPanel key={ProjectId} project={ProjectId} />}
 			{showLogs && <Box className="request-log">
+					<JournalCaptureSettings key={ProjectId} project={ProjectId} />
 					<label>Show requests <select value={matchFilter} onChange={(event) => setMatchFilter(event.target.value)}>
 						<option value="">All</option>
 						<option value="true">Matched</option>
 						<option value="false">Unmatched</option>
 					</select></label>
 					<label>Log method <input value={methodFilter} onChange={e => setMethodFilter(e.target.value.toUpperCase())} /></label>
-					<label>Search log <input type="search" placeholder="Path, method, status or diagnostics" value={searchFilter} onChange={e => setSearchFilter(e.target.value)} /></label>
+					<label>Search log <input type="search" placeholder="Path, method, status, body or diagnostics" value={searchFilter} onChange={e => setSearchFilter(e.target.value)} /></label>
 					<label>Log path <input value={pathFilter} onChange={e => setPathFilter(e.target.value)} /></label>
 					<label>Log status <input inputMode="numeric" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} /></label>
 					{!validFilters && <Text role="alert">Use a path starting with / and a status between 100 and 599.</Text>}
@@ -214,6 +216,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					{loadingLog && <Spinner aria-label="Loading request log" />}
 					{requestLogs?.map((entry) => <Box key={entry.request_id}>
 						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>
+						{entry.has_request_body && <RecordedBody project={ProjectId} id={entry.request_id} />}
 						{entry.can_convert && <Button size="xs" disabled={convert.isPending}
 							onClick={() => convert.mutate({project:ProjectId,id:entry.request_id})}>Convert to stub</Button>}
 						{convert.variables?.project === ProjectId && convert.variables.id === entry.request_id &&

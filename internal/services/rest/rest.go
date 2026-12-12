@@ -384,6 +384,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	r = service.captureJournalBody(r, projectNumber)
 	var stubs []models.RestStub
 	method := r.Method
 	path := "/" + relativePath
@@ -488,7 +489,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		} else {
 			service.handleGoroovyResponse(response, r, stub)
 		}
-		if logger, ok := service.stubProvider.(requestLogger); ok {
+		if logger, ok := service.journalLogger(r); ok {
 			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: response.finalStatus(), Matched: true, GraphQLCapture: response.validation.graph.capture, ValidationIssues: response.validation.issues})
 		}
 		if abortStream {
@@ -501,7 +502,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		service.serveGraphQLDefault(w, r, projectNumber, path, validation, graph)
 		return
 	}
-	if logger, ok := service.stubProvider.(requestLogger); ok {
+	if logger, ok := service.journalLogger(r); ok {
 		misses := nearestStubs(r, path, target, stubs, rejectedBodies, dataRows)
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, Method: method, Path: path, Status: http.StatusNotFound, Matched: false, NearMisses: misses, ValidationIssues: validation.issues})
 	}

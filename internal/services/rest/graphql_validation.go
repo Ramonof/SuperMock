@@ -78,7 +78,7 @@ func (s *Rest) acceptGraphQL(w http.ResponseWriter, r *http.Request, project int
 	}
 	response := &responseStatusWriter{ResponseWriter: w, validation: *check}
 	graphFailure(response, status, err)
-	if logger, ok := s.stubProvider.(requestLogger); ok {
+	if logger, ok := s.journalLogger(r); ok {
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, Status: status, ValidationIssues: check.issues, GraphQLCapture: response.validation.graph.capture})
 	}
 	return entry, false

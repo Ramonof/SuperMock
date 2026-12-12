@@ -155,11 +155,15 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 			return options, errors.New("limit and view apply only when reading the journal")
 		}
 		switch key {
-		case "search":
-			if strings.TrimSpace(value) == "" || strings.ContainsRune(value, 0) || !utf8.ValidString(value) {
+		case "search", "bodyContains":
+			if (key == "search" && strings.TrimSpace(value) == "") || strings.ContainsRune(value, 0) || !utf8.ValidString(value) {
 				return options, errors.New("search must contain text")
 			}
-			options.filter.Search = value
+			if key == "bodyContains" {
+				options.filter.BodyContains = value
+			} else {
+				options.filter.Search = value
+			}
 		case "limit":
 			options.limit, err = strconv.Atoi(value)
 			if err != nil || options.limit < 1 || options.limit > 500 {

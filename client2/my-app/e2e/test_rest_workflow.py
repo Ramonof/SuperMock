@@ -282,6 +282,28 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_text("No requests match this filter.")).to_be_visible()
                 self.assertEqual(page.request.get(journal, params={"view": "count"}, headers=auth).json(), {"count": 0})
                 self.assertEqual(page.request.delete(journal, headers=auth).status, 204)
+                recording = page.get_by_role("checkbox", name="Record text request bodies", exact=False)
+                expect(recording).not_to_be_checked()
+                def set_recording(enabled):
+                    with page.expect_response(lambda res: res.url.endswith("/journal-settings") and res.request.method == "PUT") as saved_setting:
+                        recording.set_checked(enabled)
+                    self.assertEqual(saved_setting.value.json(), {"recordBodies": enabled})
+                set_recording(True)
+                payload = "Warehouse: Tea_% <pick>"
+                incoming = f"{api}/projects/{project_id}/body-search"
+                self.assertEqual(page.request.post(incoming, data=payload).status, 404)
+                set_recording(False)
+                self.assertEqual(page.request.post(incoming, data=payload).status, 404)
+                page.get_by_label("Show requests").select_option("")
+                page.get_by_label("Search log").fill("tea_%")
+                expect(page.locator(".request-log p")).to_contain_text("POST /body-search")
+                page.get_by_text("Request body", exact=True).click()
+                expect(page.locator(".request-log pre")).to_have_text(payload)
+                self.assertEqual(page.request.get(journal, params={"view": "count", "bodyContains": "Tea_%"}, headers=auth).json(), {"count": 1})
+                self.assertEqual(page.request.get(journal, params={"view": "count", "bodyContains": "tea_%"}, headers=auth).json(), {"count": 0})
+                self.assertEqual(page.request.get(f"{api}/api/v1/projects/{other_id}/stub-requests", params={"search": "Tea_%"}, headers=auth).json(), [])
+                page.get_by_label("Search log").fill("")
+                self.assertEqual(page.request.post(journal + "/remove", params={"path": "/body-search"}, headers=auth).json(), {"deleted": 2})
                 other_log = page.request.get(f"{api}/api/v1/projects/{other_id}/stub-requests", headers=auth)
                 self.assertEqual([entry["path"] for entry in other_log.json()], ["/other"])
 

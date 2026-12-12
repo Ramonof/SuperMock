@@ -170,7 +170,7 @@ func manageNamedRateLimit(w http.ResponseWriter, r *http.Request, store rateLimi
 func (s *Rest) serveRateLimited(w http.ResponseWriter, r *http.Request, project int, path string, stubID, retry int, issues models.ValidationIssues) {
 	w.Header().Set("Retry-After", strconv.Itoa(retry))
 	http.Error(w, "Rate limit exceeded", http.StatusTooManyRequests)
-	if logger, ok := s.stubProvider.(requestLogger); ok {
+	if logger, ok := s.journalLogger(r); ok {
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, StubID: &stubID, Matched: true, Status: http.StatusTooManyRequests, ValidationIssues: issues})
 	}
 }

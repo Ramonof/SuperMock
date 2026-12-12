@@ -61,7 +61,7 @@ func (s *Rest) serveGraphQLDefault(w http.ResponseWriter, r *http.Request, proje
 	status, payload := generatedGraphQLResponse(w, r, entry)
 	response := &responseStatusWriter{ResponseWriter: w, validation: validation}
 	s.writeStubResponse(response, r, models.RestStub{ResponseStatus: status}, payload, "application/json; charset=utf-8")
-	if logger, ok := s.stubProvider.(requestLogger); ok {
+	if logger, ok := s.journalLogger(r); ok {
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, Status: response.finalStatus(), Matched: status == http.StatusOK, GraphQLCapture: response.validation.graph.capture, ValidationIssues: response.validation.issues})
 	}
 }

@@ -307,7 +307,7 @@ func (check *contractCheck) addIssues(direction string, err error) {
 }
 
 func (s *Rest) logUnservedContractIssues(r *http.Request, project int, path string, status int, issues models.ValidationIssues) {
-	if logger, ok := s.stubProvider.(requestLogger); ok && len(issues) > 0 {
+	if logger, ok := s.journalLogger(r); ok && len(issues) > 0 {
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, Status: status, ValidationIssues: issues})
 	}
 }

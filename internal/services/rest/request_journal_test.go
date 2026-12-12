@@ -38,6 +38,10 @@ func TestJournalParsesLiteralSearch(t *testing.T) {
 		if err != nil || options.filter.Search != " Q%_+ " || options.filter.Method != "GET" {
 			t.Fatal(options, err)
 		}
+		options, err = parseJournalQuery("bodyContains=%20%09", filtersOnly)
+		if err != nil || options.filter.BodyContains != " \t" {
+			t.Fatal(options, err)
+		}
 	}
 }
 

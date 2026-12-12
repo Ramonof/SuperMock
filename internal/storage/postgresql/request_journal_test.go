@@ -25,7 +25,7 @@ func journalTestDB(t *testing.T) *sqlx.DB {
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`CREATE TEMP TABLE rest_request_logs(
 		id serial, project_id int, stub_id int, method text, path text, status int,
-		matched boolean, near_misses jsonb, validation_issues jsonb, graphql_capture bytea, created_at timestamptz default now())`)
+		matched boolean, near_misses jsonb, validation_issues jsonb, graphql_capture bytea, request_body text, created_at timestamptz default now())`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +116,34 @@ func TestJournalSearchesRecordedValues(t *testing.T) {
 		if n, err := store.CountRestRequests(ctx, project, models.RequestLogFilter{}); err != nil || n != 1 {
 			t.Fatal(project, n, err)
 		}
+	}
+}
+
+func TestJournalSearchesStoredBodyWithoutListingIt(t *testing.T) {
+	s := Storage{db: journalTestDB(t)}
+	ctx := context.Background()
+	body := "exact_% Тест"
+	entry := models.RestRequestLog{ProjectID: 1, Method: "POST", Path: "/orders", Status: 200, RequestBody: &body}
+	if err := s.RecordRestRequest(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.FindRestRequests(ctx, "1", models.RequestLogFilter{BodyContains: "_% Т", Search: "exact"}, 10)
+	if err != nil || len(rows) != 1 || !rows[0].HasRequestBody || rows[0].RequestBody != nil {
+		t.Fatal(rows, err)
+	}
+	detail, err := s.GetRestRequest(ctx, 1, rows[0].ID)
+	if err != nil || detail == nil || detail.RequestBody == nil || *detail.RequestBody != body {
+		t.Fatal(detail, err)
+	}
+	for _, tc := range []struct{ project, needle string }{{"2", "exact"}, {"1", "EXACT"}, {"1", "xt"}} {
+		n, err := s.DeleteFilteredRestRequests(ctx, tc.project, models.RequestLogFilter{BodyContains: tc.needle})
+		if err != nil || n != 0 {
+			t.Fatal(tc, n, err)
+		}
+	}
+	n, err := s.DeleteFilteredRestRequests(ctx, "1", models.RequestLogFilter{BodyContains: body})
+	if err != nil || n != 1 {
+		t.Fatal(n, err)
 	}
 }
 
