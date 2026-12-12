@@ -25,6 +25,7 @@ import (
 )
 
 type options struct {
+	forwardOnly    bool
 	name           string
 	target         rest.LocalRecordingTarget
 	port, project  int
@@ -56,6 +57,9 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 func (o *options) validate() error {
 	if o.target.URL == "" || o.port < 0 || o.port > 65535 {
 		return errors.New("use a target URL and a port between 0 and 65535")
+	}
+	if o.forwardOnly {
+		return nil
 	}
 	local, remote := o.directory != "", o.project > 0
 	if o.project < 0 || local == remote || local && o.api != "" {
@@ -138,6 +142,9 @@ func saveFile(dir, name string, data []byte) error {
 }
 
 func (o options) handler(stderr io.Writer) (http.Handler, error) {
+	if o.forwardOnly {
+		return o.target.Handler(nil)
+	}
 	sink, err := o.sink()
 	if err != nil {
 		return nil, err

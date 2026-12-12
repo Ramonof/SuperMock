@@ -202,19 +202,27 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 	base.RawPath = strings.TrimSuffix(base.EscapedPath(), "/") + target.path
 	base.Path, _ = url.PathUnescape(base.RawPath)
 	base.RawQuery, base.ForceQuery = r.URL.RawQuery, r.URL.ForceQuery
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil {
-		var size *http.MaxBytesError
-		if errors.As(err, &size) {
-			return fail(413, "recorded request exceeds 1 MiB")
+	var body []byte
+	var source io.Reader = r.Body
+	if save != nil {
+		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		if err != nil {
+			var size *http.MaxBytesError
+			if errors.As(err, &size) {
+				return fail(413, "recorded request exceeds 1 MiB")
+			}
+			return fail(400, "could not read request body")
 		}
-		return fail(400, "could not read request body")
+		source = bytes.NewReader(body)
 	}
-	out, err := http.NewRequestWithContext(r.Context(), r.Method, base.String(), bytes.NewReader(body))
+	out, err := http.NewRequestWithContext(r.Context(), r.Method, base.String(), source)
 	if err != nil {
 		return fail(400, "invalid recording request")
 	}
 	out.Header = recordingHeaders(r.Header)
+	if save == nil {
+		out.ContentLength = r.ContentLength
+	}
 	for key := range out.Header {
 		switch strings.ToLower(key) {
 		case "authorization", "cookie", "forwarded", "x-real-ip":
@@ -234,16 +242,32 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 	if response.StatusCode < 200 || response.StatusCode > 599 {
 		return fail(502, "unsupported upstream status")
 	}
+	headers := recordingHeaders(response.Header)
+	if save == nil || r.Method == http.MethodHead || response.StatusCode == http.StatusNotModified {
+		if size := response.Header.Get("Content-Length"); size != "" {
+			headers.Set("Content-Length", size)
+		}
+	}
+	if save == nil {
+		writeRecordingHead(w, headers, response.StatusCode, "forwarded")
+		var dest io.Writer = w
+		if response.ContentLength < 0 || strings.HasPrefix(strings.ToLower(headers.Get("Content-Type")), "text/event-stream") {
+			controller := http.NewResponseController(w)
+			if err := controller.Flush(); err == nil {
+				dest = flushingWriter{w, controller}
+			} else if !errors.Is(err, http.ErrNotSupported) {
+				panic(http.ErrAbortHandler)
+			}
+		}
+		if _, err := io.Copy(dest, response.Body); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		return response.StatusCode
+	}
 	const maxResponse = 5 << 20
 	reply, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
 	if err != nil || len(reply) > maxResponse {
 		return fail(502, "could not record upstream response (5 MiB maximum)")
-	}
-	headers := recordingHeaders(response.Header)
-	if r.Method == http.MethodHead || response.StatusCode == http.StatusNotModified {
-		if size := response.Header.Get("Content-Length"); size != "" {
-			headers.Set("Content-Length", size)
-		}
 	}
 	stub, err := proxyRecordedStub(project, target.full, r.Method, body, response.StatusCode, headers, reply)
 	if err != nil {
@@ -253,17 +277,34 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 	if err != nil && !errors.Is(err, storage.ErrConflict) {
 		return fail(500, "upstream replied but the recording could not be saved")
 	}
+	disposition := "created"
+	if err != nil {
+		disposition = "conflict"
+	}
+	writeRecordingHead(w, headers, response.StatusCode, disposition)
+	_, _ = w.Write(reply)
+	return response.StatusCode
+}
+
+type flushingWriter struct {
+	writer     io.Writer
+	controller *http.ResponseController
+}
+
+func (w flushingWriter) Write(b []byte) (int, error) {
+	n, err := w.writer.Write(b)
+	if err == nil {
+		err = w.controller.Flush()
+	}
+	return n, err
+}
+
+func writeRecordingHead(w http.ResponseWriter, headers http.Header, status int, disposition string) {
 	for name, values := range headers {
 		w.Header()[name] = values
 	}
-	if err == nil {
-		w.Header().Set("X-SuperMock-Recording", "created")
-	} else {
-		w.Header().Set("X-SuperMock-Recording", "conflict")
-	}
-	w.WriteHeader(response.StatusCode)
-	_, _ = w.Write(reply)
-	return response.StatusCode
+	w.Header().Set("X-SuperMock-Recording", disposition)
+	w.WriteHeader(status)
 }
 
 func proxyRecordedStub(project int, target, method string, body []byte, status int, headers http.Header, reply []byte) (models.RestStub, error) {

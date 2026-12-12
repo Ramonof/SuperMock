@@ -40,6 +40,20 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	flags := flag.NewFlagSet("record many", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	config := flags.String("config", "record.yaml", "YAML file with service targets, ports and destinations")
+	var selected map[string]bool
+	flags.Func("include-services", "comma-separated service names to record; other services still forward traffic", func(value string) error {
+		if selected == nil {
+			selected = make(map[string]bool)
+		}
+		for _, item := range strings.Split(value, ",") {
+			name := strings.TrimSpace(item)
+			if name == "" {
+				return errors.New("empty service name")
+			}
+			selected[name] = true
+		}
+		return nil
+	})
 	if err := flags.Parse(args[1:]); err != nil {
 		return nil, err
 	}
@@ -60,6 +74,11 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	if decoder.Decode(new(any)) != io.EOF || len(manifest.Services) == 0 {
 		return nil, errors.New("expected one document with named recording services")
 	}
+	for name := range selected {
+		if _, ok := manifest.Services[name]; !ok {
+			return nil, fmt.Errorf("unknown recording service %q", name)
+		}
+	}
 	names := make([]string, 0, len(manifest.Services))
 	for name := range manifest.Services {
 		names = append(names, name)
@@ -79,6 +98,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		}
 		s := manifest.Services[name]
 		o := options{name: name, port: s.Port, project: s.Project, directory: resolve(s.Out), target: rest.LocalRecordingTarget{URL: s.Target, CertFile: resolve(s.Cert), KeyFile: resolve(s.Key), CAFile: resolve(s.CA)}}
+		o.forwardOnly = selected != nil && !selected[name]
 		if o.port == -1 {
 			o.port = 0
 		}
@@ -103,7 +123,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 
 func run(ctx context.Context, services []options, stdout, stderr io.Writer) error {
 	type endpoint struct {
-		name     string
+		label    string
 		listener net.Listener
 		handler  http.Handler
 	}
@@ -118,7 +138,14 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 			return fmt.Errorf("bind recorder %q: %w", o.name, err)
 		}
 		defer listener.Close()
-		endpoints = append(endpoints, endpoint{o.name, listener, handler})
+		label := "Recording"
+		if o.forwardOnly {
+			label = "Forwarding"
+		}
+		if o.name != "" {
+			label += " " + o.name
+		}
+		endpoints = append(endpoints, endpoint{label, listener, handler})
 	}
 	group, stop := context.WithCancel(ctx)
 	defer stop()
@@ -127,11 +154,7 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 		go func() { done <- serveRecorder(group, e.listener, e.handler) }()
 	}
 	for _, e := range endpoints {
-		label := "Recording"
-		if e.name != "" {
-			label += " " + e.name
-		}
-		fmt.Fprintf(stdout, "%s at http://%s\n", label, e.listener.Addr())
+		fmt.Fprintf(stdout, "%s at http://%s\n", e.label, e.listener.Addr())
 	}
 	var result error
 	for range endpoints {

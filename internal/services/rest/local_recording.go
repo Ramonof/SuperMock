@@ -15,7 +15,8 @@ type LocalRecordingTarget struct {
 }
 
 // Handler forwards origin-form requests to a fixed upstream. Each completed
-// exchange is exported as one mapping, ready for the WireMock import endpoint.
+// exchange is exported as one mapping. A nil sink streams both directions
+// without building a mapping.
 func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte) error) (http.Handler, error) {
 	base, err := url.Parse(t.URL)
 	if err != nil || !validRecordingURL(base) {
@@ -36,16 +37,19 @@ func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte)
 		}
 		client = newRecordingClient(cfg)
 	}
-	saveMapping := func(ctx context.Context, stub models.RestStub) error {
-		m, err := mappingFromStub(stub)
-		if err != nil {
-			return err
+	var saveMapping func(context.Context, models.RestStub) error
+	if save != nil {
+		saveMapping = func(ctx context.Context, stub models.RestStub) error {
+			m, err := mappingFromStub(stub)
+			if err != nil {
+				return err
+			}
+			data, err := json.Marshal(m)
+			if err != nil {
+				return err
+			}
+			return save(ctx, stub.Name, data)
 		}
-		data, err := json.Marshal(m)
-		if err != nil {
-			return err
-		}
-		return save(ctx, stub.Name, data)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.IsAbs() || r.URL.Host != "" || r.URL.Path == "*" {
