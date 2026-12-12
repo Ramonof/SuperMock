@@ -93,7 +93,7 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 	newService := dynamic.NewService("dynamic.Service")
 	protoCache := &protoDescriptorCache{}
 
-	interceptor := grpc.UnknownServiceHandler(func(srv any, stream grpc.ServerStream) error {
+	interceptor := grpc.UnknownServiceHandler(func(srv any, stream grpc.ServerStream) (rpcErr error) {
 		log.Debug("UnknownServiceHandler called")
 
 		sm, ok := grpc.MethodFromServerStream(stream)
@@ -110,11 +110,15 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 		protoName := string(protoreflect.FullName(service).Parent())
 		log.Info(fmt.Sprintf("service: %s, method: %s, proto: %s", service, method, protoName))
 
+		entry := grpcJournalEntry{path: "/" + service + "/" + method}
+		defer func() { entry.record(stream.Context(), storage, log, rpcErr) }()
 		protoRecord, err := getProtoForRPC(stream.Context(), storage, protoName)
 		if err != nil {
+			entry.project, _ = grpcProjectID(stream.Context())
 			log.Error("Failed to load proto definition", "error", err)
 			return status.Error(codes.NotFound, "proto service is unavailable or ambiguous; provide x-project-id metadata")
 		}
+		entry.project = protoRecord.ProjectId
 		schema, err := protoCache.get(stream.Context(), protoRecord, storage)
 		if err != nil {
 			log.Error("Failed to parse proto files", "error", err)
@@ -135,15 +139,17 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 			return err
 		}
 
+		entry.input, entry.encoder = messageRq, protojson.MarshalOptions{Resolver: schema.Types}
 		stubs, err := storage.GrpcStubsForMethod(stream.Context(), protoRecord.ProjectId, fmt.Sprintf("%s.%s", service, method))
 		if err != nil {
 			log.Error("Failed to get grpc stub", "error", err)
 			return err
 		}
-		stub, err := matchGrpcRequest(stubs, messageRq, protojson.MarshalOptions{Resolver: schema.Types})
+		stub, err := matchGrpcRequest(stubs, messageRq, entry.encoder)
 		if err != nil {
 			return err
 		}
+		entry.stub = stub.ID
 		if stub.StatusCode != 0 {
 			return status.Error(codes.Code(stub.StatusCode), stub.StatusReason)
 		}
@@ -182,16 +188,27 @@ type rpcProtoProvider interface {
 }
 
 func getProtoForRPC(ctx context.Context, storage rpcProtoProvider, serviceName string) (models.GrpcProto, error) {
-	if incoming, ok := metadata.FromIncomingContext(ctx); ok {
-		if projectIDs := incoming.Get("x-project-id"); len(projectIDs) > 0 {
-			projectID, err := strconv.Atoi(projectIDs[0])
-			if err != nil || projectID < 1 {
-				return models.GrpcProto{}, errors.New("invalid x-project-id metadata")
-			}
-			return storage.GetProtoByNameInProject(ctx, projectID, serviceName)
-		}
+	projectID, err := grpcProjectID(ctx)
+	if err != nil {
+		return models.GrpcProto{}, err
+	}
+	if projectID != 0 {
+		return storage.GetProtoByNameInProject(ctx, projectID, serviceName)
 	}
 	return storage.GetProtoByName(ctx, serviceName)
+}
+
+func grpcProjectID(ctx context.Context) (int, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	ids := md.Get("x-project-id")
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	id, err := strconv.Atoi(ids[0])
+	if err != nil || id < 1 {
+		return 0, errors.New("invalid x-project-id metadata")
+	}
+	return id, nil
 }
 
 func parseRPCMethod(fullMethod string) (service, method string, err error) {

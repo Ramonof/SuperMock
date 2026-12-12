@@ -52,7 +52,7 @@ function validMatcherJSON(text: string, kind: "array" | "object") {
 	}
 }
 type ValidationIssue = { httpMessage: "request" | "response"; within: string; rule: string; field?: string };
-type RequestLog = { request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean };
+type RequestLog = { grpc_code?: number; grpc_reason?: string; request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean };
 
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const [showLogs, setShowLogs] = useState(false);
@@ -275,7 +275,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 						? logError.response.data.trim() : "Could not load the request log."}</Text>}
 					{loadingLog && <Spinner aria-label="Loading request log" />}
 					{requestLogs?.map((entry) => <Box key={entry.request_id}>
-						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>
+						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.grpc_code !== undefined ? `gRPC ${entry.grpc_code} ${entry.grpc_reason ?? ""}` : entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>
 						{(entry.has_request_body || entry.has_request_fields) && <RecordedRequestData project={ProjectId} id={entry.request_id} hasFields={entry.has_request_fields} />}
 						{entry.can_convert && <Button size="xs" disabled={convert.isPending}
 							onClick={() => convert.mutate({project:ProjectId,id:entry.request_id})}>Convert to stub</Button>}

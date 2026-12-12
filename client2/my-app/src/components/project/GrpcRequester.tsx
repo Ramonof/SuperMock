@@ -2,12 +2,13 @@ import GrpcurlCommand from './GrpcurlCommand'
 import { useGrpcExamples, useGrpcMethods } from './grpcMethods'
 import { useState } from 'react'
 import { isAxiosError } from 'axios'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
 
 type Reply = { code: number; reason?: string; body?: unknown }
 export default function GrpcRequester({ project }: { project: string }) {
+    const cache = useQueryClient()
     const url = BASE_URL + `/projects/${project}/grpc`
     const methods = useGrpcMethods(project)
     const [showCommand, setShowCommand] = useState(false)
@@ -25,7 +26,7 @@ export default function GrpcRequester({ project }: { project: string }) {
             headers: { 'Content-Type': 'application/json' },
             data: `{"method":${JSON.stringify(method)},"body":${input},"metadata":${metadata}}` })
         return result.data
-    } })
+    }, onSuccess: () => cache.invalidateQueries({ queryKey: ['restRequestLogs', project] }) })
     return <form onSubmit={event => { event.preventDefault(); call.mutate() }}>
         <fieldset disabled={call.isPending}>
             <legend>Test a gRPC method</legend>

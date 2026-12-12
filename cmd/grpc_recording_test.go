@@ -74,6 +74,8 @@ func recordAndReplay(t *testing.T, recordError bool) {
 	for _, q := range []string{
 		"CREATE TABLE " + schema + ".projects(id int primary key)",
 		"INSERT INTO " + schema + ".projects VALUES(7),(8)",
+		"CREATE TABLE " + schema + ".rest_request_logs(project_id int,method text,path text,status int,matched boolean,request_body text,request_fields jsonb)",
+		"CREATE TABLE " + schema + ".project_journal_capture(project_id int,record_bodies boolean,header_names text[],query_names text[],cookie_names text[],record_url boolean,record_origin boolean,include_binary_bodies boolean)",
 		"CREATE TABLE " + schema + ".grpc_protos(id serial primary key, service_name text,project_id int,created_at timestamptz default now(),proto_file text,unique(project_id,service_name))",
 		"CREATE TABLE " + schema + ".grpc_stubs(id serial primary key,name text,project_id int, created_at timestamptz,path text,response_body text,status_code smallint default 0,status_reason text default '',request_matcher jsonb)",
 	} {
@@ -86,12 +88,14 @@ func recordAndReplay(t *testing.T, recordError bool) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	migration, err := os.ReadFile("../migrations/40_grpc_descriptor_sets.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(string(migration)); err != nil {
-		t.Fatal(err)
+	for _, file := range []string{"40_grpc_descriptor_sets.up.sql", "41_grpc_request_journal.up.sql"} {
+		migration, err := os.ReadFile(filepath.Join("../migrations", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(migration)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	store, err := postgresql.New(dsn)
 	if err != nil {
@@ -217,6 +221,14 @@ func recordAndReplay(t *testing.T, recordError bool) {
 		_, err = replayClient.Check(replayCtx, &pb.HealthCheckRequest{Service: "never-recorded"})
 		if status.Code(err) != codes.NotFound || status.Convert(err).Message() == wantReason {
 			t.Fatal("unrecorded message", err)
+		}
+		var okCalls, matchedErrors, unmatched int
+		err = db.QueryRow(`SELECT count(*) FILTER(WHERE grpc_code=0 AND matched AND grpc_stub_id IS NOT NULL),
+		  count(*) FILTER(WHERE grpc_code=5 AND matched AND grpc_reason=$1),
+		  count(*) FILTER(WHERE grpc_code=5 AND NOT matched AND grpc_stub_id IS NULL)
+		  FROM rest_request_logs WHERE project_id=7 AND path='/grpc.health.v1.Health/Check'`, wantReason).Scan(&okCalls, &matchedErrors, &unmatched)
+		if err != nil || okCalls != 1 || matchedErrors != 1 || unmatched != 1 {
+			t.Fatalf("direct RPC journal: ok=%d error=%d unmatched=%d err=%v", okCalls, matchedErrors, unmatched, err)
 		}
 		return
 	}

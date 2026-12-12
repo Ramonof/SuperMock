@@ -40,6 +40,15 @@ func journalConditions(projectID string, filter models.RequestLogFilter) squirre
 		conditions["matched"] = *filter.Matched
 	}
 	clauses := squirrel.And{conditions}
+	if filter.Protocol == "grpc" {
+		clauses = append(clauses, squirrel.NotEq{"grpc_code": nil})
+	}
+	if filter.Protocol == "http" {
+		clauses = append(clauses, squirrel.Eq{"grpc_code": nil})
+	}
+	if filter.GrpcCode != nil {
+		clauses = append(clauses, squirrel.Eq{"grpc_code": *filter.GrpcCode})
+	}
 	if filter.Scheme != "" {
 		clauses = append(clauses, squirrel.Expr("request_fields->>'scheme' = ?", filter.Scheme))
 	}
@@ -59,7 +68,7 @@ func journalConditions(projectID string, filter models.RequestLogFilter) squirre
 	// exposing JSON field names or turning user text into a LIKE pattern.
 	return append(clauses, squirrel.Expr(`EXISTS (
 		SELECT 1 FROM (
-			SELECT unnest(ARRAY[method, path, status::text, request_body]) AS value
+			SELECT unnest(ARRAY[method, path, COALESCE(grpc_code::text,status::text), grpc_reason, request_body]) AS value
 			UNION ALL
 			SELECT diagnostic #>> '{}' FROM jsonb_path_query(
 				jsonb_build_array(near_misses, validation_issues, request_fields),
@@ -95,7 +104,7 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 	return result.RowsAffected()
 }
 
-var journalEntryColumns = []string{"id", "project_id", "stub_id", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert", "(request_body IS NOT NULL OR binary_body IS NOT NULL) AS has_request_body", "request_fields IS NOT NULL AS has_request_fields"}
+var journalEntryColumns = []string{"id", "project_id", "stub_id", "grpc_code", "grpc_stub_id", "COALESCE(grpc_reason,'') AS grpc_reason", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert", "(request_body IS NOT NULL OR binary_body IS NOT NULL) AS has_request_body", "request_fields IS NOT NULL AS has_request_fields"}
 
 func (storage *Storage) ReadGraphQLCapture(ctx context.Context, project int, id int64) (models.RestRequestLog, *models.GraphQLCapture, error) {
 	entry := models.RestRequestLog{ID: id, ProjectID: project}

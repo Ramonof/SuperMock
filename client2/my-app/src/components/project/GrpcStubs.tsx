@@ -1,6 +1,7 @@
 import { useGrpcExamples, useGrpcMethods } from './grpcMethods'
 import { useState } from 'react'
 import GrpcRequester from './GrpcRequester'
+import GrpcJournal from './GrpcJournal'
 import { isAxiosError } from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BASE_URL } from '@/main'
@@ -75,6 +76,7 @@ export default function GrpcStubs({ project }: { project: string }) {
                 ? upload.error.response.data : 'Could not upload descriptor set.'}</p>}
         </form>
         <GrpcRequester key={project} project={project} />
+        <GrpcJournal key={'journal-' + project} project={project} />
         {list.isError && <p role="alert">Could not load gRPC stubs.</p>}
         <ul>{list.data?.map(s => <li key={s.id}>
             <button type="button" disabled={save.isPending || remove.isPending} onClick={() => edit(s)}>{s.name}</button>

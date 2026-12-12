@@ -1,6 +1,8 @@
 package models
 
 type RequestLogFilter struct {
+	Protocol     string
+	GrpcCode     *int
 	Scheme       string
 	Host         string
 	Port         int

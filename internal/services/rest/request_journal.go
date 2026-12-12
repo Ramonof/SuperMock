@@ -302,6 +302,17 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 				return options, errors.New("path must start with /")
 			}
 			options.filter.Path = value
+		case "protocol":
+			if value != "grpc" && value != "http" {
+				return options, errors.New("protocol must be grpc or http")
+			}
+			options.filter.Protocol = value
+		case "grpcCode":
+			code, err := strconv.Atoi(value)
+			if err != nil || code < 0 || code > 16 {
+				return options, errors.New("grpcCode must be between 0 and 16")
+			}
+			options.filter.GrpcCode = &code
 		case "status":
 			options.filter.Status, err = strconv.Atoi(value)
 			if err != nil || options.filter.Status < 100 || options.filter.Status > 599 {
