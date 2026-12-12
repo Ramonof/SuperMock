@@ -1,16 +1,43 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Box, Button, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
+import { CSVColumnFields, csvColumns, type CSVColumnTypes } from "./CSVColumnFields";
 
-type Source = { name: string; columns: string[]; row_count: number };
-type Change = { name: string; method: "POST" | "PUT"; file: File } | { name: string; method: "DELETE" | "GET" };
+type Source = { name: string; columns: string[]; row_count: number; column_types?: CSVColumnTypes };
+type Change = { name: string; method: "POST" | "PUT"; file: File; schema?: CSVColumnTypes }
+    | { name: string; method: "PUT"; schema: CSVColumnTypes } | { name: string; method: "DELETE" | "GET" };
+
+async function csvText(file: File) {
+    if (file.size > 2 * 1024 * 1024) throw new Error("CSV exceeds 2 MiB.");
+    return new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(await file.arrayBuffer());
+}
 
 export default function CSVSourcePanel({ project }: { project: string }) {
     const [name, setName] = useState("");
     const [file, setFile] = useState<File | null>(null);
+    const [columns, setColumns] = useState<string[]>([]);
+    const [fileError, setFileError] = useState("");
+    const [configure, setConfigure] = useState(false);
+    const [schema, setSchema] = useState<CSVColumnTypes>({});
+    const [edit, setEdit] = useState<string | null>(null);
+    const [draft, setDraft] = useState<CSVColumnTypes>({});
+    useEffect(() => {
+        if (!file || !configure) return;
+        let active = true;
+        async function readHeader(selected: File) {
+            try {
+                const names = csvColumns(await csvText(selected));
+                if (active) setColumns(names);
+            } catch (error) {
+                if (active) setFileError(error instanceof Error ? error.message : "Could not read CSV.");
+            }
+        }
+        void readHeader(file);
+        return () => { active = false; };
+    }, [file, configure]);
     const url = BASE_URL + `/projects/${project}/csv-sources`;
     const key = ["csvSources", project];
     const client = useQueryClient();
@@ -26,7 +53,13 @@ export default function CSVSourcePanel({ project }: { project: string }) {
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(link.href), 0);
             } else if ("file" in action) {
-                await apiClient({url: target, method: action.method, headers: {"Content-Type":"text/csv"}, data: action.file});
+                if (action.schema && Object.keys(action.schema).length) {
+                    await apiClient({url: target, method: action.method, data: {contents: await csvText(action.file), column_types: action.schema}});
+                } else {
+                    await apiClient({url: target, method: action.method, headers: {"Content-Type":"text/csv"}, data: action.file});
+                }
+            } else if (action.method === "PUT") {
+                await apiClient({url: target, method: "PUT", data: {column_types: action.schema}});
             } else {
                 await apiClient({url: target, method: "DELETE"});
             }
@@ -34,10 +67,15 @@ export default function CSVSourcePanel({ project }: { project: string }) {
         onSuccess: (_, action) => action.method === "GET" ? undefined : client.invalidateQueries({queryKey: key}),
     });
     return <Box className="request-log" aria-label="CSV data sources">
-        <form onSubmit={e => {e.preventDefault(); if (file) change.mutate({name, file, method: "POST"});}}>
+        <form onSubmit={e => {e.preventDefault(); if (file) change.mutate({name, file, method: "POST", schema: configure ? schema : undefined});}}>
             <label>Source name <input required value={name} onChange={e => setName(e.target.value)} /></label>
-            <label>CSV file <input required type="file" accept=".csv,text/csv" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
-            <Button type="submit" disabled={!name || !file || change.isPending}>Add CSV source</Button>
+            <label>CSV file <input required type="file" accept=".csv,text/csv" onChange={e => {
+                setFile(e.target.files?.[0] ?? null); setColumns([]); setSchema({}); setFileError("");
+            }} /></label>
+            {file && <label><input type="checkbox" checked={configure} onChange={e => setConfigure(e.target.checked)} /> Set column types before upload</label>}
+            {file && configure && <CSVColumnFields columns={columns} schema={schema} onChange={setSchema} />}
+            {configure && fileError && <Text role="alert">{fileError}</Text>}
+            <Button type="submit" disabled={!name || !file || change.isPending || (configure && !columns.length)}>Add CSV source</Button>
         </form>
         {sources.isLoading && <Text>Loading CSV sources…</Text>}
         {sources.isError && <Text role="alert">Could not load CSV sources.</Text>}
@@ -45,6 +83,14 @@ export default function CSVSourcePanel({ project }: { project: string }) {
         {sources.data?.length === 0 && <Text>No CSV sources in this project.</Text>}
         {sources.data?.map(source => <Box key={source.name}>
             <Text><strong>{source.name}</strong> · {source.row_count} {source.row_count === 1 ? "row" : "rows"} · {source.columns.join(", ")}</Text>
+            {edit === source.name ? <div>
+                <CSVColumnFields columns={source.columns} schema={draft} onChange={setDraft} />
+                <Button disabled={change.isPending} onClick={() => change.mutate({name: source.name, method: "PUT", schema: draft},
+                    {onSuccess: () => setEdit(null)})}>Save column types</Button>
+                <Button disabled={change.isPending} onClick={() => setEdit(null)}>Cancel</Button>
+            </div> : <Button disabled={change.isPending} onClick={() => {
+                setEdit(source.name); setDraft(source.column_types ?? {});
+            }}>Edit column types for {source.name}</Button>}
             <Button onClick={() => change.mutate({name: source.name, method: "GET"})}>Download {source.name}</Button>
             <label>Replace {source.name} <input type="file" accept=".csv,text/csv" disabled={change.isPending} onChange={e => {
                 const replacement = e.target.files?.[0];

@@ -23,6 +23,40 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
+    def check_typed_csv(self, page, api, project, auth):
+        name = "stock-values"
+        target = f"{api}/api/v1/projects/{project}/csv-sources/{name}"
+        content = b"\xef\xbb\xbfsku,qty,active\r\n001,10,true\r\n002,2,false\r\n"
+        page.get_by_label("Source name", exact=True).fill(name)
+        page.get_by_label("CSV file", exact=True).set_input_files({
+            "name": "stock.csv", "mimeType": "text/csv", "buffer": content})
+        page.get_by_label("Set column types before upload").check()
+        page.get_by_label("Type of qty", exact=True).select_option("INTEGER")
+        page.get_by_label("Type of active", exact=True).select_option("BOOLEAN")
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url == target) as created:
+            page.get_by_role("button", name="Add CSV source").click()
+        self.assertEqual(created.value.status, 201, created.value.text())
+        self.assertEqual(page.request.get(target, headers=auth).body(), content)
+        page.get_by_label("Set column types before upload").uncheck()
+        stub = {"name": "Stock values", "path": "/typed-stock", "method": "GET", "type": "template",
+                "response_body": "{{{data.items}}}", "request_conditions": {
+                    "dataSource": {"name": name, "where": "qty >= 2 ORDER BY qty"}}}
+        saved = page.request.post(f"{api}/api/v1/projects/{project}/stub", data=stub, headers=auth)
+        self.assertTrue(saved.ok, saved.text())
+        mock = f"{api}/projects/{project}/typed-stock"
+        expected = [{"sku": "002", "qty": 2, "active": False}, {"sku": "001", "qty": 10, "active": True}]
+        self.assertEqual(page.request.get(mock).json(), expected)
+        page.get_by_role("button", name=f"Edit column types for {name}").click()
+        page.get_by_label("Type of sku", exact=True).select_option("BOOLEAN")
+        page.get_by_role("button", name="Save column types").click()
+        expect(page.get_by_role("alert").filter(has_text="CSV row 2")).to_be_visible()
+        self.assertEqual(page.request.get(mock).json(), expected)
+        page.get_by_label("Type of sku", exact=True).select_option("INTEGER")
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url == target) as updated:
+            page.get_by_role("button", name="Save column types").click()
+        self.assertTrue(updated.value.ok, updated.value.text())
+        self.assertEqual(page.request.get(mock).json(), [{**row, "sku": int(row["sku"])} for row in expected])
+
     def check_grpc_status_editor(self, page, api):
         project = re.search(r"/project/(\d+)", page.url).group(1)
         token = page.evaluate("localStorage.getItem('auth-token')")
@@ -1287,6 +1321,7 @@ class RestWorkflow(unittest.TestCase):
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button", name="Delete catalog").click()
                 expect(page.get_by_text("No CSV sources in this project.")).to_be_visible()
+                self.check_typed_csv(page, api, project_id, auth)
                 self.assertEqual(page.request.get(csv_url, headers=auth).status, 404)
                 self.assertEqual(page.request.get(product + "?sku=001").json(), [])
                 delay = {"name": "Variable latency", "request": {"method": "GET", "urlPath": "/latency"},
