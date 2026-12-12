@@ -161,6 +161,26 @@ func (s *Rest) serveRecording(w http.ResponseWriter, r *http.Request, project in
 }
 
 func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project int, session models.ProxyRecording, target requestTarget) int {
+	base, err := url.Parse(session.Target)
+	if err != nil || !validRecordingURL(base) || !s.recording.origins[recordingOrigin(base)] {
+		http.Error(w, "recording target is no longer configured", 403)
+		return 403
+	}
+	if s.recording.tlsErr != nil {
+		http.Error(w, "recording TLS configuration unavailable", 503)
+		return 503
+	}
+	client := s.recording.clients[recordingPeer{project, recordingOrigin(base)}]
+	if client == nil {
+		client = recordingClient
+	}
+	return forwardRecording(w, r, project, target, *base, client, func(ctx context.Context, stub models.RestStub) error {
+		_, err := s.stubSaver.SaveStub(ctx, stub)
+		return err
+	})
+}
+
+func forwardRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget, base url.URL, client *http.Client, save func(context.Context, models.RestStub) error) int {
 	fail := func(status int, message string) int { http.Error(w, message, status); return status }
 	if r.Header.Get(recorderHop) != "" {
 		return fail(508, "recording loop")
@@ -169,17 +189,6 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 	case "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE":
 	default:
 		return fail(405, "unsupported recording method")
-	}
-	base, err := url.Parse(session.Target)
-	if err != nil || !validRecordingURL(base) || !s.recording.origins[recordingOrigin(base)] {
-		return fail(403, "recording target is no longer configured")
-	}
-	if s.recording.tlsErr != nil {
-		return fail(503, "recording TLS configuration unavailable")
-	}
-	client := s.recording.clients[recordingPeer{project, recordingOrigin(base)}]
-	if client == nil {
-		client = recordingClient
 	}
 	relative, err := url.PathUnescape(target.path)
 	if err != nil || strings.Contains(relative, "\\") {
@@ -240,7 +249,7 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 	if err != nil {
 		return fail(422, "cannot represent the upstream exchange as a stub")
 	}
-	_, err = s.stubSaver.SaveStub(r.Context(), stub)
+	err = save(r.Context(), stub)
 	if err != nil && !errors.Is(err, storage.ErrConflict) {
 		return fail(500, "upstream replied but the recording could not be saved")
 	}

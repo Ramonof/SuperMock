@@ -1,0 +1,193 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"SuperStub/internal/services/rest"
+	"SuperStub/internal/storage"
+)
+
+type options struct {
+	target         rest.LocalRecordingTarget
+	port, project  int
+	directory, api string
+}
+
+func parseOptions(args []string, stderr io.Writer) (options, error) {
+	var o options
+	flags := flag.NewFlagSet("record", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.StringVar(&o.target.URL, "target", "", "upstream HTTP(S) base URL")
+	flags.IntVar(&o.port, "port", 8000, "local loopback port (0 chooses a free port)")
+	flags.StringVar(&o.directory, "out", "", "directory for WireMock JSON mappings")
+	flags.StringVar(&o.api, "api", "", "SuperMock server URL (defaults to http://127.0.0.1:8080 for a project)")
+	flags.IntVar(&o.project, "project", 0, "destination SuperMock project ID; use SUPERMOCK_TOKEN for authentication")
+	flags.StringVar(&o.target.CertFile, "cert", "", "client certificate chain or combined certificate/key PEM file")
+	flags.StringVar(&o.target.KeyFile, "key", "", "client private key when stored in a separate PEM file")
+	flags.StringVar(&o.target.CAFile, "ca", "", "trusted upstream CA bundle in PEM format")
+	if err := flags.Parse(args); err != nil {
+		return o, err
+	}
+	if o.target.URL == "" || flags.NArg() != 0 || o.port < 0 || o.port > 65535 {
+		return o, errors.New("use -target URL and a port between 0 and 65535")
+	}
+	local, remote := o.directory != "", o.project > 0
+	if o.project < 0 || local == remote || local && o.api != "" {
+		return o, errors.New("choose -out DIRECTORY or -project ID with optional -api URL")
+	}
+	if o.project > 0 && o.api == "" {
+		o.api = "http://127.0.0.1:8080"
+	}
+	return o, nil
+}
+
+type mappingSink func(context.Context, string, []byte) error
+
+func (o options) sink() (mappingSink, error) {
+	if o.directory != "" {
+		if err := os.MkdirAll(o.directory, 0700); err != nil {
+			return nil, err
+		}
+		return func(_ context.Context, name string, data []byte) error {
+			return saveFile(o.directory, name, data)
+		}, nil
+	}
+	u, err := url.Parse(o.api)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
+		return nil, errors.New("invalid SuperMock server URL")
+	}
+	endpoint := strings.TrimSuffix(u.String(), "/") + "/api/v1/projects/" + strconv.Itoa(o.project) + "/wiremock"
+	token := os.Getenv("SUPERMOCK_TOKEN")
+	if token == "" {
+		return nil, errors.New("set SUPERMOCK_TOKEN for project recording")
+	}
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return func(ctx context.Context, _ string, data []byte) error {
+		r, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(data))
+		if err != nil {
+			return err
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Content-Type", "application/json")
+		res, err := client.Do(r)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
+		if res.StatusCode == 409 {
+			return storage.ErrConflict
+		}
+		if res.StatusCode != 200 {
+			return fmt.Errorf("project import returned HTTP %d", res.StatusCode)
+		}
+		return nil
+	}, nil
+}
+
+// Publish only complete files and preserve existing captures across sessions
+// and concurrently running recorders writing to this directory.
+func saveFile(dir, name string, data []byte) error {
+	f, err := os.CreateTemp(dir, ".record-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	path := filepath.Join(dir, fmt.Sprintf("%x.json", sha256.Sum256([]byte(name))))
+	err = os.Link(f.Name(), path)
+	if errors.Is(err, os.ErrExist) {
+		return storage.ErrConflict
+	}
+	return err
+}
+
+func run(ctx context.Context, o options, stdout, stderr io.Writer) error {
+	sink, err := o.sink()
+	if err != nil {
+		return err
+	}
+	handler, err := o.target.Handler(func(ctx context.Context, name string, data []byte) error {
+		err := sink(ctx, name, data)
+		if err != nil && !errors.Is(err, storage.ErrConflict) {
+			fmt.Fprintln(stderr, "Could not save recording:", err)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(o.port)))
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	fmt.Fprintln(stdout, "Recording at http://"+listener.Addr().String())
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			server.Close()
+			return err
+		}
+		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	}
+}
+
+func main() {
+	o, err := parseOptions(os.Args[1:], os.Stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err == nil {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if input, statErr := os.Stdin.Stat(); statErr == nil && input.Mode()&os.ModeCharDevice != 0 {
+			fmt.Fprintln(os.Stderr, "Press Enter or Ctrl+C to stop recording.")
+			go func() {
+				if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err == nil {
+					stop()
+				}
+			}()
+		}
+		err = run(ctx, o, os.Stdout, os.Stderr)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

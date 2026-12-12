@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
@@ -94,6 +95,28 @@ func TestRecordingMTLSAndScopedTrust(t *testing.T) {
 	}
 	if w := request(); w.Code != 200 || w.Body.String() != "recording-client" {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	cert, err := os.ReadFile(filepath.Join(dir, "client.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := os.ReadFile(filepath.Join(dir, "client.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := LocalRecordingTarget{URL: strict.URL, CertFile: writeRecordingFile(t, filepath.Join(dir, "combined.pem"), append(cert, key...)), CAFile: filepath.Join(dir, "server.pem")}
+	savedLocal := false
+	handler, err := local.Handler(func(_ context.Context, _ string, data []byte) error {
+		savedLocal = json.Valid(data)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := httptest.NewRecorder()
+	handler.ServeHTTP(reply, httptest.NewRequest("GET", "/local", nil))
+	if reply.Code != 200 || reply.Body.String() != "recording-client" || !savedLocal {
+		t.Fatal(reply.Code, reply.Body.String())
 	}
 	for _, tc := range []struct {
 		project int
