@@ -114,7 +114,9 @@ func (service *Rest) saveImportedStubs(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	if err := saver.SaveStubs(r.Context(), stubs); err != nil {
-		if errors.Is(err, storage.ErrConflict) {
+		if errors.Is(err, models.ErrUnknownRateLimit) {
+			http.Error(w, err.Error(), 400)
+		} else if errors.Is(err, storage.ErrConflict) {
 			http.Error(w, "an imported route or name already exists", 409)
 		} else {
 			http.Error(w, "failed to import stubs", 500)

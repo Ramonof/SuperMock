@@ -20,10 +20,16 @@ func (s *Rest) chooseCandidate(ctx context.Context, project int, candidates []mo
 		return models.RestStub{}, false, nil
 	}
 	first := candidates[0]
-	if first.ScenarioRule() != nil {
+	if first.ScenarioRule() == nil {
+		if !bodyChecked && first.HasBodyPatterns() {
+			return first, true, nil
+		}
+		candidates = candidates[:1]
+	}
+	if first.ScenarioRule() != nil || first.EffectiveRateLimit != "" || first.RateLimitName != nil {
 		store, ok := s.stubProvider.(scenarioSelector)
 		if !ok {
-			return first, false, errors.New("scenario storage unavailable")
+			return first, false, errors.New("transactional stub selection unavailable")
 		}
 		return store.SelectRestScenario(ctx, project, candidates, bodyChecked)
 	}

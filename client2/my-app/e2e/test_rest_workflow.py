@@ -11,11 +11,64 @@ from datetime import datetime
 from http.client import RemoteDisconnected
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
+    def check_rate_limits(self, page, ui, api, project, other_project, auth):
+        limits = f"{api}/api/v1/projects/{project}/rate-limits"
+        root = f"{api}/projects/{project}"
+        page.get_by_role("button", name="Rate limits", exact=True).click()
+        page.get_by_role("button", name="Add rate limit").click()
+        page.get_by_label("Limit name").fill("shared")
+        page.get_by_label("Time unit").select_option("hours")
+        page.get_by_label("Extra burst requests").fill("2")
+        page.get_by_label("Default rate limit").select_option("shared")
+        page.get_by_role("button", name="Save rate limits").click()
+        expect(page.get_by_text("Rate limits saved.")).to_be_visible()
+        settings = page.request.get(limits, headers=auth).json()
+        self.assertEqual(settings, {"default": "shared", "rateLimits": {"shared": {"rate": 1, "unit": "hours", "burst": 2}}})
+
+        def call(i):
+            req = Request(root + "/template-status", data=b"ok") if i % 2 else Request(root + "/latency")
+            try:
+                with urlopen(req, timeout=10) as res:
+                    return res.status
+            except HTTPError as exc:
+                with exc:
+                    self.assertGreater(int(exc.headers["Retry-After"]), 0)
+                    return exc.code
+
+        with ThreadPoolExecutor(max_workers=8) as clients:
+            statuses = list(clients.map(call, range(12)))
+        self.assertEqual(statuses.count(429), 9, statuses)
+        self.assertEqual(sum(s in (200, 201) for s in statuses), 3, statuses)
+        scenarios = f"{api}/api/v1/projects/{project}/scenarios"
+        self.assertTrue(page.request.put(scenarios, headers=auth, data={"name": "Cart", "state": "Started"}).ok)
+        self.assertEqual(page.request.post(root + "/cart/add", data="item").status, 429)
+        cart = next(s for s in page.request.get(scenarios, headers=auth).json() if s["name"] == "Cart")
+        self.assertEqual(cart["state"], "Started")
+        self.assertEqual(page.request.get(f"{api}/projects/{other_project}/cart").status, 200)
+        settings["rateLimits"]["independent"] = {"rate": 1, "unit": "hours"}
+        self.assertTrue(page.request.put(limits, headers=auth, data=settings).ok)
+        self.assertEqual(page.request.get(root + "/latency").status, 429)
+        page.get_by_role("link", name=re.compile("Variable latency")).click()
+        page.reload()
+        page.get_by_label("Stub rate limit").select_option("independent")
+        with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as saved:
+            page.get_by_role("button", name="Save", exact=True).click()
+        self.assertEqual(saved.value.json()["rate_limit_name"], "independent")
+        self.assertEqual(page.request.get(root + "/latency").status, 200)
+        self.assertEqual(page.request.get(root + "/latency").status, 429)
+        self.assertEqual(page.request.get(root + "/rate-limit-catch-all").status, 429)
+        self.assertTrue(page.request.put(limits, headers=auth, data={"rateLimits": {}}).ok)
+        self.assertEqual(page.request.get(root + "/latency").status, 200)
+        page.reload()
+        expect(page.get_by_label("Stub rate limit")).to_have_value("")
+        page.goto(f"{ui}/project/{project}/rest/stubs")
+
     def call_with_new_entry(self, call, entries):
         previous = {row["request_id"] for row in entries()}
         response = call()
@@ -690,6 +743,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_role("button", name="Save chaos settings").click()
                 expect(page.get_by_text("Chaos settings saved.")).to_be_visible()
                 self.assertEqual(page.request.post(target, data="ok").status, 201)
+                self.check_rate_limits(page, ui, api, project_id, other_id, auth)
                 page.get_by_role("button", name="OpenAPI validation", exact=True).click()
                 expect(page.get_by_text("Request validation is off.")).to_be_visible()
                 contract = {"openapi": "3.0.3", "info": {"title": "Echo", "version": "1"}, "paths": {

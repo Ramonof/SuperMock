@@ -189,6 +189,10 @@ func (service *Rest) UpdateRestStub(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeStorageError(w http.ResponseWriter, err error) {
+	if errors.Is(err, models.ErrUnknownRateLimit) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if errors.Is(err, storageerrors.ErrConflict) {
 		http.Error(w, "a stub with this name or route already exists", http.StatusConflict)
 		return
@@ -197,6 +201,9 @@ func writeStorageError(w http.ResponseWriter, err error) {
 }
 
 func validateRestStub(stub models.RestStub) error {
+	if stub.RateLimitName != nil && !models.ValidRateLimitName(*stub.RateLimitName) {
+		return errors.New("invalid rate_limit_name")
+	}
 	if binding := stub.CSVBinding(); binding != nil {
 		if _, err := parseCSVFilter(binding); err != nil {
 			return err
@@ -431,7 +438,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, matching)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
+		var limited *models.RateLimitExceeded
 		switch {
+		case errors.As(err, &limited):
+			service.serveRateLimited(w, r, projectNumber, path, stub.ID, limited.RetryAfter, validation.issues)
 		case errors.As(err, &tooLarge):
 			http.Error(w, "request body exceeds 1 MiB", http.StatusRequestEntityTooLarge)
 			service.logUnservedContractIssues(r, projectNumber, path, http.StatusRequestEntityTooLarge, validation.issues)
@@ -673,6 +683,10 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := batchSaver.SaveStubs(r.Context(), stubs); err != nil {
+		if errors.Is(err, models.ErrUnknownRateLimit) {
+			http.Error(w, err.Error(), 400)
+			return
+		}
 		if errors.Is(err, storageerrors.ErrConflict) {
 			http.Error(w, "an imported stub conflicts with an existing name or route", http.StatusConflict)
 		} else {

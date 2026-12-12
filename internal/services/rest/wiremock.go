@@ -73,17 +73,22 @@ func (req wireRequest) route() (string, *models.URLCondition, error) {
 	return path, rule, err
 }
 
+type wireTransformerParameters struct {
+	RateLimitName string `json:"rateLimitName"`
+}
+
 type wireResponse struct {
-	Fault        models.ResponseFault      `json:"fault,omitempty"`
-	ChunkedDelay *models.ChunkedDelay      `json:"chunkedDribbleDelay,omitempty"`
-	Distribution *models.DelayDistribution `json:"delayDistribution,omitempty"`
-	Transformers []string                  `json:"transformers,omitempty"`
-	Status       int                       `json:"status"`
-	Headers      map[string]string         `json:"headers,omitempty"`
-	Delay        int                       `json:"fixedDelayMilliseconds,omitempty"`
-	Body         *string                   `json:"body,omitempty"`
-	JSON         json.RawMessage           `json:"jsonBody,omitempty"`
-	Base64       *string                   `json:"base64Body,omitempty"`
+	Parameters   *wireTransformerParameters `json:"transformerParameters,omitempty"`
+	Fault        models.ResponseFault       `json:"fault,omitempty"`
+	ChunkedDelay *models.ChunkedDelay       `json:"chunkedDribbleDelay,omitempty"`
+	Distribution *models.DelayDistribution  `json:"delayDistribution,omitempty"`
+	Transformers []string                   `json:"transformers,omitempty"`
+	Status       int                        `json:"status"`
+	Headers      map[string]string          `json:"headers,omitempty"`
+	Delay        int                        `json:"fixedDelayMilliseconds,omitempty"`
+	Body         *string                    `json:"body,omitempty"`
+	JSON         json.RawMessage            `json:"jsonBody,omitempty"`
+	Base64       *string                    `json:"base64Body,omitempty"`
 }
 type wireMapping struct {
 	ScenarioName  string          `json:"scenarioName,omitempty"`
@@ -186,6 +191,10 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		return wireMapping{}, errors.New("scripted responses cannot be exported as a static mapping")
 	}
 	hasType := false
+	if s.RateLimitName != nil {
+		res.Transformers = append(res.Transformers, "rate-limit")
+		res.Parameters = &wireTransformerParameters{RateLimitName: *s.RateLimitName}
+	}
 	for key := range res.Headers {
 		if strings.EqualFold(key, "Content-Type") {
 			hasType = true
@@ -300,14 +309,24 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	if bodies > 1 {
 		return s, errors.New("multiple response bodies")
 	}
-	if len(res.Transformers) > 0 {
-		if len(res.Transformers) != 1 || res.Transformers[0] != "response-template" {
+	for _, transformer := range res.Transformers {
+		switch transformer {
+		case "response-template":
+			if s.Type == "template" || res.JSON != nil || res.Base64 != nil {
+				return s, errors.New("response-template requires a text body and may appear only once")
+			}
+			s.Type = "template"
+		case "rate-limit":
+			if s.RateLimitName != nil || res.Parameters == nil || !models.ValidRateLimitName(res.Parameters.RateLimitName) {
+				return s, errors.New("rate-limit requires a rateLimitName and may appear only once")
+			}
+			s.RateLimitName = &res.Parameters.RateLimitName
+		default:
 			return s, errors.New("unsupported response transformer")
 		}
-		if res.JSON != nil || res.Base64 != nil {
-			return s, errors.New("response-template requires a text body")
-		}
-		s.Type = "template"
+	}
+	if res.Parameters != nil && s.RateLimitName == nil {
+		return s, errors.New("rateLimitName requires the rate-limit transformer")
 	}
 	return s, validateRestStub(s)
 }

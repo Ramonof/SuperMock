@@ -24,10 +24,12 @@ func (s *Storage) SelectRestScenario(ctx context.Context, project int, candidate
 	}
 	defer tx.Rollback()
 	var locked []struct{ Name, State string }
-	err = tx.SelectContext(ctx, &locked, `SELECT name,state FROM rest_scenarios WHERE project_id=$1 AND name=ANY($2)
-		ORDER BY name FOR UPDATE`, project, pq.Array(names))
-	if err != nil {
-		return models.RestStub{}, false, err
+	if len(names) > 0 {
+		err = tx.SelectContext(ctx, &locked, `SELECT name,state FROM rest_scenarios WHERE project_id=$1 AND name=ANY($2)
+			ORDER BY name FOR UPDATE`, project, pq.Array(names))
+		if err != nil {
+			return models.RestStub{}, false, err
+		}
 	}
 	states := make(map[string]string, len(locked))
 	for _, row := range locked {
@@ -43,6 +45,15 @@ func (s *Storage) SelectRestScenario(ctx context.Context, project int, candidate
 		}
 		if !bodyChecked && stub.HasBodyPatterns() {
 			return stub, true, nil
+		}
+		if stub.EffectiveRateLimit != "" || stub.RateLimitName != nil {
+			var retry int
+			if err := tx.QueryRowContext(ctx, "SELECT take_rest_rate_limit($1,$2)", project, stub.RateLimitName).Scan(&retry); err != nil {
+				return stub, false, err
+			}
+			if retry > 0 {
+				return stub, true, &models.RateLimitExceeded{RetryAfter: retry}
+			}
 		}
 		if rule != nil && rule.Next != "" && rule.Next != states[rule.Name] {
 			if _, err := tx.ExecContext(ctx, "UPDATE rest_scenarios SET state=$3 WHERE project_id=$1 AND name=$2", project, rule.Name, rule.Next); err != nil {

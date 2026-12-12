@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
 import ScenarioPanel from "./ScenarioPanel";
+import RateLimitsPanel from "./RateLimitsPanel";
 import ChaosPanel from "./ChaosPanel";
 import CSVSourcePanel from "./CSVSourcePanel";
 import OpenAPIContractPanel from "./OpenAPIContractPanel";
@@ -29,6 +30,7 @@ export type RestStub = {
 	request_conditions?: Record<string, unknown>;
 	response_delay_ms: number;
 	delay_distribution?: DelayDistribution;
+	rate_limit_name?: string;
 	fault?: string;
 	chunked_delay?: ChunkedDelay;
 	priority?: number;
@@ -41,6 +43,7 @@ type RequestLog = { request_id: string; method: string; path: string; status: nu
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const [showLogs, setShowLogs] = useState(false);
 	const [showScenarios, setShowScenarios] = useState(false);
+	const [showLimits, setShowLimits] = useState(false);
 	const [showChaos, setShowChaos] = useState(false);
 	const [showSources, setShowSources] = useState(false);
 	const [showContract, setShowContract] = useState(false);
@@ -165,11 +168,13 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
 					<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
 					<Button aria-expanded={showContract} onClick={() => setShowContract(!showContract)}>OpenAPI validation</Button>
+					<Button aria-expanded={showLimits} onClick={() => setShowLimits(!showLimits)}>Rate limits</Button>
 					<Button aria-expanded={showChaos} onClick={() => setShowChaos(!showChaos)}>Project chaos</Button>
 					<Button aria-expanded={showGraphQL} onClick={() => setShowGraphQL(!showGraphQL)}>GraphQL schema</Button>
 				</HStack>
 			</div>
 			{showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
+			{showLimits && <RateLimitsPanel key={ProjectId} project={ProjectId} />}
 			{showChaos && <ChaosPanel key={ProjectId} project={ProjectId} />}
 			{showSources && <CSVSourcePanel key={ProjectId} project={ProjectId} />}
 			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} />}

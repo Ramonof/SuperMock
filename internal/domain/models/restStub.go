@@ -1,6 +1,8 @@
 package models
 
 type RestStub struct {
+	RateLimitName         *string            `json:"rate_limit_name,omitempty" db:"rate_limit_name"`
+	EffectiveRateLimit    string             `json:"-" db:"effective_rate_limit"`
 	Fault                 ResponseFault      `json:"fault,omitempty" db:"fault"`
 	ChunkedDelay          *ChunkedDelay      `json:"chunked_delay,omitempty" db:"chunked_delay"`
 	DelayDistribution     *DelayDistribution `json:"delay_distribution,omitempty" db:"delay_distribution"`

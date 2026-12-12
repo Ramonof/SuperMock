@@ -45,9 +45,9 @@ func (storage *Storage) Close() error {
 
 const insertRestStub = `INSERT INTO reststubs
     (name, project_id, path, method, type, response_body, response_status, response_headers,
-     response_sequence, query_params, response_delay_ms, delay_distribution, chunked_delay, fault, priority, request_conditions)
+     response_sequence, query_params, response_delay_ms, delay_distribution, chunked_delay, fault, rate_limit_name, priority, request_conditions)
     VALUES (:name, :project_id, :path, :method, :type, :response_body, :response_status,
-     :response_headers, :response_sequence, :query_params, :response_delay_ms, :delay_distribution, :chunked_delay, :fault, COALESCE(:priority, 5),
+     :response_headers, :response_sequence, :query_params, :response_delay_ms, :delay_distribution, :chunked_delay, :fault, :rate_limit_name, COALESCE(:priority, 5),
      COALESCE(:request_conditions, CAST('{}' AS jsonb)))`
 
 func (storage *Storage) SaveStub(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
@@ -61,6 +61,9 @@ func (storage *Storage) writeRestStub(ctx context.Context, statement string, stu
 	}
 	var saved models.RestStub
 	err = storage.db.GetContext(ctx, &saved, query, args...)
+	if rateLimitForeignKeyError(err) {
+		return models.RestStub{}, models.ErrUnknownRateLimit
+	}
 	var pgErr *pq.Error
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return models.RestStub{}, fmt.Errorf("%w: %s", storageerrors.ErrConflict, pgErr.Constraint)
@@ -86,7 +89,8 @@ func (storage *Storage) Stubs(ctx context.Context, projectId string) ([]models.R
 	const op = "storage.postgres.Stubs"
 	var stubs []models.RestStub
 
-	err := storage.db.Select(&stubs, "SELECT * FROM reststubs WHERE project_id = $1", projectId)
+	err := storage.db.Select(&stubs, `SELECT r.*, COALESCE(r.rate_limit_name, d.name, '') AS effective_rate_limit
+		FROM reststubs r LEFT JOIN rest_rate_limits d ON d.project_id=r.project_id AND d.is_default WHERE r.project_id=$1`, projectId)
 
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)
@@ -98,7 +102,7 @@ func (storage *Storage) Stubs(ctx context.Context, projectId string) ([]models.R
 func (storage *Storage) UpdateStub(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
 	return storage.writeRestStub(ctx, `UPDATE reststubs SET name=:name, path=:path, method=:method, type=:type,
         response_body=:response_body, response_status=:response_status, response_headers=:response_headers,
-        response_sequence=:response_sequence, query_params=:query_params, response_delay_ms=:response_delay_ms, delay_distribution=:delay_distribution, chunked_delay=:chunked_delay, fault=:fault,
+        response_sequence=:response_sequence, query_params=:query_params, response_delay_ms=:response_delay_ms, delay_distribution=:delay_distribution, chunked_delay=:chunked_delay, fault=:fault, rate_limit_name=:rate_limit_name,
         priority=COALESCE(:priority, 5), request_conditions=COALESCE(:request_conditions, CAST('{}' AS jsonb)), response_sequence_index=0
         WHERE id=:id AND project_id=:project_id RETURNING *`, stub)
 }
@@ -111,6 +115,9 @@ func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) 
 	defer tx.Rollback()
 	for _, stub := range stubs {
 		if _, err := tx.NamedExecContext(ctx, insertRestStub, &stub); err != nil {
+			if rateLimitForeignKeyError(err) {
+				return models.ErrUnknownRateLimit
+			}
 			var pqErr *pq.Error
 			if errors.As(err, &pqErr) && pqErr.Code == "23505" {
 				return fmt.Errorf("%w: %s", storageerrors.ErrConflict, pqErr.Constraint)

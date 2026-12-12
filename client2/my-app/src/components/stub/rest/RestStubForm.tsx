@@ -1,3 +1,4 @@
+import { RateLimitField } from "./RateLimitsPanel";
 import ResponseDelayFields, { type DelayDistribution, type ChunkedDelay } from "./ResponseDelayFields";
 import { UrlMatchMode, writeUrlMatch, type UrlMode } from "./UrlMatchMode";
 import CSVBindingFields from "./CSVBindingFields";
@@ -22,6 +23,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 	const [headers, setHeaders] = useState("{}");
 	const [delayMs, setDelayMs] = useState(0);
 	const [distribution, setDistribution] = useState<DelayDistribution>();
+	const [rateLimit, setRateLimit] = useState("");
 	const [fault, setFault] = useState("");
 	const [chunks, setChunks] = useState<ChunkedDelay>();
 
@@ -36,7 +38,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution, chunked_delay: chunks, fault }),
+					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution, chunked_delay: chunks, fault, rate_limit_name: rateLimit || null }),
 				});
 
 				setNewRestStubName("");
@@ -103,6 +105,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Input type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
 				<Text>Response headers (JSON object)</Text>
 				<Textarea aria-label="Response headers" value={headers} onChange={(e) => setHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
+				<RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
 				<ResponseDelayFields fault={fault} setFault={setFault} fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
 				<label htmlFor="new-stub-response-type">Response type</label>
 				<Select id="new-stub-response-type" value={responseType} onChange={e => setResponseType(e.target.value)}>
