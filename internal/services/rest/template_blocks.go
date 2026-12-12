@@ -71,6 +71,12 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			if err := p.parseLoop(args, &part); err != nil {
 				return nil, "", err
 			}
+		} else if name, args := randomHelperStart(tail); name != "" {
+			call, rest, err := p.parseRandomHelper(name, args, close, 0)
+			if err != nil {
+				return nil, "", err
+			}
+			part.field, part.random, p.source = name, call, rest
 		} else if op, args := predicateStart(tail); op != "" {
 			expr, rest, err := p.parsePredicate(op, args, close, 0)
 			if err != nil {

@@ -35,6 +35,7 @@ type templatePart struct {
 	properties []string
 	constant   any
 	operands   []templatePart
+	random     *randomTemplateCall
 	collection bool
 	depth      int // lexical distance to a loop variable
 }

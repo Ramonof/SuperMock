@@ -21,6 +21,7 @@ type templateRenderer struct {
 	document          templateJSONDocument
 	xmlDoc            models.XMLTemplateDocument
 	iterations, steps int
+	randomBytes       int
 	loopItems         map[*templateLoop][]loopItem
 	pathConditions    map[*templatePart]bool
 }
@@ -190,6 +191,13 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 }
 
 func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (string, error) {
+	if p.random != nil {
+		v, err := r.randomValue(p.random, scope, limit)
+		if err != nil {
+			return "", err
+		}
+		return jsonTemplateText(v)
+	}
 	if p.operands != nil {
 		matched, err := r.evaluatePredicate(p, scope)
 		return strconv.FormatBool(matched), err
