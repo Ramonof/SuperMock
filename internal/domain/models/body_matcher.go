@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"reflect"
 )
 
 type BodyMatcher struct {
@@ -74,7 +73,7 @@ func (c *RequestConditions) MatchesBody(body []byte) bool {
 				}
 				parsed = true
 			}
-			if !reflect.DeepEqual(matcher.jsonBody.expected, actual) {
+			if !matchesJSONValue(matcher.jsonBody.expected, actual) {
 				return false
 			}
 		case matcher.binary != nil:

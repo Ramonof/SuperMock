@@ -80,6 +80,16 @@ func TestBodyPatternsSurviveMappingAndVariantRoundTrip(t *testing.T) {
 		{`{"equalToJson":"\"123\""}`, []byte("123"), false},
 		{`{"equalToJson":"-0.000e99"}`, []byte("0"), true},
 		{`{"equalToJson":"10e99999999999999999999"}`, []byte("1e100000000000000000000"), true},
+		{`{"equalToJson":{"id":"${json-unit.any-number}","flags":["${json-unit.any-boolean}"]}}`, []byte(`{"id":2.3,"flags":[false]}`), true},
+		{`{"equalToJson":{"id":"${json-unit.any-number}"}}`, []byte(`{"id":"2.3"}`), false},
+		{`{"equalToJson":["${json-unit.any-string}"]}`, []byte(`[""]`), true},
+		{`{"equalToJson":["${json-unit.any-string}"]}`, []byte(`[null]`), false},
+		{`{"equalToJson":["${json-unit.any-boolean}"]}`, []byte(`["false"]`), false},
+		{`{"equalToJson":{"optional":"${json-unit.ignore}"}}`, []byte(`{"optional":null}`), true},
+		{`{"equalToJson":{"optional":"${json-unit.ignore}"}}`, []byte(`{"other":null}`), false},
+		{`{"equalToJson":["#{json-unit.ignore}"]}`, []byte(`[{"a":1}]`), true},
+		{`{"equalToJson":["${json-unit.regex}AB|ABC"]}`, []byte(`["ABC"]`), true},
+		{`{"equalToJson":["${json-unit.regex}AB|ABC"]}`, []byte(`["ZABC"]`), false},
 	} {
 		var m wireMapping
 		if err := json.Unmarshal([]byte(`{"request":{"urlPath":"/x","bodyPatterns":[`+tc.pattern+`]},"response":{"body":"ok"}}`), &m); err != nil {
@@ -124,7 +134,8 @@ func TestBodyPatternsSurviveMappingAndVariantRoundTrip(t *testing.T) {
 func TestInvalidJSONBodyPatterns(t *testing.T) {
 	for _, pattern := range []string{
 		`{"equalToJson":"not json"}`, `{"equalToJson":"1 2"}`,
-		`{"equalToJson":{"id":"${json-unit.regex}.*"}}`,
+		`{"equalToJson":{"id":"${json-unit.regex}["}}`,
+		`{"equalToJson":["${json-unit.unknown}"]}`,
 		`{"equalToJson":{},"equalTo":"{}"}`,
 		`{"equalToJson":"1e` + strings.Repeat("9", 1025) + `"}`,
 	} {

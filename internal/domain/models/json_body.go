@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -47,7 +48,7 @@ func normalizeJSONBody(value any, expected bool) (any, error) {
 		return normalizeDecimal(v)
 	case string:
 		if expected && (strings.Contains(v, "${json-unit.") || strings.Contains(v, "#{json-unit.")) {
-			return nil, errors.New("unsupported JSON placeholder")
+			return compileJSONPlaceholder(v)
 		}
 	case []any:
 		for i, item := range v {
@@ -67,6 +68,69 @@ func normalizeJSONBody(value any, expected bool) (any, error) {
 		}
 	}
 	return value, nil
+}
+
+type jsonPlaceholder string
+
+func compileJSONPlaceholder(source string) (any, error) {
+	token := strings.TrimPrefix(source, "#")
+	if token != source {
+		token = "$" + token
+	}
+	switch token {
+	case "${json-unit.ignore}", "${json-unit.any-string}", "${json-unit.any-number}", "${json-unit.any-boolean}":
+		return jsonPlaceholder(token), nil
+	}
+	if expression, ok := strings.CutPrefix(token, "${json-unit.regex}"); ok {
+		return regexp.Compile(`\A(?:` + expression + `)\z`)
+	}
+	return nil, errors.New("unsupported JSON placeholder")
+}
+
+func matchesJSONValue(expected, actual any) bool {
+	switch v := expected.(type) {
+	case jsonPlaceholder:
+		switch v {
+		case "${json-unit.any-string}":
+			_, ok := actual.(string)
+			return ok
+		case "${json-unit.any-number}":
+			_, ok := actual.(decimal)
+			return ok
+		case "${json-unit.any-boolean}":
+			_, ok := actual.(bool)
+			return ok
+		default: // json-unit.ignore accepts any present value, including null.
+			return true
+		}
+	case *regexp.Regexp:
+		s, ok := actual.(string)
+		return ok && v.MatchString(s)
+	case []any:
+		items, ok := actual.([]any)
+		if !ok || len(items) != len(v) {
+			return false
+		}
+		for i, item := range v {
+			if !matchesJSONValue(item, items[i]) {
+				return false
+			}
+		}
+		return true
+	case map[string]any:
+		fields, ok := actual.(map[string]any)
+		if !ok || len(fields) != len(v) {
+			return false
+		}
+		for key, item := range v {
+			if field, present := fields[key]; !present || !matchesJSONValue(item, field) {
+				return false
+			}
+		}
+		return true
+	default:
+		return expected == actual
+	}
 }
 
 // Keep the significant digits and exponent separate. Expanding 1e999999
