@@ -2,15 +2,14 @@ package grpc
 
 import (
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/grpcschema"
 	storageerrors "SuperStub/internal/storage"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"github.com/gorilla/mux"
 	"io"
-	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -59,6 +58,10 @@ type ProtoSaver interface {
 		fileName string,
 	) (int64, error)
 }
+
+const protoUploadMaxBytes = 10 << 20
+
+var errProtoUploadTooLarge = errors.New("proto upload exceeds 10 MiB limit")
 
 type Grpc struct {
 	log          *slog.Logger
@@ -200,41 +203,76 @@ func (service *Grpc) UploadProto(w http.ResponseWriter, r *http.Request) {
 	params := mux.Vars(r)
 	projectId := params["project_id"]
 
-	fileName, err := createFileFromRequest(w, r)
+	if id, err := strconv.Atoi(projectId); err != nil || id < 1 {
+		http.Error(w, "invalid project ID", 400)
+		return
+	}
+	fileName, err := createFileFromRequest(r)
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.Is(err, errProtoUploadTooLarge) || errors.As(err, &maxErr) {
+			http.Error(w, "proto upload exceeds 10 MiB limit", http.StatusRequestEntityTooLarge)
+		} else {
+			http.Error(w, "invalid proto upload", http.StatusBadRequest)
+		}
 		return
 	}
 	defer os.Remove(fileName)
 
-	_, err = service.protoSaver.SaveProto(context.TODO(), projectId, fileName)
+	id, err := service.protoSaver.SaveProto(r.Context(), projectId, fileName)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		if errors.Is(err, storageerrors.ErrConflict) {
+			http.Error(w, "a proto package with this name already exists in the project", http.StatusConflict)
+			return
+		}
+		if errors.Is(err, grpcschema.ErrInvalidSource) {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		http.Error(w, "failed to save proto definition", http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]int64{"id": id})
 }
 
-func createFileFromRequest(w http.ResponseWriter, r *http.Request) (string, error) {
-	r.ParseMultipartForm(10 << 20) //10 MB
-	file, handler, err := r.FormFile("proto")
+func createFileFromRequest(r *http.Request) (string, error) {
+	r.Body = http.MaxBytesReader(nil, r.Body, protoUploadMaxBytes)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		return "", err
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	file, _, err := r.FormFile("proto")
 	if err != nil {
-		log.Println("error retrieving file", err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return "", err
 	}
 	defer file.Close()
-	fileName := fmt.Sprintf("1_%s", handler.Filename)
-	dst, err := os.Create(fileName)
+	dst, err := os.CreateTemp("", "supermock-proto-*.proto")
 	if err != nil {
-		log.Println("error creating file", err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return "", err
 	}
-	defer dst.Close()
-	if _, err := io.Copy(dst, file); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return "", err
+	fileName := dst.Name()
+	keepFile := false
+	defer func() {
+		if !keepFile {
+			_ = os.Remove(fileName)
+		}
+	}()
+	n, copyErr := io.Copy(dst, io.LimitReader(file, protoUploadMaxBytes+1))
+	closeErr := dst.Close()
+	if copyErr != nil {
+		return "", copyErr
 	}
-	fmt.Fprintf(w, "uploaded file")
+	if n > protoUploadMaxBytes {
+		return "", errProtoUploadTooLarge
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	keepFile = true
 	return fileName, nil
 }
 

@@ -2,12 +2,13 @@ package postgresql
 
 import (
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/grpcschema"
+	storageerrors "SuperStub/internal/storage"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/jhump/protoreflect/desc/protoparse"
-	"log"
+	"github.com/lib/pq"
 	"os"
 	"strconv"
 )
@@ -94,13 +95,6 @@ func (storage *Storage) GetProtoByName(ctx context.Context, name string) (models
 func (storage *Storage) SaveProto(ctx context.Context, projectId string, fileName string) (int64, error) {
 	const op = "storage.postgres.SaveProto"
 
-	protoFiles := []string{fileName}
-	parser := protoparse.Parser{}
-	fileDescriptors, err := parser.ParseFiles(protoFiles...)
-	if err != nil {
-		log.Fatalf("Failed to parse proto files: %v", err)
-	}
-	packageName := fileDescriptors[0].GetPackage()
 	id, err := strconv.Atoi(projectId)
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", op, err)
@@ -109,20 +103,19 @@ func (storage *Storage) SaveProto(ctx context.Context, projectId string, fileNam
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", op, err)
 	}
-	proto := models.GrpcProto{
-		Id:          0,
-		ServiceName: packageName,
-		ProjectId:   id,
-		CreatedAt:   "now",
-		ProtoFile:   string(data),
-	}
-	_, err = storage.db.NamedExec(
-		"INSERT INTO grpc_protos (service_name, project_id, created_at, proto_file) VALUES (:service_name, :project_id, :created_at, :proto_file)",
-		&proto,
-	)
+	file, err := grpcschema.ParseSource(string(data))
 	if err != nil {
+		return 0, err
+	}
+	var protoID int64
+	err = storage.db.QueryRowContext(ctx, "INSERT INTO grpc_protos (service_name, project_id, proto_file) VALUES ($1,$2,$3) RETURNING id", file.Package(), id, string(data)).Scan(&protoID)
+	if err != nil {
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			return 0, fmt.Errorf("%w: %s", storageerrors.ErrConflict, pqErr.Constraint)
+		}
 		return 0, fmt.Errorf("%s: %w", op, err)
 	}
 
-	return 0, nil
+	return protoID, nil
 }

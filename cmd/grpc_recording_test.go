@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -80,11 +81,6 @@ func recordAndReplay(t *testing.T, recordError bool) {
 			t.Fatal(err)
 		}
 	}
-	if !recordError {
-		if _, err := admin.Exec("INSERT INTO "+schema+".grpc_protos(service_name,project_id,proto_file) VALUES ('grpc.health.v1',7,$1)", source); err != nil {
-			t.Fatal(err)
-		}
-	}
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -112,8 +108,12 @@ func recordAndReplay(t *testing.T, recordError bool) {
 		mgmt.CreateGrpcStub(w, r)
 	}).Methods("POST")
 	router.HandleFunc("/api/v1/projects/{project_id}/grpc/descriptor-set", mgmt.UploadDescriptor).Methods("PUT")
+	router.HandleFunc("/api/v1/projects/{project_id}/grpc/upload-proto", mgmt.UploadProto).Methods("POST")
 	api := httptest.NewServer(router)
 	defer api.Close()
+	if !recordError {
+		checkProjectProtoUpload(t, api.URL, source)
+	}
 	listen := func() net.Listener {
 		t.Helper()
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -385,4 +385,41 @@ func checkProjectDescriptor(t *testing.T, api string, store *postgresql.Storage,
 	if _, err := store.GetProtoByNameInProject(ctx, 7, "legacy"); err != nil {
 		t.Fatal("native proto lost", err)
 	}
+}
+
+func checkProjectProtoUpload(t *testing.T, api, source string) {
+	t.Helper()
+	upload := func(content string, want int) {
+		t.Helper()
+		var data bytes.Buffer
+		form := multipart.NewWriter(&data)
+		file, err := form.CreateFormFile("proto", "health.proto")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(file, content); err != nil {
+			t.Fatal(err)
+		}
+		if err := form.Close(); err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.Post(api+"/api/v1/projects/7/grpc/upload-proto", form.FormDataContentType(), &data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			body, _ := io.ReadAll(res.Body)
+			t.Fatalf("upload: %d %s", res.StatusCode, body)
+		}
+		if want == 201 {
+			var saved struct{ ID int }
+			if err := json.NewDecoder(res.Body).Decode(&saved); err != nil || saved.ID <= 0 {
+				t.Fatalf("saved: %v, %v", saved, err)
+			}
+		}
+	}
+	upload("syntax=;", 400)
+	upload(source, 201)
+	upload(source, 409)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"SuperStub/internal/domain/models"
 	"github.com/jhump/protoreflect/desc/protoparse"
@@ -78,8 +79,7 @@ func Load(ctx context.Context, record models.GrpcProto, reader Reader) (*Schema,
 		}
 		return Parse(data)
 	}
-	parser := protoparse.Parser{Accessor: protoparse.FileContentsFromMap(map[string]string{"service.proto": record.ProtoFile})}
-	parsed, err := parser.ParseFiles("service.proto")
+	file, err := ParseSource(record.ProtoFile)
 	if err != nil {
 		return nil, err
 	}
@@ -99,8 +99,22 @@ func Load(ctx context.Context, record models.GrpcProto, reader Reader) (*Schema,
 		}
 		return nil
 	}
-	if err := register(parsed[0].UnwrapFile()); err != nil {
+	if err := register(file); err != nil {
 		return nil, err
 	}
 	return compile(files), nil
+}
+
+var ErrInvalidSource = errors.New("invalid protobuf source")
+
+func ParseSource(source string) (protoreflect.FileDescriptor, error) {
+	if strings.TrimSpace(source) == "" {
+		return nil, fmt.Errorf("%w: file is empty", ErrInvalidSource)
+	}
+	parser := protoparse.Parser{Accessor: protoparse.FileContentsFromMap(map[string]string{"service.proto": source})}
+	files, err := parser.ParseFiles("service.proto")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidSource, err)
+	}
+	return files[0].UnwrapFile(), nil
 }
