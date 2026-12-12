@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"SuperStub/internal/services/rest"
@@ -44,6 +45,8 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	flags := flag.NewFlagSet("record many", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	config := flags.String("config", "record.yaml", "YAML file with service targets, ports and destinations")
+	var limits batchLimits
+	limits.flags(flags)
 	var selected map[string]bool
 	flags.Func("include-services", "comma-separated service names to record; other services still forward traffic", func(value string) error {
 		if selected == nil {
@@ -104,6 +107,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		s := manifest.Services[name]
 		o := options{name: name, port: s.Port, project: s.Project, directory: resolve(s.Out), target: rest.LocalRecordingTarget{URL: s.Target, CertFile: resolve(s.Cert), KeyFile: resolve(s.Key), CAFile: resolve(s.CA)}}
 		o.forwardOnly = selected != nil && !selected[name]
+		o.batchLimits = limits
 		rewrite := manifest.Global.RewriteOriginHostname
 		if s.RewriteOriginHostname != nil {
 			rewrite = *s.RewriteOriginHostname
@@ -136,10 +140,11 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 		label    string
 		listener net.Listener
 		handler  http.Handler
+		flush    func(context.Context) error
 	}
 	endpoints := make([]endpoint, 0, len(services))
 	for _, o := range services {
-		handler, err := o.handler(stderr)
+		handler, flush, err := o.handler(stderr)
 		if err != nil {
 			return fmt.Errorf("prepare recorder %q: %w", o.name, err)
 		}
@@ -155,7 +160,7 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 		if o.name != "" {
 			label += " " + o.name
 		}
-		endpoints = append(endpoints, endpoint{label, listener, handler})
+		endpoints = append(endpoints, endpoint{label, listener, handler, flush})
 	}
 	group, stop := context.WithCancel(ctx)
 	defer stop()
@@ -173,6 +178,16 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 			result = err
 		}
 		stop()
+	}
+	for _, e := range endpoints {
+		if e.flush != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			err := e.flush(ctx)
+			cancel()
+			if err != nil {
+				result = errors.Join(result, fmt.Errorf("%s: flush pending recordings: %w", e.label, err))
+			}
+		}
 	}
 	return result
 }

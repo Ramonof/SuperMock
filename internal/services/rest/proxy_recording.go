@@ -174,13 +174,13 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 	if client == nil {
 		client = recordingClient
 	}
-	return forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub) error {
+	return forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub) (string, error) {
 		_, err := s.stubSaver.SaveStub(ctx, stub)
-		return err
+		return "created", err
 	})
 }
 
-func forwardRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget, base url.URL, client *http.Client, rewrite *originRewrite, save func(context.Context, models.RestStub) error) int {
+func forwardRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget, base url.URL, client *http.Client, rewrite *originRewrite, save func(context.Context, models.RestStub) (string, error)) int {
 	fail := func(status int, message string) int { http.Error(w, message, status); return status }
 	if r.Header.Get(recorderHop) != "" {
 		return fail(508, "recording loop")
@@ -277,11 +277,10 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 	if err != nil {
 		return fail(422, "cannot represent the upstream exchange as a stub")
 	}
-	err = save(r.Context(), stub)
+	disposition, err := save(r.Context(), stub)
 	if err != nil && !errors.Is(err, storage.ErrConflict) {
 		return fail(500, "upstream replied but the recording could not be saved")
 	}
-	disposition := "created"
 	if err != nil {
 		disposition = "conflict"
 	}

@@ -106,9 +106,9 @@ func TestRecordingMTLSAndScopedTrust(t *testing.T) {
 	}
 	local := LocalRecordingTarget{URL: strict.URL, CertFile: writeRecordingFile(t, filepath.Join(dir, "combined.pem"), append(cert, key...)), CAFile: filepath.Join(dir, "server.pem")}
 	savedLocal := false
-	handler, err := local.Handler(func(_ context.Context, _ string, data []byte) error {
+	handler, err := local.Handler(func(_ context.Context, _ string, data []byte) (string, error) {
 		savedLocal = json.Valid(data)
-		return nil
+		return "created", nil
 	})
 	if err != nil {
 		t.Fatal(err)

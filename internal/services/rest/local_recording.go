@@ -19,7 +19,7 @@ type LocalRecordingTarget struct {
 // Handler forwards origin-form requests to a fixed upstream. Each completed
 // exchange is exported as one mapping. A nil sink streams both directions
 // without building a mapping.
-func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte) error) (http.Handler, error) {
+func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte) (string, error)) (http.Handler, error) {
 	base, err := url.Parse(t.URL)
 	if err != nil || !validRecordingURL(base) {
 		return nil, errors.New("expected an HTTP(S) target without credentials, fragment or query")
@@ -39,16 +39,16 @@ func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte)
 		}
 		client = newRecordingClient(cfg)
 	}
-	var saveMapping func(context.Context, models.RestStub) error
+	var saveMapping func(context.Context, models.RestStub) (string, error)
 	if save != nil {
-		saveMapping = func(ctx context.Context, stub models.RestStub) error {
+		saveMapping = func(ctx context.Context, stub models.RestStub) (string, error) {
 			m, err := mappingFromStub(stub)
 			if err != nil {
-				return err
+				return "", err
 			}
 			data, err := json.Marshal(m)
 			if err != nil {
-				return err
+				return "", err
 			}
 			return save(ctx, stub.Name, data)
 		}

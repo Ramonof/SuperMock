@@ -25,6 +25,7 @@ import (
 )
 
 type options struct {
+	batchLimits
 	forwardOnly    bool
 	name           string
 	target         rest.LocalRecordingTarget
@@ -36,6 +37,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	var o options
 	flags := flag.NewFlagSet("record", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	o.batchLimits.flags(flags)
 	flags.StringVar(&o.target.URL, "target", "", "upstream HTTP(S) base URL")
 	flags.BoolVar(&o.target.NoRewriteOriginHostname, "no-rewrite-origin-hostname", false, "keep original hostnames in live responses")
 	flags.IntVar(&o.port, "port", 8000, "local loopback port (0 chooses a free port)")
@@ -56,6 +58,9 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 }
 
 func (o *options) validate() error {
+	if o.requests < 0 || o.bytes < 0 {
+		return errors.New("recording batch limits must be nonnegative")
+	}
 	if o.target.URL == "" || o.port < 0 || o.port > 65535 {
 		return errors.New("use a target URL and a port between 0 and 65535")
 	}
@@ -142,21 +147,30 @@ func saveFile(dir, name string, data []byte) error {
 	return err
 }
 
-func (o options) handler(stderr io.Writer) (http.Handler, error) {
+func (o options) handler(stderr io.Writer) (http.Handler, func(context.Context) error, error) {
 	if o.forwardOnly {
-		return o.target.Handler(nil)
+		handler, err := o.target.Handler(nil)
+		return handler, nil, err
 	}
 	sink, err := o.sink()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return o.target.Handler(func(ctx context.Context, name string, data []byte) error {
+	disposition := "created"
+	var flush func(context.Context) error
+	if o.requests > 0 || o.bytes > 0 {
+		b := recordingBatch{limits: o.batchLimits, sink: sink, project: o.project > 0}
+		sink, flush = b.add, b.flush
+		disposition = "accepted"
+	}
+	handler, err := o.target.Handler(func(ctx context.Context, name string, data []byte) (string, error) {
 		err := sink(ctx, name, data)
 		if err != nil && !errors.Is(err, storage.ErrConflict) {
 			fmt.Fprintln(stderr, "Could not save recording:", err)
 		}
-		return err
+		return disposition, err
 	})
+	return handler, flush, err
 }
 
 func serveRecorder(ctx context.Context, listener net.Listener, handler http.Handler) error {

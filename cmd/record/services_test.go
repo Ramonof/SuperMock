@@ -35,7 +35,7 @@ func TestForwardOnlyDeliversAnEventBeforeTheNextEvent(t *testing.T) {
 	}))
 	defer up.Close()
 	o := options{target: rest.LocalRecordingTarget{URL: up.URL}, forwardOnly: true}
-	h, err := o.handler(io.Discard)
+	h, _, err := o.handler(io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}

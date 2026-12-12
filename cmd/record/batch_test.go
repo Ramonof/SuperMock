@@ -1,0 +1,233 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/services/rest"
+	"SuperStub/internal/storage"
+	"github.com/gorilla/mux"
+)
+
+type batchStore struct {
+	capturedStubs
+	sizes []int
+}
+
+func (s *batchStore) SaveStubs(_ context.Context, stubs []models.RestStub) error {
+	s.sizes = append(s.sizes, len(stubs))
+	for _, existing := range s.saved {
+		for _, stub := range stubs {
+			if existing.Name == stub.Name {
+				return storage.ErrConflict
+			}
+		}
+	}
+	s.saved = append(s.saved, stubs...)
+	return nil
+}
+
+func TestRecorderBatchThresholdAndShutdown(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "batch-test")
+	for _, remote := range []bool{false, true} {
+		t.Run(fmt.Sprintf("project=%t", remote), func(t *testing.T) {
+			store := &batchStore{}
+			service := rest.New(nil, store, store, nil, nil)
+			router := mux.NewRouter()
+			var mu sync.Mutex
+			router.HandleFunc("/api/v1/projects/{project_id}/wiremock", func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				if r.Header.Get("Authorization") != "Bearer batch-test" {
+					t.Error("missing management token")
+				}
+				imported := httptest.NewRecorder()
+				service.ImportWireMock(imported, r)
+				if imported.Code != 200 && imported.Code != 409 {
+					t.Errorf("import returned %d: %s", imported.Code, imported.Body.String())
+				}
+				w.WriteHeader(imported.Code)
+				w.Write(imported.Body.Bytes())
+			})
+			admin := httptest.NewServer(router)
+			defer admin.Close()
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.URL.Path) }))
+			defer up.Close()
+			dir := t.TempDir()
+			args := []string{"-target", up.URL, "-port", "0", "-max-batch-requests", "2"}
+			if remote {
+				args = append(args, "-project", "7", "-api", admin.URL)
+			} else {
+				args = append(args, "-out", dir)
+			}
+			services, err := parseServices(args, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			rd, wr := io.Pipe()
+			done := make(chan error, 1)
+			go func() { err := run(ctx, services, wr, io.Discard); wr.CloseWithError(err); done <- err }()
+			stop := sync.OnceFunc(func() {
+				cancel()
+				rd.Close()
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			})
+			defer stop()
+			line, err := bufio.NewReader(rd).ReadString('\n')
+			if err != nil {
+				t.Fatal(err)
+			}
+			address := strings.TrimPrefix(strings.TrimSpace(line), "Recording at ")
+			check := func(want int) {
+				t.Helper()
+				if remote {
+					mu.Lock()
+					defer mu.Unlock()
+					if len(store.saved) != want {
+						t.Fatal("project size", len(store.saved), want)
+					}
+				} else {
+					files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+					if err != nil || len(files) != want {
+						t.Fatal(files, err, want)
+					}
+					for _, p := range files {
+						body, err := os.ReadFile(p)
+						if err != nil || !json.Valid(body) {
+							t.Fatal(p, err)
+						}
+					}
+				}
+			}
+			for i, path := range []string{"/a", "/b", "/b", "/c", "/d"} {
+				resp, err := http.Get(address + path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err != nil || string(body) != path || resp.Header.Get("X-SuperMock-Recording") != "accepted" {
+					t.Fatal(resp.StatusCode, resp.Header, string(body), err)
+				}
+				check([]int{0, 2, 2, 3, 3}[i])
+			}
+			stop()
+			check(4)
+			mu.Lock()
+			defer mu.Unlock()
+			if remote && !slices.Equal(store.sizes, []int{2, 2, 1, 1, 1}) {
+				t.Fatal(store.sizes)
+			}
+		})
+	}
+}
+
+func TestRecorderBatchByteLimitsAndRetry(t *testing.T) {
+	example := []byte(`{"name":"a"}`)
+	limit := batchBytes(2, 2*len(example))
+	var sent [][]byte
+	b := recordingBatch{project: true, limits: batchLimits{bytes: limit}}
+	offline := true
+	b.sink = func(_ context.Context, _ string, data []byte) error {
+		if offline {
+			return errors.New("offline")
+		}
+		sent = append(sent, bytes.Clone(data))
+		return nil
+	}
+	ctx := context.Background()
+	if err := b.add(ctx, "a", example); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.add(ctx, "b", example); err == nil {
+		t.Fatal("flush failure hidden")
+	}
+	if err := b.add(ctx, "c", example); err == nil || len(b.pending) != 2 {
+		t.Fatal("failed group grew", err)
+	}
+	offline = false
+	if err := b.add(ctx, "c", example); err != nil {
+		t.Fatal(err)
+	}
+	large := []byte(fmt.Sprintf("%q", strings.Repeat("x", limit)))
+	if err := b.add(ctx, "large", large); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 3 || len(sent[0]) != limit || !json.Valid(sent[0]) || !bytes.Equal(sent[1], example) || !bytes.Equal(sent[2], large) {
+		t.Fatal(sent)
+	}
+}
+
+func TestBatchLimitsInMany(t *testing.T) {
+	cfg := writeManifest(t, "services: {a: {target: 'https://example.test', out: a}, b: {target: 'https://example.test', out: b}}")
+	services, err := parseServices([]string{"many", "-config", cfg, "-max-batch-bytes", "1000", "-max-batch-requests", "3"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range services {
+		if s.requests != 3 || s.bytes != 1000 {
+			t.Fatal(s.batchLimits)
+		}
+	}
+	for _, flag := range []string{"-max-batch-requests", "-max-batch-bytes"} {
+		if _, err := parseServices([]string{"many", "-config", cfg, flag, "-1"}, io.Discard); err == nil {
+			t.Fatal(flag)
+		}
+	}
+}
+
+func TestFailedFinalImportPreservesConcurrentCaptures(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"TMP", "TEMP", "TMPDIR"} {
+		t.Setenv(name, dir)
+	}
+	offline := errors.New("project unavailable")
+	b := recordingBatch{project: true, limits: batchLimits{requests: 20}, sink: func(context.Context, string, []byte) error { return offline }}
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	const count = 12
+	for i := range count {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := b.add(ctx, fmt.Sprint(i), []byte(fmt.Sprintf(`{"id":%d}`, i))); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	err := b.flush(ctx)
+	files, globErr := filepath.Glob(filepath.Join(dir, "supermock-pending-*", "*.json"))
+	if !errors.Is(err, offline) || globErr != nil || len(files) != count || !strings.Contains(err.Error(), filepath.Dir(files[0])) {
+		t.Fatal(err, files, globErr)
+	}
+	seen := map[int]bool{}
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		var mapping struct{ ID int }
+		if err != nil || json.Unmarshal(data, &mapping) != nil || mapping.ID < 0 || mapping.ID >= count || seen[mapping.ID] {
+			t.Fatal(path, string(data), err)
+		}
+		seen[mapping.ID] = true
+	}
+}

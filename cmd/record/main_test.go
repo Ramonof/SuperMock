@@ -46,7 +46,7 @@ func TestRecorderNonInteractiveSignal(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRecorderNonInteractiveSignal$", "--", "-target", up.URL, "-port", "0", "-out", dir)
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRecorderNonInteractiveSignal$", "--", "-target", up.URL, "-port", "0", "-out", dir, "-max-batch-requests", "10")
 	cmd.Env = append(os.Environ(), "SUPERMOCK_RECORD_TEST_CHILD=1")
 	output, err := cmd.StdoutPipe()
 	if err != nil {
@@ -67,6 +67,9 @@ func TestRecorderNonInteractiveSignal(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != 200 {
 		t.Fatal(response.StatusCode)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatal("unexpected flush before SIGTERM", files, err)
 	}
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)

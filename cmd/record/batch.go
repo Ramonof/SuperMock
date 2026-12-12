@@ -1,0 +1,146 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"SuperStub/internal/storage"
+)
+
+type batchLimits struct{ requests, bytes int }
+
+func (b *batchLimits) flags(f *flag.FlagSet) {
+	f.IntVar(&b.requests, "max-batch-requests", 0, "flush after this many recorded requests")
+	f.IntVar(&b.bytes, "max-batch-bytes", 0, "maximum encoded bytes per batch; a larger mapping is sent individually")
+}
+
+type capture struct {
+	name string
+	data []byte
+}
+
+type recordingBatch struct {
+	mu           sync.Mutex
+	limits       batchLimits
+	sink         mappingSink
+	project      bool
+	pending      []capture
+	payloadBytes int
+}
+
+const bundleStart = `{"mappings":[`
+const bundleEnd = `]}`
+
+func batchBytes(count, payload int) int {
+	if count <= 1 {
+		return payload
+	}
+	return payload + len(bundleStart) + count - 1 + len(bundleEnd)
+}
+
+func (b *recordingBatch) add(ctx context.Context, name string, data []byte) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	maxBytes := b.limits.bytes
+	if b.project {
+		const importLimit = 5 << 20
+		if len(data) > importLimit {
+			return errors.New("single mapping exceeds the project import limit of 5 MiB")
+		}
+		if maxBytes == 0 || maxBytes > importLimit {
+			maxBytes = importLimit
+		}
+	}
+	count := len(b.pending)
+	// A previous flush may have failed. Retry before accepting another entry
+	// that would put the pending group over either limit.
+	if count > 0 && (b.limits.requests > 0 && count >= b.limits.requests ||
+		maxBytes > 0 && batchBytes(count+1, b.payloadBytes+len(data)) > maxBytes) {
+		if err := b.flushLocked(ctx); err != nil {
+			return err
+		}
+	}
+	b.pending = append(b.pending, capture{name, data})
+	b.payloadBytes += len(data)
+	count = len(b.pending)
+	if b.limits.requests > 0 && count >= b.limits.requests || maxBytes > 0 && batchBytes(count, b.payloadBytes) >= maxBytes {
+		return b.flushLocked(ctx)
+	}
+	return nil
+}
+
+func (b *recordingBatch) flush(ctx context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	err := b.flushLocked(ctx)
+	if err == nil {
+		return nil
+	}
+	dir, recoveryErr := os.MkdirTemp("", "supermock-pending-*")
+	if recoveryErr != nil {
+		return errors.Join(err, fmt.Errorf("create recovery directory: %w", recoveryErr))
+	}
+	for i, entry := range b.pending {
+		path := filepath.Join(dir, fmt.Sprintf("%06d.json", i+1))
+		if recoveryErr := os.WriteFile(path, entry.data, 0600); recoveryErr != nil {
+			return errors.Join(err, fmt.Errorf("write recovery mapping %s: %w", path, recoveryErr))
+		}
+	}
+	return fmt.Errorf("%w; pending mappings saved in %s", err, dir)
+}
+
+func (b *recordingBatch) flushLocked(ctx context.Context) error {
+	if len(b.pending) == 0 {
+		return nil
+	}
+	if b.project {
+		if err := b.upload(ctx, b.pending); err != nil {
+			return err
+		}
+	} else {
+		for _, entry := range b.pending {
+			if err := b.sink(ctx, entry.name, entry.data); err != nil && !errors.Is(err, storage.ErrConflict) {
+				return err
+			}
+		}
+	}
+	b.pending = nil
+	b.payloadBytes = 0
+	return nil
+}
+
+// The project import is transactional. Split conflicting groups so new
+// mappings are still imported and the earliest existing capture wins.
+func (b *recordingBatch) upload(ctx context.Context, group []capture) error {
+	if len(group) == 1 {
+		err := b.sink(ctx, group[0].name, group[0].data)
+		if errors.Is(err, storage.ErrConflict) {
+			return nil
+		}
+		return err
+	}
+	var bundle bytes.Buffer
+	bundle.WriteString(bundleStart)
+	for i, entry := range group {
+		if i > 0 {
+			bundle.WriteByte(',')
+		}
+		bundle.Write(entry.data)
+	}
+	bundle.WriteString(bundleEnd)
+	err := b.sink(ctx, "", bundle.Bytes())
+	if !errors.Is(err, storage.ErrConflict) {
+		return err
+	}
+	middle := len(group) / 2
+	if err := b.upload(ctx, group[:middle]); err != nil {
+		return err
+	}
+	return b.upload(ctx, group[middle:])
+}
