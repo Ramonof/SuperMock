@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -80,8 +80,8 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 			}
 		}
 		if tail, ok := strings.CutPrefix(args, close); ok {
-			if name == "jsonSort" && len(call.args) != 2 {
-				return nil, "", errors.New("jsonSort requires a document and a path")
+			if (name == "jsonSort" || name == "jsonRemove") && len(call.args) != 2 {
+				return nil, "", fmt.Errorf("%s requires a document and a path", name)
 			}
 			if name == "range" && len(call.args) != 2 {
 				return nil, "", errors.New("range requires lower and upper bounds")
@@ -189,7 +189,7 @@ func validHelperOption(name, key string) bool {
 		return key == "" || key == "decode" || key == "padding"
 	case "arrayAdd", "arrayRemove":
 		return key == "" || key == "position"
-	case "split", "array", "size", "range", "assign", "parseJson", "toJson":
+	case "split", "array", "size", "range", "assign", "parseJson", "toJson", "jsonRemove":
 		return key == ""
 	case "randomValue":
 		return key == "type" || key == "length" || key == "uppercase"
@@ -207,6 +207,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "jsonRemove":
+		return r.removeJSON(call, scope, limit)
 	case "jsonArrayAdd":
 		return r.addJSONItem(call, scope, limit)
 	case "jsonMerge":

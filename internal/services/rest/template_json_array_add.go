@@ -35,6 +35,10 @@ func (r *templateRenderer) jsonEditInput(call *templateHelperCall, scope []loopI
 	if !ok {
 		return value, nil
 	}
+	return r.parseJSONEditText(input)
+}
+
+func (r *templateRenderer) parseJSONEditText(input string) (any, error) {
 	if err := r.checkJSONInput(input); err != nil {
 		return nil, err
 	}
