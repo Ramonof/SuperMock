@@ -19,6 +19,8 @@
 
 ## Воспроизводимые проверки
 
+`{{val (jsonPath request.body '$.total') default=0 assign='total'}}{{#lt total 20}}small{{/lt}}` сохраняет число для последующего сравнения. `val` поддерживает объекты, массивы и их вложенные свойства. Параметры `default` и `or` заменяют отсутствующее значение или `null`. Пустая строка, ноль и `false` сохраняются. [Функция val в WireMock Cloud](https://docs.wiremock.io/response-templating/misc-helpers#val-helper)
+
 `{{#assign 'label'}}order-{{request.query.id.first}}{{/assign}}{{label}}/{{label}}` вычисляет строку один раз. Для запроса с `?id=42` тело ответа будет `order-42/order-42`. Переменная доступна в шаблоне, который её объявил. [Переменные в WireMock Cloud](https://docs.wiremock.io/response-templating/misc-helpers#assignment)
 
 `{{formData request.body 'form' urlDecode=true}}{{form.tag.last}}` читает последнее значение `tag` из тела HTTP-формы. Для `tag=one&tag=two%2Bthree` результатом будет `two+three`. Повторяющиеся поля доступны также через `first`, числовой индекс и `each`. Без имени переменной `formData` возвращает объект для вложенной функции или JSON-ответа. [Формы в WireMock Cloud](https://docs.wiremock.io/response-templating/string-encodings#forms)

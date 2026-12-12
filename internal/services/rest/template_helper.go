@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -36,6 +36,14 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 		return p.parseFaker(args, close, depth)
 	}
 	call, tail, err := p.parseHelperArguments(name, args, close, depth, nil)
+	if err == nil && name == "val" {
+		if len(call.args) != 1 {
+			return nil, "", errors.New("val requires one value")
+		}
+		if variable, ok := call.options["assign"]; ok {
+			err = p.declareVariable(call, variable)
+		}
+	}
 	if err == nil && name == "formData" {
 		err = p.formDeclaration(call)
 	}
@@ -141,6 +149,8 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 
 func validHelperOption(name, key string) bool {
 	switch name {
+	case "val":
+		return key == "" || key == "or" || key == "default" || key == "assign"
 	case "formData":
 		return key == "" || key == "urlDecode" || key == "encoding"
 	case "urlEncode":
@@ -167,6 +177,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "val":
+		return r.templateVal(call, scope)
 	case "assign":
 		value, err := r.renderBlockText(call.body, scope)
 		if err != nil {

@@ -50,3 +50,34 @@ func (r *templateRenderer) variableValue(p templatePart) any {
 	}
 	return jsonPropertyValue(v.value, p.properties)
 }
+
+func (r *templateRenderer) templateVal(call *templateHelperCall, scope []loopItem) (any, error) {
+	part := call.args[0]
+	value, err := r.operandValue(part, scope)
+	if err != nil {
+		return nil, err
+	}
+	if value == nil {
+		fallback, ok := call.options["or"]
+		if !ok {
+			fallback, ok = call.options["default"]
+		}
+		if ok {
+			part = fallback
+			value, err = r.operandValue(part, scope)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	// A single HTTP parameter is exposed as a scalar, repeated parameters as a list.
+	if part.collection {
+		if values, ok := value.([]any); ok && len(values) == 1 {
+			value = values[0]
+		}
+	}
+	if call.assign != "" {
+		return nil, r.bindVariable(call.assign, value, false)
+	}
+	return value, nil
+}
