@@ -19,7 +19,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -32,6 +32,9 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	call := &templateHelperCall{name: name, options: map[string]templatePart{}}
 	for {
 		if tail, ok := strings.CutPrefix(args, close); ok {
+			if name == "split" && len(call.args) != 2 {
+				return nil, "", errors.New("split requires a string and a delimiter")
+			}
 			if name == "join" && len(call.args) < 2 {
 				return nil, "", errors.New("join requires values and a separator")
 			}
@@ -88,6 +91,8 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 
 func validHelperOption(name, key string) bool {
 	switch name {
+	case "split":
+		return key == ""
 	case "randomValue":
 		return key == "type" || key == "length" || key == "uppercase"
 	case "join":
@@ -101,6 +106,8 @@ func validHelperOption(name, key string) bool {
 
 func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopItem, limit int) (any, error) {
 	switch call.name {
+	case "split":
+		return r.split(call, scope)
 	case "join":
 		return r.join(call, scope, limit)
 	default:

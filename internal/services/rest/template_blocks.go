@@ -140,7 +140,7 @@ func (p *templateParser) parseLoop(args string, part *templatePart) error {
 			return err
 		}
 		switch source.field {
-		case "jsonPath", "xPath", "soapXPath", "pickRandom":
+		case "jsonPath", "xPath", "soapXPath", "pickRandom", "split":
 			part.field, part.path, part.xmlPath, part.helper = source.field, source.path, source.xmlPath, source.helper
 		default:
 			return errors.New("each requires a collection")
@@ -168,7 +168,7 @@ func (p *templateParser) parseLoop(args string, part *templatePart) error {
 	} else if options != "" {
 		return errors.New("invalid each block parameter")
 	}
-	binding.json = part.field == "jsonPath" || part.field == "jsonItem" || part.field == "pickRandom" || part.collection
+	binding.json = part.field == "jsonPath" || part.field == "jsonItem" || part.helper != nil || part.collection
 	if binding.key != "" && (!binding.json || binding.key == binding.value) {
 		return errors.New("invalid each key parameter")
 	}

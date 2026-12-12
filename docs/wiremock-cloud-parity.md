@@ -19,6 +19,8 @@
 
 ## Воспроизводимые проверки
 
+`{{split request.query.tags.first ','}}` разбивает строку по буквальному разделителю. Результат можно перебрать через `#each`, передать в `join` или подставить в шаблон gRPC как массив JSON. SuperMock сохраняет пустые поля между разделителями и в конце строки. [Разделение строк в WireMock Cloud](https://docs.wiremock.io/response-templating/string-helpers#split)
+
 `{{join request.query.tag ', ' prefix='[' suffix=']'}}` объединяет повторяющиеся значения параметра `tag` в порядке их получения. Например, запрос с `?tag=red&tag=blue` даёт `[red, blue]`. Вместо коллекции можно передать значения по отдельности. Последний позиционный аргумент задаёт разделитель. Вложенный вызов `(join (randomInt lower=1 upper=3) ' days' '')` формирует смещение для `now` или `date`. [Строковые функции WireMock Cloud](https://docs.wiremock.io/response-templating/string-helpers#join)
 
 В теле или заголовке ответа `{{now}}` выводит время в UTC. Например, `{{now timezone='Europe/Moscow' offset='1 month' format='yyyy-MM-dd HH:mm:ss Z'}}` добавляет календарный месяц в выбранной зоне. Для секунд Unix используйте `format='unix'`, для миллисекунд — `format='epoch'`. Все обращения к `now` при формировании одного ответа используют общий момент. Часовой пояс, смещение и формат можно брать из полей запроса. Текстовые названия месяцев и дней недели выводятся по-английски. Для названий часовых поясов доступна сокращённая форма `z`. [Даты в шаблонах WireMock Cloud](https://docs.wiremock.io/response-templating/dates-and-times)

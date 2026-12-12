@@ -147,8 +147,8 @@ func (r *templateRenderer) each(out *strings.Builder, p templatePart, scope []lo
 func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopItem, error) {
 	remaining := 4096 - r.iterations
 	switch p.field {
-	case "pickRandom":
-		v, err := r.pickRandom(p.helper, scope)
+	case "pickRandom", "split":
+		v, err := r.helperValue(p.helper, scope, maxTemplateOutput)
 		if err != nil {
 			return nil, err
 		}
@@ -221,7 +221,7 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		if err != nil {
 			return "", err
 		}
-		if p.field == "pickRandom" && !sampleFits(v, &limit) {
+		if (p.field == "pickRandom" || p.field == "split") && !sampleFits(v, &limit) {
 			return "", errors.New("rendered template exceeds size limit")
 		}
 		return jsonTemplateText(v)
