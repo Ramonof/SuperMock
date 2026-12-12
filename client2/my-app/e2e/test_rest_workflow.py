@@ -118,6 +118,14 @@ class RestWorkflow(unittest.TestCase):
         match_target = f"{api}/projects/{project}/state-match"
         self.assertEqual(page.request.get(match_target,headers=a).text(),"empty cart")
         self.assertEqual(page.request.get(match_target,headers=b).text(),"has item")
+        listing_stub = page.request.post(url,headers=auth,data={"name":"Cart items","method":"GET","path":"/cart-items",
+            "type":"template","response_body":"{{toJson (listState request.headers.X-Session)}}","response_status":200,
+            "response_headers":"{}","query_params":"{}","response_sequence":"[]"})
+        self.assertTrue(listing_stub.ok, listing_stub.text())
+        self.assertEqual(page.request.post(target.replace("/item","/z"),headers=b,data="tea").text(), "tea")
+        cart_url = f"{api}/projects/{project}/cart-items"
+        self.assertEqual(page.request.get(cart_url,headers=b).json(), ["juice","tea"])
+        self.assertEqual(page.request.get(cart_url,headers=a).json(), [])
         page.goto(page.url.split("/rest/stubs")[0] + f"/rest/stubs/{writer}")
         expect(page.get_by_label(re.compile(r"^Request conditions"))).to_have_value(re.compile("previousValue"))
 

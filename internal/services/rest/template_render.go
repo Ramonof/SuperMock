@@ -14,6 +14,7 @@ import (
 
 type templateRenderer struct {
 	defaultStateContext func() (string, error)
+	stateList           func(string, int) ([]string, error)
 	stateLookup         func(string, string) (*string, error)
 	previousValue       *string
 	plainText           bool
@@ -225,7 +226,7 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 			values = append(values, v)
 		}
 		return jsonLoopItems(values, remaining)
-	case "pickRandom", "split", "array", "arrayAdd", "arrayRemove", "range", "formData", "val", "parseJson", "jsonSort":
+	case "listState", "pickRandom", "split", "array", "arrayAdd", "arrayRemove", "range", "formData", "val", "parseJson", "jsonSort":
 		v, err := r.helperValue(p.helper, scope, maxTemplateOutput)
 		if err != nil {
 			return nil, err
@@ -307,6 +308,22 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		v, err := r.helperValue(p.helper, scope, limit)
 		if err != nil {
 			return "", err
+		}
+		if p.helper.name == "listState" {
+			values := v.([]any)
+			var text strings.Builder
+			text.WriteByte('[')
+			for i, entry := range values {
+				if i > 0 {
+					text.WriteString(", ")
+				}
+				text.WriteString(entry.(string))
+				if text.Len() >= limit {
+					return "", errors.New("state collection exceeds template limit")
+				}
+			}
+			text.WriteByte(']')
+			return text.String(), nil
 		}
 		if !sampleFits(v, &limit) {
 			return "", errors.New("rendered template exceeds size limit")

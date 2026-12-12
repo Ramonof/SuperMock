@@ -16,6 +16,7 @@ func (s RestStub) StateOperations() []StateOperation {
 
 // DynamicState is scoped to a project and the lifetime of one transaction.
 type DynamicState interface {
+	List(contextName string, limit int) ([]string, error)
 	Get(contextName, key string) (*string, error)
 	Set(contextName, key, value string) error
 	Delete(contextName, key string) error

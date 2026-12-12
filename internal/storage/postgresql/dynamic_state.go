@@ -104,3 +104,33 @@ func (s *Storage) ReadStateValues(ctx context.Context, project int, addresses []
 	}
 	return values, rows.Err()
 }
+
+func listState(ctx context.Context, q sqlx.QueryerContext, project int, name string, limit int) ([]string, error) {
+	// Check the aggregate size in the same snapshot before pulling values across the wire.
+	rows, err := q.QueryxContext(ctx, `WITH items AS MATERIALIZED (
+        SELECT state_key,value FROM dynamic_state_values WHERE project_id=$1 AND context_name=$2 LIMIT 4097
+    ), budget AS (SELECT count(*)<=4096 AND coalesce(sum(octet_length(value)+1),0)<=$3 AS fits FROM items)
+    SELECT CASE WHEN fits THEN value END FROM items,budget ORDER BY state_key COLLATE "C"`, project, name, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	values := []string{}
+	for rows.Next() {
+		var v sql.NullString
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		if !v.Valid {
+			return nil, errors.New("state collection exceeds template limit")
+		}
+		values = append(values, v.String)
+	}
+	return values, rows.Err()
+}
+func (s *Storage) ListDynamicState(ctx context.Context, project int, name string, limit int) ([]string, error) {
+	return listState(ctx, s.db, project, name, limit)
+}
+func (s projectStateTx) List(name string, limit int) ([]string, error) {
+	return listState(s.ctx, s.tx, s.project, name, limit)
+}

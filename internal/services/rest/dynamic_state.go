@@ -15,6 +15,7 @@ import (
 )
 
 type dynamicStateStorage interface {
+	ListDynamicState(context.Context, int, string, int) ([]string, error)
 	ReadDynamicState(context.Context, int, string, string) (*string, error)
 	WithDynamicState(context.Context, int, func(models.DynamicState) error) error
 }
@@ -161,6 +162,9 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 	store, ok := s.stubProvider.(dynamicStateStorage)
 	if len(ops) == 0 {
 		if ok {
+			r.stateList = func(name string, limit int) ([]string, error) {
+				return store.ListDynamicState(req.Context(), project, name, limit)
+			}
 			r.stateLookup = func(name, key string) (*string, error) {
 				return store.ReadDynamicState(req.Context(), project, name, key)
 			}
@@ -189,6 +193,7 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		r.body, r.bodyRead = string(data), true
 	}
 	return store.WithDynamicState(req.Context(), project, func(tx models.DynamicState) error {
+		r.stateList = tx.List
 		r.stateLookup = tx.Get
 		if err := r.applyState(tx, ops); err != nil {
 			return err
@@ -228,4 +233,26 @@ func (r *templateRenderer) setDefaultContext(readDefault func() (string, error))
 		}
 		return name, err
 	})
+}
+
+func (r *templateRenderer) listStateHelper(call *templateHelperCall, scope []loopItem, limit int) (any, error) {
+	if r.stateList == nil {
+		return nil, errors.New("listState requires an HTTP mock project")
+	}
+	name, err := r.helperText(call, scope)
+	if err != nil {
+		return nil, err
+	}
+	if (name == "" && call.args[0].constant != "") || !validStateText(name) || len(name) > 1024 {
+		return []any{}, nil
+	}
+	values, err := r.stateList(name, limit)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]any, len(values))
+	for i, v := range values {
+		result[i] = v
+	}
+	return result, nil
 }

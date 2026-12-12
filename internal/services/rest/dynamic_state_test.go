@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 
@@ -204,5 +205,47 @@ func TestStateMatchingUsesPreOperationStateAndPreservesRequestBody(t *testing.T)
 	}
 	if err := validateStateMatchers([]models.StateMatcher{{Key: "a"}}); err == nil {
 		t.Fatal("missing matcher accepted")
+	}
+}
+
+func (s stateTable) List(name string, limit int) ([]string, error) {
+	var keys []string
+	for k := range s {
+		if k[0] == name {
+			keys = append(keys, k[1])
+		}
+	}
+	sort.Strings(keys)
+	var values []string
+	for _, k := range keys {
+		values = append(values, s[[2]string{name, k}])
+	}
+	return values, nil
+}
+func (s *stateTestStore) ListDynamicState(_ context.Context, project int, name string, limit int) ([]string, error) {
+	return s.state.List(name, limit)
+}
+func TestListStateFromMatchedRoute(t *testing.T) {
+	stub := models.RestStub{ID: 1, Name: "cart", Path: "/list/{cart}", Type: "template", Method: "GET",
+		ResponseBody: `{{listState request.path.cart}}|{{#each (listState request.path.cart)}}{{this}};{{/each}}|{{toJson (listState request.path.cart)}}`}
+	store := &stateTestStore{testStore: &testStore{stubs: []models.RestStub{stub}},
+		state: stateTable{{"a", "2"}: "Tea", {"a", "1"}: "Tea", {"b", "1"}: "private"}}
+	srv := New(nil, store, store, store, store)
+	for _, tc := range []struct {
+		name, prefix string
+		count        int
+	}{{"a", "[Tea, Tea]|Tea;Tea;|", 2}, {"empty", "[]||", 0}} {
+		w := httptest.NewRecorder()
+		srv.ServeStub(w, httptest.NewRequest("GET", "/projects/1/list/"+tc.name, nil))
+		tail, ok := strings.CutPrefix(w.Body.String(), tc.prefix)
+		var values []string
+		if w.Code != 200 || !ok || json.Unmarshal([]byte(tail), &values) != nil || len(values) != tc.count || tc.count > 0 && values[0] != "Tea" {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	for _, bad := range []string{`{{listState}}`, `{{listState 'a' 'b'}}`, `{{listState 'a' context='b'}}`} {
+		if ValidateMessageTemplate(bad) == nil {
+			t.Fatal(bad)
+		}
 	}
 }

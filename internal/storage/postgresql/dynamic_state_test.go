@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -135,5 +136,46 @@ func TestStateSettingVersionRestorePreservesRuntimeData(t *testing.T) {
 	}
 	if value, err := s.ReadDynamicState(ctx, 1, "one", "key"); err != nil || value == nil || *value != "kept" {
 		t.Fatal(value, err)
+	}
+}
+
+func TestListStateSnapshotBoundsAndRollback(t *testing.T) {
+	s := auditTestStorage(t, 54)
+	if _, err := s.db.Exec(`INSERT INTO projects(name) VALUES('other');
+        INSERT INTO dynamic_state_values VALUES (2,'cart','a','other'),(1,'cart','z','two'),(1,'cart','a','one'),(1,'else','a','different')`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	get := func(ctxName string, want []string) {
+		t.Helper()
+		rows, err := s.ListDynamicState(ctx, 1, ctxName, 100)
+		if err != nil || !slices.Equal(rows, want) {
+			t.Fatal(rows, err)
+		}
+	}
+	get("cart", []string{"one", "two"})
+	get("missing", nil)
+	if _, err := s.ListDynamicState(ctx, 1, "cart", 4); err == nil {
+		t.Fatal("list exceeded byte budget")
+	}
+	err := s.WithDynamicState(ctx, 1, func(tx models.DynamicState) error {
+		if err := tx.Set("cart", "k", "new"); err != nil {
+			return err
+		}
+		vs, err := tx.List("cart", 100)
+		if err != nil || !slices.Equal(vs, []string{"one", "new", "two"}) {
+			t.Fatal(vs, err)
+		}
+		return errors.New("rollback")
+	})
+	if err == nil {
+		t.Fatal("expected rollback")
+	}
+	get("cart", []string{"one", "two"})
+	if _, err := s.db.Exec(`INSERT INTO dynamic_state_values SELECT 1,'large',i::text,'' FROM generate_series(1,4097)i`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListDynamicState(ctx, 1, "large", 1<<20); err == nil {
+		t.Fatal("oversize context was silently truncated")
 	}
 }
