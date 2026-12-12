@@ -525,7 +525,8 @@ class RestWorkflow(unittest.TestCase):
                         "bodyPatterns": [{"matchesXPath": "/s:Envelope/s:Body/m:order",
                                           "xPathNamespaces": {"s": soap_ns, "m": "urn:orders"}}]},
                         "response": {"transformers": ["response-template"], "headers": {"Content-Type": "text/xml",
-                                     "X-Order": "{{xPath request.body '//@ref'}}"},
+                                     "X-Order": "{{xPath request.body '//@ref'}}",
+                                     "X-Lines": "{{#if (soapXPath request.body '/order/line[2]')}}many{{else if (soapXPath request.body '/order/line')}}one{{else}}none{{/if}}"},
                                      "body": ("<reply>{{soapXPath request.body '/order/id/text()'}}"
                                               "{{#each (soapXPath request.body '/order/line') as |line|}}"
                                               "<item ref='{{line.attributes.ref}}'>{{line.text}}</item>{{/each}}</reply>")}}
@@ -539,6 +540,11 @@ class RestWorkflow(unittest.TestCase):
                 reply = page.request.post(target, data=envelope, headers={"Content-Type": "text/xml", "SOAPAction": '"lookup"'})
                 self.assertEqual((reply.status, reply.headers.get("x-order"), reply.text()), (200, "42",
                                  "<reply>A&amp;B<item ref='A'>Tea</item><item ref='B'>Coffee</item></reply>"))
+                self.assertEqual(reply.headers["x-lines"], "many")
+                for lines, expected in [('<o:line ref="A">Tea</o:line>', "one"), ("", "none")]:
+                    changed = re.sub(r"<o:line.*</o:line>", lines, envelope)
+                    response = page.request.post(target, data=changed, headers={"Content-Type": "text/xml", "SOAPAction": '"lookup"'})
+                    self.assertEqual((response.status, response.headers.get("x-lines")), (200, expected))
                 self.assertEqual(page.request.post(target, data=envelope, headers={"SOAPAction": '"cancel"'}).json(), {"fallback": True})
                 page.get_by_role("button", name="Show CSV sources").click()
                 page.get_by_label("Source name", exact=True).fill("catalog")

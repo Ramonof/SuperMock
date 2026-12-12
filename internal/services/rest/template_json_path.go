@@ -24,6 +24,10 @@ func parseBodyPathArgument(args, close string) (string, string, error) {
 	if !ok || len(arg) < 2 || (arg[0] != '\'' && arg[0] != '"') {
 		return "", "", errors.New("path helper requires request.body and a quoted expression")
 	}
+	return quotedTemplateArgument(arg, close)
+}
+
+func quotedTemplateArgument(arg, close string) (string, string, error) {
 	quote := arg[0]
 	var expression strings.Builder
 	for i := 1; i < len(arg); i++ {
@@ -49,16 +53,23 @@ type templateJSONDocument struct {
 	queryParsed bool
 }
 
-func (doc *templateJSONDocument) selectValue(body string, path jp.Expr, limit int) (string, error) {
+func (doc *templateJSONDocument) parse(body string) error {
 	if !doc.parsed {
 		doc.parsed = true
 		if utf8.ValidString(body) && json.Valid([]byte(body)) {
 			dec := json.NewDecoder(strings.NewReader(body))
 			dec.UseNumber()
 			if err := dec.Decode(&doc.value); err != nil {
-				return "", err
+				return err
 			}
 		}
+	}
+	return nil
+}
+
+func (doc *templateJSONDocument) selectValue(body string, path jp.Expr, limit int) (string, error) {
+	if err := doc.parse(body); err != nil {
+		return "", err
 	}
 	if doc.value == nil {
 		return "", nil
@@ -76,16 +87,11 @@ func (doc *templateJSONDocument) selectValue(body string, path jp.Expr, limit in
 	}
 	// OJG predicates compare native numbers. Read the selected locations
 	// from the original document to preserve numeric precision in the output.
-	if !doc.queryParsed {
-		var err error
-		doc.query, err = oj.ParseString(body)
-		if err != nil {
-			return "", err
-		}
-		doc.queryParsed = true
-	}
 	const maxResults = 4096
-	locations := path.Locate(doc.query, maxResults+1)
+	locations, err := doc.locations(body, path, maxResults+1)
+	if err != nil {
+		return "", err
+	}
 	if len(locations) > maxResults {
 		return "", errors.New("too many JSONPath results")
 	}
@@ -107,4 +113,16 @@ func (doc *templateJSONDocument) selectValue(body string, path jp.Expr, limit in
 	}
 	out.WriteByte(']')
 	return out.String(), nil
+}
+
+func (doc *templateJSONDocument) locations(body string, path jp.Expr, limit int) ([]jp.Expr, error) {
+	if !doc.queryParsed {
+		var err error
+		doc.query, err = oj.ParseString(body)
+		if err != nil {
+			return nil, err
+		}
+		doc.queryParsed = true
+	}
+	return path.Locate(doc.query, limit), nil
 }

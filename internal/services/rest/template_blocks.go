@@ -53,7 +53,21 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			close = "}}}"
 		}
 		part := templatePart{literal: literal, raw: raw}
-		if args, ok := cutTemplateWord(tail, "#each"); ok && !raw {
+		if kind, args := conditionalStart(tail); kind != "" && !raw {
+			if err := p.parseConditional(kind, args, &part); err != nil {
+				return nil, "", err
+			}
+		} else if afterElse, ok := cutTemplateWord(tail, "else"); ok && !raw && strings.HasPrefix(afterElse, "if") {
+			args, valid := cutTemplateWord(afterElse, "if")
+			if !valid {
+				return nil, "", errors.New("invalid else if")
+			}
+			if literal != "" {
+				parts = append(parts, templatePart{literal: literal})
+			}
+			p.source = args
+			return parts, "else if", nil
+		} else if args, ok := cutTemplateWord(tail, "#each"); ok && !raw {
 			if err := p.parseLoop(args, &part); err != nil {
 				return nil, "", err
 			}
@@ -69,7 +83,7 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			}
 			p.source = rest
 			expr = strings.TrimSpace(expr)
-			if !raw && (expr == "/each" || expr == "else") {
+			if !raw && (expr == "/each" || expr == "/if" || expr == "/unless" || expr == "else") {
 				if literal != "" {
 					parts = append(parts, templatePart{literal: literal})
 				}

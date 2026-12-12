@@ -23,15 +23,17 @@ const maxTemplateOutput = 4 << 20
 var requestExpression = regexp.MustCompile(`^request\.(?:(method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path)\.\[([0-9]+)\]|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[([0-9]+)\]|([0-9]+|first|last)))?)$`)
 
 type templatePart struct {
-	literal string
-	field   string
-	key     string
-	index   int // -1 selects the last value
-	raw     bool
-	path    jp.Expr
-	xmlPath *xpath.Expr
-	loop    *templateLoop
-	depth   int // lexical distance to a loop variable
+	literal    string
+	field      string
+	key        string
+	index      int // -1 selects the last value
+	raw        bool
+	path       jp.Expr
+	xmlPath    *xpath.Expr
+	loop       *templateLoop
+	branches   []conditionalBranch
+	collection bool
+	depth      int // lexical distance to a loop variable
 }
 
 func parseBodyPath(tail, close string, part *templatePart) (rest string, found bool, err error) {
@@ -93,6 +95,7 @@ func (part *templatePart) parseRequestField(expr string) error {
 		part.field = match[4]
 		part.key = match[5] + match[6]
 		idx = match[7] + match[8]
+		part.collection = idx == ""
 	}
 	switch idx {
 	case "", "first":

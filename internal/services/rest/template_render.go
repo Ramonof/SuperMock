@@ -22,6 +22,7 @@ type templateRenderer struct {
 	xmlDoc            models.XMLTemplateDocument
 	iterations, steps int
 	loopNodes         map[*templateLoop][]models.XMLTemplateNode
+	pathConditions    map[*templatePart]bool
 }
 
 type loopItem struct {
@@ -37,6 +38,7 @@ func (r *templateRenderer) render(source string, limit int) (string, error) {
 	}
 	var out strings.Builder
 	r.loopNodes = nil
+	r.pathConditions = nil
 	if err := r.write(&out, parts, nil, limit); err != nil {
 		return "", err
 	}
@@ -57,15 +59,20 @@ func (r *templateRenderer) loadBody() error {
 func (r *templateRenderer) write(out *strings.Builder, parts []templatePart, scope []loopItem, limit int) error {
 	for _, p := range parts {
 		if len(scope) > 0 {
-			r.steps++
-			if r.steps > 65536 {
-				return errors.New("too many template loop expressions")
+			if err := r.loopStep(); err != nil {
+				return err
 			}
 		}
 		if len(p.literal) > limit-out.Len() {
 			return errors.New("rendered template exceeds size limit")
 		}
 		out.WriteString(p.literal)
+		if p.branches != nil {
+			if err := r.writeConditional(out, p.branches, scope, limit); err != nil {
+				return err
+			}
+			continue
+		}
 		if p.loop != nil {
 			if err := r.each(out, p, scope, limit); err != nil {
 				return err
@@ -89,6 +96,14 @@ func (r *templateRenderer) write(out *strings.Builder, parts []templatePart, sco
 			}
 		}
 		out.WriteString(value)
+	}
+	return nil
+}
+
+func (r *templateRenderer) loopStep() error {
+	r.steps++
+	if r.steps > 65536 {
+		return errors.New("too many template loop expressions")
 	}
 	return nil
 }

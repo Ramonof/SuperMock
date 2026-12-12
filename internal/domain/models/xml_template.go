@@ -3,6 +3,7 @@ package models
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/antchfx/xmlquery"
 	"github.com/antchfx/xpath"
@@ -174,4 +175,25 @@ func (d *XMLTemplateDocument) Nodes(body string, expr *xpath.Expr, soap bool, li
 		items = append(items, d.current(nodes.Current().(*xmlquery.NodeNavigator)))
 	}
 	return items, nil
+}
+
+// Test applies XPath boolean conversion without serializing the selected nodes.
+func (d *XMLTemplateDocument) Test(body string, expr *xpath.Expr, soap bool) (truth bool, err error) {
+	root := d.root(body, soap)
+	if root == nil {
+		return false, nil
+	}
+	defer recoverXPathError(&err)
+	switch result := expr.Evaluate(xmlquery.CreateXPathNavigator(root)).(type) {
+	case *xpath.NodeIterator:
+		return result.MoveNext(), nil
+	case bool:
+		return result, nil
+	case string:
+		return result != "", nil
+	case float64:
+		return result != 0 && !math.IsNaN(result), nil
+	default:
+		return false, errors.New("unknown XPath result")
+	}
 }
