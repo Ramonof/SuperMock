@@ -51,6 +51,7 @@ type StubDeleter interface {
 }
 
 type ProtoSaver interface {
+	GetProtoByNameInProject(context.Context, int, string) (models.GrpcProto, error)
 	SaveProto(
 		ctx context.Context,
 		projectId string,
@@ -117,6 +118,9 @@ func (service *Grpc) CreateGrpcStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !service.validateStub(w, r, stub) {
+		return
+	}
 	_, err = service.stubSaver.SaveGrpcStub(context.TODO(), stub)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -144,6 +148,9 @@ func (service *Grpc) UpdateGrpcStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !service.validateStub(w, r, stub) {
+		return
+	}
 	_, err = service.stubUpdater.UpdateGrpcStub(context.TODO(), stub)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
