@@ -1,5 +1,5 @@
 INSERT INTO projects (name, created_at)
-VALUES ('SuperMock Demo', now()::text)
+VALUES ('SuperMock Demo', now())
 ON CONFLICT (name) DO NOTHING;
 
 WITH demo_project AS (
@@ -98,7 +98,7 @@ INSERT INTO reststubs (
 SELECT
     demo_stubs.name,
     demo_project.id,
-    now()::text,
+    now(),
     demo_stubs.path,
     demo_stubs.method,
     demo_stubs.type,
@@ -110,8 +110,8 @@ SELECT
     demo_stubs.response_delay_ms
 FROM demo_stubs
 CROSS JOIN demo_project
-ON CONFLICT (name) DO UPDATE SET
-    project_id = EXCLUDED.project_id,
+ON CONFLICT (project_id, path, method, query_params) DO UPDATE SET
+    name = EXCLUDED.name,
     path = EXCLUDED.path,
     method = EXCLUDED.method,
     type = EXCLUDED.type,
