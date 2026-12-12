@@ -3,6 +3,8 @@ package postgresql
 import (
 	"SuperStub/internal/domain/models"
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/jhump/protoreflect/desc/protoparse"
 	"log"
@@ -10,18 +12,8 @@ import (
 	"strconv"
 )
 
-func (storage *Storage) SaveGrpcStub(ctx context.Context, stub models.GrpcStub) (int64, error) {
-	const op = "storage.postgres.SaveStub"
-
-	_, err := storage.db.NamedExec(
-		"INSERT INTO grpc_stubs (name, project_id, created_at, path, response_body) VALUES (:name, :project_id, :created_at, :path, :response_body)",
-		&stub,
-	)
-	if err != nil {
-		return 0, fmt.Errorf("%s: %w", op, err)
-	}
-
-	return 0, nil
+func (storage *Storage) SaveGrpcStub(ctx context.Context, stub models.GrpcStub) (models.GrpcStub, error) {
+	return storage.writeGrpcStub(ctx, stub, false)
 }
 
 func (storage *Storage) GetGrpcStubByFullPath(ctx context.Context, path string) (models.GrpcStub, error) {
@@ -29,7 +21,7 @@ func (storage *Storage) GetGrpcStubByFullPath(ctx context.Context, path string) 
 
 	var newStub models.GrpcStub
 	err := storage.db.QueryRow(
-		"SELECT id, name, created_at, path, response_body FROM grpc_stubs WHERE path = $1",
+		"SELECT id, name, created_at, path, response_body FROM grpc_stubs WHERE path = $1 ORDER BY id LIMIT 1",
 		path,
 	).Scan(&newStub.ID, &newStub.Name, &newStub.CreatedAt, &newStub.Path, &newStub.ResponseBody)
 	if err != nil {
@@ -66,8 +58,14 @@ func (storage *Storage) GrpcStubs(ctx context.Context, projectId string) ([]mode
 }
 
 func (storage *Storage) UpdateGrpcStub(ctx context.Context, stub models.GrpcStub) (int64, error) {
-	//TODO
-	return 0, nil
+	_, err := storage.writeGrpcStub(ctx, stub, true)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return 1, nil
 }
 
 func (storage *Storage) DeleteGrpcStub(ctx context.Context, projectId string, stubId string) (int64, error) {

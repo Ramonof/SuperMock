@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"SuperStub/internal/domain/models"
+	storageerrors "SuperStub/internal/storage"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -20,7 +21,7 @@ type StubSaver interface {
 	SaveGrpcStub(
 		ctx context.Context,
 		stub models.GrpcStub,
-	) (int64, error)
+	) (models.GrpcStub, error)
 }
 
 type StubProvider interface {
@@ -121,14 +122,16 @@ func (service *Grpc) CreateGrpcStub(w http.ResponseWriter, r *http.Request) {
 	if !service.validateStub(w, r, stub) {
 		return
 	}
-	_, err = service.stubSaver.SaveGrpcStub(context.TODO(), stub)
+	stub, err = service.stubSaver.SaveGrpcStub(r.Context(), stub)
 	if err != nil {
+		if errors.Is(err, storageerrors.ErrConflict) {
+			http.Error(w, "a gRPC stub with this name or method already exists in the project", http.StatusConflict)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	stub.ID = 0
-	stub.CreatedAt = "now" // Placeholder
-	json.NewEncoder(w).Encode(stub)
+	_ = json.NewEncoder(w).Encode(stub)
 }
 
 func (service *Grpc) UpdateGrpcStub(w http.ResponseWriter, r *http.Request) {
@@ -148,17 +151,32 @@ func (service *Grpc) UpdateGrpcStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	stub.ID, err = strconv.Atoi(id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	if !service.validateStub(w, r, stub) {
 		return
 	}
-	_, err = service.stubUpdater.UpdateGrpcStub(context.TODO(), stub)
+	updated, err := service.stubUpdater.UpdateGrpcStub(r.Context(), stub)
 	if err != nil {
+		if errors.Is(err, storageerrors.ErrConflict) {
+			http.Error(w, "a gRPC stub with this name or method already exists in the project", http.StatusConflict)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	stub.ID, _ = strconv.Atoi(id)
-	stub.CreatedAt = "now" // Placeholder
-	json.NewEncoder(w).Encode(stub)
+	if updated == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if saved, readErr := service.stubProvider.GrpcStub(r.Context(), projectId, id); readErr == nil {
+		stub.CreatedAt = saved.CreatedAt
+	}
+	_ = json.NewEncoder(w).Encode(stub)
 }
 
 func (service *Grpc) DeleteGrpcStub(w http.ResponseWriter, r *http.Request) {
