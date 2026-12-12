@@ -297,6 +297,16 @@ class RestWorkflow(unittest.TestCase):
                 billing = f"{api}/projects/{project_id}/billing-month"
                 self.assertEqual(page.request.get(billing, params={"at": "2024-02-29T23:55:00"}).status, 203)
                 self.assertEqual(page.request.get(billing, params={"at": "2024-03-01"}).status, 200)
+                quantity = {"name": "Quantity range", "request": {"method": "GET", "urlPath": "/quantity",
+                    "queryParameters": {"n": {"and": [{"greaterThanNumber": "9007199254740992"},
+                                                       {"lessThanEqualNumber": "9007199254740994"}]}}},
+                    "response": {"status": 203, "body": "in range"}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as numbers:
+                    upload.set_input_files({"name": "quantity.json", "mimeType": "application/json", "buffer": json.dumps(quantity).encode()})
+                self.assertTrue(numbers.value.ok, numbers.value.text())
+                quantities = f"{api}/projects/{project_id}/quantity"
+                for value, status in [("9007199254740992", 200), ("9007199254740993", 203), ("9007199254740994.0001", 200)]:
+                    self.assertEqual(page.request.get(quantities, params={"n": value}).status, status)
 
                 form_mapping = {"name": "Form order", "request": {"method": "POST", "urlPath": "/submit-form",
                     "formParameters": {"sku": {"equalTo": "A+B C"}, "draft": {"absent": True}}},

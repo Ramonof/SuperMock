@@ -16,6 +16,7 @@ import (
 )
 
 type StringMatcher struct {
+	NumberConditions
 	DateAdjustment
 	Before          *string `json:"before,omitempty"`
 	After           *string `json:"after,omitempty"`
@@ -82,6 +83,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
 	if date != nil {
 		count++
 	}
+	count += parsed.NumberConditions.count()
 	for _, field := range []bool{parsed.EqualTo != nil, parsed.Contains != nil, parsed.DoesNotContain != nil, parsed.Matches != nil, parsed.DoesNotMatch != nil, parsed.Absent != nil, wire.And != nil, wire.Or != nil, wire.Not != nil} {
 		if field {
 			count++
@@ -174,6 +176,8 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 		return false
 	case m.date != nil:
 		return m.date.matches(value)
+	case m.NumberConditions.count() != 0:
+		return m.NumberConditions.matches(value)
 	case m.EqualTo != nil:
 		return value == *m.EqualTo || (m.CaseInsensitive && strings.EqualFold(value, *m.EqualTo))
 	case m.Contains != nil:

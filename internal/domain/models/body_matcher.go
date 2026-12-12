@@ -169,6 +169,8 @@ type bodyMatchInput struct {
 	jsonErr, pathErr                  error
 	xmlDoc                            *xmlquery.Node
 	xmlBody                           *xmlValue
+	exactPathValue                    any
+	exactPathParsed                   bool
 }
 
 func (c *RequestConditions) MatchesBody(body []byte) bool {
@@ -222,7 +224,22 @@ func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
 			input.pathValue, input.pathErr = parsePathDocument(input.body)
 			input.pathParsed = true
 		}
-		return input.pathErr == nil && m.jsonPath.matches(input.pathValue)
+		if input.pathErr != nil {
+			return false
+		}
+		if m.jsonPath.numeric {
+			if !input.exactPathParsed {
+				decoder := json.NewDecoder(bytes.NewReader(input.body))
+				decoder.UseNumber()
+				// parsePathDocument already validated the same JSON bytes.
+				if err := decoder.Decode(&input.exactPathValue); err != nil {
+					return false
+				}
+				input.exactPathParsed = true
+			}
+			return m.jsonPath.matchesNumbers(input.pathValue, input.exactPathValue)
+		}
+		return m.jsonPath.matches(input.pathValue)
 	case m.jsonBody != nil:
 		if !input.jsonParsed {
 			input.jsonValue, input.jsonErr = parseJSONBody(input.body, false)

@@ -12,9 +12,10 @@ import (
 )
 
 type jsonPathPattern struct {
-	source json.RawMessage
-	expr   jp.Expr
-	value  *BodyMatcher
+	source  json.RawMessage
+	expr    jp.Expr
+	value   *BodyMatcher
+	numeric bool
 }
 
 func newJSONPathPattern(raw json.RawMessage) (*jsonPathPattern, error) {
@@ -53,7 +54,7 @@ func newJSONPathPattern(raw json.RawMessage) (*jsonPathPattern, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &jsonPathPattern{source: bytes.Clone(raw), expr: expr, value: matcher}, nil
+	return &jsonPathPattern{source: bytes.Clone(raw), expr: expr, value: matcher, numeric: matcher != nil && matcher.text.usesNumbers()}, nil
 }
 
 func parsePathDocument(body []byte) (any, error) {
@@ -94,6 +95,25 @@ func (p *jsonPathPattern) matchesSelection(doc any) bool {
 		}
 		selection = matches
 	}
+	return p.matchesSelectedValue(selection)
+}
+
+// Use the usual JSONPath engine to evaluate filters, then compare the original
+// decimal at each selected location without a floating-point conversion.
+func (p *jsonPathPattern) matchesNumbers(doc, exact any) bool {
+	if p.expr.Normal() {
+		return p.matchesSelection(exact)
+	}
+	var values []any
+	for _, path := range p.expr.Locate(doc, 0) {
+		if v, ok := path.FirstFound(exact); ok {
+			values = append(values, v)
+		}
+	}
+	return p.matchesSelectedValue(values)
+}
+
+func (p *jsonPathPattern) matchesSelectedValue(selection any) bool {
 	if selection == nil {
 		return p.value.text.accepts(nil)
 	}
