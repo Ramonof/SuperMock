@@ -1,4 +1,5 @@
 import { UrlMatchMode, writeUrlMatch, type UrlMode } from "./UrlMatchMode";
+import CSVBindingFields from "./CSVBindingFields";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import { Input, Button, Spinner, Stack, Text, Select, Textarea } from "@chakra-ui/react";
@@ -14,6 +15,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 	const [newRestStubName, setNewRestStubName] = useState("");
 	const [newRestStubPath, setNewRestStubPath] = useState("");
 	const [newRestStubResponseBody, setNewRestStubResponseBody] = useState("");
+	const [responseType, setResponseType] = useState("json");
 	const [method, setMethod] = useState("GET");
 	const [status, setStatus] = useState(200);
 	const [headers, setHeaders] = useState("{}");
@@ -30,7 +32,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: "json", response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: delayMs }),
+					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: delayMs }),
 				});
 
 				setNewRestStubName("");
@@ -89,15 +91,21 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<label>Request conditions (headers, cookies, bodyPatterns, scenario)
 				    <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
 				</label>
+				<CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
 				<label>Priority (1 is highest)
 				    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
 				</label>
 				<Text>Status code</Text>
 				<Input type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
 				<Text>Response headers (JSON object)</Text>
-				<Textarea value={headers} onChange={(e) => setHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
+				<Textarea aria-label="Response headers" value={headers} onChange={(e) => setHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
 				<Text>Response delay (milliseconds, max 60000)</Text>
 				<Input type="number" min={0} max={60000} value={delayMs} onChange={(e) => setDelayMs(Number(e.target.value))} />
+				<label htmlFor="new-stub-response-type">Response type</label>
+				<Select id="new-stub-response-type" value={responseType} onChange={e => setResponseType(e.target.value)}>
+					<option value="json">JSON</option>
+					<option value="template">Template</option>
+				</Select>
 				<Textarea
 					aria-label="Response body"
 					placeholder='{"id":"cust_1042","active":true}'

@@ -1,4 +1,5 @@
 import { UrlMatchMode, readUrlMatch, writeUrlMatch, type UrlMode } from "./UrlMatchMode";
+import CSVBindingFields from "./CSVBindingFields";
 import { BASE_URL } from "@/main";
 import { Input, Button, Spinner, Stack, Text, HStack, Select, Radio, RadioGroup, useColorModeValue, useColorMode, Textarea } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -168,6 +169,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 <label>Request conditions (headers, cookies, bodyPatterns, scenario)
                     <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
                 </label>
+                <CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
                 <label>Priority (1 is highest)
                     <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
                 </label>

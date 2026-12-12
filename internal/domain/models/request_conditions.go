@@ -101,6 +101,7 @@ func (m StringMatcher) accepts(values []string) bool {
 }
 
 type RequestConditions struct {
+	DataSource   *CSVBinding              `json:"dataSource,omitempty"`
 	URL          *URLCondition            `json:"url,omitempty"`
 	Scenario     *ScenarioRule            `json:"scenario,omitempty"`
 	BodyPatterns []BodyMatcher            `json:"bodyPatterns,omitempty"`
@@ -124,6 +125,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	normalized.Scenario = parsed.Scenario
+	normalized.DataSource = parsed.DataSource
 	normalized.URL = parsed.URL
 	if normalized.URL != nil && normalized.URL.Matches == ".*" {
 		normalized.URL = nil
@@ -160,6 +162,9 @@ func (c *RequestConditions) Count() int {
 		return 0
 	}
 	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns)
+	if c.DataSource != nil && !c.DataSource.AllowEmpty {
+		count++
+	}
 	if c.URL != nil {
 		count++
 	}

@@ -27,6 +27,19 @@ type CSVTable struct {
 	Rows    [][]string
 }
 
+type CSVBinding struct {
+	Name       string `json:"name"`
+	Where      string `json:"where,omitempty"`
+	AllowEmpty bool   `json:"allowEmpty,omitempty"`
+}
+
+func (s RestStub) CSVBinding() *CSVBinding {
+	if s.RequestConditions == nil {
+		return nil
+	}
+	return s.RequestConditions.DataSource
+}
+
 func ParseCSVTable(data string) (CSVTable, error) {
 	var table CSVTable
 	if len(data) > MaxCSVBytes || !utf8.ValidString(data) || strings.ContainsRune(data, 0) {

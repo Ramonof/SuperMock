@@ -177,6 +177,12 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		res.Headers["Content-Type"] = defaultType
 	}
 	m := wireMapping{Name: s.Name, Priority: s.Priority, Request: &req, Response: &res}
+	if binding := s.CSVBinding(); binding != nil {
+		m.Metadata, err = json.Marshal(map[string]*models.CSVBinding{"supermockDataSource": binding})
+		if err != nil {
+			return wireMapping{}, err
+		}
+	}
 	if rule := s.ScenarioRule(); rule != nil {
 		m.ScenarioName, m.RequiredState, m.NewState = rule.Name, rule.Required, rule.Next
 	}
@@ -196,12 +202,22 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		req.Method = "ANY"
 	}
 	s := models.RestStub{Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, ResponseSequence: "[]"}
-	if urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	var metadata map[string]json.RawMessage
+	_ = json.Unmarshal(m.Metadata, &metadata)
+	rawBinding := metadata["supermockDataSource"]
+	if rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
 		}
 		s.RequestConditions = &conditions
+		if rawBinding != nil {
+			dec := json.NewDecoder(bytes.NewReader(rawBinding))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&conditions.DataSource); err != nil || conditions.DataSource == nil {
+				return s, errors.New("invalid CSV data source binding")
+			}
+		}
 		conditions.URL = urlRule
 		if m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 			conditions.Scenario = &models.ScenarioRule{Name: m.ScenarioName, Required: m.RequiredState, Next: m.NewState}
@@ -234,7 +250,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		if s.EffectivePriority() != 5 {
 			s.Name += fmt.Sprintf(" (priority %d)", s.EffectivePriority())
 		}
-		if s.RequestConditions.Count() > 0 || s.ScenarioRule() != nil {
+		if s.RequestConditions.Count() > 0 || s.ScenarioRule() != nil || s.CSVBinding() != nil {
 			key := sha256.Sum256([]byte(importRouteKey(s)))
 			s.Name += fmt.Sprintf(" (%x)", key[:12])
 		}

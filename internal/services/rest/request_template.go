@@ -8,6 +8,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -61,7 +62,7 @@ func parseRequestTemplate(source string) ([]templatePart, error) {
 			if !closed {
 				return nil, errors.New("unclosed template expression")
 			}
-			if err := part.parseRequestField(expr); err != nil {
+			if err := part.parseTemplateField(expr); err != nil {
 				return nil, err
 			}
 			source = rest
@@ -72,6 +73,26 @@ func parseRequestTemplate(source string) ([]templatePart, error) {
 		}
 	}
 	return parts, nil
+}
+
+var csvItemField = regexp.MustCompile(`^data\.items\.([0-9]+)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))$`)
+
+func (part *templatePart) parseTemplateField(expr string) error {
+	expr = strings.TrimSpace(expr)
+	if expr == "data.items" {
+		part.field = "csvRows"
+		return nil
+	}
+	if match := csvItemField.FindStringSubmatch(expr); match != nil {
+		var err error
+		part.index, err = strconv.Atoi(match[1])
+		if err != nil {
+			return errors.New("invalid CSV row index")
+		}
+		part.field, part.key = "csvCell", match[2]+match[3]
+		return nil
+	}
+	return part.parseRequestField(expr)
 }
 
 func (part *templatePart) parseRequestField(expr string) error {
@@ -114,13 +135,50 @@ func templateValueAt(values []string, index int) string {
 	return values[index]
 }
 
-func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request, stub models.RestStub, path string) {
-	segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
-	query := r.URL.Query()
+type requestMetadata struct {
+	request  *http.Request
+	path     string
+	segments []string
+	query    url.Values
+	cookies  map[string][]string
+}
+
+func newRequestMetadata(r *http.Request, path string) requestMetadata {
 	cookies := map[string][]string{}
 	for _, c := range r.Cookies() {
 		cookies[c.Name] = append(cookies[c.Name], c.Value)
 	}
+	return requestMetadata{request: r, path: path, segments: strings.Split(strings.TrimPrefix(path, "/"), "/"), query: r.URL.Query(), cookies: cookies}
+}
+
+func (m requestMetadata) lookup(part templatePart) (string, bool) {
+	var values []string
+	switch part.field {
+	case "method":
+		return m.request.Method, true
+	case "url":
+		if m.request.URL.RawQuery != "" || m.request.URL.ForceQuery {
+			return m.path + "?" + m.request.URL.RawQuery, true
+		}
+		return m.path, true
+	case "path":
+		return m.path, true
+	case "segment":
+		values = m.segments
+	case "query":
+		values = m.query[part.key]
+	case "headers":
+		values = m.request.Header.Values(part.key)
+	case "cookies":
+		values = m.cookies[part.key]
+	default:
+		return "", false
+	}
+	return templateValueAt(values, part.index), len(values) > 0 && part.index < len(values)
+}
+
+func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request, stub models.RestStub, path string, rows models.CSVTable) {
+	meta := newRequestMetadata(r, path)
 	var body, encoded string
 	var bodyRead bool
 	var document templateJSONDocument
@@ -133,23 +191,11 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 		for _, part := range parts {
 			var value string
 			switch part.field {
-			case "method":
-				value = r.Method
-			case "url":
-				value = path
-				if r.URL.RawQuery != "" || r.URL.ForceQuery {
-					value += "?" + r.URL.RawQuery
+			case "csvRows", "csvCell":
+				value, err = csvTemplateValue(rows, part, limit-out.Len()-len(part.literal))
+				if err != nil {
+					return "", err
 				}
-			case "path":
-				value = path
-			case "segment":
-				value = templateValueAt(segments, part.index)
-			case "query":
-				value = templateValueAt(query[part.key], part.index)
-			case "headers":
-				value = templateValueAt(r.Header.Values(part.key), part.index)
-			case "cookies":
-				value = templateValueAt(cookies[part.key], part.index)
 			case "body", "bodyAsBase64", "jsonPath":
 				if !bodyRead {
 					data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
@@ -172,6 +218,8 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 					}
 					value = encoded
 				}
+			default:
+				value, _ = meta.lookup(part)
 			}
 			if !part.raw {
 				value = html.EscapeString(value)

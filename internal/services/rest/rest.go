@@ -193,6 +193,11 @@ func writeStorageError(w http.ResponseWriter, err error) {
 }
 
 func validateRestStub(stub models.RestStub) error {
+	if binding := stub.CSVBinding(); binding != nil {
+		if _, err := parseCSVFilter(binding); err != nil {
+			return err
+		}
+	}
 	if stub.URLCondition() != nil && stub.Path != anyURL {
 		return errors.New("URL conditions require path *")
 	}
@@ -382,6 +387,11 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		return matching[i].ID < matching[j].ID
 	})
+	matching, dataRows, err := service.filterCSVStubs(r, projectNumber, path, matching)
+	if err != nil {
+		http.Error(w, "failed to read CSV data source", http.StatusInternalServerError)
+		return
+	}
 	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, matching)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -410,7 +420,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusOK
 		}
 		if stub.Type == "template" {
-			service.serveRequestTemplate(w, r, stub, path)
+			service.serveRequestTemplate(w, r, stub, path, dataRows[stub.ID])
 		} else if stub.Type == "json" {
 			service.handleJsonResponse(w, stub)
 		} else if stub.Type == "text" || stub.Type == "base64" {
@@ -431,7 +441,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if logger, ok := service.stubProvider.(requestLogger); ok {
-		misses := nearestStubs(r, path, target, stubs, rejectedBodies)
+		misses := nearestStubs(r, path, target, stubs, rejectedBodies, dataRows)
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, Method: method, Path: path, Status: http.StatusNotFound, Matched: false, NearMisses: misses})
 	}
 	http.Error(w, "No such stub", http.StatusNotFound)

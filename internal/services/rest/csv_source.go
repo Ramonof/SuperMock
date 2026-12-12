@@ -12,9 +12,13 @@ import (
 	"github.com/gorilla/mux"
 )
 
-type csvSourceStore interface {
-	ListCSVSources(context.Context, int) ([]models.CSVSourceInfo, error)
+type csvReader interface {
 	CSVContents(context.Context, int, string) (string, error)
+}
+
+type csvSourceStore interface {
+	csvReader
+	ListCSVSources(context.Context, int) ([]models.CSVSourceInfo, error)
 	SaveCSVSource(context.Context, int, models.CSVSourceInfo, string, bool) (bool, error)
 	DeleteCSVSource(context.Context, int, string) error
 }
