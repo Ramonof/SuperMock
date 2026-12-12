@@ -169,14 +169,15 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
-	DataSource      *CSVBinding              `json:"dataSource,omitempty"`
-	URL             *URLCondition            `json:"url,omitempty"`
-	Scenario        *ScenarioRule            `json:"scenario,omitempty"`
-	BodyPatterns    []BodyMatcher            `json:"bodyPatterns,omitempty"`
-	Headers         map[string]StringMatcher `json:"headers,omitempty"`
-	Cookies         map[string]StringMatcher `json:"cookies,omitempty"`
-	QueryParameters map[string]StringMatcher `json:"queryParameters,omitempty"`
-	FormParameters  map[string]StringMatcher `json:"formParameters,omitempty"`
+	DataSource        *CSVBinding              `json:"dataSource,omitempty"`
+	URL               *URLCondition            `json:"url,omitempty"`
+	Scenario          *ScenarioRule            `json:"scenario,omitempty"`
+	BodyPatterns      []BodyMatcher            `json:"bodyPatterns,omitempty"`
+	Headers           map[string]StringMatcher `json:"headers,omitempty"`
+	Cookies           map[string]StringMatcher `json:"cookies,omitempty"`
+	QueryParameters   map[string]StringMatcher `json:"queryParameters,omitempty"`
+	FormParameters    map[string]StringMatcher `json:"formParameters,omitempty"`
+	MultipartPatterns []MultipartPattern       `json:"multipartPatterns,omitempty"`
 }
 
 func (c *RequestConditions) UnmarshalJSON(data []byte) error {
@@ -199,6 +200,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	normalized.URL = parsed.URL
 	normalized.QueryParameters = parsed.QueryParameters
 	normalized.FormParameters = parsed.FormParameters
+	normalized.MultipartPatterns = parsed.MultipartPatterns
 	if normalized.URL != nil && normalized.URL.Matches == ".*" {
 		normalized.URL = nil
 	}
@@ -208,18 +210,10 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 
 func NewRequestConditions(headers, cookies map[string]StringMatcher, body []BodyMatcher) (RequestConditions, error) {
 	c := RequestConditions{Cookies: cookies, BodyPatterns: body}
-	if len(headers) > 0 {
-		c.Headers = make(map[string]StringMatcher, len(headers))
-	}
-	for name, rule := range headers {
-		if !httpguts.ValidHeaderFieldName(name) {
-			return c, errors.New("invalid header name")
-		}
-		key := http.CanonicalHeaderKey(name)
-		if _, duplicate := c.Headers[key]; duplicate {
-			return c, fmt.Errorf("duplicate header condition %q", key)
-		}
-		c.Headers[key] = rule
+	var err error
+	c.Headers, err = canonicalMatcherHeaders(headers)
+	if err != nil {
+		return c, err
 	}
 	for name := range cookies {
 		if !httpguts.ValidHeaderFieldName(name) {
@@ -229,11 +223,29 @@ func NewRequestConditions(headers, cookies map[string]StringMatcher, body []Body
 	return c, nil
 }
 
+func canonicalMatcherHeaders(headers map[string]StringMatcher) (map[string]StringMatcher, error) {
+	var normalized map[string]StringMatcher
+	if len(headers) > 0 {
+		normalized = make(map[string]StringMatcher, len(headers))
+	}
+	for name, rule := range headers {
+		if !httpguts.ValidHeaderFieldName(name) {
+			return nil, errors.New("invalid header name")
+		}
+		key := http.CanonicalHeaderKey(name)
+		if _, duplicate := normalized[key]; duplicate {
+			return nil, fmt.Errorf("duplicate header condition %q", key)
+		}
+		normalized[key] = rule
+	}
+	return normalized, nil
+}
+
 func (c *RequestConditions) Count() int {
 	if c == nil {
 		return 0
 	}
-	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters)
+	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters) + len(c.MultipartPatterns)
 	if c.DataSource != nil && !c.DataSource.AllowEmpty {
 		count++
 	}

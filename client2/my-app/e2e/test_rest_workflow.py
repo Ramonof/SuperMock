@@ -219,7 +219,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Request path", exact=True).fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("7")
                 conditions = {"headers": {"X-Mode": {"equalTo": "preview"}}, "cookies": {"tier": {"equalTo": "gold"}}}
-                editor = page.get_by_label("Request conditions (queryParameters, formParameters, headers, cookies, bodyPatterns, scenario)")
+                editor = page.get_by_label("Request conditions (queryParameters, formParameters, headers, cookies, bodyPatterns, multipartPatterns, scenario)")
                 editor.fill(json.dumps(conditions))
                 page.get_by_label("Response body", exact=True).fill('{"preview":true}')
                 page.locator('form.stub-form button[type="submit"]').click()
@@ -294,6 +294,25 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.post(form_url, headers=form_headers, data="draft=").json(), {"fallback": True})
                 saved_form, = [m for m in page.request.get(mappings_url, headers=auth).json()["mappings"] if m["name"] == form_mapping["name"]]
                 self.assertEqual(saved_form["request"], form_mapping["request"])
+
+                part_mapping = {"name": "Multipart upload", "request": {"method": "POST", "urlPath": "/upload-file",
+                    "multipartPatterns": [
+                        {"matchingType": "ALL", "headers": {"Content-Disposition": {"contains": "form-data"}}},
+                        {"name": "info", "bodyPatterns": [{"equalToJson": '{"sku":"A"}'}]},
+                        {"matchingType": "ANY", "name": "file", "headers": {"Content-Type": {"equalTo": "application/octet-stream"}},
+                         "bodyPatterns": [{"binaryEqualTo": "AP8="}]}]},
+                    "response": {"status": 201, "body": "file received"}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as written:
+                    upload.set_input_files({"name": "multipart.json", "mimeType": "application/json", "buffer": json.dumps(part_mapping).encode()})
+                self.assertTrue(written.value.ok, written.value.text())
+                upload_url = f"{api}/projects/{project_id}/upload-file"
+                file_data = {"name": "sample.bin", "mimeType": "application/octet-stream", "buffer": bytes([0, 255])}
+                posted = page.request.post(upload_url, multipart={"info": '{"sku":"A"}', "file": file_data})
+                self.assertEqual((posted.status, posted.text()), (201, "file received"))
+                swapped = page.request.post(upload_url, multipart={"file": '{"sku":"A"}', "info": file_data})
+                self.assertEqual(swapped.json(), {"fallback": True})
+                saved_parts, = [m for m in page.request.get(mappings_url, headers=auth).json()["mappings"] if m["name"] == part_mapping["name"]]
+                self.assertEqual(saved_parts["request"], part_mapping["request"])
 
                 semantic = {"name": "Match order", "request": {"method": "POST", "urlPath": "/order",
                             "bodyPatterns": [{"equalToJson": '{"id":9007199254740993,"items":[1,2],"sku":"${json-unit.regex}SKU-[0-9]+"}',

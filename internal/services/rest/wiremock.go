@@ -28,17 +28,18 @@ func (u *wireURL) UnmarshalJSON(data []byte) error {
 }
 
 type wireRequest struct {
-	BodyPatterns   []models.BodyMatcher            `json:"bodyPatterns,omitempty"`
-	Headers        map[string]models.StringMatcher `json:"headers,omitempty"`
-	Cookies        map[string]models.StringMatcher `json:"cookies,omitempty"`
-	Method         string                          `json:"method"`
-	URL            wireURL                         `json:"url,omitempty"`
-	Path           wireURL                         `json:"urlPath,omitempty"`
-	Template       wireURL                         `json:"urlPathTemplate,omitempty"`
-	Pattern        wireURL                         `json:"urlPattern,omitempty"`
-	PathPattern    wireURL                         `json:"urlPathPattern,omitempty"`
-	Query          map[string]models.StringMatcher `json:"queryParameters,omitempty"`
-	FormParameters map[string]models.StringMatcher `json:"formParameters,omitempty"`
+	BodyPatterns      []models.BodyMatcher            `json:"bodyPatterns,omitempty"`
+	Headers           map[string]models.StringMatcher `json:"headers,omitempty"`
+	Cookies           map[string]models.StringMatcher `json:"cookies,omitempty"`
+	Method            string                          `json:"method"`
+	URL               wireURL                         `json:"url,omitempty"`
+	Path              wireURL                         `json:"urlPath,omitempty"`
+	Template          wireURL                         `json:"urlPathTemplate,omitempty"`
+	Pattern           wireURL                         `json:"urlPattern,omitempty"`
+	PathPattern       wireURL                         `json:"urlPathPattern,omitempty"`
+	Query             map[string]models.StringMatcher `json:"queryParameters,omitempty"`
+	FormParameters    map[string]models.StringMatcher `json:"formParameters,omitempty"`
+	MultipartPatterns []models.MultipartPattern       `json:"multipartPatterns,omitempty"`
 }
 
 func (req wireRequest) route() (string, *models.URLCondition, error) {
@@ -114,6 +115,7 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		req.Cookies = s.RequestConditions.Cookies
 		req.BodyPatterns = s.RequestConditions.BodyPatterns
 		req.FormParameters = s.RequestConditions.FormParameters
+		req.MultipartPatterns = s.RequestConditions.MultipartPatterns
 	}
 	if s.Path == anyURL {
 		req.Path = ""
@@ -214,13 +216,14 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	var metadata map[string]json.RawMessage
 	_ = json.Unmarshal(m.Metadata, &metadata)
 	rawBinding := metadata["supermockDataSource"]
-	if rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	if rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
 		}
 		s.RequestConditions = &conditions
 		conditions.FormParameters = req.FormParameters
+		conditions.MultipartPatterns = req.MultipartPatterns
 		if rawBinding != nil {
 			dec := json.NewDecoder(bytes.NewReader(rawBinding))
 			dec.DisallowUnknownFields()
