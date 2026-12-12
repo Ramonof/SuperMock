@@ -1,6 +1,7 @@
 package models
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -11,20 +12,43 @@ import (
 )
 
 type jsonPathPattern struct {
-	source string
+	source json.RawMessage
 	expr   jp.Expr
+	value  *BodyMatcher
 }
 
 func newJSONPathPattern(raw json.RawMessage) (*jsonPathPattern, error) {
 	var source string
-	if json.Unmarshal(raw, &source) != nil || !strings.HasPrefix(source, "$") {
+	var matcher *BodyMatcher
+	expression := raw
+	if raw[0] == '{' {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return nil, err
+		}
+		expression = fields["expression"]
+		delete(fields, "expression")
+		if fields["matchesJsonPath"] != nil || fields["binaryEqualTo"] != nil {
+			return nil, errors.New("JSONPath submatch requires a string or JSON condition")
+		}
+		if len(fields) > 0 {
+			condition, err := json.Marshal(fields)
+			if err != nil {
+				return nil, err
+			}
+			if err := json.Unmarshal(condition, &matcher); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if json.Unmarshal(expression, &source) != nil || !strings.HasPrefix(source, "$") {
 		return nil, errors.New("matchesJsonPath requires an expression starting with $")
 	}
 	expr, err := jp.ParseString(source)
 	if err != nil {
 		return nil, err
 	}
-	return &jsonPathPattern{source: source, expr: expr}, nil
+	return &jsonPathPattern{source: bytes.Clone(raw), expr: expr, value: matcher}, nil
 }
 
 func parsePathDocument(body []byte) (any, error) {
@@ -35,6 +59,9 @@ func parsePathDocument(body []byte) (any, error) {
 }
 
 func (p *jsonPathPattern) matches(doc any) bool {
+	if p.value != nil {
+		return p.matchesSelection(doc)
+	}
 	result, found := p.expr.FirstFound(doc)
 	if !found || !p.expr.Normal() {
 		// A wildcard, filter or recursive descent returns a node list. One
@@ -49,4 +76,53 @@ func (p *jsonPathPattern) matches(doc any) bool {
 	default:
 		return result != nil
 	}
+}
+
+func (p *jsonPathPattern) matchesSelection(doc any) bool {
+	var selection any
+	if p.expr.Normal() {
+		selection, _ = p.expr.FirstFound(doc)
+	} else {
+		matches := p.expr.Get(doc)
+		if matches == nil {
+			matches = []any{}
+		}
+		selection = matches
+	}
+	if selection == nil {
+		return p.value.text.Absent != nil
+	}
+	if pattern := p.value.jsonBody; pattern != nil {
+		encoded, ok := pathValueString(selection)
+		if !ok {
+			return false
+		}
+		value, err := parseJSONBody([]byte(encoded), false)
+		return err == nil && pattern.matchesValue(pattern.expected, value)
+	}
+	items, list := selection.([]any)
+	if !list {
+		items = []any{selection}
+	}
+	haveValue := false
+	for _, item := range items {
+		if value, ok := pathValueString(item); ok {
+			haveValue = true
+			if p.value.text.accepts([]string{value}) {
+				return true
+			}
+		}
+	}
+	return !haveValue && p.value.text.Absent != nil
+}
+
+func pathValueString(value any) (string, bool) {
+	if value == nil {
+		return "", false
+	}
+	if s, ok := value.(string); ok {
+		return s, true
+	}
+	data, err := json.Marshal(value)
+	return string(data), err == nil
 }

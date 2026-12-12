@@ -76,7 +76,7 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 
 func (m BodyMatcher) MarshalJSON() ([]byte, error) {
 	if m.jsonPath != nil {
-		return json.Marshal(map[string]string{"matchesJsonPath": m.jsonPath.source})
+		return json.Marshal(map[string]json.RawMessage{"matchesJsonPath": m.jsonPath.source})
 	}
 	if m.jsonBody != nil {
 		fields := map[string]any{"equalToJson": m.jsonBody.source}
