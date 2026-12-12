@@ -15,6 +15,25 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
+    def call_with_new_entry(self, call, entries):
+        previous = {row["request_id"] for row in entries()}
+        response = call()
+        deadline = time.monotonic() + 5
+        while True:
+            rows = entries()
+            fresh = [row for row in rows if row["request_id"] not in previous]
+            if fresh or time.monotonic() >= deadline:
+                self.assertEqual(len(fresh), 1, rows)
+                return response, fresh[0]
+            time.sleep(0.05)
+
+    def test_identifies_new_entry_after_delayed_visibility(self):
+        older = {"request_id": "1"}
+        expected = {"request_id": "2", "validation_issues": ["warning"]}
+        snapshots = iter([[older], [older], [older, expected]])
+        result, row = self.call_with_new_entry(lambda: "response", lambda: next(snapshots))
+        self.assertEqual((result, row), ("response", expected))
+
     def test_first_stub_and_request_log(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
@@ -697,20 +716,16 @@ class RestWorkflow(unittest.TestCase):
                 options = page.request.get(contract_url, headers=auth, params={"view": "settings"}).json()
                 self.assertEqual(options, {"enabled": True, "mode": "soft", "validateResponses": True})
                 self.assertEqual(page.request.get(contract_url, headers=auth).json(), contract)
-                journal_query = {"path": "/template-status", "limit": 100}
-                earlier = {row["request_id"] for row in page.request.get(journal, headers=auth, params=journal_query).json()}
-                original = page.request.post(target, data={"count": 10})
+                def call_with_entry(journal_url, call, path, status):
+                    def entries():
+                        result = page.request.get(journal_url, headers=auth, params={"path": path, "status": status, "limit": 500})
+                        self.assertTrue(result.ok, result.text())
+                        return result.json()
+                    return self.call_with_new_entry(call, entries)
+
+                original, warnings = call_with_entry(journal, lambda: page.request.post(target, data={"count": 10}), "/template-status", 201)
                 self.assertEqual(original.status, 201)
                 self.assertIn("10", original.text())
-                deadline = time.monotonic() + 5
-                while True:
-                    entries = page.request.get(journal, headers=auth, params=journal_query).json()
-                    fresh = [row for row in entries if row["request_id"] not in earlier]
-                    if fresh or time.monotonic() >= deadline:
-                        break
-                    time.sleep(0.05)
-                self.assertEqual(len(fresh), 1, entries)
-                warnings = fresh[0]
                 self.assertTrue(warnings["matched"])
                 self.assertEqual(warnings["status"], 201)
                 self.assertEqual([issue["httpMessage"] for issue in warnings["validation_issues"]], ["request", "response"])
@@ -885,9 +900,9 @@ class RestWorkflow(unittest.TestCase):
                 with page.expect_response(lambda r: r.request.method == "PUT" and "view=recording" in r.url):
                     recording.check()
                 query = {"query": "query Archived { books { title isbn } }"}
-                captured = page.request.post(endpoint, data=query)
+                captured, capture_log = call_with_entry(journal, lambda: page.request.post(endpoint, data=query), "/graphql", 200)
                 self.assertEqual(captured.status, 200)
-                captured_id = page.request.get(journal, headers=auth).json()[0]["request_id"]
+                captured_id = capture_log["request_id"]
                 with page.expect_response(lambda r: r.request.method == "PUT" and "view=recording" in r.url):
                     recording.uncheck()
                 page.get_by_role("button", name="Show request log").click()
@@ -896,9 +911,10 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(converted.value.status, 201, converted.value.text())
                 saved = converted.value.json()
                 expect(page.get_by_text(saved["name"], exact=True)).to_be_visible()
-                replay = page.request.post(endpoint, data={"query": "query Archived { books { isbn title } }"})
+                replay, replay_log = call_with_entry(
+                    journal, lambda: page.request.post(endpoint, data={"query": "query Archived { books { isbn title } }"}), "/graphql", 200)
                 self.assertEqual(replay.body(), captured.body())
-                self.assertEqual(page.request.get(journal, headers=auth).json()[0]["stub_id"], saved["id"])
+                self.assertEqual(replay_log["stub_id"], saved["id"])
                 self.assertEqual(page.request.post(journal + "/" + captured_id + "/convert", headers=auth).status, 409)
                 self.assertTrue(page.request.delete(management + "/stub/" + str(saved["id"]), headers=auth).ok)
                 page.get_by_role("button", name="Hide request log").click()
@@ -934,25 +950,23 @@ class RestWorkflow(unittest.TestCase):
                         page.get_by_label("GraphQL validation mode").select_option(mode)
                     self.assertEqual(saved.value.status, 204)
                 select_validation("soft")
-                warned = page.request.post(endpoint, data={"query": "{missing}"})
+                warned, warning_log = call_with_entry(journal, lambda: page.request.post(endpoint, data={"query": "{missing}"}), "/graphql", 202)
                 self.assertEqual((warned.status, warned.text()), (202, "queued"))
-                latest = page.request.get(management + "/stub-requests", headers=auth).json()[0]
-                self.assertEqual([(i["httpMessage"], i["within"]) for i in latest["validation_issues"]],
+                self.assertEqual([(i["httpMessage"], i["within"]) for i in warning_log["validation_issues"]],
                                  [("request", "GraphQL"), ("response", "GraphQL")])
                 oversized = {"query": "{books{title}}", "padding": "x" * (1 << 20)}
                 warned = page.request.post(endpoint, data=oversized)
                 self.assertEqual((warned.status, warned.text()), (202, "queued"))
                 select_validation("hard")
                 self.assertEqual(page.request.post(endpoint, data=oversized).status, 413)
-                invalid = page.request.post(endpoint, data={"query": "{missing}"})
+                invalid, invalid_log = call_with_entry(journal, lambda: page.request.post(endpoint, data={"query": "{missing}"}), "/graphql", 400)
                 self.assertEqual(invalid.status, 400)
                 self.assertIn("missing", invalid.json()["errors"][0]["message"])
-                invalid_reply = page.request.post(endpoint, data={"query": "{books{title}}"})
+                invalid_reply, reply_log = call_with_entry(journal, lambda: page.request.post(endpoint, data={"query": "{books{title}}"}), "/graphql", 500)
                 self.assertEqual(invalid_reply.status, 500)
                 self.assertIn("JSON", invalid_reply.json()["errors"][0]["message"])
-                history = page.request.get(management + "/stub-requests", headers=auth).json()
-                self.assertEqual([(e["status"], e["matched"]) for e in history[:2]], [(500, True), (400, False)])
-                self.assertEqual(history[0]["validation_issues"][0]["httpMessage"], "response")
+                self.assertEqual([(e["status"], e["matched"]) for e in (reply_log, invalid_log)], [(500, True), (400, False)])
+                self.assertEqual(reply_log["validation_issues"][0]["httpMessage"], "response")
                 step = {"name": "GraphQL transition", "priority": 1, "scenarioName": "GraphQL workflow",
                         "requiredScenarioState": "Started", "newScenarioState": "Done",
                         "request": {"method": "POST", "urlPath": "/graphql",
