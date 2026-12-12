@@ -114,6 +114,9 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	}
 	normalized.Scenario = parsed.Scenario
 	normalized.URL = parsed.URL
+	if normalized.URL != nil && normalized.URL.Matches == ".*" {
+		normalized.URL = nil
+	}
 	*c = normalized
 	return nil
 }

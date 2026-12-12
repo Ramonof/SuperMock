@@ -39,8 +39,41 @@ type wireRequest struct {
 	Path         wireURL                         `json:"urlPath,omitempty"`
 	Template     wireURL                         `json:"urlPathTemplate,omitempty"`
 	Pattern      wireURL                         `json:"urlPattern,omitempty"`
+	PathPattern  wireURL                         `json:"urlPathPattern,omitempty"`
 	Query        map[string]wireQuery            `json:"queryParameters,omitempty"`
 }
+
+func (req wireRequest) route() (string, *models.URLCondition, error) {
+	count := 0
+	for _, field := range []wireURL{req.URL, req.Path, req.Template, req.Pattern, req.PathPattern} {
+		if field != "" {
+			count++
+		}
+	}
+	if count > 1 {
+		return "", nil, errors.New("expected only one URL matcher")
+	}
+	path := anyURL
+	var rule *models.URLCondition
+	var err error
+	switch {
+	case req.URL != "":
+		rule, err = models.NewExactURL(string(req.URL))
+	case req.PathPattern != "":
+		rule, err = models.NewURLPattern(string(req.PathPattern), true)
+	case req.Pattern != "" && req.Pattern != ".*":
+		rule, err = models.NewURLPattern(string(req.Pattern), false)
+	case req.Path != "":
+		path = string(req.Path)
+	case req.Template != "":
+		path = string(req.Template)
+	}
+	if (req.Path != "" || req.Template != "") && !strings.HasPrefix(path, "/") {
+		return "", nil, errors.New("expected an absolute path")
+	}
+	return path, rule, err
+}
+
 type wireResponse struct {
 	Transformers []string          `json:"transformers,omitempty"`
 	Status       int               `json:"status"`
@@ -85,6 +118,8 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		req.Path = ""
 		if rule := s.URLCondition(); rule != nil {
 			req.URL = wireURL(rule.EqualTo)
+			req.Pattern = wireURL(rule.Matches)
+			req.PathPattern = wireURL(rule.PathMatches)
 		} else {
 			req.Pattern = ".*"
 		}
@@ -153,29 +188,9 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	if res == nil || req == nil {
 		return models.RestStub{}, errors.New("expected request and response objects")
 	}
-	path := anyURL
-	var urlRule *models.URLCondition
-	if req.URL != "" {
-		if req.Path != "" || req.Template != "" || req.Pattern != "" {
-			return models.RestStub{}, errors.New("expected only one URL matcher")
-		}
-		var err error
-		urlRule, err = models.NewExactURL(string(req.URL))
-		if err != nil {
-			return models.RestStub{}, err
-		}
-	}
-	for _, matcher := range []wireURL{req.Path, req.Template} {
-		if matcher == "" {
-			continue
-		}
-		if path != anyURL || req.Pattern != "" || !strings.HasPrefix(string(matcher), "/") {
-			return models.RestStub{}, errors.New("expected one absolute path matcher")
-		}
-		path = string(matcher)
-	}
-	if req.Pattern != "" && req.Pattern != ".*" {
-		return models.RestStub{}, errors.New("supported urlPattern for any URL is .*")
+	path, urlRule, err := req.route()
+	if err != nil {
+		return models.RestStub{}, err
 	}
 	if req.Method == "" {
 		req.Method = "ANY"

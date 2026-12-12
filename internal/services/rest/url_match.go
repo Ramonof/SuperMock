@@ -38,17 +38,23 @@ func projectRequestTarget(u *url.URL, projectID string) requestTarget {
 
 func matchesStubURL(stub models.RestStub, path string, target requestTarget) bool {
 	if rule := stub.URLCondition(); rule != nil {
-		return rule.EqualTo == target.full
+		return rule.Accepts(target.path, target.full)
 	}
 	return matchesPath(stub.Path, path)
 }
 
 func stubPathSpecificity(stub models.RestStub) int {
 	if rule := stub.URLCondition(); rule != nil {
+		if rule.EqualTo == "" {
+			return -1
+		}
 		path, _, _ := strings.Cut(rule.EqualTo, "?")
 		// Account for escaped slashes when comparing to decoded legacy paths.
 		decoded, _ := url.PathUnescape(path)
 		return 1 + strings.Count(decoded, "/")
+	}
+	if stub.Path == anyURL {
+		return -2
 	}
 	return pathSpecificity(stub.Path)
 }

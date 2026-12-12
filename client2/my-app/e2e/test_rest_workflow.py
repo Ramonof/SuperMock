@@ -318,6 +318,23 @@ class RestWorkflow(unittest.TestCase):
                 exported = page.request.get(f"{api}/api/v1/projects/{project_id}/wiremock", headers=auth).json()["mappings"]
                 exact = next(mapping for mapping in exported if mapping.get("name") == "Exact search")
                 self.assertEqual(exact["request"], {"method": "GET", "url": "/search?q=updated"})
+                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                rule = {"name": "Numeric report", "request": {"method": "GET", "urlPathPattern": "/reports/[0-9]+"},
+                        "response": {"body": "report"}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as loaded:
+                    upload.set_input_files({"name": "report.json", "mimeType": "application/json", "buffer": json.dumps(rule).encode()})
+                self.assertTrue(loaded.value.ok)
+                report = f"{api}/projects/{project_id}/reports/42"
+                self.assertEqual(page.request.get(report + "?view=long").text(), "report")
+                page.get_by_role("link", name=re.compile("Numeric report")).click()
+                expect(page.get_by_label("URL match")).to_have_value("pathMatches")
+                page.get_by_label("URL match").select_option("matches")
+                page.get_by_label("Request path", exact=True).fill(r"/reports/[0-9]+\?view=short")
+                with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as edited:
+                    page.get_by_role("button", name="Save", exact=True).click()
+                self.assertTrue(edited.value.ok)
+                self.assertEqual(page.request.get(report + "?view=short").text(), "report")
+                self.assertEqual(page.request.get(report + "?view=long").json(), {"fallback": True})
             finally:
                 browser.close()
 

@@ -1,21 +1,27 @@
 import { Select } from "@chakra-ui/react";
 import type { RestStub } from "./RestStubList";
 
-export type UrlMode = "path" | "equalTo";
+export type UrlMode = "path" | "equalTo" | "matches" | "pathMatches";
 
 export function UrlMatchMode({ mode, onChange }: { mode: UrlMode; onChange: (mode: UrlMode) => void }) {
     return <label>URL match
         <Select value={mode} onChange={event => onChange(event.target.value as UrlMode)}>
             <option value="path">Path or path template (* for any URL)</option>
             <option value="equalTo">Exact path and query</option>
+            <option value="pathMatches">Path regex</option>
+            <option value="matches">Path and query regex</option>
         </Select>
     </label>;
 }
 
 export function readUrlMatch(stub: RestStub) {
     const { url, ...conditions } = stub.request_conditions ?? {};
-    if (url && typeof url === "object" && "equalTo" in url && typeof url.equalTo === "string") {
-        return { mode: "equalTo" as const, value: url.equalTo, conditions };
+    if (url && typeof url === "object") {
+        const rule = url as Record<string, unknown>;
+        for (const mode of ["equalTo", "pathMatches", "matches"] as const) {
+            const value = rule[mode];
+            if (typeof value === "string") return { mode, value, conditions };
+        }
     }
     return { mode: "path" as const, value: stub.path, conditions };
 }

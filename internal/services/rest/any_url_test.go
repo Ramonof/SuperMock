@@ -45,7 +45,7 @@ func TestAnyURLWireMappings(t *testing.T) {
 		{`{}`, true}, {`{"urlPattern":".*","method":"POST"}`, true},
 		{`null`, false}, {`{"urlPath":""}`, false}, {`{"urlPath":null}`, false},
 		{`{"urlPath":"*"}`, false}, {`{"urlPathTemplate":"*"}`, false},
-		{`{"urlPattern":"^/subset"}`, false}, {`{"urlPattern":".*","urlPath":"/one"}`, false},
+		{`{"urlPattern":"^/["}`, false}, {`{"urlPattern":".*","urlPath":"/one"}`, false},
 	} {
 		store := &testStore{}
 		input := `{"request":` + tc.request + `,"response":{"body":"fallback"}}`
