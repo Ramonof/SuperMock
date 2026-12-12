@@ -266,7 +266,7 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 		data, _ := json.Marshal(headers)
 		stub.ResponseHeaders = string(data)
 	}
-	service.writeStubResponse(w, stub, []byte(rendered), "text/plain; charset=utf-8")
+	service.writeStubResponse(w, r, stub, []byte(rendered), "text/plain; charset=utf-8")
 }
 
 func writeTemplateError(w http.ResponseWriter, err error) {

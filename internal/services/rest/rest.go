@@ -241,6 +241,9 @@ func validateRestStub(stub models.RestStub) error {
 			return errors.New("type must be json, text, base64, template, goroovy, or javascript")
 		}
 	}
+	if err := stub.ChunkedDelay.Validate(); err != nil {
+		return err
+	}
 	if err := stub.DelayDistribution.Validate(); err != nil {
 		return err
 	}
@@ -428,7 +431,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		if stub.Type == "template" {
 			service.serveRequestTemplate(w, r, stub, path, dataRows[stub.ID])
 		} else if stub.Type == "json" {
-			service.handleJsonResponse(w, stub)
+			service.handleJsonResponse(w, r, stub)
 		} else if stub.Type == "text" || stub.Type == "base64" {
 			body := []byte(stub.ResponseBody)
 			contentType := "text/plain; charset=utf-8"
@@ -436,7 +439,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 				body, _ = base64.StdEncoding.DecodeString(stub.ResponseBody)
 				contentType = "application/octet-stream"
 			}
-			service.writeStubResponse(w, stub, body, contentType)
+			service.writeStubResponse(w, r, stub, body, contentType)
 		} else {
 			service.handleGoroovyResponse(w, r, stub)
 		}
@@ -681,16 +684,16 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]int{"imported": len(stubs)})
 }
 
-func (service *Rest) handleJsonResponse(w http.ResponseWriter, stub models.RestStub) {
+func (service *Rest) handleJsonResponse(w http.ResponseWriter, r *http.Request, stub models.RestStub) {
 	var value interface{}
 	if err := json.Unmarshal([]byte(stub.ResponseBody), &value); err != nil {
 		http.Error(w, "Invalid JSON response configured for stub", http.StatusInternalServerError)
 		return
 	}
-	service.writeStubResponse(w, stub, []byte(stub.ResponseBody), "application/json")
+	service.writeStubResponse(w, r, stub, []byte(stub.ResponseBody), "application/json")
 }
 
-func (service *Rest) writeStubResponse(w http.ResponseWriter, stub models.RestStub, body []byte, defaultContentType string) {
+func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, stub models.RestStub, body []byte, defaultContentType string) {
 	var headers map[string]string
 	if stub.ResponseHeaders != "" {
 		if err := json.Unmarshal([]byte(stub.ResponseHeaders), &headers); err != nil {
@@ -708,7 +711,16 @@ func (service *Rest) writeStubResponse(w http.ResponseWriter, stub models.RestSt
 	if status == 0 {
 		status = http.StatusOK
 	}
+	if stub.ChunkedDelay != nil && r.Method == http.MethodHead && status >= 200 && status != 204 && status != 304 && w.Header().Get("Content-Length") == "" {
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	}
 	w.WriteHeader(status)
+	if stub.ChunkedDelay != nil {
+		if r.Method != http.MethodHead && status >= 200 && status != 204 && status != 304 {
+			writePacedBody(r.Context(), w, body, *stub.ChunkedDelay)
+		}
+		return
+	}
 	_, _ = w.Write(body)
 }
 
@@ -741,7 +753,7 @@ func (service *Rest) handleGoroovyResponse(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
-	service.writeStubResponse(w, stub, []byte(res), "application/json")
+	service.writeStubResponse(w, r, stub, []byte(res), "application/json")
 }
 
 func writeJSON(w http.ResponseWriter, value any) {

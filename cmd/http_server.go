@@ -10,7 +10,7 @@ func newRESTHTTPServer(handler http.Handler) *http.Server {
 		Addr:        "0.0.0.0:8080",
 		Handler:     handler,
 		ReadTimeout: 15 * time.Second,
-		// Allow the full 60-second mock delay plus time to read, render and write.
-		WriteTimeout: 90 * time.Second,
+		// Allow 60 seconds of initial latency and 60 seconds of paced delivery, plus request processing.
+		WriteTimeout: 150 * time.Second,
 	}
 }

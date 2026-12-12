@@ -3,11 +3,15 @@ export type DelayDistribution =
     | {type: "lognormal"; median: number; sigma: number; maxValue?: number};
 
 type Props = {
+    chunks?: ChunkedDelay;
+    setChunks: (value?: ChunkedDelay) => void;
     fixed: number;
     setFixed: (value: number) => void;
     distribution?: DelayDistribution;
     setDistribution: (value?: DelayDistribution) => void;
 };
+
+export type ChunkedDelay = {numberOfChunks: number; totalDuration: number};
 
 function NumberField({label, value, min, max, step = 1, onChange}: {
     label: string; value: number; min: number; max?: number; step?: number | "any"; onChange: (n: number) => void;
@@ -16,7 +20,7 @@ function NumberField({label, value, min, max, step = 1, onChange}: {
         value={Number.isFinite(value) ? value : ""} onChange={e => onChange(e.target.valueAsNumber)} /></label>;
 }
 
-export default function ResponseDelayFields({fixed, setFixed, distribution: d, setDistribution}: Props) {
+export default function ResponseDelayFields({fixed, setFixed, distribution: d, setDistribution, chunks, setChunks}: Props) {
     return <fieldset>
         <label>Response delay mode <select aria-label="Response delay mode" value={d?.type ?? "fixed"} onChange={e => {
             switch (e.target.value) {
@@ -37,6 +41,11 @@ export default function ResponseDelayFields({fixed, setFixed, distribution: d, s
             <NumberField label="Sigma" value={d.sigma} min={Number.MIN_VALUE} step="any" onChange={sigma => setDistribution({...d, sigma})} />
             <label>Maximum delay (ms, optional) <input type="number" min={Math.ceil(d.median)} max={60000}
                 placeholder="60000" value={d.maxValue ?? ""} onChange={e => setDistribution({...d, maxValue:e.target.value ? e.target.valueAsNumber : undefined})} /></label>
+        </>}
+        <label><input type="checkbox" checked={!!chunks} onChange={e => setChunks(e.target.checked ? {numberOfChunks: 5, totalDuration: 1000} : undefined)} /> Deliver body in chunks</label>
+        {chunks && <>
+            <NumberField label="Number of chunks" value={chunks.numberOfChunks} min={1} max={10000} onChange={numberOfChunks => setChunks({...chunks, numberOfChunks})} />
+            <NumberField label="Delivery duration (ms)" value={chunks.totalDuration} min={1} max={60000} onChange={totalDuration => setChunks({...chunks, totalDuration})} />
         </>}
     </fieldset>;
 }

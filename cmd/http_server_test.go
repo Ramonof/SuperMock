@@ -9,10 +9,10 @@ import (
 
 func TestRESTServerAllowsMaximumMockDelay(t *testing.T) {
 	server := newRESTHTTPServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(60 * time.Millisecond)
+		time.Sleep(120 * time.Millisecond)
 		w.WriteHeader(http.StatusCreated)
 	}))
-	if server.WriteTimeout < server.ReadTimeout+60*time.Second {
+	if server.WriteTimeout < server.ReadTimeout+120*time.Second {
 		t.Fatalf("write deadline %s cannot accommodate full delay after reading request", server.WriteTimeout)
 	}
 	// Scale the configured deadlines to exercise a delayed response on a real socket.

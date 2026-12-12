@@ -473,6 +473,16 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.get(f"{api}/projects/{project_id}/latency").text(), "ready")
                 page.reload()
                 expect(page.get_by_label("Response delay mode")).to_have_value("lognormal")
+                page.get_by_label("Deliver body in chunks").check()
+                page.get_by_label("Number of chunks").fill("3")
+                page.get_by_label("Delivery duration (ms)").fill("30")
+                with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as paced:
+                    page.get_by_role("button", name="Save", exact=True).click()
+                self.assertTrue(paced.value.ok)
+                self.assertEqual(paced.value.json()["chunked_delay"], {"numberOfChunks": 3, "totalDuration": 30})
+                self.assertEqual(page.request.get(f"{api}/projects/{project_id}/latency").text(), "ready")
+                page.reload()
+                expect(page.get_by_label("Number of chunks")).to_have_value("3")
             finally:
                 browser.close()
 
