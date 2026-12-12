@@ -1,0 +1,154 @@
+package rest
+
+import (
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s*(==|=|<>|!=|<=|>=|<|>)\s*'((?:''|[^'])*)'`)
+
+type csvPredicate struct {
+	op, column, operand string
+	ref                 *templatePart
+	left, right         *csvPredicate
+}
+
+type csvPredicateParser struct {
+	rest  string
+	nodes int
+}
+
+func (p *csvPredicateParser) advance(n int) {
+	p.rest = strings.TrimLeft(p.rest[n:], " \t\r\n")
+}
+
+func (p *csvPredicateParser) keyword(word string) bool {
+	if len(p.rest) < len(word) || !strings.EqualFold(p.rest[:len(word)], word) {
+		return false
+	}
+	if len(p.rest) == len(word) {
+		return true
+	}
+	next := p.rest[len(word)]
+	return strings.ContainsRune(" \t\r\n(\"", rune(next))
+}
+
+func (p *csvPredicateParser) expression(minPrecedence, depth int) (*csvPredicate, error) {
+	left, err := p.primary(depth)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		op, precedence := "", 0
+		switch {
+		case p.keyword("AND"):
+			op, precedence = "AND", 2
+		case p.keyword("OR"):
+			op, precedence = "OR", 1
+		}
+		if precedence < minPrecedence {
+			return left, nil
+		}
+		p.advance(len(op))
+		right, err := p.expression(precedence+1, depth)
+		if err != nil {
+			return nil, err
+		}
+		left = &csvPredicate{op: op, left: left, right: right}
+	}
+}
+
+func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
+	p.nodes++
+	if depth > 64 || p.nodes > 256 {
+		return nil, errors.New("CSV filter exceeds expression complexity limit")
+	}
+	if strings.HasPrefix(p.rest, "(") {
+		p.advance(1)
+		node, err := p.expression(1, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.HasPrefix(p.rest, ")") {
+			return nil, errors.New("unclosed group in CSV filter")
+		}
+		p.advance(1)
+		return node, nil
+	}
+	m := csvComparison.FindStringSubmatch(p.rest)
+	if m == nil {
+		if !p.keyword("NOT") {
+			return nil, errors.New("expected a CSV column comparison")
+		}
+		p.advance(3)
+		child, err := p.primary(depth + 1)
+		if err != nil {
+			return nil, err
+		}
+		return &csvPredicate{op: "NOT", left: child}, nil
+	}
+	p.advance(len(m[0]))
+	node := &csvPredicate{column: csvColumn(m[1]), op: m[2], operand: strings.ReplaceAll(m[3], "''", "'")}
+	if strings.Contains(node.operand, "{{") {
+		raw, ok := strings.CutPrefix(node.operand, "{{")
+		raw, closed := strings.CutSuffix(raw, "}}")
+		var field templatePart
+		if !ok || !closed || field.parseRequestField(raw) != nil || field.field == "body" || field.field == "bodyAsBase64" {
+			return nil, errors.New("CSV lookup expects a request metadata field or a literal string")
+		}
+		node.ref = &field
+	}
+	return node, nil
+}
+
+// Unknown represents a missing input. It remains unknown under NOT, so an
+// absent query parameter cannot accidentally satisfy a negated comparison.
+type csvTruth int8
+
+const (
+	csvFalse   csvTruth = -1
+	csvUnknown csvTruth = 0
+	csvTrue    csvTruth = 1
+)
+
+func (p csvPredicate) bind(columns []string, meta requestMetadata) func([]string) csvTruth {
+	if p.left != nil {
+		left := p.left.bind(columns, meta)
+		if p.op == "NOT" {
+			return func(row []string) csvTruth { return -left(row) }
+		}
+		right := p.right.bind(columns, meta)
+		if p.op == "AND" {
+			return func(row []string) csvTruth {
+				l := left(row)
+				if l == csvFalse {
+					return csvFalse
+				}
+				return min(l, right(row))
+			}
+		}
+		return func(row []string) csvTruth {
+			l := left(row)
+			if l == csvTrue {
+				return csvTrue
+			}
+			return max(l, right(row))
+		}
+	}
+	column := slices.Index(columns, p.column)
+	operand, present := p.operand, true
+	if p.ref != nil {
+		operand, present = meta.lookup(*p.ref)
+	}
+	if column < 0 || !present {
+		return func([]string) csvTruth { return csvUnknown }
+	}
+	return func(row []string) csvTruth {
+		if csvCompare(row[column], p.op, operand) {
+			return csvTrue
+		}
+		return csvFalse
+	}
+}

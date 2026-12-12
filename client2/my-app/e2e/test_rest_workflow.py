@@ -436,6 +436,12 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(selected.json(), [{"sku": "001", "title": "Black tea"}])
                 self.assertEqual(selected.headers["x-sku"], "001")
                 self.assertEqual(page.request.get(product + "?sku=999").json(), {"fallback": True})
+                page.get_by_label("CSV row filter").fill("(sku = '{{request.query.sku}}' OR title = '{{request.headers.X-Product}}') AND NOT title = 'Retired'")
+                with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as changed_filter:
+                    page.get_by_role("button", name="Save", exact=True).click()
+                self.assertTrue(changed_filter.value.ok)
+                self.assertEqual(page.request.get(product, headers={"X-Product": "Black tea"}).json(), selected.json())
+                self.assertEqual(page.request.get(product, headers={"X-Product": "Missing"}).json(), {"fallback": True})
                 page.get_by_label("Match when no rows are found").check()
                 with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as edited:
                     page.get_by_role("button", name="Save", exact=True).click()

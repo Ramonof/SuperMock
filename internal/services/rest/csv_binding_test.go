@@ -109,9 +109,46 @@ func TestCSVSelectionAndMappingRoundTrip(t *testing.T) {
 			t.Fatal(string(data), err)
 		}
 	}
-	for _, q := range []string{"bad SQL", "x = '{{request.unknown}}'", "x = '1' OR y = '2'", "LIMIT -1", "OFFSET " + strings.Repeat("9", 40)} {
+	for _, q := range []string{"bad SQL", "x = '{{request.unknown}}'", "x = '1' OR", "LIMIT -1", "OFFSET " + strings.Repeat("9", 40)} {
 		if _, err := parseCSVFilter(&models.CSVBinding{Name: "catalog", Where: q}); err == nil {
 			t.Fatal("accepted", q)
+		}
+	}
+}
+
+func TestCSVBooleanPredicates(t *testing.T) {
+	table, err := models.ParseCSVTable("sku,color,status,or\n01,green,live,A AND B\n02,red,live,O'Brien\n03,green,draft,NOT\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := newRequestMetadata(httptest.NewRequest("GET", "/projects/1/items?color=red", nil), "/items")
+	for _, tc := range []struct{ filter, ids string }{
+		{"status = 'draft' OR color = '{{request.query.color}}' AND sku = '01'", "03"},
+		{"(status = 'draft' OR color = '{{request.query.color}}') AND sku = '01'", ""},
+		{"NOT (status = 'draft' OR color = 'red')", "01"},
+		{"NOT NOT (color = 'green') ORDER BY sku DESC LIMIT 1 OFFSET 1", "01"},
+		{"status = 'live' and (color = 'red' oR sku = '01') ORDER BY sku DESC", "02,01"},
+		{`"or" = 'A AND B' OR "or" = 'O''Brien'`, "01,02"},
+		{"NOT sku = '{{request.query.missing}}'", ""},
+		{"sku = '{{request.query.missing}}' OR sku = '02'", "02"},
+		{"NOT (sku = '{{request.query.missing}}' AND sku = '02')", "01,03"},
+	} {
+		f, err := parseCSVFilter(&models.CSVBinding{Name: "catalog", Where: tc.filter})
+		if err != nil {
+			t.Fatal(tc.filter, err)
+		}
+		rows := f.selectRows(table, meta)
+		var ids []string
+		for _, row := range rows.Rows {
+			ids = append(ids, row[0])
+		}
+		if got := strings.Join(ids, ","); got != tc.ids {
+			t.Errorf("%s: got %q, want %q", tc.filter, got, tc.ids)
+		}
+	}
+	for _, invalid := range []string{"()", "NOT", "a='b')", "(a='b'", "a='b' AND OR z='c'", "a='b' ORphan='yes'", "a='b' LIMIT 1 AND z='c'", strings.Repeat("NOT ", 1000) + "a='b'", strings.Repeat("a='b' OR ", 300) + "a='b'"} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "catalog", Where: invalid}); err == nil {
+			t.Errorf("accepted invalid filter %.60q", invalid)
 		}
 	}
 }
