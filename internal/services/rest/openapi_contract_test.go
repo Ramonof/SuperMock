@@ -43,13 +43,14 @@ type widgetStore struct {
 	doc               string
 	fullReads         int
 	validateResponses bool
+	mode              string
 }
 
 func (s *widgetStore) OpenAPIContract(_ context.Context, project int, known int64) (models.OpenAPIContract, error) {
 	if project != 1 || s.doc == "" {
 		return models.OpenAPIContract{}, sql.ErrNoRows
 	}
-	contract := models.OpenAPIContract{Revision: s.revision, ValidateResponses: s.validateResponses}
+	contract := models.OpenAPIContract{Revision: s.revision, ValidateResponses: s.validateResponses, Mode: s.mode}
 	if known != s.revision && known != -1 {
 		contract.Document = s.doc
 		s.fullReads++
@@ -59,6 +60,7 @@ func (s *widgetStore) OpenAPIContract(_ context.Context, project int, known int6
 func (s *widgetStore) PutOpenAPIContract(_ context.Context, _ int, doc models.OpenAPIContract) error {
 	s.doc = doc.Document
 	s.validateResponses = doc.ValidateResponses
+	s.mode = doc.Mode
 	s.revision++
 	return nil
 }

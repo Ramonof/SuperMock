@@ -369,7 +369,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	method := r.Method
 	path := "/" + relativePath
 	target := projectRequestTarget(r.URL, projectId)
-	responseContract, accepted := service.acceptContractRequest(w, r, projectNumber, path, target.path)
+	validation, accepted := service.acceptContractRequest(w, r, projectNumber, path, target.path)
 	if !accepted {
 		return
 	}
@@ -377,6 +377,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	stubs, err := service.stubProvider.Stubs(context.TODO(), projectId)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		service.logUnservedContractIssues(r, projectNumber, path, http.StatusInternalServerError, validation.issues)
 		return
 	}
 
@@ -404,6 +405,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	matching, dataRows, err := service.filterCSVStubs(r, projectNumber, path, matching)
 	if err != nil {
 		http.Error(w, "failed to read CSV data source", http.StatusInternalServerError)
+		service.logUnservedContractIssues(r, projectNumber, path, http.StatusInternalServerError, validation.issues)
 		return
 	}
 	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, matching)
@@ -412,10 +414,13 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.As(err, &tooLarge):
 			http.Error(w, "request body exceeds 1 MiB", http.StatusRequestEntityTooLarge)
+			service.logUnservedContractIssues(r, projectNumber, path, http.StatusRequestEntityTooLarge, validation.issues)
 		case errors.Is(err, errReadingBody):
 			http.Error(w, errReadingBody.Error(), http.StatusBadRequest)
+			service.logUnservedContractIssues(r, projectNumber, path, http.StatusBadRequest, validation.issues)
 		default:
 			http.Error(w, "failed to select response scenario", http.StatusInternalServerError)
+			service.logUnservedContractIssues(r, projectNumber, path, http.StatusInternalServerError, validation.issues)
 		}
 		return
 	}
@@ -429,7 +434,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			case <-timer.C:
 			}
 		}
-		response := &responseStatusWriter{ResponseWriter: w, contract: responseContract}
+		response := &responseStatusWriter{ResponseWriter: w, validation: validation}
 		if stub.Type == "template" {
 			service.serveRequestTemplate(response, r, stub, path, dataRows[stub.ID])
 		} else if stub.Type == "json" {
@@ -446,14 +451,14 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			service.handleGoroovyResponse(response, r, stub)
 		}
 		if logger, ok := service.stubProvider.(requestLogger); ok {
-			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: response.finalStatus(), Matched: true, ValidationIssues: response.issues})
+			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: response.finalStatus(), Matched: true, ValidationIssues: response.validation.issues})
 		}
 		return
 	}
 
 	if logger, ok := service.stubProvider.(requestLogger); ok {
 		misses := nearestStubs(r, path, target, stubs, rejectedBodies, dataRows)
-		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, Method: method, Path: path, Status: http.StatusNotFound, Matched: false, NearMisses: misses})
+		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, Method: method, Path: path, Status: http.StatusNotFound, Matched: false, NearMisses: misses, ValidationIssues: validation.issues})
 	}
 	http.Error(w, "No such stub", http.StatusNotFound)
 }
@@ -660,7 +665,7 @@ func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, s
 	}
 	targetHeaders := w.Header()
 	tracked, _ := w.(*responseStatusWriter)
-	validate := tracked != nil && tracked.contract != nil
+	validate := tracked != nil && tracked.validation.response != nil
 	if validate {
 		targetHeaders = targetHeaders.Clone()
 	}
@@ -678,10 +683,12 @@ func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, s
 		targetHeaders.Set("Content-Length", strconv.Itoa(len(body)))
 	}
 	if validate {
-		if err := validateRenderedResponse(r.Context(), tracked.contract, status, targetHeaders, body); err != nil {
-			tracked.issues = append(tracked.issues, contractIssue("response", err))
-			writeContractError(w, http.StatusInternalServerError, err)
-			return
+		if err := validateRenderedResponse(r.Context(), tracked.validation.response, status, targetHeaders, body); err != nil {
+			tracked.validation.issues = append(tracked.validation.issues, contractIssue("response", err))
+			if !tracked.validation.soft {
+				writeContractError(w, http.StatusInternalServerError, err)
+				return
+			}
 		}
 		for name, values := range targetHeaders {
 			w.Header()[name] = values

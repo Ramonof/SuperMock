@@ -17,6 +17,12 @@ var validationUp string
 //go:embed 18_openapi_response_validation.down.sql
 var validationDown string
 
+//go:embed 20_openapi_validation_mode.up.sql
+var modeUp string
+
+//go:embed 20_openapi_validation_mode.down.sql
+var modeDown string
+
 func TestResponseValidationUpgradePreservesRequestOnlyContract(t *testing.T) {
 	tx := migrationTx(t, "supermock_contract_upgrade")
 	execSQL(t, tx, "CREATE TABLE projects (id integer PRIMARY KEY); INSERT INTO projects VALUES (1)")
@@ -27,6 +33,13 @@ func TestResponseValidationUpgradePreservesRequestOnlyContract(t *testing.T) {
 	if err := tx.QueryRow("SELECT validate_responses FROM project_openapi_contracts WHERE project_id=1").Scan(&responses); err != nil || responses {
 		t.Fatal(responses, err)
 	}
+	execSQL(t, tx, modeUp)
+	var mode string
+	if err := tx.QueryRow("SELECT mode FROM project_openapi_contracts WHERE project_id=1").Scan(&mode); err != nil || mode != "hard" {
+		t.Fatal(mode, err)
+	}
+	execSQL(t, tx, "UPDATE project_openapi_contracts SET mode='soft' WHERE project_id=1")
+	execSQL(t, tx, modeDown)
 	execSQL(t, tx, validationDown)
 	var document string
 	if err := tx.QueryRow("SELECT document FROM project_openapi_contracts WHERE project_id=1").Scan(&document); err != nil || document != "example" {

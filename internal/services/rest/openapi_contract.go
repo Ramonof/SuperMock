@@ -33,6 +33,7 @@ type cachedContract struct {
 	revision          int64
 	router            routers.Router
 	validateResponses bool
+	soft              bool
 }
 
 type contractCache [16]atomic.Pointer[cachedContract]
@@ -95,7 +96,11 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 		}
 		contract, err = store.OpenAPIContract(ctx, project, known)
 		if settings && (err == nil || errors.Is(err, sql.ErrNoRows)) {
-			writeJSON(w, map[string]bool{"enabled": err == nil, "validateResponses": contract.ValidateResponses})
+			mode := contract.Mode
+			if errors.Is(err, sql.ErrNoRows) {
+				mode = "off"
+			}
+			writeJSON(w, map[string]any{"enabled": err == nil, "validateResponses": contract.ValidateResponses, "mode": mode})
 			return
 		}
 		if err == nil {
@@ -107,6 +112,14 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			err = nil
 		}
 	case http.MethodPut:
+		mode := r.URL.Query().Get("mode")
+		if mode == "" {
+			mode = "hard"
+		}
+		if mode != "hard" && mode != "soft" {
+			http.Error(w, "unknown validation mode", 400)
+			return
+		}
 		scope := r.URL.Query().Get("scope")
 		if scope != "" && scope != "requests" && scope != "requests-and-responses" {
 			http.Error(w, "unknown validation scope", 400)
@@ -122,7 +135,7 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		err = store.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses"})
+		err = store.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses", Mode: mode})
 	case http.MethodDelete:
 		err = store.DeleteOpenAPIContract(ctx, project)
 	default:
@@ -161,7 +174,7 @@ func (s *Rest) projectContract(ctx context.Context, project int) (*cachedContrac
 	if err != nil {
 		return nil, err
 	}
-	cached = &cachedContract{project, contract.Revision, router, contract.ValidateResponses}
+	cached = &cachedContract{project: project, revision: contract.Revision, router: router, validateResponses: contract.ValidateResponses, soft: contract.Mode == "soft"}
 	slot.Store(cached)
 	return cached, nil
 }
@@ -176,49 +189,81 @@ func contractReadError(w http.ResponseWriter, err error) int {
 	return 400
 }
 
-func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string) (*openapi3filter.RequestValidationInput, bool) {
+type contractCheck struct {
+	response *openapi3filter.RequestValidationInput
+	soft     bool
+	issues   models.ValidationIssues
+}
+
+// Keep the complete stream available to request matching and templates even when
+// the prefix examined for validation reaches the limit.
+func prepareContractBody(r, req *http.Request) error {
+	const limit = 1 << 20
+	body := r.Body
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(data), body), body}
+	if err != nil {
+		return err
+	}
+	if len(data) > limit {
+		return &http.MaxBytesError{Limit: limit}
+	}
+	req.Body = io.NopCloser(bytes.NewReader(data))
+	req.GetBody = nil
+	media, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type"))
+	if len(data) > 0 && (media == "application/json" || strings.HasSuffix(media, "+json")) && !json.Valid(data) {
+		return errors.New("request body is not a complete JSON value")
+	}
+	return nil
+}
+
+func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string) (contractCheck, bool) {
+	var check contractCheck
 	contract, err := s.projectContract(r.Context(), project)
 	if err != nil {
 		http.Error(w, "could not load OpenAPI contract", 500)
-		return nil, false
+		return check, false
 	}
 	if contract == nil {
-		return nil, true
+		return check, true
 	}
+	check.soft = contract.soft
 	req := r.Clone(r.Context())
 	req.URL.Path, req.URL.RawPath = path, escapedPath
 	route, params, err := contract.router.FindRoute(req)
 	if err == nil {
+		options := &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, SkipSettingDefaults: true}
+		options.WithCustomSchemaErrorFunc(func(e *openapi3.SchemaError) string { return e.Reason })
+		input := &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route, Options: options}
+		if contract.validateResponses {
+			check.response = input
+		}
 		if route.Operation.RequestBody != nil && r.Body != nil {
-			data, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-			if readErr != nil {
-				s.logContractRejection(r, project, path, contractReadError(w, readErr), readErr)
-				return nil, false
-			}
-			req.Body = io.NopCloser(bytes.NewReader(data))
-			r.Body.Close()
-			r.Body = io.NopCloser(bytes.NewReader(data))
-			media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-			if len(data) > 0 && (media == "application/json" || strings.HasSuffix(media, "+json")) && !json.Valid(data) {
-				err = errors.New("request body is not a complete JSON value")
-			}
+			err = prepareContractBody(r, req)
 		}
 		if err == nil {
-			options := &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, SkipSettingDefaults: true}
-			options.WithCustomSchemaErrorFunc(func(e *openapi3.SchemaError) string { return e.Reason })
-			input := &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route, Options: options}
 			err = openapi3filter.ValidateRequest(r.Context(), input)
-			if err == nil {
-				if contract.validateResponses {
-					return input, true
-				}
-				return nil, true
-			}
 		}
 	}
-	writeContractError(w, http.StatusBadRequest, err)
-	s.logContractRejection(r, project, path, http.StatusBadRequest, err)
-	return nil, false
+	if err == nil {
+		return check, true
+	}
+	check.issues = append(check.issues, contractIssue("request", err))
+	if check.soft {
+		return check, true
+	}
+	status := http.StatusBadRequest
+	var size *http.MaxBytesError
+	if errors.As(err, &size) {
+		status = contractReadError(w, err)
+	} else {
+		writeContractError(w, status, err)
+	}
+	s.logUnservedContractIssues(r, project, path, status, check.issues)
+	return check, false
 }
 
 func writeContractError(w http.ResponseWriter, status int, err error) {
@@ -227,8 +272,8 @@ func writeContractError(w http.ResponseWriter, status int, err error) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]any{"code": 103, "title": "OpenAPI schema validation error", "detail": err.Error()}}})
 }
 
-func (s *Rest) logContractRejection(r *http.Request, project int, path string, status int, err error) {
-	if logger, ok := s.stubProvider.(requestLogger); ok {
-		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, Status: status, ValidationIssues: models.ValidationIssues{contractIssue("request", err)}})
+func (s *Rest) logUnservedContractIssues(r *http.Request, project int, path string, status int, issues models.ValidationIssues) {
+	if logger, ok := s.stubProvider.(requestLogger); ok && len(issues) > 0 {
+		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, Status: status, ValidationIssues: issues})
 	}
 }

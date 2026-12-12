@@ -568,6 +568,20 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Log status").fill("500")
                 page.get_by_text("OpenAPI validation issues", exact=True).first.click()
                 expect(page.get_by_text("Response · status · undeclared", exact=True)).to_be_visible()
+                page.get_by_label("OpenAPI 3.0 contract").set_input_files({"name": "warn.json", "mimeType": "application/json", "buffer": json.dumps(contract).encode()})
+                page.get_by_label("Validation mode").select_option("soft")
+                page.get_by_label("Also validate stub responses").check()
+                page.get_by_role("button", name="Apply contract").click()
+                expect(page.get_by_text("Contract violations are logged as warnings.")).to_be_visible()
+                original = page.request.post(target, data={"count": 10})
+                self.assertEqual(original.status, 201)
+                self.assertIn("10", original.text())
+                warnings = page.request.get(journal, headers=auth, params={"path": "/template-status", "limit": 1}).json()[0]
+                self.assertTrue(warnings["matched"])
+                self.assertEqual(warnings["status"], 201)
+                self.assertEqual([issue["httpMessage"] for issue in warnings["validation_issues"]], ["request", "response"])
+                self.assertEqual(page.request.get(contract_url, headers=auth, params={"view": "settings"}).json()["mode"], "soft")
+                self.assertEqual(page.request.put(contract_url + "?mode=unknown", headers=auth, data=contract).status, 400)
             finally:
                 browser.close()
 
