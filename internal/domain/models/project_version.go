@@ -14,12 +14,13 @@ type ProjectVersion struct {
 }
 
 type VersionChange struct {
-	Asset  string          `json:"asset"`
-	Key    string          `json:"key"`
-	Name   string          `json:"name"`
-	Action string          `json:"action"`
-	Before json.RawMessage `json:"before,omitempty"`
-	After  json.RawMessage `json:"after,omitempty"`
+	CurrentSide string          `json:"current_side,omitempty"`
+	Asset       string          `json:"asset"`
+	Key         string          `json:"key"`
+	Name        string          `json:"name"`
+	Action      string          `json:"action"`
+	Before      json.RawMessage `json:"before,omitempty"`
+	After       json.RawMessage `json:"after,omitempty"`
 }
 
 type VersionDiff struct {

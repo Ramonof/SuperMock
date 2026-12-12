@@ -33,6 +33,12 @@ func restoreProtoSnapshot(ctx context.Context, tx *sqlx.Tx, project int, key str
 	return err
 }
 
+const descriptorPackagesAtVersion = `WITH latest AS (
+		SELECT DISTINCT ON (c.asset_key) c.following FROM project_version_changes c JOIN project_versions v ON v.id=c.version_id
+		WHERE v.project_id=$1 AND c.asset='grpc_proto' AND v.id<=$2 ORDER BY c.asset_key,v.id DESC
+	) SELECT (following->>'id')::integer AS id,following AS snapshot FROM latest
+	WHERE following->>'descriptor_set_id'=$3`
+
 func restoreDescriptorSnapshot(ctx context.Context, tx *sqlx.Tx, project int, key string, cutoff int64, snapshot []byte) error {
 	id, err := strconv.Atoi(key)
 	if err != nil {
@@ -85,11 +91,7 @@ func restoreDescriptorSnapshot(ctx context.Context, tx *sqlx.Tx, project int, ke
 		ID       int    `db:"id"`
 		Snapshot []byte `db:"snapshot"`
 	}
-	err = tx.SelectContext(ctx, &packages, `WITH latest AS (
-		SELECT DISTINCT ON (c.asset_key) c.following FROM project_version_changes c JOIN project_versions v ON v.id=c.version_id
-		WHERE v.project_id=$1 AND c.asset='grpc_proto' AND v.id<=$2 ORDER BY c.asset_key,v.id DESC
-	) SELECT (following->>'id')::integer AS id,following AS snapshot FROM latest
-	WHERE following->>'descriptor_set_id'=$3`, project, cutoff, key)
+	err = tx.SelectContext(ctx, &packages, descriptorPackagesAtVersion, project, cutoff, key)
 	if err != nil {
 		return err
 	}

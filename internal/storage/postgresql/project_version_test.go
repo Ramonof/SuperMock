@@ -76,6 +76,24 @@ func TestProjectVersionDiff(t *testing.T) {
 	if err != nil || len(d.Changes) != 0 {
 		t.Fatal(d, err)
 	}
+	assertSide := func(version int64, asset string, latest bool, want string) {
+		t.Helper()
+		d, err := s.ProjectVersionDiff(ctx, 1, version, latest, asset, "1")
+		if err != nil || len(d.Changes) != 1 || d.Changes[0].CurrentSide != want {
+			t.Fatalf("version %d, %s: wanted %q, got %+v, %v", version, asset, want, d, err)
+		}
+	}
+	assertSide(start, "rest_stub", false, "after")
+	assertSide(all[1].ID, "rest_stub", false, "before")
+	assertSide(all[1].ID, "grpc_descriptor", false, "before")
+	run(`UPDATE reststubs SET response_body='four'`)
+	assertSide(all[1].ID, "rest_stub", false, "")
+	assertSide(all[1].ID, "rest_stub", true, "after")
+	run(`INSERT INTO grpc_descriptor_sets(id,project_id,contents) VALUES(1,1,decode('9091ff','hex'))`)
+	assertSide(all[1].ID, "grpc_descriptor", false, "")
+	run(`UPDATE grpc_descriptor_sets SET contents=decode('8081ff','hex')`)
+	assertSide(all[1].ID, "grpc_descriptor", false, "after")
+
 }
 
 func TestProjectVersionHistoryIsTransactional(t *testing.T) {

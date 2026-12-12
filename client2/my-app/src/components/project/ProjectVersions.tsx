@@ -7,7 +7,7 @@ import apiClient from '@/utils/request'
 
 type Version = { id: string; created_at: string; baseline: boolean; change_count: number; actor?: string }
 type VersionPage = { versions: Version[]; next_before?: string }
-type Change = { asset: string; key: string; name: string; action: string; before?: Record<string, unknown>; after?: Record<string, unknown> }
+type Change = { asset: string; key: string; name: string; action: string; current_side?: 'before' | 'after'; before?: Record<string, unknown>; after?: Record<string, unknown> }
 type Diff = { head: string; changes: Change[] }
 const labels: Record<string, string> = { rest_stub: 'REST stub', grpc_stub: 'gRPC stub', grpc_proto: 'Protobuf definition',
     grpc_descriptor: 'gRPC descriptor', rate_limit: 'Rate limit', graphql: 'GraphQL schema', openapi: 'OpenAPI contract',
@@ -81,6 +81,7 @@ function RestoreControls({ change, latest, url, head, onRestored }: {
         onSuccess: result => onRestored(result.head),
     })
     function button(side: 'before' | 'after', label: string) {
+        if (change.current_side === side) return null
         const named = ['rest_stub', 'grpc_stub', 'rate_limit', 'grpc_proto'].includes(change.asset)
         const isContract = change.asset === 'graphql' || change.asset === 'openapi'
         let name = labels[change.asset]

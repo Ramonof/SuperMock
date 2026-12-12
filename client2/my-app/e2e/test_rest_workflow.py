@@ -75,6 +75,9 @@ class RestWorkflow(unittest.TestCase):
         page.get_by_label("Version", exact=True).select_option(first)
         for side, present in [("before", False), ("after", True), ("before", False)]:
             page.get_by_role("button", name="Protobuf definition · archive · created").click()
+            expect(page.get_by_role("button", name=f"Restore {side} state")).to_be_visible()
+            current = "after" if side == "before" else "before"
+            expect(page.get_by_role("button", name=f"Restore {current} state")).to_have_count(0)
             page.once("dialog", lambda dialog: dialog.accept())
             with page.expect_response(lambda r: r.url.endswith("/restore") and r.request.method == "POST") as response:
                 page.get_by_role("button", name=f"Restore {side} state").click()

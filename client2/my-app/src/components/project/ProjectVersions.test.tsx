@@ -56,7 +56,7 @@ it('loads on expansion, fetches only selected payloads and changes the compariso
 })
 
 it('asks before deleting a stub and reports a stale restore without hiding the comparison', async () => {
-    const change = { asset: 'rest_stub', key: '7', name: 'Greeting', action: 'created', after: { body: 'new' } }
+    const change = { asset: 'rest_stub', key: '7', name: 'Greeting', action: 'created', current_side: 'after', after: { body: 'new' } }
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     request.mockResolvedValueOnce({ data: { versions: [{ id: '13', created_at: '2026-01-01', change_count: 1 }] } })
         .mockResolvedValueOnce({ data: { head: '15', changes: [change] } })
@@ -68,6 +68,7 @@ it('asks before deleting a stub and reports a stale restore without hiding the c
     fireEvent.change(await screen.findByLabelText('Version'), { target: { value: '13' } })
     fireEvent.click(await screen.findByRole('button', { name: 'REST stub · Greeting · created' }))
     const restore = await screen.findByRole('button', { name: 'Restore before state' })
+    expect(screen.queryByRole('button', { name: 'Restore after state' })).toBeNull()
     fireEvent.click(restore)
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Delete REST stub “Greeting”'))
     expect(request).toHaveBeenCalledTimes(3)

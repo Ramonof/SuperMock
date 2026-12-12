@@ -170,6 +170,20 @@ func TestRestoreDescriptorAndOriginalPackageRegistrations(t *testing.T) {
 	if head() != h {
 		t.Fatal("no-op created version")
 	}
+	checkCurrent := func(want string) {
+		t.Helper()
+		diff, err := s.ProjectVersionDiff(ctx, 1, first, false, "grpc_descriptor", "1")
+		if err != nil || len(diff.Changes) != 1 || diff.Changes[0].CurrentSide != want {
+			t.Fatal(diff, err)
+		}
+	}
+	checkCurrent("after")
+	if _, err := s.db.Exec("DELETE FROM grpc_protos WHERE id=$1", checkout.Id); err != nil {
+		t.Fatal(err)
+	}
+	checkCurrent("")
+	restore(first, "after", "", nil)
+	checkCurrent("after")
 	upload(newSet, "inventory", "pricing")
 	restore(first, "before", "latest", nil)
 	if _, err = s.GetProtoByNameInProject(ctx, 1, "checkout"); err != nil {
