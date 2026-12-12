@@ -68,6 +68,13 @@ func TestBodyPatternsSurviveMappingAndVariantRoundTrip(t *testing.T) {
 		{`{"binaryEqualTo":"AP8="}`, []byte{0, 254}, false},
 		{`{"binaryEqualTo":""}`, nil, true},
 		{`{"absent":true}`, nil, true},
+		{`{"equalToXml":"<o xmlns='urn:orders' id='42'><a/> <b>pay &amp; ship</b></o>"}`, []byte(`<v:o id="42" xmlns:v="urn:orders"><v:b><![CDATA[pay & ship]]></v:b><!-- note --><v:a></v:a></v:o>`), true},
+		{`{"equalToXml":"<o xmlns='urn:a'/>"}`, []byte(`<o xmlns="urn:b"/>`), false},
+		{`{"equalToXml":"<o xmlns:x='urn:a' x:id='1' order='a'/>"}`, []byte(`<o order="a" xmlns:y="urn:a" y:id="1"/>`), true},
+		{`{"equalToXml":"<o><i>1</i><i>2</i></o>"}`, []byte(`<o><i>2</i><i>1</i></o>`), false},
+		{`{"equalToXml":"<o>ready <i/> now</o>"}`, []byte(`<o>now <i/> ready</o>`), false},
+		{`{"equalToXml":"<o id='1'/>"}`, []byte(`<o id="1" extra="1"/>`), false},
+		{`{"equalToXml":"<o/>"}`, []byte(`<o/><o/>`), false},
 		{`{"matchesJsonPath":"$.flags[1]"}`, []byte(`{"flags":[true,false]}`), true},
 		{`{"matchesJsonPath":"$['x-y']"}`, []byte(`{"x-y":""}`), true},
 		{`{"matchesJsonPath":"$..zip"}`, []byte(`{"addresses":[{"zip":null}]}`), true},
@@ -184,6 +191,9 @@ func TestInvalidJSONBodyPatterns(t *testing.T) {
 		`{"matchesJsonPath":{"expression":"$","unknown":true}}`,
 		`{"matchesJsonPath":{"expression":"$","equalTo":"ok","contains":"ok"}}`,
 		`{"matchesJsonPath":{"expression":"$","matchesJsonPath":"$"}}`,
+		`{"equalToXml":"<a><b></a>"}`, `{"equalToXml":"<a id='1' id='2'/>"}`,
+		`{"equalToXml":"<a xmlns:p='urn:id' xmlns:q='urn:id' p:n='1' q:n='2'/>"}`,
+		`{"equalToXml":"<x:o/>"}`, `{"equalToXml":"<!DOCTYPE o><o/>"}`, `{"equalToXml":"tail<o/>"}`,
 		`{"equalToJson":"1e` + strings.Repeat("9", 1025) + `"}`,
 	} {
 		var condition models.BodyMatcher

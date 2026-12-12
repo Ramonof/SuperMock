@@ -9,6 +9,7 @@ import (
 )
 
 type BodyMatcher struct {
+	xmlBody  *xmlBodyPattern
 	text     StringMatcher
 	binary   []byte
 	jsonBody *jsonBodyPattern
@@ -19,6 +20,18 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
+	}
+	if raw, ok := fields["equalToXml"]; ok {
+		var source string
+		if len(fields) != 1 || json.Unmarshal(raw, &source) != nil {
+			return errors.New("equalToXml requires an XML document")
+		}
+		doc, err := parseXMLDocument([]byte(source))
+		if err != nil {
+			return err
+		}
+		*m = BodyMatcher{xmlBody: &xmlBodyPattern{source, normalizeXML(doc)}}
+		return nil
 	}
 	if raw, ok := fields["matchesJsonPath"]; ok {
 		if len(fields) != 1 {
@@ -75,6 +88,9 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 }
 
 func (m BodyMatcher) MarshalJSON() ([]byte, error) {
+	if m.xmlBody != nil {
+		return json.Marshal(map[string]string{"equalToXml": m.xmlBody.source})
+	}
 	if m.jsonPath != nil {
 		return json.Marshal(map[string]json.RawMessage{"matchesJsonPath": m.jsonPath.source})
 	}
@@ -99,8 +115,21 @@ func (c *RequestConditions) MatchesBody(body []byte) bool {
 	var parsed bool
 	var pathDocument any
 	var pathParsed bool
+	var xmlBody *xmlValue
 	for _, matcher := range c.BodyPatterns {
 		switch {
+		case matcher.xmlBody != nil:
+			if xmlBody == nil {
+				doc, err := parseXMLDocument(body)
+				if err != nil {
+					return false
+				}
+				value := normalizeXML(doc)
+				xmlBody = &value
+			}
+			if !matcher.xmlBody.matches(*xmlBody) {
+				return false
+			}
 		case matcher.jsonPath != nil:
 			if !pathParsed {
 				var err error

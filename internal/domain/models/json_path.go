@@ -28,7 +28,7 @@ func newJSONPathPattern(raw json.RawMessage) (*jsonPathPattern, error) {
 		}
 		expression = fields["expression"]
 		delete(fields, "expression")
-		if fields["matchesJsonPath"] != nil || fields["binaryEqualTo"] != nil {
+		if fields["matchesJsonPath"] != nil || fields["binaryEqualTo"] != nil || fields["equalToXml"] != nil {
 			return nil, errors.New("JSONPath submatch requires a string or JSON condition")
 		}
 		if len(fields) > 0 {
