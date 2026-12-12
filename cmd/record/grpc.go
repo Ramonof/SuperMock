@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -213,7 +215,7 @@ func (p grpcProxy) handle(_ any, stream grpc.ServerStream) error {
 	outcome := "forwarded"
 	if p.sink != nil {
 		var err error
-		outcome, err = p.saveCall(stream.Context(), m, response, rpcErr)
+		outcome, err = p.saveCall(stream.Context(), m, req, response, rpcErr)
 		if err != nil {
 			fmt.Fprintln(p.stderr, "Could not save gRPC recording:", err)
 			return status.Error(codes.Internal, "upstream replied but the recording could not be saved")
@@ -227,18 +229,33 @@ func (p grpcProxy) handle(_ any, stream grpc.ServerStream) error {
 }
 
 type grpcRecording struct {
-	Name         string `json:"name"`
-	Path         string `json:"path"`
-	ResponseBody string `json:"response_body,omitempty"`
-	StatusCode   int    `json:"status_code,omitempty"`
-	StatusReason string `json:"status_reason,omitempty"`
+	RequestMatcher *models.GrpcRequestMatcher `json:"request_matcher"`
+	Name           string                     `json:"name"`
+	Path           string                     `json:"path"`
+	ResponseBody   string                     `json:"response_body,omitempty"`
+	StatusCode     int                        `json:"status_code,omitempty"`
+	StatusReason   string                     `json:"status_reason,omitempty"`
 }
 
-func (p grpcProxy) saveCall(ctx context.Context, m protoreflect.MethodDescriptor, response proto.Message, rpcErr error) (string, error) {
+func (p grpcProxy) saveCall(ctx context.Context, m protoreflect.MethodDescriptor, request, response proto.Message, rpcErr error) (string, error) {
 	path := string(m.FullName())
-	stub := grpcRecording{Name: "Recorded " + path, Path: path}
+	encoder := protojson.MarshalOptions{Resolver: p.types}
+	message, err := encoder.Marshal(request)
+	if err != nil {
+		return "", err
+	}
+	matcher, err := models.NewRecordedGrpcMatcher(message)
+	if err != nil {
+		return "", err
+	}
+	identity, err := json.Marshal(matcher)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.Sum256(identity)
+	stub := grpcRecording{Name: fmt.Sprintf("Recorded %s [%x]", path, hash[:16]), Path: path, RequestMatcher: matcher}
 	if rpcErr == nil {
-		body, err := (protojson.MarshalOptions{Resolver: p.types}).Marshal(response)
+		body, err := encoder.Marshal(response)
 		if err != nil {
 			return "", err
 		}

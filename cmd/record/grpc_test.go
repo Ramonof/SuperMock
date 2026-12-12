@@ -12,9 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"testing"
 	"time"
+
+	"SuperStub/internal/domain/models"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -131,9 +134,7 @@ func TestGRPCRecorderMetadataTLSAndDestinations(t *testing.T) {
 				t.Fatal(err, h, tr)
 			}
 			_, err = client.Check(call, &pb.HealthCheckRequest{}, grpc.Trailer(&tr))
-			if mode == "immediate" {
-				want = "conflict"
-			}
+
 			if err != nil || !slices.Equal(tr.Get("x-supermock-recording"), []string{want}) {
 				t.Fatal(err, tr)
 			}
@@ -160,13 +161,29 @@ func TestGRPCRecorderMetadataTLSAndDestinations(t *testing.T) {
 				}
 			}
 			files, err := filepath.Glob(filepath.Join(out, "*.json"))
-			if err != nil || len(files) != 1 {
+			if err != nil || len(files) != 2 {
 				t.Fatal(files, err)
 			}
-			data, err := os.ReadFile(files[0])
-			var stub grpcRecording
-			if err != nil || json.Unmarshal(data, &stub) != nil || stub.Path != "grpc.health.v1.Health.Check" || stub.StatusCode != int(codes.NotFound) || stub.StatusReason != "unknown service" || stub.ResponseBody != "" {
-				t.Fatal(string(data), err)
+			results := map[bool]bool{}
+			absent := models.NewRequestBody([]byte(`{"service":"absent"}`), "application/json")
+			empty := models.NewRequestBody([]byte(`{}`), "application/json")
+			for _, file := range files {
+				data, err := os.ReadFile(file)
+				var stub grpcRecording
+				if err != nil || json.Unmarshal(data, &stub) != nil || stub.RequestMatcher == nil || stub.Path != "grpc.health.v1.Health.Check" {
+					t.Fatal(file, string(data), err)
+				}
+				failed := stub.StatusCode != 0
+				if stub.RequestMatcher.Matches(absent) != failed || stub.RequestMatcher.Matches(empty) == failed {
+					t.Fatal("incorrect request matcher", string(data))
+				}
+				if failed && (stub.StatusCode != int(codes.NotFound) || stub.StatusReason != "unknown service") || !failed && !strings.Contains(stub.ResponseBody, "SERVING") {
+					t.Fatal(string(data))
+				}
+				results[failed] = true
+			}
+			if len(results) != 2 {
+				t.Fatal(results)
 			}
 		})
 	}

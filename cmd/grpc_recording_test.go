@@ -175,13 +175,28 @@ func recordAndReplay(t *testing.T, recordError bool) {
 			t.Fatal(err, trailers)
 		}
 		wantReason := status.Convert(err).Message()
+		okRequest := &pb.HealthCheckRequest{Service: "orders"}
+		good, err := proxy.Check(ctx, okRequest, grpc.Trailer(&trailers))
+		if err != nil || good.GetStatus() != pb.HealthCheckResponse_SERVING || strings.Join(trailers.Get("x-supermock-recording"), ",") != "created" {
+			t.Fatal(good, err, trailers)
+		}
 		up.Stop()
 		replay := listen()
 		srv := serveGrpcOn(replay, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		defer srv.Stop()
-		_, err = client(replay.Addr().String()).Check(metadata.AppendToOutgoingContext(ctx, "x-project-id", "7"), req)
+		replayClient := client(replay.Addr().String())
+		replayCtx := metadata.AppendToOutgoingContext(ctx, "x-project-id", "7")
+		good, err = replayClient.Check(replayCtx, okRequest)
+		if err != nil || good.GetStatus() != pb.HealthCheckResponse_SERVING {
+			t.Fatal(good, err)
+		}
+		_, err = replayClient.Check(replayCtx, req)
 		if status.Code(err) != codes.NotFound || status.Convert(err).Message() != wantReason {
 			t.Fatal("offline error replay", err)
+		}
+		_, err = replayClient.Check(replayCtx, &pb.HealthCheckRequest{Service: "never-recorded"})
+		if status.Code(err) != codes.NotFound || status.Convert(err).Message() == wantReason {
+			t.Fatal("unrecorded message", err)
 		}
 		return
 	}
@@ -210,6 +225,7 @@ func recordAndReplay(t *testing.T, recordError bool) {
 		t.Fatal(err)
 	}
 	stub.ProjectId, stub.StatusCode, stub.StatusReason = 7, int(codes.Unavailable), "maintenance"
+	stub.RequestMatcher = nil
 	if _, err := store.UpdateGrpcStub(ctx, stub); err != nil {
 		t.Fatal(err)
 	}

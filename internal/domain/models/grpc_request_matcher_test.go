@@ -33,3 +33,31 @@ func TestGrpcRequestMatcherRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordedGrpcMatcherKeepsLiteralInputAndStableIdentity(t *testing.T) {
+	first := []byte(`{"v":"\u0024{json-unit.ignore}","nested":[9007199254740993]}`)
+	second := []byte(`{"nested":[9007199254740993], "v":"${json-unit.ignore}"}`)
+	a, err := NewRecordedGrpcMatcher(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewRecordedGrpcMatcher(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, err := a.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	right, err := b.Value()
+	if err != nil || left != right {
+		t.Fatal(left, right, err)
+	}
+	var loaded GrpcRequestMatcher
+	if err := loaded.Scan(left); err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.Matches(NewRequestBody(second, "")) || loaded.Matches(NewRequestBody([]byte(`{"nested":[9007199254740993],"v":"anything"}`), "")) {
+		t.Fatal("recorded value interpreted as a placeholder", left)
+	}
+}
