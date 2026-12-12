@@ -12,11 +12,15 @@ type conditionalBranch struct {
 	body   []templatePart
 }
 
-func conditionalStart(tail string) (string, string) {
+func conditionalStart(tail, prefix string) (string, string) {
 	for _, kind := range []string{"if", "unless"} {
-		if args, ok := cutTemplateWord(tail, "#"+kind); ok {
+		if args, ok := cutTemplateWord(tail, prefix+kind); ok {
 			return kind, args
 		}
+	}
+	tail = strings.TrimLeft(tail, " \t\r\n")
+	if rest, ok := strings.CutPrefix(tail, prefix); ok {
+		return comparisonStart(rest)
 	}
 	return "", ""
 }
@@ -27,9 +31,16 @@ func (p *templateParser) parseConditional(kind, args string, part *templatePart)
 	}
 	p.nesting++
 	defer func() { p.nesting-- }()
-	invert := kind == "unless"
+	branchKind := kind
 	for {
-		test, rest, err := p.conditionArgument(args)
+		var test *templatePart
+		var rest string
+		var err error
+		if isComparison(branchKind) {
+			test, rest, err = p.comparison(branchKind, args, "}}", 0)
+		} else {
+			test, rest, err = p.conditionArgument(args)
+		}
 		if err != nil {
 			return err
 		}
@@ -38,9 +49,9 @@ func (p *templateParser) parseConditional(kind, args string, part *templatePart)
 		if err != nil {
 			return err
 		}
-		part.branches = append(part.branches, conditionalBranch{test: test, invert: invert, body: body})
-		if stop == "else if" {
-			args, invert = p.source, false
+		part.branches = append(part.branches, conditionalBranch{test: test, invert: branchKind == "unless", body: body})
+		if next, ok := strings.CutPrefix(stop, "else "); ok {
+			args, branchKind = p.source, next
 			continue
 		}
 		if stop == "else" {
@@ -58,44 +69,15 @@ func (p *templateParser) parseConditional(kind, args string, part *templatePart)
 }
 
 func (p *templateParser) conditionArgument(args string) (*templatePart, string, error) {
-	test := &templatePart{}
-	if sub, ok := strings.CutPrefix(args, "("); ok {
-		tail, found, err := parseBodyPath(sub, ")", test)
-		if err != nil {
-			return nil, "", err
-		}
-		rest, closed := strings.CutPrefix(strings.TrimLeft(tail, " \t\r\n"), "}}")
-		if !found || !closed {
-			return nil, "", errors.New("invalid conditional subexpression")
-		}
-		return test, rest, nil
+	test, tail, err := p.operand(args, 0)
+	if err != nil {
+		return nil, "", err
 	}
-	if len(args) > 0 && (args[0] == '\'' || args[0] == '"') {
-		value, rest, err := quotedTemplateArgument(args, "}}")
-		test.field, test.key = "constant", value
-		return test, rest, err
-	}
-	expr, rest, ok := strings.Cut(args, "}}")
+	rest, ok := strings.CutPrefix(strings.TrimLeft(tail, " \t\r\n"), "}}")
 	if !ok {
-		return nil, "", errors.New("unclosed condition")
+		return nil, "", errors.New("invalid conditional arguments")
 	}
-	expr = strings.TrimSpace(expr)
-	switch expr {
-	case "false", "null", "undefined":
-		test.field = "constant"
-	case "true":
-		test.field, test.key = "constant", "true"
-	default:
-		if len(expr) > 0 && strings.ContainsRune("-0123456789", rune(expr[0])) && json.Valid([]byte(expr)) {
-			test.field = "constant"
-			if nonzeroJSONNumber(expr) {
-				test.key = "true"
-			}
-		} else if err := p.field(expr, test); err != nil {
-			return nil, "", err
-		}
-	}
-	return test, rest, nil
+	return &test, rest, nil
 }
 
 // Inspect the significand so valid JSON numbers outside the float64 range retain their value.
@@ -146,9 +128,12 @@ func (r *templateRenderer) conditionValue(test *templatePart, scope []loopItem) 
 }
 
 func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error) {
+	if p.operands != nil {
+		return r.compare(p, scope)
+	}
 	switch p.field {
 	case "constant":
-		return p.key != "", nil
+		return jsonTruthy(p.constant), nil
 	case "loopKey":
 		item := scope[len(scope)-1-p.depth]
 		if item.key == nil {

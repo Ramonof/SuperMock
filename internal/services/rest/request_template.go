@@ -33,6 +33,8 @@ type templatePart struct {
 	loop       *templateLoop
 	branches   []conditionalBranch
 	properties []string
+	constant   any
+	operands   []templatePart
 	collection bool
 	depth      int // lexical distance to a loop variable
 }

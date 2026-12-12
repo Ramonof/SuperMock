@@ -28,16 +28,24 @@ func parseBodyPathArgument(args, close string) (string, string, error) {
 }
 
 func quotedTemplateArgument(arg, close string) (string, string, error) {
+	value, tail, err := readQuotedArgument(arg)
+	if err != nil {
+		return "", "", err
+	}
+	rest, closed := strings.CutPrefix(strings.TrimLeft(tail, " \t\r\n"), close)
+	if !closed {
+		return "", "", errors.New("invalid path template arguments")
+	}
+	return value, rest, nil
+}
+
+func readQuotedArgument(arg string) (string, string, error) {
 	quote := arg[0]
 	var expression strings.Builder
 	for i := 1; i < len(arg); i++ {
 		switch {
 		case arg[i] == quote:
-			rest, closed := strings.CutPrefix(strings.TrimLeft(arg[i+1:], " \t\r\n"), close)
-			if !closed {
-				return "", "", errors.New("invalid path template arguments")
-			}
-			return expression.String(), rest, nil
+			return expression.String(), arg[i+1:], nil
 		case arg[i] == '\\' && i+1 < len(arg) && (arg[i+1] == quote || arg[i+1] == '\\'):
 			i++
 		}

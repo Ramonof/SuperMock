@@ -548,16 +548,20 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.post(target, data=envelope, headers={"SOAPAction": '"cancel"'}).json(), {"fallback": True})
                 packing = {"name": "Packing list", "request": {"method": "POST", "urlPath": "/packing"},
                            "response": {"transformers": ["response-template"],
-                                        "headers": {"X-Bins": "{{#each (jsonPath request.body '$.bins') as |v k|}}{{k}}{{#unless @last}},{{/unless}}{{/each}}"},
+                                        "headers": {"X-Bins": "{{#each (jsonPath request.body '$.bins') as |v k|}}{{k}}{{#unless @last}},{{/unless}}{{/each}}",
+                                                    "X-Priority": "{{#gte (jsonPath request.body '$.priority') 10}}high{{else eq (jsonPath request.body '$.priority') 5}}medium{{else}}low{{/gte}}"},
                                         "body": "{{#each (jsonPath request.body '$.lines') as |line|}}{{line.id}}={{line.qty}};{{else}}empty{{/each}}"}}
                 with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as imported:
                     upload.set_input_files({"name": "packing.json", "mimeType": "application/json", "buffer": json.dumps(packing).encode()})
                 self.assertTrue(imported.value.ok, imported.value.text())
                 packing_url = f"{api}/projects/{project_id}/packing"
                 response = page.request.post(packing_url, data={"lines": [{"id": "tea", "qty": 3}, {"id": "milk", "qty": 2}],
-                                                                "bins": {"west": 1, "east": 2}})
-                self.assertEqual((response.status, response.text(), response.headers.get("x-bins")), (200, "tea=3;milk=2;", "west,east"))
-                self.assertEqual(page.request.post(packing_url, data={"lines": []}).text(), "empty")
+                                                                "bins": {"west": 1, "east": 2}, "priority": 11})
+                self.assertEqual((response.status, response.text(), response.headers.get("x-bins"),
+                                  response.headers.get("x-priority")), (200, "tea=3;milk=2;", "west,east", "high"))
+                for priority, expected in [(5, "medium"), (0, "low")]:
+                    response = page.request.post(packing_url, data={"lines": [], "priority": priority})
+                    self.assertEqual((response.text(), response.headers.get("x-priority")), ("empty", expected))
                 page.get_by_role("button", name="Show CSV sources").click()
                 page.get_by_label("Source name", exact=True).fill("catalog")
                 csv_file = {"name": "catalog.csv", "mimeType": "text/csv", "buffer": b"SKU,Title\n001,Tea\n002,Coffee\n"}

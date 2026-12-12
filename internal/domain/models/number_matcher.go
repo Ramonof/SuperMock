@@ -120,3 +120,16 @@ func compareDecimal(a, b decimal) int {
 	}
 	return as * order
 }
+
+// CompareJSONNumbers uses the same exact decimal ordering as numeric request matchers.
+func CompareJSONNumbers(a, b json.Number) (int, error) {
+	left, err := parseNumericText(a.String())
+	if err != nil {
+		return 0, err
+	}
+	right, err := parseNumericText(b.String())
+	if err != nil {
+		return 0, err
+	}
+	return compareDecimal(left, right), nil
+}

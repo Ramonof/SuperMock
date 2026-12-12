@@ -190,6 +190,10 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 }
 
 func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (string, error) {
+	if p.operands != nil {
+		matched, err := r.compare(p, scope)
+		return strconv.FormatBool(matched), err
+	}
 	switch p.field {
 	case "jsonItem":
 		return jsonTemplateText(scopedJSONValue(p, scope))
