@@ -1,9 +1,82 @@
 package postgresql
 
 import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 )
+
+func TestProjectVersionDiff(t *testing.T) {
+	s := auditTestStorage(t, 50)
+	ctx := context.Background()
+	run := func(q string) {
+		t.Helper()
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(`INSERT INTO reststubs(project_id,name,method,path,response_body) VALUES(1,'Welcome','GET','/a','one')`)
+	first, err := s.ProjectVersions(ctx, 1, 0, 5)
+	if err != nil || len(first) != 1 || first[0].Count != 1 {
+		t.Fatal(first, err)
+	}
+	start := first[0].ID
+	run(`BEGIN; UPDATE reststubs SET response_body='two';
+		INSERT INTO grpc_descriptor_sets(project_id,contents) VALUES(1,decode('8081ff','hex')); COMMIT`)
+	run(`UPDATE reststubs SET response_body='three'`)
+	all, err := s.ProjectVersions(ctx, 1, 0, 10)
+	if err != nil || len(all) != 3 || all[1].Count != 2 {
+		t.Fatal(all, err)
+	}
+	older, err := s.ProjectVersions(ctx, 1, all[1].ID, 1)
+	if err != nil || len(older) != 1 || older[0].ID != start {
+		t.Fatal(older, err)
+	}
+	summary, err := s.ProjectVersionDiff(ctx, 1, start, true, "", "")
+	if err != nil || summary.Head != all[0].ID || len(summary.Changes) != 2 || summary.Changes[1].Action != "updated" ||
+		summary.Changes[1].Name != "Welcome" || summary.Changes[1].Before != nil || summary.Changes[1].After != nil {
+		t.Fatal(summary, err)
+	}
+	for _, tc := range []struct {
+		version  int64
+		latest   bool
+		old, new string
+	}{{start, true, "one", "three"}, {all[1].ID, false, "one", "two"}} {
+		result, err := s.ProjectVersionDiff(ctx, 1, tc.version, tc.latest, "rest_stub", "1")
+		if err != nil || len(result.Changes) != 1 {
+			t.Fatal(result, err)
+		}
+		for _, side := range []struct {
+			raw  json.RawMessage
+			want string
+		}{{result.Changes[0].Before, tc.old}, {result.Changes[0].After, tc.new}} {
+			var stub map[string]any
+			if err := json.Unmarshal(side.raw, &stub); err != nil || stub["response_body"] != side.want {
+				t.Fatal(stub, err)
+			}
+		}
+	}
+	d, err := s.ProjectVersionDiff(ctx, 1, start, true, "grpc_descriptor", "1")
+	if err != nil || len(d.Changes) != 1 || string(d.Changes[0].After) != `{"bytes": 3}` {
+		t.Fatal(d, err)
+	}
+	for _, project := range []int{1, 2} {
+		if _, err := s.ProjectVersionDiff(ctx, project, start, false, "grpc_descriptor", "1"); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal(project, err)
+		}
+	}
+	if _, err := s.ProjectVersionDiff(ctx, 2, start, false, "", ""); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	run(`DELETE FROM grpc_descriptor_sets; UPDATE reststubs SET response_body='one'`)
+	d, err = s.ProjectVersionDiff(ctx, 1, start, true, "", "")
+	if err != nil || len(d.Changes) != 0 {
+		t.Fatal(d, err)
+	}
+}
 
 func TestProjectVersionHistoryIsTransactional(t *testing.T) {
 	s := auditTestStorage(t, 49)
