@@ -27,7 +27,7 @@ func NewRequestBody(data []byte, contentType string) *RequestBody {
 }
 
 func (b *RequestBody) Matches(c *RequestConditions) bool {
-	if len(c.FormParameters) > 0 {
+	if len(c.FormParameters)+len(c.FoldedFormParameters) > 0 {
 		if b.mediaType != "application/x-www-form-urlencoded" {
 			return false
 		}
@@ -40,6 +40,11 @@ func (b *RequestBody) Matches(c *RequestConditions) bool {
 		}
 		for name, matcher := range c.FormParameters {
 			if !matcher.accepts(b.form[name]) {
+				return false
+			}
+		}
+		for name, matcher := range c.FoldedFormParameters {
+			if !matcher.accepts(valuesWithFoldedName(b.form, name)) {
 				return false
 			}
 		}
@@ -59,4 +64,14 @@ func (b *RequestBody) Matches(c *RequestConditions) bool {
 		}
 	}
 	return b.input.matchesAll(c.BodyPatterns)
+}
+
+func valuesWithFoldedName(fields url.Values, name string) []string {
+	var result []string
+	for key, values := range fields {
+		if strings.EqualFold(key, name) {
+			result = append(result, values...)
+		}
+	}
+	return result
 }

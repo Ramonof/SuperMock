@@ -169,15 +169,17 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
-	DataSource        *CSVBinding              `json:"dataSource,omitempty"`
-	URL               *URLCondition            `json:"url,omitempty"`
-	Scenario          *ScenarioRule            `json:"scenario,omitempty"`
-	BodyPatterns      []BodyMatcher            `json:"bodyPatterns,omitempty"`
-	Headers           map[string]StringMatcher `json:"headers,omitempty"`
-	Cookies           map[string]StringMatcher `json:"cookies,omitempty"`
-	QueryParameters   map[string]StringMatcher `json:"queryParameters,omitempty"`
-	FormParameters    map[string]StringMatcher `json:"formParameters,omitempty"`
-	MultipartPatterns []MultipartPattern       `json:"multipartPatterns,omitempty"`
+	DataSource            *CSVBinding              `json:"dataSource,omitempty"`
+	URL                   *URLCondition            `json:"url,omitempty"`
+	Scenario              *ScenarioRule            `json:"scenario,omitempty"`
+	BodyPatterns          []BodyMatcher            `json:"bodyPatterns,omitempty"`
+	Headers               map[string]StringMatcher `json:"headers,omitempty"`
+	Cookies               map[string]StringMatcher `json:"cookies,omitempty"`
+	QueryParameters       map[string]StringMatcher `json:"queryParameters,omitempty"`
+	FormParameters        map[string]StringMatcher `json:"formParameters,omitempty"`
+	MultipartPatterns     []MultipartPattern       `json:"multipartPatterns,omitempty"`
+	FoldedQueryParameters map[string]StringMatcher `json:"foldedQueryParameters,omitempty"`
+	FoldedFormParameters  map[string]StringMatcher `json:"foldedFormParameters,omitempty"`
 }
 
 func (c *RequestConditions) UnmarshalJSON(data []byte) error {
@@ -201,6 +203,8 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	normalized.QueryParameters = parsed.QueryParameters
 	normalized.FormParameters = parsed.FormParameters
 	normalized.MultipartPatterns = parsed.MultipartPatterns
+	normalized.FoldedQueryParameters = parsed.FoldedQueryParameters
+	normalized.FoldedFormParameters = parsed.FoldedFormParameters
 	if normalized.URL != nil && normalized.URL.Matches == ".*" {
 		normalized.URL = nil
 	}
@@ -246,6 +250,7 @@ func (c *RequestConditions) Count() int {
 		return 0
 	}
 	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters) + len(c.MultipartPatterns)
+	count += len(c.FoldedQueryParameters) + len(c.FoldedFormParameters)
 	if c.DataSource != nil && !c.DataSource.AllowEmpty {
 		count++
 	}
@@ -273,8 +278,16 @@ func (c *RequestConditions) checkRequestFields(r *http.Request, differences *[]s
 	if c == nil {
 		return true
 	}
-	if len(c.QueryParameters) > 0 {
+	if len(c.QueryParameters)+len(c.FoldedQueryParameters) > 0 {
 		query := r.URL.Query()
+		for name, matcher := range c.FoldedQueryParameters {
+			if !matcher.accepts(valuesWithFoldedName(query, name)) {
+				if differences == nil {
+					return false
+				}
+				*differences = append(*differences, "query "+name)
+			}
+		}
 		for name, matcher := range c.QueryParameters {
 			if !matcher.accepts(query[name]) {
 				if differences == nil {

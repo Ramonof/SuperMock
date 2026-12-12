@@ -111,6 +111,9 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	}
 	req := wireRequest{Method: s.Method, Path: wireURL(s.Path)}
 	if s.RequestConditions != nil {
+		if len(s.RequestConditions.FoldedQueryParameters)+len(s.RequestConditions.FoldedFormParameters) > 0 {
+			return wireMapping{}, errors.New("WireMock mappings require case-sensitive query and form field names")
+		}
 		req.Headers = s.RequestConditions.Headers
 		req.Cookies = s.RequestConditions.Cookies
 		req.BodyPatterns = s.RequestConditions.BodyPatterns

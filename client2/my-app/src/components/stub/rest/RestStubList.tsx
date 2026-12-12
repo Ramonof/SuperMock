@@ -89,17 +89,31 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
             alert(detail || `${format} export failed.`);
         }
 	};
-	const importArchive = (format: "openapi" | "har" | "postman" | "wiremock") => async (event: React.ChangeEvent<HTMLInputElement>) => {
+	const importArchive = (format: "openapi" | "har" | "postman" | "wiremock" | "mountebank") => async (event: React.ChangeEvent<HTMLInputElement>) => {
 		const file = event.target.files?.[0]; if (!file) return;
+		event.target.value = "";
 		try {
 			const contents = await file.text();
+			let params: Record<string, string | boolean> | undefined;
+			if (format === "openapi" && generateParameters) params = { generateParameters: true };
+			if (format === "mountebank") {
+				const items = JSON.parse(contents)?.imposters;
+				if (Array.isArray(items) && items.length > 1) {
+					const choices = items.map((item, i) => `${i + 1}. ${item?.name || item?.protocol || "Imposter"} ${item?.port || ""}`);
+					const selected = window.prompt("Select the imposter number to import into this project.\n" + choices.join("\n"), "1");
+					if (selected === null) return;
+					params = { imposter: selected.trim() };
+				}
+			}
 			await apiClient({ url: BASE_URL + `/projects/${ProjectId}/${format}`, method: "POST",
-				params: format === "openapi" && generateParameters ? { generateParameters: true } : undefined,
+				params,
 				headers: { "Content-Type": format === "openapi" ? "application/yaml" : "application/json" }, data: contents });
 			setRestStubs((await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub`, method: "GET" })).data || []);
 			await queryClient.invalidateQueries({ queryKey: ["restScenarios", ProjectId] });
-		} catch { alert(`${format.toUpperCase()} import failed. Check the file for unsupported or conflicting routes.`); }
-		event.target.value = "";
+		} catch (error) {
+			const detail = isAxiosError(error) && typeof error.response?.data === "string" ? error.response.data.trim() : "";
+			alert(detail || `${format.toUpperCase()} import failed. Check the file for unsupported or conflicting routes.`);
+		}
 	};
 	const { isLoading } = useQuery<RestStub[]>({
 		queryKey: ["getRestStubs", ProjectId],
@@ -134,6 +148,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<label><input type="checkbox" checked={generateParameters} onChange={e => setGenerateParameters(e.target.checked)} /> Generate OpenAPI path and query values</label>
 					<Button as="label">Import HAR<input hidden type="file" accept=".har" onChange={importArchive("har")} /></Button>
 					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
+					<Button as="label">Import Mountebank<input hidden type="file" accept=".json" onChange={importArchive("mountebank")} /></Button>
 					<Button as="label">Import WireMock<input hidden type="file" accept=".json" onChange={importArchive("wiremock")} /></Button>
                     <Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>

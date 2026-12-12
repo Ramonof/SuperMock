@@ -728,6 +728,30 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.put(contract_url + "?scope=requests-and-responses", data=shipment, headers=auth).status, 204)
                 response_url = f"{api}/projects/{project_id}" + saved_route["path"]
                 self.assertEqual(page.request.get(response_url, params={"region": "west"}).status, 201)
+
+                self.assertEqual(page.request.delete(contract_url, headers=auth).status, 204)
+                imposter = {"protocol": "http", "name": "Dispatch", "port": 4545,
+                    "stubs": [{"predicates": [{"equals": {"method": "GET", "path": "/mb-dispatch",
+                        "query": {"zone": "north"}}}], "responses": [
+                            {"is": {"statusCode": 201, "body": {"queued": True}}, "repeat": 2},
+                            {"is": {"statusCode": 202, "body": "AP8=", "_mode": "binary"}}]}],
+                    "defaultResponse": {"statusCode": 404, "body": "no dispatch"}}
+                imposters = {"imposters": [{"protocol": "tcp", "stubs": []}, imposter]}
+                page.once("dialog", lambda dialog: dialog.accept("2"))
+                with page.expect_response(lambda r: r.request.method == "POST" and "/mountebank?" in r.url) as selected:
+                    page.get_by_text("Import Mountebank", exact=True).locator("input").set_input_files({
+                        "name": "imposters.json", "mimeType": "application/json", "buffer": json.dumps(imposters).encode()})
+                self.assertEqual(selected.value.json(), {"imported": 2}, selected.value.text())
+                dispatch = f"{api}/projects/{project_id}/MB-DISPATCH?ZONE=NORTH"
+                for status in (201, 201, 202, 201):
+                    reply = page.request.get(dispatch)
+                    self.assertEqual(reply.status, status, reply.body())
+                    if status == 201:
+                        self.assertEqual(reply.json(), {"queued": True})
+                    else:
+                        self.assertEqual(reply.body(), bytes([0, 255]))
+                repeated = page.request.post(f"{api}/api/v1/projects/{project_id}/mountebank", headers=auth, data=imposter)
+                self.assertEqual(repeated.status, 409)
             finally:
                 browser.close()
 

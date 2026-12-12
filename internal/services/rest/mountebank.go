@@ -1,0 +1,430 @@
+package rest
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"SuperStub/internal/domain/models"
+	"github.com/gorilla/mux"
+)
+
+type mbImposter struct {
+	Protocol         string
+	Name             string
+	Port             int
+	RecordRequests   bool
+	AllowCORS        bool
+	Stubs            []mbStub
+	DefaultResponse  mbResponse
+	Links            json.RawMessage `json:"_links"`
+	Requests         json.RawMessage
+	NumberOfRequests int
+}
+type mbStub struct {
+	Predicates []json.RawMessage
+	Responses  []struct {
+		Is     *mbResponse
+		Repeat *int
+	}
+	Matches json.RawMessage
+	Links   json.RawMessage `json:"_links"`
+}
+type mbResponse struct {
+	StatusCode *int
+	Headers    map[string]string
+	Body       json.RawMessage
+	Mode       string `json:"_mode"`
+}
+
+func decodeMB(raw []byte, into any) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	return d.Decode(into)
+}
+
+func (service *Rest) ImportMountebank(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(204)
+		return
+	}
+	project, err := strconv.Atoi(mux.Vars(r)["project_id"])
+	if err != nil || project < 1 {
+		http.Error(w, "invalid project", 400)
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
+	if err != nil {
+		contractReadError(w, err)
+		return
+	}
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(raw, &envelope) != nil || envelope == nil {
+		http.Error(w, "expected a Mountebank imposter or imposters document", 400)
+		return
+	}
+	items := []json.RawMessage{raw}
+	if bundle, ok := envelope["imposters"]; ok {
+		if json.Unmarshal(bundle, &items) != nil || len(items) == 0 {
+			http.Error(w, "imposters must be a nonempty array", 400)
+			return
+		}
+	}
+	index := 1
+	if r.URL.Query().Has("imposter") {
+		index, err = strconv.Atoi(r.URL.Query().Get("imposter"))
+		if err != nil || index < 1 || index > len(items) {
+			http.Error(w, "invalid imposter number", 400)
+			return
+		}
+	} else if len(items) > 1 {
+		http.Error(w, "select one imposter by number with ?imposter=1", 400)
+		return
+	}
+	var imp mbImposter
+	if err := decodeMB(items[index-1], &imp); err != nil {
+		http.Error(w, "invalid or unsupported imposter: "+err.Error(), 400)
+		return
+	}
+	stubs, err := imp.convert(project)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	service.saveImportedStubs(w, r, stubs)
+}
+
+func (imp mbImposter) convert(project int) ([]models.RestStub, error) {
+	if imp.AllowCORS {
+		return nil, errors.New("automatic Mountebank CORS preflight responses are unsupported")
+	}
+	if imp.Protocol != "http" && imp.Protocol != "https" {
+		return nil, errors.New("expected an HTTP or HTTPS imposter")
+	}
+	if imp.Stubs == nil {
+		return nil, errors.New("expected an imposter with a stubs array")
+	}
+	label := imp.Name
+	if label == "" {
+		label = fmt.Sprintf("Mountebank %s %d", imp.Protocol, imp.Port)
+	}
+	var stubs []models.RestStub
+	// One imposter becomes one project's routes. Preserve first-match order.
+	fallbackNeeded := true
+	remaining := 32 << 20
+	for i, entry := range imp.Stubs {
+		priority := int32(i + 1)
+		s := models.RestStub{ProjectId: project, Method: "ANY", Path: anyURL, Name: fmt.Sprintf("%s #%d", label, i+1), Priority: &priority, QueryParams: "{}", ResponseSequence: "[]"}
+		if err := entry.applyPredicates(&s); err != nil {
+			return nil, fmt.Errorf("stub %d: %w", i+1, err)
+		}
+		if err := entry.applyResponses(&s, imp.DefaultResponse, &remaining); err != nil {
+			return nil, fmt.Errorf("stub %d: %w", i+1, err)
+		}
+		if err := validateRestStub(s); err != nil {
+			return nil, fmt.Errorf("stub %d: %w", i+1, err)
+		}
+		if len(entry.Predicates) == 0 {
+			fallbackNeeded = false
+		}
+		stubs = append(stubs, s)
+	}
+	if fallbackNeeded {
+		priority := int32(2147483647)
+		s := models.RestStub{ProjectId: project, Method: "ANY", Path: anyURL, Name: label + " default", Priority: &priority, QueryParams: "{}", ResponseSequence: "[]"}
+		step, err := (mbResponse{}).step(imp.DefaultResponse)
+		if err != nil {
+			return nil, err
+		}
+		s = step.Apply(s)
+		s.ResponseSequence = "[]"
+		if err := validateRestStub(s); err != nil {
+			return nil, err
+		}
+		stubs = append(stubs, s)
+	}
+	return stubs, nil
+}
+
+func (response mbResponse) step(defaults mbResponse) (models.ResponseStep, error) {
+	status := 200
+	if defaults.StatusCode != nil {
+		status = *defaults.StatusCode
+	}
+	if response.StatusCode != nil {
+		status = *response.StatusCode
+	}
+	if status < 200 || status > 599 {
+		return models.ResponseStep{}, errors.New("expected a final HTTP status")
+	}
+	fields := response.Headers
+	if fields == nil {
+		fields = defaults.Headers
+	}
+	headers := map[string]string{}
+	for key, value := range fields {
+		key = http.CanonicalHeaderKey(key)
+		if _, duplicate := headers[key]; duplicate {
+			return models.ResponseStep{}, fmt.Errorf("duplicate response header %q", key)
+		}
+		headers[key] = value
+	}
+	if _, hasConnection := headers["Connection"]; !hasConnection {
+		headers["Connection"] = "close"
+	}
+	raw := response.Body
+	if raw == nil || string(raw) == `""` || string(raw) == "null" {
+		raw = defaults.Body
+	}
+	mode := response.Mode
+	if mode == "" {
+		mode = defaults.Mode
+	}
+	body, kind := "", "text"
+	if len(raw) > 0 && string(raw) != "null" {
+		if raw[0] == '"' {
+			if err := json.Unmarshal(raw, &body); err != nil {
+				return models.ResponseStep{}, err
+			}
+		} else if raw[0] == '{' || raw[0] == '[' {
+			if mode == "binary" {
+				return models.ResponseStep{}, errors.New("binary response requires base64 text")
+			}
+			var formatted bytes.Buffer
+			if err := json.Indent(&formatted, raw, "", "    "); err != nil {
+				return models.ResponseStep{}, err
+			}
+			body, kind = formatted.String(), "json"
+		} else {
+			return models.ResponseStep{}, errors.New("response body must be a string or JSON object or array")
+		}
+	}
+	switch mode {
+	case "", "text":
+	case "binary":
+		kind = "base64"
+	default:
+		return models.ResponseStep{}, errors.New("unsupported response _mode")
+	}
+	if _, hasLength := headers["Content-Length"]; hasLength {
+		n := len(body)
+		if kind == "base64" {
+			decoded, err := base64.StdEncoding.DecodeString(body)
+			if err != nil {
+				return models.ResponseStep{}, errors.New("invalid binary response body")
+			}
+			n = len(decoded)
+		}
+		headers["Content-Length"] = strconv.Itoa(n)
+	}
+	h, _ := json.Marshal(headers)
+	return models.ResponseStep{Status: status, Type: kind, Body: &body, Headers: string(h)}, nil
+}
+
+func (entry mbStub) applyResponses(stub *models.RestStub, defaults mbResponse, remaining *int) error {
+	if len(entry.Responses) == 0 {
+		return errors.New("expected at least one is response")
+	}
+	var steps []models.ResponseStep
+	for _, r := range entry.Responses {
+		if r.Is == nil {
+			return errors.New("only static is responses are supported")
+		}
+		step, err := r.Is.step(defaults)
+		if err != nil {
+			return err
+		}
+		repeat := 1
+		if r.Repeat != nil {
+			repeat = *r.Repeat
+		}
+		if repeat < 1 {
+			return errors.New("repeat must be positive")
+		}
+		if len(entry.Responses) == 1 {
+			repeat = 1
+		}
+		cost := len(*step.Body) + len(step.Headers) + 160
+		if repeat > *remaining/cost {
+			return errors.New("expanded response sequences exceed 32 MiB")
+		}
+		*remaining -= repeat * cost
+		for i := 0; i < repeat; i++ {
+			steps = append(steps, step)
+		}
+	}
+	*stub = steps[0].Apply(*stub)
+	stub.ResponseSequence = "[]"
+	if len(steps) > 1 {
+		data, err := json.Marshal(steps)
+		if err != nil {
+			return err
+		}
+		stub.ResponseSequence = string(data)
+	}
+	return nil
+}
+
+// Convert supported predicates to native request matchers so the editor and
+// routing diagnostics use the same rules as manually created stubs.
+func (entry mbStub) applyPredicates(stub *models.RestStub) error {
+	cond := models.RequestConditions{}
+	for _, raw := range entry.Predicates {
+		var p map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return err
+		}
+		sensitive := false
+		if flag, ok := p["caseSensitive"]; ok {
+			if string(flag) != "false" && string(flag) != "true" {
+				return errors.New("caseSensitive must be boolean")
+			}
+			sensitive = string(flag) == "true"
+			delete(p, "caseSensitive")
+		}
+		if len(p) != 1 {
+			return errors.New("expected a single Mountebank predicate operator")
+		}
+		for op, rawFields := range p {
+			switch op {
+			case "equals", "contains", "startsWith", "endsWith":
+			default:
+				return fmt.Errorf("unsupported predicate %q", op)
+			}
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(rawFields, &fields) != nil || len(fields) == 0 {
+				return errors.New("expected predicate fields")
+			}
+			for field, v := range fields {
+				if err := applyMBField(stub, &cond, field, op, v, sensitive); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if cond.Count() > 0 {
+		// Apply the standard header-name validation before compiling the batch.
+		if _, err := models.NewRequestConditions(cond.Headers, nil, nil); err != nil {
+			return err
+		}
+		stub.RequestConditions = &cond
+	}
+	return nil
+}
+
+func applyMBField(stub *models.RestStub, cond *models.RequestConditions, field, op string, v json.RawMessage, sensitive bool) error {
+	switch field {
+	case "method":
+		var method string
+		if op != "equals" || json.Unmarshal(v, &method) != nil || method == "" || strings.EqualFold(method, "ANY") || stub.Method != "ANY" || (sensitive && method != strings.ToUpper(method)) {
+			return errors.New("expected one equals predicate for method")
+		}
+		stub.Method = strings.ToUpper(method)
+	case "path":
+		var path string
+		if json.Unmarshal(v, &path) != nil || path == "" || cond.URL != nil {
+			return errors.New("expected a single string path predicate")
+		}
+		pattern := mbLiteralPattern(op, path, sensitive)
+		rule, err := models.NewURLPattern(pattern, true)
+		if err != nil {
+			return err
+		}
+		cond.URL = rule
+	case "headers", "query", "form":
+		return mbNamedFields(cond, field, op, v, sensitive)
+	case "body":
+		pat, err := mbMatcher(op, v, sensitive)
+		if err != nil {
+			return err
+		}
+		var matcher models.BodyMatcher
+		if err = json.Unmarshal(pat, &matcher); err != nil {
+			return err
+		}
+		cond.BodyPatterns = append(cond.BodyPatterns, matcher)
+	default:
+		return fmt.Errorf("unsupported request field %q", field)
+	}
+	return nil
+}
+
+func mbNamedFields(cond *models.RequestConditions, field, op string, v json.RawMessage, sensitive bool) error {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(v, &fields) != nil || len(fields) == 0 {
+		return errors.New("expected named predicate fields")
+	}
+	target := &cond.Headers
+	if field == "query" {
+		target = &cond.QueryParameters
+	}
+	if field == "form" {
+		target = &cond.FormParameters
+	}
+	if !sensitive && field == "query" {
+		target = &cond.FoldedQueryParameters
+	}
+	if !sensitive && field == "form" {
+		target = &cond.FoldedFormParameters
+	}
+	if *target == nil {
+		*target = make(map[string]models.StringMatcher)
+	}
+	for name, value := range fields {
+		key := name
+		if field == "headers" {
+			key = http.CanonicalHeaderKey(name)
+		}
+		if _, already := (*target)[key]; already {
+			return fmt.Errorf("repeated predicate on %s %q", field, name)
+		}
+		pat, err := mbMatcher(op, value, sensitive)
+		if err != nil {
+			return err
+		}
+		var matcher models.StringMatcher
+		if err = json.Unmarshal(pat, &matcher); err != nil {
+			return err
+		}
+		(*target)[key] = matcher
+	}
+	return nil
+}
+
+func mbLiteralPattern(op, text string, sensitive bool) string {
+	pattern := regexp.QuoteMeta(text)
+	if op == "contains" || op == "endsWith" {
+		pattern = ".*" + pattern
+	}
+	if op == "contains" || op == "startsWith" {
+		pattern += ".*"
+	}
+	if !sensitive {
+		return "(?is)" + pattern
+	}
+	return "(?s)" + pattern
+}
+
+func mbMatcher(op string, raw json.RawMessage, sensitive bool) ([]byte, error) {
+	var value *string
+	if json.Unmarshal(raw, &value) != nil || value == nil {
+		return nil, errors.New("expected a string predicate value")
+	}
+	if *value == "" {
+		if op == "equals" {
+			return []byte(`{"or":[{"absent":true},{"equalTo":""}]}`), nil
+		}
+		return []byte(`{"or":[{"absent":true},{"matches":"(?s).*"}]}`), nil
+	}
+	if op == "equals" {
+		return json.Marshal(models.StringMatcher{EqualTo: value, CaseInsensitive: !sensitive})
+	}
+	return json.Marshal(map[string]string{"matches": mbLiteralPattern(op, *value, sensitive)})
+}
