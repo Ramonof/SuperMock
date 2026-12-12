@@ -76,6 +76,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [host, setHost] = useState("");
 	const [port, setPort] = useState("");
 	const [urlFilter, setUrlFilter] = useState("");
+	const [pathPatterns, setPathPatterns] = useState("");
 	const [urlMode, setUrlMode] = useState("url");
 	const [cookiePatterns, setCookiePatterns] = useState("");
 	const [multipartPatterns, setMultipartPatterns] = useState("");
@@ -90,6 +91,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	if (host) filters.set("host", host);
 	if (port) filters.set("port", port);
 	if (urlFilter) filters.set(urlMode, urlFilter);
+    const usePathPatterns = urlMode === "urlPathTemplate" && pathPatterns.trim() !== "";
+    if (usePathPatterns) filters.set("pathParameters", pathPatterns);
 	if (cookiePatterns.trim()) filters.set("cookies", cookiePatterns);
 	if (multipartPatterns.trim()) filters.set("multipartPatterns", multipartPatterns);
 	if (formPatterns.trim()) filters.set("formParameters", formPatterns);
@@ -100,9 +103,10 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	if (statusFilter) filters.set("status", statusFilter);
 	const validPathStatus = (!pathFilter || pathFilter.startsWith("/")) && (!statusFilter || /^[1-5]\d{2}$/.test(statusFilter));
 	const validPatterns = validMatcherJSON(bodyPatterns, "array");
+	const validPathPatterns = !usePathPatterns || (!!urlFilter && validMatcherJSON(pathPatterns, "object"));
 	const validFields = [headerPatterns, queryPatterns, cookiePatterns, formPatterns].every(value => validMatcherJSON(value, "object"));
 	const validMultipart = validMatcherJSON(multipartPatterns, "array");
-	const validFilters = validPathStatus && validPatterns && validFields && validMultipart;
+	const validFilters = validPathStatus && validPatterns && validFields && validMultipart && validPathPatterns;
 	const queryClient = useQueryClient();
 	const convert = useMutation({
 		mutationFn: async ({project,id}: {project:string; id:string}) =>
@@ -247,9 +251,11 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<label>Recorded port <input inputMode="numeric" value={port} onChange={e => setPort(e.target.value)} /></label>
 					<label>Recorded URL match <select value={urlMode} onChange={e => setUrlMode(e.target.value)}>
                         <option value="url">Exact path and query</option><option value="urlPattern">Path and query regex</option>
-                        <option value="urlPath">Exact path</option><option value="urlPathPattern">Path regex</option>
+                        <option value="urlPathTemplate">Path template</option><option value="urlPath">Exact path</option><option value="urlPathPattern">Path regex</option>
                     </select></label>
                     <label>Recorded URL filter <input value={urlFilter} onChange={e => setUrlFilter(e.target.value)} /></label>
+                    {urlMode === "urlPathTemplate" && <label>Recorded path parameters <textarea placeholder={'{"id":{"equalTo":"42"}}'} value={pathPatterns} onChange={e => setPathPatterns(e.target.value)} /></label>}
+                    {!validPathPatterns && <Text role="alert">Enter a path template and a JSON object of named path matchers.</Text>}
                     <label>Recorded header patterns <textarea placeholder={'{"X-Region":{"equalTo":"west"}}'} value={headerPatterns} onChange={e => setHeaderPatterns(e.target.value)} /></label>
 					<label>Recorded multipart patterns <textarea placeholder={'[{"name":"receipt","bodyPatterns":[{"contains":"tea"}]}]'} value={multipartPatterns} onChange={e => setMultipartPatterns(e.target.value)} /></label>
 					<label>Recorded form parameters <textarea placeholder={'{"sku":{"equalTo":"tea"}}'} value={formPatterns} onChange={e => setFormPatterns(e.target.value)} /></label>

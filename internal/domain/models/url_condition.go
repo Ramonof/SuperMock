@@ -9,10 +9,11 @@ import (
 )
 
 type URLCondition struct {
-	EqualTo     string `json:"equalTo,omitempty"`
-	Matches     string `json:"matches,omitempty"`
-	PathMatches string `json:"pathMatches,omitempty"`
-	pattern     *regexp.Regexp
+	pathTemplate *PathTemplate
+	EqualTo      string `json:"equalTo,omitempty"`
+	Matches      string `json:"matches,omitempty"`
+	PathMatches  string `json:"pathMatches,omitempty"`
+	pattern      *regexp.Regexp
 }
 
 func (c *URLCondition) UnmarshalJSON(data []byte) error {
@@ -64,6 +65,9 @@ func NewURLPattern(expression string, pathOnly bool) (*URLCondition, error) {
 }
 
 func (c *URLCondition) Accepts(path, full string) bool {
+	if c.pathTemplate != nil {
+		return c.pathTemplate.accepts(path)
+	}
 	if c.EqualTo != "" {
 		return c.EqualTo == full
 	}

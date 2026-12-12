@@ -70,3 +70,43 @@ func TestJournalFieldSettingsAndSearch(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestPathTemplateFindCountAndDelete(t *testing.T) {
+	ctx := context.Background()
+	s := Storage{db: journalTestDB(t)}
+	for _, entry := range []struct {
+		project int
+		target  string
+	}{
+		{1, "/orders/42?tag=1"}, {1, "/orders/4%32"}, {2, "/orders/42"}, {1, "/orders/43"}, {1, ""},
+	} {
+		log := models.RestRequestLog{ProjectID: entry.project, Method: "GET", Path: "/orders/42", Status: 200}
+		if entry.target != "" {
+			log.RequestFields = &models.JournalFields{URL: entry.target}
+		}
+		if err := s.RecordRestRequest(ctx, log); err != nil {
+			t.Fatal(err)
+		}
+	}
+	value := "42"
+	u, err := models.NewPathTemplateURL("/orders/{id}", map[string]models.StringMatcher{"id": {EqualTo: &value}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := models.RequestLogFilter{Rules: &models.RequestConditions{URL: u}}
+	if rows, err := s.FindRestRequests(ctx, "1", filter, 1); err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	if count, err := s.CountRestRequests(ctx, "1", filter); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+	if count, err := s.DeleteFilteredRestRequests(ctx, "1", filter); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+	if count, err := s.CountRestRequests(ctx, "1", models.RequestLogFilter{}); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+	if count, err := s.CountRestRequests(ctx, "2", filter); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+}

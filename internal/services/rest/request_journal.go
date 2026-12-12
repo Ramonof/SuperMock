@@ -178,6 +178,8 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 	if err != nil {
 		return options, errors.New("invalid request log query")
 	}
+	var pathTemplate string
+	var pathParams map[string]models.StringMatcher
 	for key, values := range params {
 		if len(values) != 1 || values[0] == "" {
 			return options, errors.New("each request log parameter must have one nonempty value")
@@ -203,15 +205,19 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 				return options, errors.New("port must be between 1 and 65535")
 			}
 			options.filter.Port = int(port)
-		case "url", "urlPath", "urlPattern", "urlPathPattern":
+		case "url", "urlPath", "urlPattern", "urlPathPattern", "urlPathTemplate":
 			if options.filter.Rules == nil {
 				options.filter.Rules = &models.RequestConditions{}
 			}
-			if options.filter.Rules.URL != nil {
+			if options.filter.Rules.URL != nil || pathTemplate != "" {
 				return options, errors.New("provide only one recorded URL matcher")
 			}
 			if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
 				return options, errors.New("invalid recorded URL matcher")
+			}
+			if key == "urlPathTemplate" || (key == "urlPathPattern" && params.Has("pathParameters")) {
+				pathTemplate = value
+				continue
 			}
 			var rule *models.URLCondition
 			switch key {
@@ -230,7 +236,7 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 				return options, err
 			}
 			options.filter.Rules.URL = rule
-		case "headers", "queryParameters", "cookies", "formParameters":
+		case "headers", "queryParameters", "cookies", "formParameters", "pathParameters":
 			var fields map[string]models.StringMatcher
 			if !utf8.ValidString(value) {
 				return options, errors.New("field matchers must be valid UTF-8")
@@ -245,6 +251,8 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 				options.filter.Rules = &models.RequestConditions{}
 			}
 			switch key {
+			case "pathParameters":
+				pathParams = fields
 			case "headers":
 				normalized, err := models.NewRequestConditions(fields, nil, nil)
 				if err != nil {
@@ -332,6 +340,14 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 		default:
 			return options, errors.New("unknown request log parameter")
 		}
+	}
+	if pathTemplate != "" {
+		options.filter.Rules.URL, err = models.NewPathTemplateURL(pathTemplate, pathParams)
+		if err != nil {
+			return options, err
+		}
+	} else if pathParams != nil {
+		return options, errors.New("pathParameters require a URL path template")
 	}
 	return options, nil
 }
