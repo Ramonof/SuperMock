@@ -216,7 +216,7 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 				return options, err
 			}
 			options.filter.Rules.URL = rule
-		case "headers", "queryParameters", "cookies":
+		case "headers", "queryParameters", "cookies", "formParameters":
 			var fields map[string]models.StringMatcher
 			if !utf8.ValidString(value) {
 				return options, errors.New("field matchers must be valid UTF-8")
@@ -246,10 +246,14 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 			default:
 				for name := range fields {
 					if name == "" || strings.ContainsRune(name, 0) {
-						return options, errors.New("invalid query name")
+						return options, errors.New("invalid parameter name")
 					}
 				}
-				options.filter.Rules.QueryParameters = fields
+				if key == "formParameters" {
+					options.filter.Rules.FormParameters = fields
+				} else {
+					options.filter.Rules.QueryParameters = fields
+				}
 			}
 		case "bodyPatterns":
 			if !utf8.ValidString(value) {

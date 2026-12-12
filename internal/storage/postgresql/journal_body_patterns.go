@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"context"
+	"net/http"
 
 	"SuperStub/internal/domain/models"
 	"github.com/Masterminds/squirrel"
@@ -10,10 +11,11 @@ import (
 )
 
 func recordedFieldsQuery(selection squirrel.SelectBuilder, rules *models.RequestConditions) (string, []any, error) {
-	if len(rules.BodyPatterns) > 0 {
+	needsContentType := len(rules.FormParameters) > 0
+	if needsContentType || len(rules.BodyPatterns) > 0 {
 		selection = selection.Column("request_body").Where("request_body IS NOT NULL")
 	}
-	if rules.URL != nil || len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0 {
+	if needsContentType || rules.URL != nil || len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0 {
 		selection = selection.Column("request_fields").Where("request_fields IS NOT NULL")
 	}
 	return selection.ToSql()
@@ -49,8 +51,14 @@ func visitMatchingRecords(ctx context.Context, rows *sqlx.Rows, rules *models.Re
 		if entry.RequestFields != nil && !entry.RequestFields.Matches(rules) {
 			continue
 		}
-		if entry.RequestBody != nil && !rules.MatchesBody([]byte(*entry.RequestBody)) {
-			continue
+		if entry.RequestBody != nil {
+			var contentType string
+			if entry.RequestFields != nil {
+				contentType = http.Header(entry.RequestFields.Headers).Get("Content-Type")
+			}
+			if !models.NewRequestBody([]byte(*entry.RequestBody), contentType).Matches(rules) {
+				continue
+			}
 		}
 		entry.RequestBody, entry.RequestFields = nil, nil
 		if !visit(entry) {
