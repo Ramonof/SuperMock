@@ -4,6 +4,7 @@ import os
 import re
 import unittest
 import uuid
+from datetime import datetime
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -80,7 +81,12 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(refused.status, 400)
                 other = page.request.post(f"{api}/api/v1/projects", data={"name": project + "-other"}, headers=auth)
                 self.assertTrue(other.ok)
-                other_id = other.json()["id"]
+                created = other.json()
+                other_id = created["id"]
+                self.assertGreater(other_id, 0)
+                self.assertIsNotNone(datetime.fromisoformat(created["created_at"].replace("Z", "+00:00")).tzinfo)
+                persisted = page.request.get(f"{api}/api/v1/projects/{other_id}", headers=auth)
+                self.assertEqual(persisted.json(), created)
                 self.assertEqual(page.request.get(f"{api}/projects/{other_id}/other").status, 404)
                 page.once("dialog", lambda dialog: dialog.dismiss())
                 page.get_by_role("button", name="Clear request log").click()

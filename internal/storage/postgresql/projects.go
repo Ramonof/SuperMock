@@ -6,18 +6,15 @@ import (
 	"fmt"
 )
 
-func (storage *Storage) SaveProject(ctx context.Context, stub models.Project) (int64, error) {
-	const op = "storage.postgres.SaveStub"
+func (storage *Storage) SaveProject(ctx context.Context, stub models.Project) (models.Project, error) {
+	const op = "storage.postgres.SaveProject"
 
-	_, err := storage.db.NamedExec(
-		"INSERT INTO projects (name) VALUES (:name)",
-		&stub,
-	)
+	err := storage.db.QueryRowxContext(ctx, "INSERT INTO projects (name) VALUES ($1) RETURNING id, created_at", stub.Name).Scan(&stub.ID, &stub.CreatedAt)
 	if err != nil {
-		return 0, fmt.Errorf("%s: %w", op, err)
+		return models.Project{}, fmt.Errorf("%s: %w", op, err)
 	}
 
-	return 0, nil
+	return stub, nil
 }
 
 func (storage *Storage) GetByIdProject(ctx context.Context, stubId int) (models.Project, error) {

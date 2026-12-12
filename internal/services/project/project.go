@@ -16,7 +16,7 @@ type Saver interface {
 	SaveProject(
 		ctx context.Context,
 		stub models.Project,
-	) (int64, error)
+	) (models.Project, error)
 }
 
 type Provider interface {
@@ -95,14 +95,13 @@ func (service *Project) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err = service.saver.SaveProject(context.TODO(), stub)
+	stub, err = service.saver.SaveProject(r.Context(), stub)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	stub.ID = 0
-	stub.CreatedAt = "now" // Placeholder
-	json.NewEncoder(w).Encode(stub)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(stub)
 }
 
 func (service *Project) Update(w http.ResponseWriter, r *http.Request) {
