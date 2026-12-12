@@ -70,6 +70,16 @@ func TestBodyPatternsSurviveMappingAndVariantRoundTrip(t *testing.T) {
 		{`{"absent":true}`, nil, true},
 		{`{"absent":true}`, []byte(" "), false},
 		{`{"equalTo":"data","caseInsensitive":true}`, []byte("DATA"), true},
+		{`{"equalToJson":{"a":[100,1.20],"b":null}}`, []byte(`{"b":null, "a":[1e2,12e-1]}`), true},
+		{`{"equalToJson":"{\"id\":9007199254740993}"}`, []byte(`{"id":9007199254740992}`), false},
+		{`{"equalToJson":"[1,2]"}`, []byte(`[2,1]`), false},
+		{`{"equalToJson":{}}`, []byte(`{"extra":null}`), false},
+		{`{"equalToJson":"null"}`, []byte(`null`), true},
+		{`{"equalToJson":"null"}`, nil, false},
+		{`{"equalToJson":"false"}`, []byte("false true"), false},
+		{`{"equalToJson":"\"123\""}`, []byte("123"), false},
+		{`{"equalToJson":"-0.000e99"}`, []byte("0"), true},
+		{`{"equalToJson":"10e99999999999999999999"}`, []byte("1e100000000000000000000"), true},
 	} {
 		var m wireMapping
 		if err := json.Unmarshal([]byte(`{"request":{"urlPath":"/x","bodyPatterns":[`+tc.pattern+`]},"response":{"body":"ok"}}`), &m); err != nil {
@@ -106,6 +116,20 @@ func TestBodyPatternsSurviveMappingAndVariantRoundTrip(t *testing.T) {
 	for _, pattern := range []string{`{"binaryEqualTo":null}`, `{"binaryEqualTo":"??"}`, `{"binaryEqualTo":"AA==","matches":".*"}`, `{"unknown":true}`} {
 		var m models.BodyMatcher
 		if err := json.Unmarshal([]byte(pattern), &m); err == nil {
+			t.Errorf("accepted %s", pattern)
+		}
+	}
+}
+
+func TestInvalidJSONBodyPatterns(t *testing.T) {
+	for _, pattern := range []string{
+		`{"equalToJson":"not json"}`, `{"equalToJson":"1 2"}`,
+		`{"equalToJson":{"id":"${json-unit.regex}.*"}}`,
+		`{"equalToJson":{},"equalTo":"{}"}`,
+		`{"equalToJson":"1e` + strings.Repeat("9", 1025) + `"}`,
+	} {
+		var condition models.BodyMatcher
+		if err := json.Unmarshal([]byte(pattern), &condition); err == nil {
 			t.Errorf("accepted %s", pattern)
 		}
 	}

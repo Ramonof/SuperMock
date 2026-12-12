@@ -5,17 +5,30 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"reflect"
 )
 
 type BodyMatcher struct {
-	text   StringMatcher
-	binary []byte
+	text     StringMatcher
+	binary   []byte
+	jsonBody *jsonBodyPattern
 }
 
 func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
+	}
+	if raw, ok := fields["equalToJson"]; ok {
+		if len(fields) != 1 {
+			return errors.New("unsupported equalToJson options")
+		}
+		pattern, err := newJSONBodyPattern(raw)
+		if err != nil {
+			return err
+		}
+		*m = BodyMatcher{jsonBody: pattern}
+		return nil
 	}
 	if raw, ok := fields["binaryEqualTo"]; ok {
 		var encoded *string
@@ -38,6 +51,9 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 }
 
 func (m BodyMatcher) MarshalJSON() ([]byte, error) {
+	if m.jsonBody != nil {
+		return json.Marshal(map[string]string{"equalToJson": m.jsonBody.source})
+	}
 	if m.binary != nil {
 		return json.Marshal(map[string]string{"binaryEqualTo": base64.StdEncoding.EncodeToString(m.binary)})
 	}
@@ -45,8 +61,22 @@ func (m BodyMatcher) MarshalJSON() ([]byte, error) {
 }
 
 func (c *RequestConditions) MatchesBody(body []byte) bool {
+	var actual any
+	var parsed bool
 	for _, matcher := range c.BodyPatterns {
 		switch {
+		case matcher.jsonBody != nil:
+			if !parsed {
+				var err error
+				actual, err = parseJSONBody(body, false)
+				if err != nil {
+					return false
+				}
+				parsed = true
+			}
+			if !reflect.DeepEqual(matcher.jsonBody.expected, actual) {
+				return false
+			}
 		case matcher.binary != nil:
 			if !bytes.Equal(body, matcher.binary) {
 				return false
