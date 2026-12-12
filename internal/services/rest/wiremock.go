@@ -50,14 +50,17 @@ type wireResponse struct {
 	Base64       *string           `json:"base64Body,omitempty"`
 }
 type wireMapping struct {
-	Priority   *int32          `json:"priority,omitempty"`
-	Name       string          `json:"name,omitempty"`
-	ID         string          `json:"id,omitempty"`
-	UUID       string          `json:"uuid,omitempty"`
-	Metadata   json.RawMessage `json:"metadata,omitempty"`
-	Persistent bool            `json:"persistent,omitempty"`
-	Request    *wireRequest    `json:"request"`
-	Response   *wireResponse   `json:"response"`
+	ScenarioName  string          `json:"scenarioName,omitempty"`
+	RequiredState string          `json:"requiredScenarioState,omitempty"`
+	NewState      string          `json:"newScenarioState,omitempty"`
+	Priority      *int32          `json:"priority,omitempty"`
+	Name          string          `json:"name,omitempty"`
+	ID            string          `json:"id,omitempty"`
+	UUID          string          `json:"uuid,omitempty"`
+	Metadata      json.RawMessage `json:"metadata,omitempty"`
+	Persistent    bool            `json:"persistent,omitempty"`
+	Request       *wireRequest    `json:"request"`
+	Response      *wireResponse   `json:"response"`
 }
 type wireBundle struct {
 	Mappings []wireMapping `json:"mappings"`
@@ -133,7 +136,11 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if !hasType {
 		res.Headers["Content-Type"] = defaultType
 	}
-	return wireMapping{Name: s.Name, Priority: s.Priority, Request: &req, Response: &res}, nil
+	m := wireMapping{Name: s.Name, Priority: s.Priority, Request: &req, Response: &res}
+	if rule := s.ScenarioRule(); rule != nil {
+		m.ScenarioName, m.RequiredState, m.NewState = rule.Name, rule.Required, rule.Next
+	}
+	return m, nil
 }
 
 func (m wireMapping) stub(project int) (models.RestStub, error) {
@@ -158,12 +165,18 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		req.Method = "ANY"
 	}
 	s := models.RestStub{Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, ResponseSequence: "[]"}
-	if len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns) > 0 {
+	if len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
 		}
 		s.RequestConditions = &conditions
+		if m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+			conditions.Scenario = &models.ScenarioRule{Name: m.ScenarioName, Required: m.RequiredState, Next: m.NewState}
+			if err := conditions.Scenario.Validate(); err != nil {
+				return s, err
+			}
+		}
 	}
 	if s.ResponseStatus == 0 {
 		s.ResponseStatus = 200
@@ -189,7 +202,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		if s.EffectivePriority() != 5 {
 			s.Name += fmt.Sprintf(" (priority %d)", s.EffectivePriority())
 		}
-		if s.RequestConditions.Count() > 0 {
+		if s.RequestConditions.Count() > 0 || s.ScenarioRule() != nil {
 			key := sha256.Sum256([]byte(importRouteKey(s)))
 			s.Name += fmt.Sprintf(" (%x)", key[:12])
 		}

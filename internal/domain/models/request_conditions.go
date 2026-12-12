@@ -90,6 +90,7 @@ func (m StringMatcher) accepts(values []string) bool {
 }
 
 type RequestConditions struct {
+	Scenario     *ScenarioRule            `json:"scenario,omitempty"`
 	BodyPatterns []BodyMatcher            `json:"bodyPatterns,omitempty"`
 	Headers      map[string]StringMatcher `json:"headers,omitempty"`
 	Cookies      map[string]StringMatcher `json:"cookies,omitempty"`
@@ -107,6 +108,10 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
+	if err := parsed.Scenario.Validate(); err != nil {
+		return err
+	}
+	normalized.Scenario = parsed.Scenario
 	*c = normalized
 	return nil
 }
@@ -138,7 +143,11 @@ func (c *RequestConditions) Count() int {
 	if c == nil {
 		return 0
 	}
-	return len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns)
+	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns)
+	if c.Scenario != nil && c.Scenario.Required != "" {
+		count++
+	}
+	return count
 }
 
 func (c *RequestConditions) MatchesHeadersAndCookies(r *http.Request) bool {

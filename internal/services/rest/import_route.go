@@ -10,7 +10,7 @@ import (
 
 func importRouteKey(s models.RestStub) string {
 	var conditions []byte
-	if s.RequestConditions.Count() > 0 {
+	if s.RequestConditions.Count() > 0 || s.ScenarioRule() != nil {
 		conditions, _ = json.Marshal(s.RequestConditions)
 	}
 	return strings.Join([]string{s.Path, s.Method, s.QueryParams, strconv.FormatInt(int64(s.EffectivePriority()), 10), string(conditions)}, "\x00")

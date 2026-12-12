@@ -122,9 +122,13 @@ func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) 
 }
 
 func (storage *Storage) NextRestResponse(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
+	return nextRestResponse(ctx, storage.db, stub)
+}
+
+func nextRestResponse(ctx context.Context, db sqlx.QueryerContext, stub models.RestStub) (models.RestStub, error) {
 	// Read the sequence and its incremented index from the same row version.
 	var current models.RestStub
-	err := storage.db.GetContext(ctx, &current, "UPDATE reststubs SET response_sequence_index=response_sequence_index+1 WHERE id=$1 AND project_id=$2 RETURNING *", stub.ID, stub.ProjectId)
+	err := sqlx.GetContext(ctx, db, &current, "UPDATE reststubs SET response_sequence_index=response_sequence_index+1 WHERE id=$1 AND project_id=$2 RETURNING *", stub.ID, stub.ProjectId)
 	if err != nil {
 		return stub, err
 	}

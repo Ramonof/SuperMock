@@ -4,7 +4,9 @@ import os
 import re
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from urllib.request import Request, urlopen
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -173,7 +175,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Request path", exact=True).fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("7")
                 conditions = {"headers": {"X-Mode": {"equalTo": "preview"}}, "cookies": {"tier": {"equalTo": "gold"}}}
-                editor = page.get_by_label("Request conditions (headers, cookies, bodyPatterns)")
+                editor = page.get_by_label("Request conditions (headers, cookies, bodyPatterns, scenario)")
                 editor.fill(json.dumps(conditions))
                 page.get_by_label("Response body", exact=True).fill('{"preview":true}')
                 page.locator('form.stub-form button[type="submit"]').click()
@@ -238,6 +240,32 @@ class RestWorkflow(unittest.TestCase):
                 order["address"]["zip"] = "101000"
                 order["status"] = "draft"
                 self.assertEqual(page.request.post(target, data={"orders": [order]}).json(), {"fallback": True})
+
+                mappings = [
+                    {"scenarioName": "Cart", "requiredScenarioState": state,
+                     "request": {"method": "GET", "urlPath": "/cart"}, "response": {"body": body}}
+                    for state, body in [("Started", "empty"), ("Full", "filled")]
+                ]
+                mappings.append({"scenarioName": "Cart", "requiredScenarioState": "Started", "newScenarioState": "Full",
+                                 "request": {"method": "POST", "urlPath": "/cart/add", "bodyPatterns": [{"equalTo": "item"}]},
+                                 "response": {"status": 201, "body": "added"}})
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as written:
+                    upload.set_input_files({"name": "cart.json", "mimeType": "application/json",
+                                            "buffer": json.dumps({"mappings": mappings}).encode()})
+                self.assertTrue(written.value.ok, written.value.text())
+                other_import = page.request.post(f"{api}/api/v1/projects/{other_id}/wiremock", data={"mappings": mappings}, headers=auth)
+                self.assertTrue(other_import.ok, other_import.text())
+                cart = f"{api}/projects/{project_id}/cart"
+                self.assertEqual(page.request.get(cart).text(), "empty")
+                self.assertEqual(page.request.post(cart + "/add", data="invalid").json(), {"fallback": True})
+                self.assertEqual(page.request.get(cart).text(), "empty")
+                def add_item(_):
+                    with urlopen(Request(cart + "/add", data=b"item"), timeout=10) as result:
+                        return result.status
+                with ThreadPoolExecutor(max_workers=8) as clients:
+                    self.assertEqual(sorted(clients.map(add_item, range(8))), [200] * 7 + [201])
+                self.assertEqual(page.request.get(cart).text(), "filled")
+                self.assertEqual(page.request.get(f"{api}/projects/{other_id}/cart").text(), "empty")
             finally:
                 browser.close()
 

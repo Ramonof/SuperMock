@@ -4,7 +4,6 @@ import (
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/goroovy"
 	storageerrors "SuperStub/internal/storage"
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -379,36 +378,20 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		return matching[i].ID < matching[j].ID
 	})
-	var matchBody []byte
-	for _, stub := range matching {
-		if stub.RequestConditions != nil && len(stub.RequestConditions.BodyPatterns) > 0 {
-			if matchBody == nil {
-				matchBody, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-				if err != nil {
-					var tooLarge *http.MaxBytesError
-					if errors.As(err, &tooLarge) {
-						http.Error(w, "request body exceeds 1 MiB", http.StatusRequestEntityTooLarge)
-					} else {
-						http.Error(w, "cannot read request body", http.StatusBadRequest)
-					}
-					return
-				}
-				// Let the selected response handler read the same bytes from the beginning.
-				r = r.WithContext(r.Context())
-				r.Body = io.NopCloser(bytes.NewReader(matchBody))
-			}
-			if !stub.RequestConditions.MatchesBody(matchBody) {
-				continue
-			}
+	stub, found, err := service.selectResponse(w, r, projectNumber, matching)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLarge):
+			http.Error(w, "request body exceeds 1 MiB", http.StatusRequestEntityTooLarge)
+		case errors.Is(err, errReadingBody):
+			http.Error(w, errReadingBody.Error(), http.StatusBadRequest)
+		default:
+			http.Error(w, "failed to select response scenario", http.StatusInternalServerError)
 		}
-		if sequencer, ok := service.stubProvider.(responseSequencer); ok && stub.ResponseSequence != "" && stub.ResponseSequence != "[]" {
-			selected, sequenceErr := sequencer.NextRestResponse(r.Context(), stub)
-			if sequenceErr != nil {
-				http.Error(w, "failed to select response scenario", http.StatusInternalServerError)
-				return
-			}
-			stub = selected
-		}
+		return
+	}
+	if found {
 		if stub.ResponseDelayMs > 0 {
 			timer := time.NewTimer(time.Duration(stub.ResponseDelayMs) * time.Millisecond)
 			select {

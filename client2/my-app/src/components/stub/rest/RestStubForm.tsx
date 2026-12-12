@@ -83,7 +83,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Text>
 					Body
 				</Text>
-				<label>Request conditions (headers, cookies, bodyPatterns)
+				<label>Request conditions (headers, cookies, bodyPatterns, scenario)
 				    <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
 				</label>
 				<label>Priority (1 is highest)
