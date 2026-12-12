@@ -50,6 +50,12 @@ func restoreGrpcStub(ctx context.Context, tx *sqlx.Tx, project int, key string, 
 	if err := lockGrpcMatcher(ctx, tx, stub, true); err != nil {
 		return err
 	}
+	return writeGrpcSnapshot(ctx, tx, project, snapshot)
+}
+
+// A whole-project restore replays the recorded stub even when the historical
+// project deliberately had a stub for a method missing from its active schema.
+func writeGrpcSnapshot(ctx context.Context, tx *sqlx.Tx, project int, snapshot []byte) error {
 	res, err := tx.ExecContext(ctx, `INSERT INTO grpc_stubs AS g (id,project_id,name,created_at,path,response_body,status_code,status_reason,request_matcher,response_template)
 		SELECT id,$1,name,created_at,path,response_body,status_code,status_reason,request_matcher,response_template
 		FROM jsonb_populate_record(NULL::grpc_stubs,$2::jsonb)

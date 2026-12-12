@@ -2,6 +2,11 @@ INSERT INTO projects (name, created_at)
 VALUES ('SuperMock Demo', now())
 ON CONFLICT (name) DO NOTHING;
 
+DO $seed$
+BEGIN
+    -- Seeding is an administrative batch. Serialize its route lookup and write
+    -- so concurrent initializations and stub edits see the same five routes.
+    LOCK TABLE reststubs IN SHARE ROW EXCLUSIVE MODE;
 WITH demo_project AS (
     SELECT id
     FROM projects
@@ -81,47 +86,19 @@ demo_stubs (
             0
         )
 )
-INSERT INTO reststubs (
-    name,
-    project_id,
-    created_at,
-    path,
-    method,
-    type,
-    response_body,
-    response_status,
-    response_headers,
-    response_sequence,
-    query_params,
-    response_delay_ms
-)
-SELECT
-    demo_stubs.name,
-    demo_project.id,
-    now(),
-    demo_stubs.path,
-    demo_stubs.method,
-    demo_stubs.type,
-    demo_stubs.response_body,
-    demo_stubs.response_status,
-    demo_stubs.response_headers,
-    demo_stubs.response_sequence,
-    demo_stubs.query_params,
-    demo_stubs.response_delay_ms
-FROM demo_stubs
-CROSS JOIN demo_project
-ON CONFLICT (project_id, path, method, query_params, priority, sha256(jsonb_send(request_conditions))) DO UPDATE SET
-    name = EXCLUDED.name,
-    path = EXCLUDED.path,
-    method = EXCLUDED.method,
-    type = EXCLUDED.type,
-    response_body = EXCLUDED.response_body,
-    response_status = EXCLUDED.response_status,
-    response_headers = EXCLUDED.response_headers,
-    response_sequence = EXCLUDED.response_sequence,
-    response_sequence_index = 0,
-    query_params = EXCLUDED.query_params,
-    response_delay_ms = EXCLUDED.response_delay_ms;
+MERGE INTO reststubs AS target
+USING (SELECT demo_stubs.*, demo_project.id AS project_id FROM demo_stubs CROSS JOIN demo_project) AS seed
+ON target.project_id=seed.project_id AND target.path=seed.path AND target.method=seed.method
+    AND target.query_params=seed.query_params AND target.priority=5 AND target.request_conditions='{}'::jsonb
+WHEN MATCHED THEN UPDATE SET
+    name=seed.name, type=seed.type, response_body=seed.response_body, response_status=seed.response_status,
+    response_headers=seed.response_headers, response_sequence=seed.response_sequence, response_sequence_index=0,
+    response_delay_ms=seed.response_delay_ms
+WHEN NOT MATCHED THEN INSERT
+    (name,project_id,created_at,path,method,type,response_body,response_status,response_headers,response_sequence,query_params,response_delay_ms)
+    VALUES(seed.name,seed.project_id,now(),seed.path,seed.method,seed.type,seed.response_body,seed.response_status,
+        seed.response_headers,seed.response_sequence,seed.query_params,seed.response_delay_ms);
+END $seed$;
 
 SELECT id AS demo_project_id, name
 FROM projects

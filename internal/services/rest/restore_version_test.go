@@ -20,6 +20,9 @@ type restoreTestStore struct {
 
 func (s *restoreTestStore) RestoreVersionAsset(_ context.Context, p int, v int64, r models.VersionRestore) (int64, error) {
 	s.calls++
+	if r.Scope == "project" && p == 9 && v == 7 && r.Head == 9007199254740993 && r.Asset == "" && r.Key == "" && r.Compare == "" && r.Side == "" {
+		return r.Head + 1, s.err
+	}
 	if p != 9 || v != 7 || r.Head != 9007199254740993 || r.Compare != "latest" || r.Side != "before" ||
 		(r.Asset == "rest_stub" && r.Key != "8") || (r.Asset == "rate_limit" && r.Key != "daily budget") ||
 		(r.Asset != "rest_stub" && r.Asset != "rate_limit" && r.Key != "project") {
@@ -53,6 +56,14 @@ func TestRestoreVersionHTTP(t *testing.T) {
 		}
 	}
 	store.err = nil
+	if w := call(`{"scope":"project","head":"9007199254740993"}`); w.Code != 200 {
+		t.Fatal(w)
+	}
+	for _, bad := range []string{`{"scope":"project","head":"7","side":"before"}`, `{"scope":"project","head":"7","asset":"grpc_stub"}`, `{"scope":"other","head":"7"}`, `{"head":"7"}`} {
+		if w := call(bad); w.Code != 400 {
+			t.Fatal(bad, w)
+		}
+	}
 	rate := strings.Replace(valid, "rest_stub", "rate_limit", 1)
 	if w := call(strings.Replace(rate, `"8"`, `"daily budget"`, 1)); w.Code != 200 {
 		t.Fatal(w)

@@ -128,15 +128,34 @@ func (s *Storage) RestoreVersionAsset(ctx context.Context, project int, version 
 	if head != request.Head {
 		return 0, storage.ErrConflict
 	}
+	if request.Scope == "project" {
+		err = restoreWholeProject(ctx, tx, project, version)
+	} else {
+		err = restoreSelectedAsset(ctx, tx, project, version, head, request)
+	}
+	if err != nil {
+		var pg *pq.Error
+		if errors.As(err, &pg) && (pg.Code.Class() == "23" || pg.Code == "40P01") {
+			return 0, storage.ErrConflict
+		}
+		return 0, err
+	}
+	if err := tx.GetContext(ctx, &head, "SELECT max(id) FROM project_versions WHERE project_id=$1", project); err != nil {
+		return 0, err
+	}
+	return head, tx.Commit()
+}
+
+func restoreSelectedAsset(ctx context.Context, tx *sqlx.Tx, project int, version, head int64, request models.VersionRestore) error {
 	query := singleProjectVersion
 	if request.Compare == "latest" {
 		query = compareProjectVersions
 	}
 	var snapshot []byte
-	err = tx.QueryRowContext(ctx, query+`SELECT CASE WHEN $5='before' THEN previous ELSE following END
+	err := tx.QueryRowContext(ctx, query+`SELECT CASE WHEN $5='before' THEN previous ELSE following END
 		FROM diff`, project, version, request.Asset, request.Key, request.Side).Scan(&snapshot)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if request.Asset == "grpc_descriptor" {
 		cutoff := version
@@ -150,15 +169,5 @@ func (s *Storage) RestoreVersionAsset(ctx context.Context, project int, version 
 	} else {
 		err = applyVersionSnapshot(ctx, tx, project, request.Asset, request.Key, snapshot)
 	}
-	if err != nil {
-		var pg *pq.Error
-		if errors.As(err, &pg) && (pg.Code.Class() == "23" || pg.Code == "40P01") {
-			return 0, storage.ErrConflict
-		}
-		return 0, err
-	}
-	if err := tx.GetContext(ctx, &head, "SELECT max(id) FROM project_versions WHERE project_id=$1", project); err != nil {
-		return 0, err
-	}
-	return head, tx.Commit()
+	return err
 }

@@ -70,7 +70,7 @@ func (storage *Storage) writeRestStub(ctx context.Context, statement string, stu
 		return models.RestStub{}, models.ErrUnknownRateLimit
 	}
 	var pgErr *pq.Error
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	if errors.As(err, &pgErr) && (pgErr.Code == "23505" || pgErr.Code == "23P01") {
 		return models.RestStub{}, fmt.Errorf("%w: %s", storageerrors.ErrConflict, pgErr.Constraint)
 	}
 	if err != nil {
@@ -127,7 +127,7 @@ func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) 
 				return models.ErrUnknownRateLimit
 			}
 			var pqErr *pq.Error
-			if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			if errors.As(err, &pqErr) && (pqErr.Code == "23505" || pqErr.Code == "23P01") {
 				return fmt.Errorf("%w: %s", storageerrors.ErrConflict, pqErr.Constraint)
 			}
 			return err

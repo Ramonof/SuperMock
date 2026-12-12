@@ -32,6 +32,13 @@ func validRestoreKey(asset, key string) bool {
 	}
 }
 
+func validVersionRestore(req models.VersionRestore) bool {
+	if req.Scope == "project" {
+		return req.Asset == "" && req.Key == "" && req.Side == "" && req.Compare == ""
+	}
+	return req.Scope == "" && validRestoreKey(req.Asset, req.Key) && (req.Side == "before" || req.Side == "after") && (req.Compare == "" || req.Compare == "latest")
+}
+
 func (s *Rest) RestoreVersion(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
@@ -45,8 +52,7 @@ func (s *Rest) RestoreVersion(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 	if projectErr != nil || project < 1 || versionErr != nil || version < 1 ||
 		decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF || req.Head < 1 ||
-		!validRestoreKey(req.Asset, req.Key) || (req.Side != "before" && req.Side != "after") ||
-		(req.Compare != "" && req.Compare != "latest") {
+		!validVersionRestore(req) {
 		http.Error(w, "invalid version restore request", http.StatusBadRequest)
 		return
 	}

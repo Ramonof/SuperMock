@@ -28,6 +28,7 @@ type VersionDiff struct {
 }
 
 type VersionRestore struct {
+	Scope   string `json:"scope,omitempty"`
 	Head    int64  `json:"head,string"`
 	Asset   string `json:"asset"`
 	Key     string `json:"key"`
