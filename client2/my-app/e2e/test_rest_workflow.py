@@ -10,6 +10,7 @@ import subprocess
 import time
 import unittest
 import uuid
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.client import RemoteDisconnected
@@ -397,6 +398,49 @@ class RestWorkflow(unittest.TestCase):
         snapshots = iter([[older], [older], [older, expected]])
         result, row = self.call_with_new_entry(lambda: "response", lambda: next(snapshots))
         self.assertEqual((result, row), ("response", expected))
+
+    def test_wiremock_project_upload(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        with sync_playwright() as playwright, tempfile.TemporaryDirectory() as directory:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                name = f"wire-files-{uuid.uuid4().hex}"
+                page.get_by_label("Project name").fill(name)
+                page.get_by_label("Create project").click()
+                page.get_by_role("link").filter(has_text=name).click()
+                page.get_by_role("link").filter(has_text="REST API").click()
+                project = re.search(r"/project/(\d+)", page.url).group(1)
+                root = Path(directory) / "fixtures"
+                (root / "mappings").mkdir(parents=True)
+                (root / "__files").mkdir()
+                mapping = {"name": "File greeting", "request": {"urlPath": "/from-folder"},
+                           "response": {"bodyFileName": "hello.txt", "transformers": ["response-template"]}}
+                (root / "mappings" / "one.json").write_text(json.dumps(mapping), encoding="utf-8")
+                (root / "__files" / "hello.txt").write_bytes(b"hello {{request.method}}\r\n")
+                page.get_by_label("WireMock project folder").set_input_files(root)
+                expect(page.get_by_text("File greeting", exact=True)).to_be_visible()
+                self.assertEqual(page.request.get(f"{api}/projects/{project}/from-folder").body(), b"hello GET\r\n")
+
+                archive = Path(directory) / "images.zip"
+                binary = bytes([0, 1, 255, 128, 32])
+                mapping = {"name": "File image", "request": {"urlPath": "/from-zip"},
+                           "response": {"bodyFileName": "images/pic.bin", "status": 203,
+                                        "headers": {"Content-Type": "application/octet-stream"}}}
+                with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+                    bundle.writestr("images/mappings/image.json", json.dumps(mapping))
+                    bundle.writestr("images/__files/images/pic.bin", binary)
+                page.get_by_label("WireMock JSON or ZIP file").set_input_files(archive)
+                expect(page.get_by_text("File image", exact=True)).to_be_visible()
+                response = page.request.get(f"{api}/projects/{project}/from-zip")
+                self.assertEqual((response.status, response.body()), (203, binary))
+            finally:
+                browser.close()
 
     def test_stub_audit_history(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
@@ -797,7 +841,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(mapping["response"]["jsonBody"], {"hello": "world"})
                 mapping["name"] = "Imported hello"
                 mapping["request"]["urlPath"] = "/imported"
-                upload = page.locator("label").filter(has_text="Import WireMock").locator('input[type="file"]')
+                upload = page.get_by_label("WireMock JSON or ZIP file")
                 upload.set_input_files({
                     "name": "wiremock.json", "mimeType": "application/json",
                     "buffer": json.dumps(exported).encode(),

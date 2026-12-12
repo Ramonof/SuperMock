@@ -13,6 +13,7 @@ import { JournalCaptureSettings, RecordedRequestData } from "./JournalCapture";
 import CSVSourcePanel from "./CSVSourcePanel";
 import OpenAPIContractPanel from "./OpenAPIContractPanel";
 import GraphQLSchemaPanel from "./GraphQLSchemaPanel";
+import WireMockImport from "./WireMockImport";
 import apiClient from "@/utils/request";
 import { useState } from "react";
 
@@ -147,7 +148,11 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
             alert(detail || `${format} export failed.`);
         }
 	};
-	const importArchive = (format: "openapi" | "har" | "postman" | "wiremock" | "mountebank") => async (event: React.ChangeEvent<HTMLInputElement>) => {
+	const refreshImported = async () => {
+		setRestStubs((await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub`, method: "GET" })).data || []);
+		await queryClient.invalidateQueries({ queryKey: ["restScenarios", ProjectId] });
+	};
+	const importArchive = (format: "openapi" | "har" | "postman" | "mountebank") => async (event: React.ChangeEvent<HTMLInputElement>) => {
 		const file = event.target.files?.[0]; if (!file) return;
 		event.target.value = "";
 		try {
@@ -166,8 +171,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 			await apiClient({ url: BASE_URL + `/projects/${ProjectId}/${format}`, method: "POST",
 				params,
 				headers: { "Content-Type": format === "openapi" ? "application/yaml" : "application/json" }, data: contents });
-			setRestStubs((await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub`, method: "GET" })).data || []);
-			await queryClient.invalidateQueries({ queryKey: ["restScenarios", ProjectId] });
+			await refreshImported();
 		} catch (error) {
 			const detail = isAxiosError(error) && typeof error.response?.data === "string" ? error.response.data.trim() : "";
 			alert(detail || `${format.toUpperCase()} import failed. Check the file for unsupported or conflicting routes.`);
@@ -208,7 +212,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button as="label">Import HAR<input hidden type="file" accept=".har" onChange={importArchive("har")} /></Button>
 					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
 					<Button as="label">Import Mountebank<input hidden type="file" accept=".json" onChange={importArchive("mountebank")} /></Button>
-					<Button as="label">Import WireMock<input hidden type="file" accept=".json" onChange={importArchive("wiremock")} /></Button>
+					<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
                     <Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
 					<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
