@@ -1407,6 +1407,19 @@ class RestWorkflow(unittest.TestCase):
                 entity = page.request.post(review_endpoint, data={"query": "query($r:[_Any!]!){_entities(representations:$r){... on Product{sku score}}}",
                                                                   "variables": {"r":[ref]}})
                 self.assertEqual(entity.json()["data"]["_entities"], [{"sku":"P42", "score":7}])
+                har_route = "/har-orders"
+                entries = [{"request":{"method":"POST","url":"https://recorded.example"+har_route,
+                                       "postData":{"mimeType":"application/json","text":json.dumps({"item":item,"qty":1})}},
+                            "response":{"status":201,"content":{"mimeType":"text/plain","text":item}}}
+                           for item in ("tea","coffee")]
+                har = {"log":{"entries":entries}}
+                with page.expect_response(lambda res: res.url.endswith("/har") and res.request.method == "POST") as imported_har:
+                    page.locator('input[type=file][accept=".har"]').set_input_files({
+                        "name":"orders.har","mimeType":"application/json","buffer":json.dumps(har).encode()})
+                self.assertEqual(imported_har.value.json(), {"imported":2})
+                for item in ("coffee", "tea"):
+                    replay = page.request.post(product_endpoint.rstrip("/") + har_route, data={"qty":1.0,"item":item})
+                    self.assertEqual((replay.status, replay.text()), (201,item))
                 if os.environ.get("SUPERMOCK_APOLLO_TEST_DIR"):
                     subprocess.run(["node", str(Path(__file__).with_name("federation_gateway.cjs")),
                                     product_endpoint, review_endpoint], check=True, timeout=30)

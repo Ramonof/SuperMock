@@ -1,10 +1,13 @@
 package rest
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,7 +19,11 @@ import (
 )
 
 type harEntry struct {
-	Request  struct{ Method, URL string }
+	Request struct {
+		Method, URL string
+		BodySize    int
+		PostData    *harPostData
+	}
 	Response struct {
 		Status  int
 		Content struct {
@@ -25,6 +32,42 @@ type harEntry struct {
 			Size               int
 		}
 	}
+}
+
+type harPostData struct {
+	Text               *string
+	MimeType, Encoding string
+	Params             []struct {
+		Name, Value, FileName *string
+	}
+}
+
+func (p *harPostData) bytes() ([]byte, error) {
+	if p == nil {
+		return nil, nil
+	}
+	if p.Text != nil {
+		switch p.Encoding {
+		case "":
+			return []byte(*p.Text), nil
+		case "base64":
+			return base64.StdEncoding.DecodeString(*p.Text)
+		default:
+			return nil, errors.New("unknown request body encoding")
+		}
+	}
+	contentType, _, _ := mime.ParseMediaType(p.MimeType)
+	if contentType != "application/x-www-form-urlencoded" || p.Params == nil || p.Encoding != "" {
+		return nil, errors.New("archive omits the recorded request body")
+	}
+	fields := make([]string, 0, len(p.Params))
+	for _, param := range p.Params {
+		if param.Name == nil || param.Value == nil || param.FileName != nil {
+			return nil, errors.New("incomplete recorded form parameter")
+		}
+		fields = append(fields, url.QueryEscape(*param.Name)+"="+url.QueryEscape(*param.Value))
+	}
+	return []byte(strings.Join(fields, "&")), nil
 }
 
 func (entry harEntry) stub(project int) (models.RestStub, error) {
@@ -69,6 +112,21 @@ func (entry harEntry) stub(project int) (models.RestStub, error) {
 	headerJSON, _ := json.Marshal(headers)
 	queryJSON, _ := json.Marshal(query)
 	stub := models.RestStub{Name: entry.Request.Method + " " + u.RequestURI(), ProjectId: project, Method: entry.Request.Method, Path: u.Path, ResponseBody: body, Type: kind, ResponseStatus: status, ResponseHeaders: string(headerJSON), QueryParams: string(queryJSON), ResponseSequence: "[]"}
+	requestBody, err := entry.Request.PostData.bytes()
+	if err != nil {
+		return models.RestStub{}, err
+	}
+	if len(requestBody) == 0 && entry.Request.BodySize > 0 {
+		return models.RestStub{}, errors.New("archive omits the recorded request body")
+	}
+	if len(requestBody) > 1<<20 {
+		return models.RestStub{}, errors.New("recorded request body exceeds the 1 MiB matching limit")
+	}
+	if len(requestBody) > 0 {
+		stub.RequestConditions = &models.RequestConditions{BodyPatterns: []models.BodyMatcher{models.RecordedBodyMatcher(requestBody)}}
+		digest := sha256.Sum256([]byte(importRouteKey(stub)))
+		stub.Name += fmt.Sprintf(" [%x]", digest[:8])
+	}
 	return stub, validateRestStub(stub)
 }
 
@@ -96,7 +154,7 @@ func (service *Rest) ImportHAR(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, fmt.Sprintf("HAR entry %d: %v", i+1, err), 400)
 			return
 		}
-		key := strings.Join([]string{stub.Method, stub.Path, stub.QueryParams}, "\x00")
+		key := importRouteKey(stub)
 		if seen[key] {
 			http.Error(w, fmt.Sprintf("HAR entry %d repeats a route", i+1), 409)
 			return
