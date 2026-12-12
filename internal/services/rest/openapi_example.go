@@ -11,17 +11,24 @@ import (
 )
 
 type importComponents struct {
-	Responses         map[string]json.RawMessage `json:"responses"`
-	Examples          map[string]json.RawMessage `json:"examples"`
-	resolvedResponses map[string]*importResponse
-	resolvedExamples  map[string]*importExample
+	Responses          map[string]json.RawMessage `json:"responses"`
+	Examples           map[string]json.RawMessage `json:"examples"`
+	Parameters         map[string]json.RawMessage `json:"parameters"`
+	resolvedResponses  map[string]*importResponse
+	resolvedExamples   map[string]*importExample
+	resolvedParameters map[string]*importParameter
 }
 
 type importResponse struct {
 	Content map[string]importMedia `json:"content"`
 }
 type importExample struct {
-	Value json.RawMessage `json:"value"`
+	Value           json.RawMessage            `json:"value"`
+	ParameterValues map[string]json.RawMessage `json:"x-parameter-values"`
+}
+type namedImportExample struct {
+	name string
+	*importExample
 }
 
 type importMedia struct {
@@ -72,13 +79,13 @@ func readImportComponent[T any](raw json.RawMessage, collection string, componen
 	return value, nil
 }
 
-func (c *importComponents) responseExample(raw json.RawMessage) (string, json.RawMessage, error) {
+func (c *importComponents) responseExamples(raw json.RawMessage) (string, []namedImportExample, error) {
 	response, err := readImportComponent(raw, "responses", c.Responses, &c.resolvedResponses)
 	if err != nil {
 		return "", nil, err
 	}
 	if len(response.Content) == 0 {
-		return "application/json", nil, nil
+		return "application/json", []namedImportExample{{importExample: &importExample{}}}, nil
 	}
 	mediaTypes := make([]string, 0, len(response.Content))
 	for media := range response.Content {
@@ -88,7 +95,7 @@ func (c *importComponents) responseExample(raw json.RawMessage) (string, json.Ra
 	media := mediaTypes[0]
 	entry := response.Content[media]
 	if len(entry.Examples) == 0 {
-		return media, entry.Example, nil
+		return media, []namedImportExample{{importExample: &importExample{Value: entry.Example}}}, nil
 	}
 	if len(entry.Example) > 0 {
 		return "", nil, errors.New("provide either example or examples for a media type")
@@ -98,12 +105,23 @@ func (c *importComponents) responseExample(raw json.RawMessage) (string, json.Ra
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	example, err := readImportComponent(entry.Examples[names[0]], "examples", c.Examples, &c.resolvedExamples)
-	if err != nil {
-		return "", nil, err
+	var selected []namedImportExample
+	fallback := false
+	for _, name := range names {
+		example, err := readImportComponent(entry.Examples[name], "examples", c.Examples, &c.resolvedExamples)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(example.ParameterValues) == 0 && fallback {
+			continue
+		}
+		if example.Value == nil {
+			return "", nil, fmt.Errorf("example %q requires an inline value", name)
+		}
+		if len(example.ParameterValues) == 0 {
+			fallback = true
+		}
+		selected = append(selected, namedImportExample{name, example})
 	}
-	if example.Value == nil {
-		return "", nil, fmt.Errorf("example %q requires an inline value", names[0])
-	}
-	return media, example.Value, nil
+	return media, selected, nil
 }

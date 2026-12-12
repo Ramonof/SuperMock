@@ -547,6 +547,21 @@ class RestWorkflow(unittest.TestCase):
                         "name": "shared.json", "mimeType": "application/json", "buffer": json.dumps(shared).encode()})
                 self.assertTrue(loaded.value.ok, loaded.value.text())
                 self.assertEqual(page.request.get(f"{api}/projects/{project_id}/shared-example").json(), {"state": "queued", "id": "001"})
+                variants = {"openapi": "3.0.3", "paths": {"/delivery/{id}": {
+                    "parameters": [{"in": "path", "name": "id", "required": True}],
+                    "get": {"operationId": "delivery", "parameters": [{"in": "query", "name": "view", "required": True}],
+                            "responses": {"200": {"content": {"application/json": {"examples": {
+                                "short": {"x-parameter-values": {"id": "001", "view": "short"}, "value": {"count": 2}},
+                                "full": {"x-parameter-values": {"id": "001", "view": "full"}, "value": {"count": 2, "unit": "kg"}}}}}}}}}}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/openapi")) as routed:
+                    page.get_by_text("Import OpenAPI", exact=True).locator("input").set_input_files({
+                        "name": "delivery.json", "mimeType": "application/json", "buffer": json.dumps(variants).encode()})
+                self.assertTrue(routed.value.ok, routed.value.text())
+                delivery = f"{api}/projects/{project_id}/delivery/001"
+                self.assertEqual(page.request.get(delivery + "?view=short").json(), {"count": 2})
+                self.assertEqual(page.request.get(delivery + "?view=full").json(), {"count": 2, "unit": "kg"})
+                # Other stubs in this project include a catch-all. Check it cannot serve either example.
+                self.assertNotIn('"count"', page.request.get(delivery + "?view=other").text())
             finally:
                 browser.close()
 

@@ -543,9 +543,9 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var doc struct {
-		Components importComponents `json:"components"`
-		OpenAPI string                                `json:"openapi"`
-		Paths   map[string]map[string]json.RawMessage `json:"paths"`
+		Components importComponents                      `json:"components"`
+		OpenAPI    string                                `json:"openapi"`
+		Paths      map[string]map[string]json.RawMessage `json:"paths"`
 	}
 	if err := json.Unmarshal(specBytes, &doc); err != nil {
 		http.Error(w, "invalid OpenAPI JSON", http.StatusBadRequest)
@@ -584,90 +584,44 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 			} else if !map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}[method] {
 				continue
 			}
-			var operation struct {
-				Variants    []openAPIVariant `json:"x-supermock-variants"`
-				OperationID string           `json:"operationId"`
-				Responses   map[string]json.RawMessage `json:"responses"`
-			}
+			var operation importOperation
 			if err := json.Unmarshal(rawOperation, &operation); err != nil {
 				http.Error(w, "invalid operation in OpenAPI document", http.StatusBadRequest)
 				return
 			}
+			var candidates []models.RestStub
 			if operation.Variants != nil || method == "ANY" {
 				if len(operation.Variants) == 0 {
 					http.Error(w, "expected nonempty x-supermock-variants", 400)
 					return
 				}
 				for _, v := range operation.Variants {
-					stub := v.stub(projectID, path, method)
-					if err := validateRestStub(stub); err != nil {
-						http.Error(w, "invalid mock variant: "+err.Error(), 400)
-						return
-					}
-					route := importRouteKey(stub)
-					if seenNames[stub.Name] || seenRoutes[route] {
-						http.Error(w, "duplicate variant name or route", 400)
-						return
-					}
-					seenNames[stub.Name], seenRoutes[route] = true, true
-					stubs = append(stubs, stub)
+					candidates = append(candidates, v.stub(projectID, path, method))
 				}
-				continue
-			}
-			status, response, responseType, contentType := 200, "{}", "json", "application/json"
-			codes := make([]int, 0, len(operation.Responses))
-			for code := range operation.Responses {
-				if n, e := strconv.Atoi(code); e == nil && n >= 100 && n <= 599 {
-					codes = append(codes, n)
-				}
-			}
-			sort.Ints(codes)
-			if len(codes) > 0 {
-				status = codes[0]
-				var example json.RawMessage
-				contentType, example, err = doc.Components.responseExample(operation.Responses[strconv.Itoa(status)])
+			} else {
+				candidates, err = doc.Components.operationStubs(projectID, method, path, operations["parameters"], operation, &exampleBytes)
 				if err != nil {
-					http.Error(w, method+" "+path+": "+err.Error(), 400)
-					return
-				}
-				exampleBytes += len(example)
-				if exampleBytes > 32<<20 {
-					http.Error(w, "expanded OpenAPI examples exceed 32 MiB", 413)
-					return
-				}
-				if len(example) > 0 {
-					if contentType == "application/json" || strings.HasSuffix(contentType, "+json") {
-						response = string(example)
-					} else {
-						responseType = "text"
-						if contentType == "application/octet-stream" {
-							responseType = "base64"
-						}
-						if example[0] != '"' || json.Unmarshal(example, &response) != nil {
-							http.Error(w, "expected a string example for "+contentType, 400)
-							return
-						}
+					status := http.StatusBadRequest
+					if errors.Is(err, errExpandedExamples) {
+						status = http.StatusRequestEntityTooLarge
 					}
+					http.Error(w, method+" "+path+": "+err.Error(), status)
+					return
 				}
 			}
-			name := operation.OperationID
-			if name == "" {
-				name = method + " " + path
+			for _, stub := range candidates {
+				if err := validateRestStub(stub); err != nil {
+					http.Error(w, "invalid operation: "+err.Error(), 400)
+					return
+				}
+				route := importRouteKey(stub)
+				if seenNames[stub.Name] || seenRoutes[route] {
+					http.Error(w, "OpenAPI document contains duplicate names or routes", 400)
+					return
+				}
+				seenNames[stub.Name], seenRoutes[route] = true, true
+				stubs = append(stubs, stub)
 			}
-			name = strings.ReplaceAll(name, " ", "_")
-			routeKey := importRouteKey(models.RestStub{Path: path, Method: method, QueryParams: "{}"})
-			if seenNames[name] || seenRoutes[routeKey] {
-				http.Error(w, "OpenAPI document contains duplicate operation names or routes", http.StatusBadRequest)
-				return
-			}
-			seenNames[name], seenRoutes[routeKey] = true, true
-			headersJSON, _ := json.Marshal(map[string]string{"Content-Type": contentType})
-			stub := models.RestStub{Name: name, ProjectId: projectID, Path: path, Method: method, Type: responseType, ResponseBody: response, ResponseStatus: status, ResponseHeaders: string(headersJSON), ResponseSequence: "[]", QueryParams: "{}"}
-			if err := validateRestStub(stub); err != nil {
-				http.Error(w, "invalid operation: "+err.Error(), http.StatusBadRequest)
-				return
-			}
-			stubs = append(stubs, stub)
 		}
 	}
 	batchSaver, ok := service.stubSaver.(StubBatchSaver)
