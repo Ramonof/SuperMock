@@ -11,4 +11,5 @@ RUN npm run build
 FROM builder
 RUN apt-get update && apt-get install -y curl
 COPY --from=builder /app .
-CMD ["npm", "run", "preview"]
+ENV NODE_ENV=production
+CMD ["node", "server.js"]

@@ -14,3 +14,13 @@ python client2/my-app/e2e/test_rest_workflow.py
 ```
 
 `SUPERMOCK_E2E_API` — адрес сервера без суффикса `/api/v1`. Временный стенд должен разрешать origin интерфейса в `CORS_ALLOWED_ORIGINS`. Тест входит через форму, создаёт проект, проверяет пустой список, добавляет REST-заглушку, вызывает её во второй вкладке и проверяет результат в журнале первой.
+
+Для проверки остановки production-интерфейса выполните из корня проекта:
+
+```powershell
+docker build -t supermock-ui-test client2/my-app
+$env:SUPERMOCK_UI_TEST_IMAGE = "supermock-ui-test"
+python client2/my-app/e2e/test_container_shutdown.py
+```
+
+Тест запускает отдельный контейнер на свободном локальном порту, запрашивает HTML и проверяет код выхода после `docker stop`.

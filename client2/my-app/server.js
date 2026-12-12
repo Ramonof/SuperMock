@@ -66,6 +66,20 @@ app.use('*all', async (req, res) => {
 })
 
 // Start http server
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`Server started at http://localhost:${port}`)
 })
+
+if (isProduction) {
+  process.once('SIGTERM', () => {
+    const deadline = setTimeout(() => server.closeAllConnections(), 8000)
+    deadline.unref()
+    server.close((error) => {
+      clearTimeout(deadline)
+      if (error) {
+        console.error('HTTP shutdown failed', error)
+        process.exitCode = 1
+      }
+    })
+  })
+}
