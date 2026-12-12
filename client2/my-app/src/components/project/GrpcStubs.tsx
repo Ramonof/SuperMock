@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import GrpcRequester from './GrpcRequester'
 import { isAxiosError } from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BASE_URL } from '@/main'
@@ -21,6 +22,7 @@ export default function GrpcStubs({ project }: { project: string }) {
     const upload = useMutation({
         mutationFn: (file: File) => apiClient({ url: BASE_URL + `/projects/${project}/grpc/descriptor-set`,
             method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, data: file }),
+        onSuccess: () => cache.invalidateQueries({ queryKey: ['grpcMethods', project] }),
     })
     const save = useMutation({
         mutationFn: async (s: Stub) => {
@@ -64,6 +66,7 @@ export default function GrpcStubs({ project }: { project: string }) {
             {upload.isError && <p role="alert">{isAxiosError(upload.error) && typeof upload.error.response?.data === 'string'
                 ? upload.error.response.data : 'Could not upload descriptor set.'}</p>}
         </form>
+        <GrpcRequester key={project} project={project} />
         {list.isError && <p role="alert">Could not load gRPC stubs.</p>}
         <ul>{list.data?.map(s => <li key={s.id}>
             <button type="button" disabled={save.isPending || remove.isPending} onClick={() => edit(s)}>{s.name}</button>

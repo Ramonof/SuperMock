@@ -56,7 +56,7 @@ func App() {
 
 	storage := setupStorage(cfg)
 
-	srvRest := startRestServer(storage, logger)
+	srvRest := startRestServer(storage, logger, cfg.GRPC.Port)
 	srvGrpc := startGrpcServer(storage, logger, cfg.GRPC)
 
 	gracefulShutdown(srvRest, srvGrpc, logger)
@@ -223,8 +223,8 @@ func (s *MyServer) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	s.r.ServeHTTP(rw, req)
 }
 
-func startRestServer(storage *postgresql.Storage, log *slog.Logger) *http.Server {
-	router := setupRouter(storage, log)
+func startRestServer(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *http.Server {
+	router := setupRouter(storage, log, grpcPort)
 
 	srv := newRESTHTTPServer(router)
 
@@ -238,7 +238,7 @@ func startRestServer(storage *postgresql.Storage, log *slog.Logger) *http.Server
 	return srv
 }
 
-func setupRouter(storage *postgresql.Storage, log *slog.Logger) *mux.Router {
+func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *mux.Router {
 	projectService := project.New(nil, storage, storage, storage, storage)
 	restService := r.New(nil, storage, storage, storage, storage)
 	grpcService := g.New(nil, storage, storage, storage, storage, storage)
@@ -292,6 +292,8 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger) *mux.Router {
 
 	subRouter.HandleFunc("/projects/{project_id}/grpc/upload-proto", grpcService.UploadProto).Methods("POST")
 	subRouter.HandleFunc("/projects/{project_id}/grpc/descriptor-set", grpcService.UploadDescriptor).Methods("PUT", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/grpc/methods", grpcService.Methods).Methods("GET", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/grpc/request", grpcService.Requester(grpcPort)).Methods("POST", "OPTIONS")
 
 	subRouter.HandleFunc("/projects/{project_id}/grpc/stub", grpcService.GetAllGrpcStubs).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/grpc/stub/{id}", grpcService.GetGrpcStubById).Methods("GET", "OPTIONS")
