@@ -441,14 +441,25 @@ func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	doc := map[string]interface{}{"openapi": "3.0.3", "info": map[string]string{"title": "SuperMock project " + projectID, "version": "1.0.0"}, "paths": map[string]interface{}{}}
 	paths := doc["paths"].(map[string]interface{})
-	for _, stub := range stubs {
-		if stub.Method == "ANY" {
-			continue
+	sort.SliceStable(stubs, func(i, j int) bool {
+		if a, b := querySpecificity(stubs[i].QueryParams), querySpecificity(stubs[j].QueryParams); a != b {
+			return a < b
 		}
+		return stubs[i].ID < stubs[j].ID
+	})
+	for _, stub := range stubs {
 		pathItem, _ := paths[stub.Path].(map[string]interface{})
 		if pathItem == nil {
 			pathItem = map[string]interface{}{}
 			paths[stub.Path] = pathItem
+		}
+		method := strings.ToLower(stub.Method)
+		if method == "any" {
+			method = "x-supermock-any"
+		}
+		if operation, ok := pathItem[method].(map[string]interface{}); ok {
+			operation["x-supermock-variants"] = append(operation["x-supermock-variants"].([]openAPIVariant), variantFromStub(stub))
+			continue
 		}
 		var body interface{}
 		if json.Unmarshal([]byte(stub.ResponseBody), &body) != nil {
@@ -472,7 +483,7 @@ func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		} else if stub.Type == "base64" {
 			contentType = "application/octet-stream"
 		}
-		pathItem[strings.ToLower(stub.Method)] = map[string]interface{}{"operationId": stub.Name, "responses": map[string]interface{}{strconv.Itoa(status): map[string]interface{}{"description": "Mock response", "headers": responseHeaders, "content": map[string]interface{}{contentType: map[string]interface{}{"example": body}}}}}
+		pathItem[method] = map[string]interface{}{"x-supermock-variants": []openAPIVariant{variantFromStub(stub)}, "operationId": stub.Name, "responses": map[string]interface{}{strconv.Itoa(status): map[string]interface{}{"description": "Mock response", "headers": responseHeaders, "content": map[string]interface{}{contentType: map[string]interface{}{"example": body}}}}}
 	}
 	w.Header().Set("Content-Type", "application/vnd.oai.openapi+json")
 	_ = json.NewEncoder(w).Encode(doc)
@@ -530,11 +541,14 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		for _, method := range methods {
 			rawOperation := operations[method]
 			method = strings.ToUpper(method)
-			if !map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}[method] {
+			if method == "X-SUPERMOCK-ANY" {
+				method = "ANY"
+			} else if !map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}[method] {
 				continue
 			}
 			var operation struct {
-				OperationID string `json:"operationId"`
+				Variants    []openAPIVariant `json:"x-supermock-variants"`
+				OperationID string           `json:"operationId"`
 				Responses   map[string]struct {
 					Description string `json:"description"`
 					Content     map[string]struct {
@@ -545,6 +559,27 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 			if err := json.Unmarshal(rawOperation, &operation); err != nil {
 				http.Error(w, "invalid operation in OpenAPI document", http.StatusBadRequest)
 				return
+			}
+			if operation.Variants != nil || method == "ANY" {
+				if len(operation.Variants) == 0 {
+					http.Error(w, "expected nonempty x-supermock-variants", 400)
+					return
+				}
+				for _, v := range operation.Variants {
+					stub := v.stub(projectID, path, method)
+					if err := validateRestStub(stub); err != nil {
+						http.Error(w, "invalid mock variant: "+err.Error(), 400)
+						return
+					}
+					route := path + "\x00" + method + "\x00" + stub.QueryParams
+					if seenNames[stub.Name] || seenRoutes[route] {
+						http.Error(w, "duplicate variant name or route", 400)
+						return
+					}
+					seenNames[stub.Name], seenRoutes[route] = true, true
+					stubs = append(stubs, stub)
+				}
+				continue
 			}
 			status, response, responseType, contentType := 200, "{}", "json", "application/json"
 			codes := make([]int, 0, len(operation.Responses))
