@@ -40,12 +40,14 @@ class RestWorkflow(unittest.TestCase):
         page.get_by_label("Set column types before upload").uncheck()
         stub = {"name": "Stock values", "path": "/typed-stock", "method": "GET", "type": "template",
                 "response_body": "{{{data.items}}}", "request_conditions": {
-                    "dataSource": {"name": name, "where": "qty >= 2 ORDER BY qty"}}}
+                    "dataSource": {"name": name, "where": "qty BETWEEN 2 AND '{{request.query.upper}}' ORDER BY qty"}}}
         saved = page.request.post(f"{api}/api/v1/projects/{project}/stub", data=stub, headers=auth)
         self.assertTrue(saved.ok, saved.text())
-        mock = f"{api}/projects/{project}/typed-stock"
+        endpoint = f"{api}/projects/{project}/typed-stock"
+        mock = endpoint + "?upper=10"
         expected = [{"sku": "002", "qty": 2, "active": False}, {"sku": "001", "qty": 10, "active": True}]
         self.assertEqual(page.request.get(mock).json(), expected)
+        self.assertEqual(page.request.get(endpoint, params={"upper": 2}).json(), expected[:1])
         page.get_by_role("button", name=f"Edit column types for {name}").click()
         page.get_by_label("Type of sku", exact=True).select_option("BOOLEAN")
         page.get_by_role("button", name="Save column types").click()

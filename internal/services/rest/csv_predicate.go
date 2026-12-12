@@ -1,14 +1,18 @@
 package rest
 
 import (
-	"SuperStub/internal/domain/models"
 	"errors"
 	"regexp"
 	"slices"
 	"strings"
+
+	"SuperStub/internal/domain/models"
 )
 
-var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s*(==|=|<>|!=|<=|>=|<|>)\s*(?:'((?:''|[^'])*)'|(true\b|false\b|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?))`)
+const csvOperand = `(?:'((?:''|[^'])*)'|(true\b|false\b|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?))`
+
+var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s*(==|=|<>|!=|<=|>=|<|>|\b(?:NOT\s+)?BETWEEN\b)\s*` + csvOperand)
+var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*` + csvOperand)
 
 type csvPredicate struct {
 	op, column, operand string
@@ -91,9 +95,34 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 		return &csvPredicate{op: "NOT", left: child}, nil
 	}
 	p.advance(len(m[0]))
-	node := &csvPredicate{column: csvColumn(m[1]), op: m[2], operand: strings.ReplaceAll(m[3], "''", "'")}
-	if m[4] != "" {
-		node.operand = m[4]
+	column, op := csvColumn(m[1]), strings.ToUpper(m[2])
+	if !strings.HasSuffix(op, "BETWEEN") {
+		return csvOperandPredicate(column, op, m[3], m[4])
+	}
+	upper := csvUpperBound.FindStringSubmatch(p.rest)
+	if upper == nil {
+		return nil, errors.New("BETWEEN requires an upper bound after AND")
+	}
+	p.advance(len(upper[0]))
+	lo, err := csvOperandPredicate(column, ">=", m[3], m[4])
+	if err != nil {
+		return nil, err
+	}
+	hi, err := csvOperandPredicate(column, "<=", upper[1], upper[2])
+	if err != nil {
+		return nil, err
+	}
+	node := &csvPredicate{op: "AND", left: lo, right: hi}
+	if strings.HasPrefix(op, "NOT") {
+		return &csvPredicate{op: "NOT", left: node}, nil
+	}
+	return node, nil
+}
+
+func csvOperandPredicate(column, op, quoted, literal string) (*csvPredicate, error) {
+	node := &csvPredicate{column: column, op: op, operand: literal}
+	if literal == "" {
+		node.operand = strings.ReplaceAll(quoted, "''", "'")
 	}
 	if strings.Contains(node.operand, "{{") {
 		raw, ok := strings.CutPrefix(node.operand, "{{")

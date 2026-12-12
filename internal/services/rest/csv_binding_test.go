@@ -93,6 +93,40 @@ func TestTypedCSVRouteFilteringSortingAndTemplates(t *testing.T) {
 	}
 }
 
+func TestCSVBetweenWithTypedBounds(t *testing.T) {
+	table, err := (models.CSVSourceData{Contents: "item,qty\na,2\nb,3\nc,10\nd,11\ne,", ColumnTypes: models.CSVColumnTypes{"qty": {Type: "INTEGER"}}}).Table()
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := newRequestMetadata(httptest.NewRequest("GET", "/?max=10", nil), "/")
+	for _, tc := range []struct{ where, want string }{
+		{"qty BETWEEN 2 AND '{{request.query.max}}' ORDER BY qty DESC", "cba"},
+		{"qty NOT BETWEEN 2 AND 10", "d"},
+		{"NOT (qty BETWEEN 3 AND 10) AND item <> 'a'", "d"},
+		{"qty BETWEEN 10 AND 2 OR item = 'b'", "b"},
+		{"item BETWEEN 'a' AND 'b' AND qty > 2", "b"},
+		{"qty BETWEEN 2 AND '{{request.query.missing}}'", ""},
+		{"qty NOT BETWEEN 3 AND '{{request.query.missing}}'", "a"},
+	} {
+		f, err := parseCSVFilter(&models.CSVBinding{Name: "source", Where: tc.where})
+		if err != nil {
+			t.Fatal(tc, err)
+		}
+		var got string
+		for _, row := range f.selectRows(table, meta).Rows {
+			got += row[0]
+		}
+		if got != tc.want {
+			t.Fatalf("%s: got %q want %q", tc.where, got, tc.want)
+		}
+	}
+	for _, bad := range []string{"qty BETWEEN 1", "qty BETWEEN 1 OR 2", "qty BETWEEN 1 AND", "qty BETWEEN 1 AND 'bad{{request.query.x}}'"} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "source", Where: bad}); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+
 func TestCSVSelectionAndMappingRoundTrip(t *testing.T) {
 	table, err := models.ParseCSVTable("First Name,rank\nA,1\nB,2\nC,3\n")
 	if err != nil {

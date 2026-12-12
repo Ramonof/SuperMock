@@ -39,6 +39,8 @@ go run ./cmd/audit-delivery -project 7 -bucket example-audit-events
 
 Поддерживаются `STRING`, `BOOLEAN`, `INTEGER`, `DECIMAL`, `DATE`, `TIME`, `TIME_TZ`, `DATETIME` и `DATETIME_TZ`. По умолчанию даты и время используют запись ISO, суффикс `_TZ` требует смещения или `Z`. Для календарных типов можно задать шаблон, например `dd/MM/yyyy` или `HH:mm XXX`. Фильтр `active = true AND price > 9.95 ORDER BY price` сравнивает числа с сохранением десятичной точности. В JSON ответа числа и логические значения получают соответствующие типы. Пустая ячейка типизированного столбца даёт `null`, строкового — пустую строку. При сортировке по возрастанию `null` идёт последним. [Типы столбцов в WireMock Cloud](https://docs.wiremock.io/data-sources/managing-csv-data-sources).
 
+Диапазон `qty BETWEEN 2 AND '{{request.query.upper}}'` включает обе границы. Запись `qty NOT BETWEEN 2 AND 10` выбирает значения за пределами диапазона. Сравнение учитывает тип столбца и сочетается со скобками, `AND`, `OR` и сортировкой.
+
 ### Импорт проекта WireMock
 
 В редакторе REST кнопка **Import WireMock** принимает JSON или ZIP. Кнопка **Import WireMock folder** открывает выбор каталога. На неё также можно перетащить папку проекта. Из выбранной папки браузер отправляет файлы JSON под `mappings/` и содержимое `__files/`. После импорта новые маршруты появляются в списке заглушек.
