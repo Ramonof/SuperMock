@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { Flex, Spinner, Text, Button, HStack, Box } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
@@ -36,7 +37,10 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 			const blob = new Blob([JSON.stringify(response.data, null, 2)], { type: "application/json" });
 			const url = URL.createObjectURL(blob); const link = document.createElement("a");
 			link.href = url; link.download = `project-${ProjectId}-${format}.json`; link.click(); URL.revokeObjectURL(url);
-		} catch { alert(`${format} export failed. WireMock export supports static responses only.`); }
+		} catch (error) {
+            const detail = isAxiosError(error) && typeof error.response?.data === "string" ? error.response.data.trim() : "";
+            alert(detail || `${format} export failed.`);
+        }
 	};
 	const importArchive = (format: "openapi" | "har" | "postman" | "wiremock") => async (event: React.ChangeEvent<HTMLInputElement>) => {
 		const file = event.target.files?.[0]; if (!file) return;

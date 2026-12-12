@@ -66,6 +66,21 @@ class RestWorkflow(unittest.TestCase):
                 response = imported.goto(f"{api}/projects/{project_id}/imported")
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.json(), {"hello": "world"})
+
+                template = {
+                    "name": "Greeting template",
+                    "request": {"method": "GET", "urlPathTemplate": "/greet/{name}"},
+                    "response": {"body": "Hello {{request.path.[1]}}!",
+                                 "transformers": ["response-template"]},
+                }
+                upload.set_input_files({
+                    "name": "template.json", "mimeType": "application/json",
+                    "buffer": json.dumps(template).encode(),
+                })
+                expect(page.get_by_text("Greeting template", exact=True)).to_be_visible()
+                response = imported.goto(f"{api}/projects/{project_id}/greet/Ada")
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.text(), "Hello Ada!")
             finally:
                 browser.close()
 

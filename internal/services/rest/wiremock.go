@@ -25,12 +25,13 @@ type wireRequest struct {
 	Query    map[string]wireQuery `json:"queryParameters,omitempty"`
 }
 type wireResponse struct {
-	Status  int               `json:"status"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Delay   int               `json:"fixedDelayMilliseconds,omitempty"`
-	Body    *string           `json:"body,omitempty"`
-	JSON    json.RawMessage   `json:"jsonBody,omitempty"`
-	Base64  *string           `json:"base64Body,omitempty"`
+	Transformers []string          `json:"transformers,omitempty"`
+	Status       int               `json:"status"`
+	Headers      map[string]string `json:"headers,omitempty"`
+	Delay        int               `json:"fixedDelayMilliseconds,omitempty"`
+	Body         *string           `json:"body,omitempty"`
+	JSON         json.RawMessage   `json:"jsonBody,omitempty"`
+	Base64       *string           `json:"base64Body,omitempty"`
 }
 type wireMapping struct {
 	Name       string          `json:"name,omitempty"`
@@ -85,6 +86,12 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	case "json":
 		res.JSON = json.RawMessage(s.ResponseBody)
 		defaultType = "application/json"
+	case "template":
+		res.Transformers = []string{"response-template"}
+		if err := checkStaticHeaders(res.Headers); err != nil {
+			return wireMapping{}, err
+		}
+		fallthrough
 	case "text":
 		res.Body = &s.ResponseBody
 		defaultType = "text/plain; charset=utf-8"
@@ -104,6 +111,15 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		res.Headers["Content-Type"] = defaultType
 	}
 	return wireMapping{Name: s.Name, Request: req, Response: &res}, nil
+}
+
+func checkStaticHeaders(headers map[string]string) error {
+	for k, v := range headers {
+		if strings.Contains(k, "{{") || strings.Contains(v, "{{") {
+			return errors.New("templated response headers are unsupported")
+		}
+	}
+	return nil
 }
 
 func (m wireMapping) stub(project int) (models.RestStub, error) {
@@ -158,6 +174,18 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	}
 	if bodies > 1 {
 		return s, errors.New("multiple response bodies")
+	}
+	if len(res.Transformers) > 0 {
+		if len(res.Transformers) != 1 || res.Transformers[0] != "response-template" {
+			return s, errors.New("unsupported response transformer")
+		}
+		if res.JSON != nil || res.Base64 != nil {
+			return s, errors.New("response-template requires a text body")
+		}
+		if err := checkStaticHeaders(res.Headers); err != nil {
+			return s, err
+		}
+		s.Type = "template"
 	}
 	return s, validateRestStub(s)
 }
