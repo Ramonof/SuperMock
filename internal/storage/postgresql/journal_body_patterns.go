@@ -1,0 +1,101 @@
+package postgresql
+
+import (
+	"context"
+
+	"SuperStub/internal/domain/models"
+	"github.com/Masterminds/squirrel"
+	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
+)
+
+func recordedBodyQuery(selection squirrel.SelectBuilder) (string, []any, error) {
+	return selection.Column("request_body").Where("request_body IS NOT NULL").ToSql()
+}
+
+func (s *Storage) readMatchingBodies(ctx context.Context, selection squirrel.SelectBuilder, rules *models.RequestConditions, visit func(models.RestRequestLog) bool) error {
+	query, args, err := recordedBodyQuery(selection)
+	if err != nil {
+		return err
+	}
+	rows, err := s.db.QueryxContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	_, err = visitMatchingBodies(ctx, rows, rules, visit)
+	return err
+}
+
+// The caller can stop at the requested result limit. Full bodies stay out
+// of the returned summaries and are released as each row is processed.
+func visitMatchingBodies(ctx context.Context, rows *sqlx.Rows, rules *models.RequestConditions, visit func(models.RestRequestLog) bool) (int, error) {
+	defer rows.Close()
+	scanned := 0
+	for rows.Next() {
+		if err := ctx.Err(); err != nil {
+			return scanned, err
+		}
+		var entry models.RestRequestLog
+		if err := rows.StructScan(&entry); err != nil {
+			return scanned, err
+		}
+		scanned++
+		if rules.MatchesBody([]byte(*entry.RequestBody)) {
+			entry.RequestBody = nil
+			if !visit(entry) {
+				break
+			}
+		}
+	}
+	return scanned, rows.Err()
+}
+
+func (s *Storage) deleteMatchingBodies(ctx context.Context, projectID string, filter models.RequestLogFilter) (int64, error) {
+	query, args, err := recordedBodyQuery(journalQuery(projectID, filter, "id").OrderBy("id"))
+	if err != nil {
+		return 0, err
+	}
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	// A cursor keeps the candidate set fixed and limits memory while the
+	// transaction deletes matching rows from the same table.
+	if _, err := tx.ExecContext(ctx, "DECLARE candidates NO SCROLL CURSOR FOR "+query, args...); err != nil {
+		return 0, err
+	}
+	var deleted int64
+	for {
+		rows, err := tx.QueryxContext(ctx, "FETCH FORWARD 128 FROM candidates")
+		if err != nil {
+			return 0, err
+		}
+		var ids []int64
+		scanned, err := visitMatchingBodies(ctx, rows, filter.BodyRules, func(entry models.RestRequestLog) bool {
+			ids = append(ids, entry.ID)
+			return true
+		})
+		if err != nil {
+			return 0, err
+		}
+		if scanned == 0 {
+			break
+		}
+		if len(ids) > 0 {
+			result, err := tx.ExecContext(ctx, "DELETE FROM rest_request_logs WHERE project_id=$1 AND id=ANY($2)", projectID, pq.Array(ids))
+			if err != nil {
+				return 0, err
+			}
+			n, err := result.RowsAffected()
+			if err != nil {
+				return 0, err
+			}
+			deleted += n
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return deleted, nil
+}

@@ -155,6 +155,18 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 			return options, errors.New("limit and view apply only when reading the journal")
 		}
 		switch key {
+		case "bodyPatterns":
+			if !utf8.ValidString(value) {
+				return options, errors.New("bodyPatterns must be valid UTF-8")
+			}
+			var patterns []models.BodyMatcher
+			if err := json.Unmarshal([]byte(value), &patterns); err != nil {
+				return options, err
+			}
+			if len(patterns) == 0 {
+				return options, errors.New("bodyPatterns requires a nonempty array of body matchers")
+			}
+			options.filter.BodyRules = &models.RequestConditions{BodyPatterns: patterns}
 		case "search", "bodyContains":
 			if (key == "search" && strings.TrimSpace(value) == "") || strings.ContainsRune(value, 0) || !utf8.ValidString(value) {
 				return options, errors.New("search must contain text")

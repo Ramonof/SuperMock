@@ -39,6 +39,16 @@ export type RestStub = {
 };
 
 type NearMiss = { stub_id: number; name: string; method: string; path: string; differences: string[] };
+function validBodyPatterns(text: string) {
+	if (!text.trim()) return true;
+	try {
+		const rules: unknown = JSON.parse(text);
+		return Array.isArray(rules) && rules.length > 0 && rules.every(rule =>
+			rule !== null && typeof rule === "object" && !Array.isArray(rule));
+	} catch {
+		return false;
+	}
+}
 type ValidationIssue = { httpMessage: "request" | "response"; within: string; rule: string; field?: string };
 type RequestLog = { request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean };
 
@@ -56,14 +66,18 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [methodFilter, setMethodFilter] = useState("");
 	const [pathFilter, setPathFilter] = useState("");
 	const [searchFilter, setSearchFilter] = useState("");
+	const [bodyPatterns, setBodyPatterns] = useState("");
 	const [statusFilter, setStatusFilter] = useState("");
 	const filters = new URLSearchParams();
 	if (searchFilter.trim()) filters.set("search", searchFilter);
+	if (bodyPatterns.trim()) filters.set("bodyPatterns", bodyPatterns);
 	if (matchFilter) filters.set("matched", matchFilter);
 	if (methodFilter) filters.set("method", methodFilter);
 	if (pathFilter) filters.set("path", pathFilter);
 	if (statusFilter) filters.set("status", statusFilter);
-	const validFilters = (!pathFilter || pathFilter.startsWith("/")) && (!statusFilter || /^[1-5]\d{2}$/.test(statusFilter));
+	const validPathStatus = (!pathFilter || pathFilter.startsWith("/")) && (!statusFilter || /^[1-5]\d{2}$/.test(statusFilter));
+	const validPatterns = validBodyPatterns(bodyPatterns);
+	const validFilters = validPathStatus && validPatterns;
 	const queryClient = useQueryClient();
 	const convert = useMutation({
 		mutationFn: async ({project,id}: {project:string; id:string}) =>
@@ -88,11 +102,13 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 		})).data as {deleted: number},
 		onSuccess: (_, {project}) => queryClient.invalidateQueries({queryKey: ["restRequestLogs", project]}),
 	});
-	const { data: requestLogs, isError: logError, isLoading: loadingLog } = useQuery<RequestLog[]>({
+	const { data: requestLogs, error: logError, isLoading: loadingLog } = useQuery<RequestLog[]>({
 		queryKey: ["restRequestLogs", ProjectId, filters.toString()],
 		enabled: showLogs && validFilters,
-		queryFn: async () => (await apiClient({
+		retry: (attempt, error) => !(isAxiosError(error) && error.response?.status === 400) && attempt < 3,
+		queryFn: async ({signal}) => (await apiClient({
 			url: BASE_URL + `/projects/${ProjectId}/stub-requests`,
+			signal,
 			params: { limit: 500, ...Object.fromEntries(filters) },
 		})).data,
 	});
@@ -195,10 +211,12 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					</select></label>
 					<label>Log method <input value={methodFilter} onChange={e => setMethodFilter(e.target.value.toUpperCase())} /></label>
 					<label>Search log <input type="search" placeholder="Path, method, status, body or diagnostics" value={searchFilter} onChange={e => setSearchFilter(e.target.value)} /></label>
+					<label>Recorded body patterns <textarea placeholder={'[{"matchesJsonPath":"$.order.id"}]'} value={bodyPatterns} onChange={e => setBodyPatterns(e.target.value)} /></label>
 					<label>Log path <input value={pathFilter} onChange={e => setPathFilter(e.target.value)} /></label>
 					<label>Log status <input inputMode="numeric" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} /></label>
-					{!validFilters && <Text role="alert">Use a path starting with / and a status between 100 and 599.</Text>}
-					{filters.size > 0 && <Button disabled={!validFilters || !requestLogs?.length || logError || deleteFiltered.isPending} onClick={() => {
+					{!validPathStatus && <Text role="alert">Use a path starting with / and a status between 100 and 599.</Text>}
+					{!validPatterns && <Text role="alert">Enter a nonempty JSON array of body matchers.</Text>}
+					{filters.size > 0 && <Button disabled={!validFilters || !requestLogs?.length || !!logError || deleteFiltered.isPending} onClick={() => {
 						const description = Array.from(filters, ([key, value]) => `${key}=${value}`).join(", ");
 						if (window.confirm(`Delete all project requests matching ${description}, including matches beyond the displayed list?`)) {
 							deleteFiltered.mutate({project: ProjectId, criteria: filters.toString()});
@@ -212,7 +230,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 						if (window.confirm("Clear all recorded requests for this project?")) resetLog.mutate(ProjectId);
 					}}>Clear request log</Button>
 					{resetLog.isError && <Text role="alert">Could not clear the request log.</Text>}
-					{logError && <Text role="alert">Could not load the request log.</Text>}
+					{logError && <Text role="alert">{isAxiosError(logError) && logError.response?.status === 400 && typeof logError.response.data === "string"
+						? logError.response.data.trim() : "Could not load the request log."}</Text>}
 					{loadingLog && <Spinner aria-label="Loading request log" />}
 					{requestLogs?.map((entry) => <Box key={entry.request_id}>
 						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -41,6 +42,20 @@ func TestJournalParsesLiteralSearch(t *testing.T) {
 		options, err = parseJournalQuery("bodyContains=%20%09", filtersOnly)
 		if err != nil || options.filter.BodyContains != " \t" {
 			t.Fatal(options, err)
+		}
+	}
+}
+
+func TestJournalBodyPatternsValidation(t *testing.T) {
+	for _, filtersOnly := range []bool{true, false} {
+		for _, raw := range []string{"[]", "{}", "null", "[null]", `[{"unknown":"x"}]`, `[{"matches":"("}]`, "[{}]{}"} {
+			if _, err := parseJournalQuery("bodyPatterns="+url.QueryEscape(raw), filtersOnly); err == nil {
+				t.Fatal(raw)
+			}
+		}
+		o, err := parseJournalQuery("bodyPatterns="+url.QueryEscape(`[{"matchesJsonPath":"$.cart"},{"contains":"tea"}]`), filtersOnly)
+		if err != nil || !o.filter.BodyRules.MatchesBody([]byte(`{"cart":"tea"}`)) || o.filter.BodyRules.MatchesBody([]byte(`{"cart":"milk"}`)) {
+			t.Fatal(o, err)
 		}
 	}
 }

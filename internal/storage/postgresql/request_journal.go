@@ -68,6 +68,12 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 	if filter == (models.RequestLogFilter{}) {
 		return 0, errors.New("request filter required")
 	}
+	if filter.BodyRules != nil {
+		if len(filter.BodyRules.BodyPatterns) == 0 {
+			return 0, errors.New("body matcher required")
+		}
+		return storage.deleteMatchingBodies(ctx, projectID, filter)
+	}
 	query, args, err := queryBuilder.Delete("rest_request_logs").Where(journalConditions(projectID, filter)).ToSql()
 	if err != nil {
 		return 0, err
@@ -111,22 +117,39 @@ func (storage *Storage) GetRestRequest(ctx context.Context, project int, id int6
 }
 
 func (storage *Storage) FindRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter, limit int) ([]models.RestRequestLog, error) {
-	query, args, err := journalQuery(projectID, filter, journalEntryColumns...).
-		OrderBy("rest_request_logs.created_at DESC", "id DESC").Limit(uint64(limit)).ToSql()
+	selection := journalQuery(projectID, filter, journalEntryColumns...).OrderBy("rest_request_logs.created_at DESC", "id DESC")
+	logs := []models.RestRequestLog{}
+	if filter.BodyRules != nil {
+		if limit <= 0 {
+			return logs, nil
+		}
+		err := storage.readMatchingBodies(ctx, selection, filter.BodyRules, func(entry models.RestRequestLog) bool {
+			logs = append(logs, entry)
+			return len(logs) < limit
+		})
+		return logs, err
+	}
+	query, args, err := selection.Limit(uint64(limit)).ToSql()
 	if err != nil {
 		return nil, err
 	}
-	logs := []models.RestRequestLog{}
 	err = storage.db.SelectContext(ctx, &logs, query, args...)
 	return logs, err
 }
 
 func (storage *Storage) CountRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter) (int64, error) {
+	var count int64
+	if filter.BodyRules != nil {
+		err := storage.readMatchingBodies(ctx, journalQuery(projectID, filter, "id"), filter.BodyRules, func(models.RestRequestLog) bool {
+			count++
+			return true
+		})
+		return count, err
+	}
 	query, args, err := journalQuery(projectID, filter, "COUNT(*)").ToSql()
 	if err != nil {
 		return 0, err
 	}
-	var count int64
 	err = storage.db.GetContext(ctx, &count, query, args...)
 	return count, err
 }
