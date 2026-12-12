@@ -1,10 +1,46 @@
 package rest
 
 import (
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
+
+	"SuperStub/internal/domain/models"
 )
+
+func fakerHTTPValue(t *testing.T, key string) string {
+	t.Helper()
+	stub := models.RestStub{Name: "faker", Type: "template", Method: "GET", Path: "/sample", ResponseBody: "{{{random '" + key + "'}}}"}
+	m, err := mappingFromStub(stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub, err = m.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, httptest.NewRequest("GET", "/projects/1/sample", nil))
+	if w.Code != 200 {
+		t.Fatalf("%s: HTTP %d: %s", key, w.Code, w.Body.String())
+	}
+	return w.Body.String()
+}
+
+func TestTemplateFakerPhoneNumber(t *testing.T) {
+	const national = `^\([2-9]\d{2}\) [2-9]\d{2}-\d{4}$`
+	for name, pattern := range map[string]string{
+		"extension": `^\d{4}$`, "subscriberNumber": `^\d{4}$`,
+		"cellPhone": national, "phoneNumber": national, "phoneNumberNational": national,
+		"phoneNumberInternational": `^\+1 [2-9]\d{2}-[2-9]\d{2}-\d{4}$`,
+	} {
+		got := fakerHTTPValue(t, "PhoneNumber."+name)
+		if !regexp.MustCompile(pattern).MatchString(got) {
+			t.Errorf("%s generated %q", name, got)
+		}
+	}
+}
 
 func TestTemplateFakerNamesAndCurrencies(t *testing.T) {
 	r := templateRenderer{}

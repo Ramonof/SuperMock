@@ -10,17 +10,33 @@ import (
 
 // Cloud's response-template keys use different names from OpenAPI x-faker.
 var templateFakers = map[string]func() string{
-	"Name.name":           gofakeit.Name,
-	"Name.fullName":       gofakeit.Name,
-	"Name.firstName":      gofakeit.FirstName,
-	"Name.lastName":       gofakeit.LastName,
-	"Name.nameWithMiddle": nameWithMiddle,
-	"Name.prefix":         gofakeit.NamePrefix,
-	"Name.suffix":         gofakeit.NameSuffix,
-	"Name.title":          gofakeit.JobTitle,
-	"Name.username":       gofakeit.Username,
-	"Currency.name":       gofakeit.CurrencyLong,
-	"Currency.code":       gofakeit.CurrencyShort,
+	"Name.name":                       gofakeit.Name,
+	"Name.fullName":                   gofakeit.Name,
+	"Name.firstName":                  gofakeit.FirstName,
+	"Name.lastName":                   gofakeit.LastName,
+	"Name.nameWithMiddle":             nameWithMiddle,
+	"Name.prefix":                     gofakeit.NamePrefix,
+	"Name.suffix":                     gofakeit.NameSuffix,
+	"Name.title":                      gofakeit.JobTitle,
+	"Name.username":                   gofakeit.Username,
+	"Currency.name":                   gofakeit.CurrencyLong,
+	"Currency.code":                   gofakeit.CurrencyShort,
+	"PhoneNumber.extension":           fakerSubscriberNumber,
+	"PhoneNumber.subscriberNumber":    fakerSubscriberNumber,
+	"PhoneNumber.cellPhone":           fakerNationalPhone,
+	"PhoneNumber.phoneNumber":         fakerNationalPhone,
+	"PhoneNumber.phoneNumberNational": fakerNationalPhone,
+	"PhoneNumber.phoneNumberInternational": func() string {
+		n := gofakeit.Phone()
+		return "+1 " + n[:3] + "-" + n[3:6] + "-" + n[6:]
+	},
+}
+
+func fakerSubscriberNumber() string { return gofakeit.DigitN(4) }
+
+func fakerNationalPhone() string {
+	n := gofakeit.Phone()
+	return "(" + n[:3] + ") " + n[3:6] + "-" + n[6:]
 }
 
 func templateFaker(value any) (func() string, error) {
