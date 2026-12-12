@@ -1,6 +1,9 @@
 package models
 
 type RequestLogFilter struct {
+	Scheme       string
+	Host         string
+	Port         int
 	Search       string
 	BodyContains string
 	Rules        *RequestConditions

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"github.com/gorilla/mux"
+	"golang.org/x/net/http/httpguts"
 )
 
 type journalReader interface {
@@ -141,6 +143,21 @@ type journalOptions struct {
 	count  bool
 }
 
+func journalHostname(value string) (string, error) {
+	if addr, err := netip.ParseAddr(value); err == nil {
+		return addr.String(), nil
+	}
+	if host, ok := strings.CutPrefix(value, "["); ok && strings.HasSuffix(host, "]") {
+		if addr, err := netip.ParseAddr(strings.TrimSuffix(host, "]")); err == nil && addr.Is6() {
+			return addr.String(), nil
+		}
+	}
+	if value == "" || !httpguts.ValidHostHeader(value) || strings.ContainsAny(value, ":@[]") {
+		return "", errors.New("host must be a hostname or IP address without a port")
+	}
+	return strings.ToLower(value), nil
+}
+
 func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 	options := journalOptions{limit: 100}
 	params, err := url.ParseQuery(raw)
@@ -156,6 +173,22 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 			return options, errors.New("limit and view apply only when reading the journal")
 		}
 		switch key {
+		case "scheme":
+			if value != "http" && value != "https" {
+				return options, errors.New("scheme must be http or https")
+			}
+			options.filter.Scheme = value
+		case "host":
+			options.filter.Host, err = journalHostname(value)
+			if err != nil {
+				return options, err
+			}
+		case "port":
+			port, err := strconv.ParseUint(value, 10, 16)
+			if err != nil || port == 0 {
+				return options, errors.New("port must be between 1 and 65535")
+			}
+			options.filter.Port = int(port)
 		case "url", "urlPath", "urlPattern", "urlPathPattern":
 			if options.filter.Rules == nil {
 				options.filter.Rules = &models.RequestConditions{}

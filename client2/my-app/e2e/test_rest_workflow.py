@@ -11,6 +11,7 @@ from datetime import datetime
 from http.client import RemoteDisconnected
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
 from urllib.error import HTTPError
 
 from playwright.sync_api import expect, sync_playwright
@@ -391,6 +392,33 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_text("Deleted 2 matching requests.")).to_be_visible()
                 url_filter.fill("")
                 self.assertEqual(page.request.post(journal + "/remove", params={"path":"/url-check"}, headers=auth).json(), {"deleted":1})
+                origin_toggle = page.get_by_label("Record scheme, host and port")
+                def set_origin(enabled):
+                    with page.expect_response(lambda res: res.url.endswith("/journal-settings") and res.request.method == "PUT") as saved:
+                        origin_toggle.set_checked(enabled)
+                    self.assertEqual(saved.value.json().get("recordOrigin", False), enabled)
+                set_origin(True)
+                origin_url = f"{api}/projects/{project_id}/origin-check?private=no-log"
+                self.assertEqual(page.request.get(origin_url).status, 404)
+                set_origin(False)
+                self.assertEqual(page.request.get(origin_url).status, 404)
+                origin = urlsplit(api)
+                port = origin.port or (443 if origin.scheme == "https" else 80)
+                page.get_by_label("Recorded host", exact=True).fill(origin.hostname)
+                page.get_by_label("Recorded scheme").select_option(origin.scheme)
+                page.get_by_label("Recorded port").fill(str(port))
+                expect(page.locator(".request-log p")).to_contain_text("GET /origin-check")
+                page.get_by_text("Recorded request data", exact=True).click()
+                expect(pre).to_contain_text(origin.hostname)
+                self.assertEqual(json.loads(pre.inner_text()), {"scheme":origin.scheme,"host":origin.hostname,"port":port})
+                self.assertEqual(page.request.get(journal, params={"view":"count","scheme":origin.scheme,"host":origin.hostname,"port":str(port)}, headers=auth).json(), {"count":1})
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Delete filtered requests").click()
+                expect(page.get_by_text("Deleted 1 matching requests.")).to_be_visible()
+                page.get_by_label("Recorded host", exact=True).fill("")
+                page.get_by_label("Recorded scheme").select_option("")
+                page.get_by_label("Recorded port").fill("")
+                self.assertEqual(page.request.post(journal + "/remove", params={"path":"/origin-check"}, headers=auth).json(), {"deleted":1})
                 other_log = page.request.get(f"{api}/api/v1/projects/{other_id}/stub-requests", headers=auth)
                 self.assertEqual([entry["path"] for entry in other_log.json()], ["/other"])
 

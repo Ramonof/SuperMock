@@ -91,6 +91,19 @@ func (s *Rest) captureJournalData(r *http.Request, project int, target requestTa
 		return r
 	}
 	data := journalCapture{fields: settings.CaptureFields(r)}
+	if settings.RecordOrigin {
+		if data.fields == nil {
+			data.fields = &models.JournalFields{}
+		}
+		authority, standardPort := requestAuthority(r)
+		data.fields.Scheme = authority.Scheme
+		if host, err := journalHostname(authority.Hostname()); err == nil {
+			data.fields.Host = host
+		}
+		if port, err := strconv.ParseUint(effectivePort(authority, standardPort), 10, 16); err == nil {
+			data.fields.Port = int(port)
+		}
+	}
 	if settings.RecordURL && utf8.ValidString(target.full) && !strings.ContainsRune(target.full, 0) {
 		if data.fields == nil {
 			data.fields = &models.JournalFields{}

@@ -23,6 +23,26 @@ var journalURLUp string
 //go:embed 34_journal_url.down.sql
 var journalURLDown string
 
+//go:embed 35_journal_origin.up.sql
+var journalOriginUp string
+
+//go:embed 35_journal_origin.down.sql
+var journalOriginDown string
+
+func TestJournalOriginSettingIsIndependent(t *testing.T) {
+	tx := migrationTx(t, "supermock_journal_origin")
+	execSQL(t, tx, "CREATE TABLE project_journal_capture(project_id int PRIMARY KEY,record_url boolean); INSERT INTO project_journal_capture VALUES(1,true)")
+	execSQL(t, tx, journalOriginUp)
+	var ok bool
+	if err := tx.QueryRow("SELECT record_url AND NOT record_origin FROM project_journal_capture").Scan(&ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	execSQL(t, tx, journalOriginDown)
+	if err := tx.QueryRow("SELECT record_url FROM project_journal_capture").Scan(&ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}
+
 func TestJournalURLRecordingStartsDisabled(t *testing.T) {
 	tx := migrationTx(t, "supermock_journal_url")
 	execSQL(t, tx, "CREATE TABLE project_journal_capture(project_id int PRIMARY KEY); INSERT INTO project_journal_capture VALUES(1)")

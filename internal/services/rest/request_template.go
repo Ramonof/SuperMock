@@ -141,24 +141,32 @@ func newRequestMetadata(r *http.Request, path string) requestMetadata {
 	return requestMetadata{request: r, path: path, segments: strings.Split(strings.TrimPrefix(path, "/"), "/"), query: r.URL.Query(), cookies: cookies}
 }
 
+func requestAuthority(r *http.Request) (url.URL, string) {
+	scheme, standardPort := "http", "80"
+	if r.TLS != nil {
+		scheme, standardPort = "https", "443"
+	}
+	return url.URL{Scheme: scheme, Host: r.Host}, standardPort
+}
+
+func effectivePort(authority url.URL, standardPort string) string {
+	if port := authority.Port(); port != "" {
+		return port
+	}
+	return standardPort
+}
+
 func (m requestMetadata) lookup(part templatePart) (string, bool) {
 	switch part.field {
 	case "scheme", "host", "port", "baseUrl":
-		scheme, standardPort := "http", "80"
-		if m.request.TLS != nil {
-			scheme, standardPort = "https", "443"
-		}
-		authority := url.URL{Scheme: scheme, Host: m.request.Host}
+		authority, standardPort := requestAuthority(m.request)
 		switch part.field {
 		case "scheme":
-			return scheme, true
+			return authority.Scheme, true
 		case "host":
 			return authority.Hostname(), authority.Host != ""
 		case "port":
-			if port := authority.Port(); port != "" {
-				return port, true
-			}
-			return standardPort, true
+			return effectivePort(authority, standardPort), true
 		}
 		if authority.Host == "" {
 			return "", false

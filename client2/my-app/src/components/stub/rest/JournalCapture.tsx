@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-type Settings = { recordBodies: boolean; recordUrl?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
+type Settings = { recordBodies: boolean; recordUrl?: boolean; recordOrigin?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
 
 export function JournalCaptureSettings({project}: {project: string}) {
     const client = useQueryClient();
@@ -37,6 +37,11 @@ export function JournalCaptureSettings({project}: {project: string}) {
                 setPending({recordUrl: e.target.checked});
                 save.mutate({recordUrl: e.target.checked});
             }} />Record request URL including query string</label>
+        <label><input type="checkbox" checked={pending?.recordOrigin ?? settings.data?.recordOrigin ?? false}
+            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
+                setPending({recordOrigin: e.target.checked});
+                save.mutate({recordOrigin: e.target.checked});
+            }} />Record scheme, host and port</label>
         <details>
             <summary>Choose request fields to record</summary>
             <fieldset disabled={!settings.data || save.isPending}>
@@ -56,7 +61,7 @@ export function JournalCaptureSettings({project}: {project: string}) {
 
 export function RecordedRequestData({project, id, hasFields}: {project: string; id: string; hasFields?: boolean}) {
     const [open, setOpen] = useState(false);
-    const query = useQuery<{request_body?: string; request_fields?: {url?: string; headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>; cookies?: Record<string,string[]>}}>({
+    const query = useQuery<{request_body?: string; request_fields?: {url?: string; scheme?: string; host?: string; port?: number; headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>; cookies?: Record<string,string[]>}}>({
         queryKey: ["restRequestLogs", project, "entry", id],
         enabled: open,
         queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/stub-requests/${id}`})).data,

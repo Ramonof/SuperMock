@@ -14,6 +14,7 @@ import (
 )
 
 type JournalSettings struct {
+	RecordOrigin bool     `json:"recordOrigin,omitempty"`
 	RecordURL    bool     `json:"recordUrl,omitempty"`
 	RecordBodies bool     `json:"recordBodies"`
 	HeaderNames  []string `json:"headerNames,omitempty"`
@@ -24,6 +25,7 @@ type JournalSettings struct {
 // Omitted fields retain their stored settings. An empty list disables
 // capture for that field type.
 type JournalSettingsUpdate struct {
+	RecordOrigin *bool    `json:"recordOrigin"`
 	RecordURL    *bool    `json:"recordUrl"`
 	RecordBodies *bool    `json:"recordBodies"`
 	HeaderNames  []string `json:"headerNames"`
@@ -32,7 +34,7 @@ type JournalSettingsUpdate struct {
 }
 
 func (u *JournalSettingsUpdate) Validate() error {
-	if u.RecordBodies == nil && u.RecordURL == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
+	if u.RecordBodies == nil && u.RecordURL == nil && u.RecordOrigin == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
 		return errors.New("provide a journal capture setting")
 	}
 	for i, name := range u.HeaderNames {
@@ -61,6 +63,9 @@ func (u *JournalSettingsUpdate) Validate() error {
 }
 
 type JournalFields struct {
+	Scheme  string              `json:"scheme,omitempty"`
+	Host    string              `json:"host,omitempty"`
+	Port    int                 `json:"port,omitempty"`
 	URL     string              `json:"url,omitempty"`
 	Headers map[string][]string `json:"headers,omitempty"`
 	Query   map[string][]string `json:"queryParameters,omitempty"`

@@ -21,6 +21,9 @@ func (s *recordingJournalStore) JournalSettings(context.Context, int) (models.Jo
 	return s.settings, nil
 }
 func (s *recordingJournalStore) UpdateJournalSettings(_ context.Context, _ int, u models.JournalSettingsUpdate) (models.JournalSettings, error) {
+	if u.RecordOrigin != nil {
+		s.settings.RecordOrigin = *u.RecordOrigin
+	}
 	if u.RecordURL != nil {
 		s.settings.RecordURL = *u.RecordURL
 	}

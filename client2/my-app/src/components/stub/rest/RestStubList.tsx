@@ -69,6 +69,9 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [searchFilter, setSearchFilter] = useState("");
 	const [bodyPatterns, setBodyPatterns] = useState("");
 	const [headerPatterns, setHeaderPatterns] = useState("");
+	const [scheme, setScheme] = useState("");
+	const [host, setHost] = useState("");
+	const [port, setPort] = useState("");
 	const [urlFilter, setUrlFilter] = useState("");
 	const [urlMode, setUrlMode] = useState("url");
 	const [cookiePatterns, setCookiePatterns] = useState("");
@@ -78,6 +81,9 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	if (searchFilter.trim()) filters.set("search", searchFilter);
 	if (bodyPatterns.trim()) filters.set("bodyPatterns", bodyPatterns);
 	if (headerPatterns.trim()) filters.set("headers", headerPatterns);
+	if (scheme) filters.set("scheme", scheme);
+	if (host) filters.set("host", host);
+	if (port) filters.set("port", port);
 	if (urlFilter) filters.set(urlMode, urlFilter);
 	if (cookiePatterns.trim()) filters.set("cookies", cookiePatterns);
 	if (queryPatterns.trim()) filters.set("queryParameters", queryPatterns);
@@ -223,6 +229,9 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<label>Log method <input value={methodFilter} onChange={e => setMethodFilter(e.target.value.toUpperCase())} /></label>
 					<label>Search log <input type="search" placeholder="Path, method, status, body or diagnostics" value={searchFilter} onChange={e => setSearchFilter(e.target.value)} /></label>
 					<label>Recorded body patterns <textarea placeholder={'[{"matchesJsonPath":"$.order.id"}]'} value={bodyPatterns} onChange={e => setBodyPatterns(e.target.value)} /></label>
+					<label>Recorded scheme <select value={scheme} onChange={e => setScheme(e.target.value)}><option value="">Any</option><option>http</option><option>https</option></select></label>
+					<label>Recorded host <input value={host} onChange={e => setHost(e.target.value)} /></label>
+					<label>Recorded port <input inputMode="numeric" value={port} onChange={e => setPort(e.target.value)} /></label>
 					<label>Recorded URL match <select value={urlMode} onChange={e => setUrlMode(e.target.value)}>
                         <option value="url">Exact path and query</option><option value="urlPattern">Path and query regex</option>
                         <option value="urlPath">Exact path</option><option value="urlPathPattern">Path regex</option>

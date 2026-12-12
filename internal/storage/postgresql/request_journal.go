@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	"SuperStub/internal/domain/models"
 	"github.com/Masterminds/squirrel"
@@ -39,6 +40,15 @@ func journalConditions(projectID string, filter models.RequestLogFilter) squirre
 		conditions["matched"] = *filter.Matched
 	}
 	clauses := squirrel.And{conditions}
+	if filter.Scheme != "" {
+		clauses = append(clauses, squirrel.Expr("request_fields->>'scheme' = ?", filter.Scheme))
+	}
+	if filter.Host != "" {
+		clauses = append(clauses, squirrel.Expr("request_fields->>'host' = ?", filter.Host))
+	}
+	if filter.Port != 0 {
+		clauses = append(clauses, squirrel.Expr("request_fields->>'port' = ?", strconv.Itoa(filter.Port)))
+	}
 	if filter.BodyContains != "" {
 		clauses = append(clauses, squirrel.Expr("strpos(request_body, ?) > 0", filter.BodyContains))
 	}
