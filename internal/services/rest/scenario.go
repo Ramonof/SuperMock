@@ -47,10 +47,11 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 		return selected, false, nil, errors.Join(errReadingBody, err)
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
+	input := models.NewRequestBody(body, r.Header.Get("Content-Type"))
 	var rejectedBodies map[int]bool
 	eligible := candidates[:0]
 	for _, stub := range candidates {
-		if stub.HasBodyPatterns() && !stub.RequestConditions.MatchesBody(body) {
+		if stub.HasBodyPatterns() && !input.Matches(stub.RequestConditions) {
 			if rejectedBodies == nil {
 				rejectedBodies = make(map[int]bool)
 			}

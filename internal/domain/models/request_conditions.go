@@ -176,6 +176,7 @@ type RequestConditions struct {
 	Headers         map[string]StringMatcher `json:"headers,omitempty"`
 	Cookies         map[string]StringMatcher `json:"cookies,omitempty"`
 	QueryParameters map[string]StringMatcher `json:"queryParameters,omitempty"`
+	FormParameters  map[string]StringMatcher `json:"formParameters,omitempty"`
 }
 
 func (c *RequestConditions) UnmarshalJSON(data []byte) error {
@@ -197,6 +198,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	normalized.DataSource = parsed.DataSource
 	normalized.URL = parsed.URL
 	normalized.QueryParameters = parsed.QueryParameters
+	normalized.FormParameters = parsed.FormParameters
 	if normalized.URL != nil && normalized.URL.Matches == ".*" {
 		normalized.URL = nil
 	}
@@ -231,7 +233,7 @@ func (c *RequestConditions) Count() int {
 	if c == nil {
 		return 0
 	}
-	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters)
+	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters)
 	if c.DataSource != nil && !c.DataSource.AllowEmpty {
 		count++
 	}

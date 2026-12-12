@@ -42,5 +42,5 @@ func (s RestStub) ScenarioRule() *ScenarioRule {
 }
 
 func (s RestStub) HasBodyPatterns() bool {
-	return s.RequestConditions != nil && len(s.RequestConditions.BodyPatterns) > 0
+	return s.RequestConditions != nil && (len(s.RequestConditions.BodyPatterns) > 0 || len(s.RequestConditions.FormParameters) > 0)
 }

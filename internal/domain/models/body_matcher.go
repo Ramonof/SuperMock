@@ -172,9 +172,12 @@ type bodyMatchInput struct {
 }
 
 func (c *RequestConditions) MatchesBody(body []byte) bool {
-	input := bodyMatchInput{body: body}
-	for _, matcher := range c.BodyPatterns {
-		if !matcher.matches(&input) {
+	return NewRequestBody(body, "").Matches(c)
+}
+
+func (input *bodyMatchInput) matchesAll(patterns []BodyMatcher) bool {
+	for _, matcher := range patterns {
+		if !matcher.matches(input) {
 			return false
 		}
 	}

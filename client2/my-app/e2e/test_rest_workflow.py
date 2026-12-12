@@ -219,7 +219,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Request path", exact=True).fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("7")
                 conditions = {"headers": {"X-Mode": {"equalTo": "preview"}}, "cookies": {"tier": {"equalTo": "gold"}}}
-                editor = page.get_by_label("Request conditions (queryParameters, headers, cookies, bodyPatterns, scenario)")
+                editor = page.get_by_label("Request conditions (queryParameters, formParameters, headers, cookies, bodyPatterns, scenario)")
                 editor.fill(json.dumps(conditions))
                 page.get_by_label("Response body", exact=True).fill('{"preview":true}')
                 page.locator('form.stub-form button[type="submit"]').click()
@@ -279,6 +279,21 @@ class RestWorkflow(unittest.TestCase):
                 mappings_url = f"{api}/api/v1/projects/{project_id}/wiremock"
                 exported_rules, = [m for m in page.request.get(mappings_url, headers=auth).json()["mappings"] if m["name"] == combined["name"]]
                 self.assertEqual(exported_rules["request"], combined["request"])
+
+                form_mapping = {"name": "Form order", "request": {"method": "POST", "urlPath": "/submit-form",
+                    "formParameters": {"sku": {"equalTo": "A+B C"}, "draft": {"absent": True}}},
+                    "response": {"status": 202, "body": "{{{request.body}}}", "transformers": ["response-template"]}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as written:
+                    upload.set_input_files({"name": "form.json", "mimeType": "application/json", "buffer": json.dumps(form_mapping).encode()})
+                self.assertTrue(written.value.ok, written.value.text())
+                form_url = f"{api}/projects/{project_id}/submit-form?sku=A%2BB+C"
+                form_headers = {"Content-Type": "application/x-www-form-urlencoded"}
+                encoded = "sku=other&sku=A%2BB+C"
+                submitted = page.request.post(form_url, headers=form_headers, data=encoded)
+                self.assertEqual((submitted.status, submitted.text()), (202, encoded))
+                self.assertEqual(page.request.post(form_url, headers=form_headers, data="draft=").json(), {"fallback": True})
+                saved_form, = [m for m in page.request.get(mappings_url, headers=auth).json()["mappings"] if m["name"] == form_mapping["name"]]
+                self.assertEqual(saved_form["request"], form_mapping["request"])
 
                 semantic = {"name": "Match order", "request": {"method": "POST", "urlPath": "/order",
                             "bodyPatterns": [{"equalToJson": '{"id":9007199254740993,"items":[1,2],"sku":"${json-unit.regex}SKU-[0-9]+"}',
