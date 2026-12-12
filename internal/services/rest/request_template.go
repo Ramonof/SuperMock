@@ -22,7 +22,7 @@ import (
 const maxTemplateOutput = 4 << 20
 
 // Values are substituted once, so request data cannot introduce another expression.
-var requestExpression = regexp.MustCompile(`^request\.(?:(method|url|path|body|bodyAsBase64)|(path)\.\[([0-9]+)\]|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[([0-9]+)\]|([0-9]+|first|last)))?)$`)
+var requestExpression = regexp.MustCompile(`^request\.(?:(method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path)\.\[([0-9]+)\]|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[([0-9]+)\]|([0-9]+|first|last)))?)$`)
 
 type templatePart struct {
 	literal string
@@ -178,6 +178,30 @@ func newRequestMetadata(r *http.Request, path string) requestMetadata {
 func (m requestMetadata) lookup(part templatePart) (string, bool) {
 	var values []string
 	switch part.field {
+	case "scheme", "host", "port", "baseUrl":
+		scheme, standardPort := "http", "80"
+		if m.request.TLS != nil {
+			scheme, standardPort = "https", "443"
+		}
+		authority := url.URL{Scheme: scheme, Host: m.request.Host}
+		switch part.field {
+		case "scheme":
+			return scheme, true
+		case "host":
+			return authority.Hostname(), authority.Host != ""
+		case "port":
+			if port := authority.Port(); port != "" {
+				return port, true
+			}
+			return standardPort, true
+		}
+		if authority.Host == "" {
+			return "", false
+		}
+		if authority.Port() == standardPort {
+			authority.Host = strings.TrimSuffix(authority.Host, ":"+standardPort)
+		}
+		return authority.String(), true
 	case "method":
 		return m.request.Method, true
 	case "url":
