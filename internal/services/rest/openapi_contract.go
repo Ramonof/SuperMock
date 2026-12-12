@@ -23,20 +23,21 @@ import (
 )
 
 type contractStore interface {
-	OpenAPIContract(context.Context, int, int64) (int64, string, error)
-	PutOpenAPIContract(context.Context, int, string) error
+	OpenAPIContract(context.Context, int, int64) (models.OpenAPIContract, error)
+	PutOpenAPIContract(context.Context, int, models.OpenAPIContract) error
 	DeleteOpenAPIContract(context.Context, int) error
 }
 
 type cachedContract struct {
-	project  int
-	revision int64
-	router   routers.Router
+	project           int
+	revision          int64
+	router            routers.Router
+	validateResponses bool
 }
 
 type contractCache [16]atomic.Pointer[cachedContract]
 
-func compileContract(ctx context.Context, document string) (routers.Router, error) {
+func compileContract(ctx context.Context, document string, validateResponses bool) (routers.Router, error) {
 	loader := openapi3.NewLoader()
 	loader.Context = ctx
 	doc, err := loader.LoadFromData([]byte(document))
@@ -53,6 +54,17 @@ func compileContract(ctx context.Context, document string) (routers.Router, erro
 	doc.Servers = nil
 	for _, item := range doc.Paths.Map() {
 		item.Servers = nil
+		if validateResponses {
+			for _, operation := range item.Operations() {
+				for _, response := range operation.Responses.Map() {
+					for name, header := range response.Value.Headers {
+						if header.Value.Schema == nil {
+							return nil, fmt.Errorf("response header %q requires a schema for validation", name)
+						}
+					}
+				}
+			}
+		}
 	}
 	return gorillamux.NewRouter(doc)
 }
@@ -75,28 +87,42 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	switch r.Method {
 	case http.MethodGet:
-		var document string
-		_, document, err = store.OpenAPIContract(ctx, project, 0)
+		var contract models.OpenAPIContract
+		settings := r.URL.Query().Get("view") == "settings"
+		var known int64
+		if settings {
+			known = -1
+		}
+		contract, err = store.OpenAPIContract(ctx, project, known)
+		if settings && (err == nil || errors.Is(err, sql.ErrNoRows)) {
+			writeJSON(w, map[string]bool{"enabled": err == nil, "validateResponses": contract.ValidateResponses})
+			return
+		}
 		if err == nil {
 			w.Header().Set("Content-Type", "application/yaml")
-			_, _ = io.WriteString(w, document)
+			_, _ = io.WriteString(w, contract.Document)
 			return
 		}
 		if errors.Is(err, sql.ErrNoRows) {
 			err = nil
 		}
 	case http.MethodPut:
+		scope := r.URL.Query().Get("scope")
+		if scope != "" && scope != "requests" && scope != "requests-and-responses" {
+			http.Error(w, "unknown validation scope", 400)
+			return
+		}
 		data, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
 		if readErr != nil {
 			contractReadError(w, readErr)
 			return
 		}
 		document := string(data)
-		if _, err := compileContract(ctx, document); err != nil {
+		if _, err := compileContract(ctx, document, scope == "requests-and-responses"); err != nil {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		err = store.PutOpenAPIContract(ctx, project, document)
+		err = store.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses"})
 	case http.MethodDelete:
 		err = store.DeleteOpenAPIContract(ctx, project)
 	default:
@@ -110,7 +136,7 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Rest) contractRouter(ctx context.Context, project int) (routers.Router, error) {
+func (s *Rest) projectContract(ctx context.Context, project int) (*cachedContract, error) {
 	store, ok := s.stubProvider.(contractStore)
 	if !ok {
 		return nil, nil
@@ -121,21 +147,23 @@ func (s *Rest) contractRouter(ctx context.Context, project int) (routers.Router,
 	if cached != nil && cached.project == project {
 		known = cached.revision
 	}
-	revision, document, err := store.OpenAPIContract(ctx, project, known)
+	contract, err := store.OpenAPIContract(ctx, project, known)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if known == revision && cached != nil {
-		return cached.router, nil
+	if known == contract.Revision && cached != nil {
+		return cached, nil
 	}
-	router, err := compileContract(ctx, document)
-	if err == nil {
-		slot.Store(&cachedContract{project, revision, router})
+	router, err := compileContract(ctx, contract.Document, contract.ValidateResponses)
+	if err != nil {
+		return nil, err
 	}
-	return router, err
+	cached = &cachedContract{project, contract.Revision, router, contract.ValidateResponses}
+	slot.Store(cached)
+	return cached, nil
 }
 
 func contractReadError(w http.ResponseWriter, err error) int {
@@ -148,24 +176,24 @@ func contractReadError(w http.ResponseWriter, err error) int {
 	return 400
 }
 
-func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string) bool {
-	router, err := s.contractRouter(r.Context(), project)
+func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string) (*openapi3filter.RequestValidationInput, bool) {
+	contract, err := s.projectContract(r.Context(), project)
 	if err != nil {
 		http.Error(w, "could not load OpenAPI contract", 500)
-		return false
+		return nil, false
 	}
-	if router == nil {
-		return true
+	if contract == nil {
+		return nil, true
 	}
 	req := r.Clone(r.Context())
 	req.URL.Path, req.URL.RawPath = path, escapedPath
-	route, params, err := router.FindRoute(req)
+	route, params, err := contract.router.FindRoute(req)
 	if err == nil {
 		if route.Operation.RequestBody != nil && r.Body != nil {
 			data, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 			if readErr != nil {
 				s.logContractRejection(r, project, path, contractReadError(w, readErr))
-				return false
+				return nil, false
 			}
 			req.Body = io.NopCloser(bytes.NewReader(data))
 			r.Body.Close()
@@ -178,17 +206,25 @@ func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, pro
 		if err == nil {
 			options := &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, SkipSettingDefaults: true}
 			options.WithCustomSchemaErrorFunc(func(e *openapi3.SchemaError) string { return e.Reason })
-			err = openapi3filter.ValidateRequest(r.Context(), &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route, Options: options})
+			input := &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route, Options: options}
+			err = openapi3filter.ValidateRequest(r.Context(), input)
 			if err == nil {
-				return true
+				if contract.validateResponses {
+					return input, true
+				}
+				return nil, true
 			}
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusBadRequest)
-	_ = json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]any{"code": 103, "title": "OpenAPI schema validation error", "detail": err.Error()}}})
+	writeContractError(w, http.StatusBadRequest, err)
 	s.logContractRejection(r, project, path, http.StatusBadRequest)
-	return false
+	return nil, false
+}
+
+func writeContractError(w http.ResponseWriter, status int, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]any{"code": 103, "title": "OpenAPI schema validation error", "detail": err.Error()}}})
 }
 
 func (s *Rest) logContractRejection(r *http.Request, project int, path string, status int) {

@@ -369,7 +369,8 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	method := r.Method
 	path := "/" + relativePath
 	target := projectRequestTarget(r.URL, projectId)
-	if !service.acceptContractRequest(w, r, projectNumber, path, target.path) {
+	responseContract, accepted := service.acceptContractRequest(w, r, projectNumber, path, target.path)
+	if !accepted {
 		return
 	}
 
@@ -428,7 +429,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			case <-timer.C:
 			}
 		}
-		response := &responseStatusWriter{ResponseWriter: w}
+		response := &responseStatusWriter{ResponseWriter: w, contract: responseContract}
 		if stub.Type == "template" {
 			service.serveRequestTemplate(response, r, stub, path, dataRows[stub.ID])
 		} else if stub.Type == "json" {
@@ -702,18 +703,33 @@ func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, s
 			return
 		}
 	}
-	for name, value := range headers {
-		w.Header().Set(name, value)
+	targetHeaders := w.Header()
+	tracked, _ := w.(*responseStatusWriter)
+	validate := tracked != nil && tracked.contract != nil
+	if validate {
+		targetHeaders = targetHeaders.Clone()
 	}
-	if w.Header().Get("Content-Type") == "" && defaultContentType != "" {
-		w.Header().Set("Content-Type", defaultContentType)
+	for name, value := range headers {
+		targetHeaders.Set(name, value)
+	}
+	if targetHeaders.Get("Content-Type") == "" && defaultContentType != "" {
+		targetHeaders.Set("Content-Type", defaultContentType)
 	}
 	status := stub.ResponseStatus
 	if status == 0 {
 		status = http.StatusOK
 	}
-	if stub.ChunkedDelay != nil && r.Method == http.MethodHead && status >= 200 && status != 204 && status != 304 && w.Header().Get("Content-Length") == "" {
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	if stub.ChunkedDelay != nil && r.Method == http.MethodHead && status >= 200 && status != 204 && status != 304 && targetHeaders.Get("Content-Length") == "" {
+		targetHeaders.Set("Content-Length", strconv.Itoa(len(body)))
+	}
+	if validate {
+		if err := validateRenderedResponse(r.Context(), tracked.contract, status, targetHeaders, body); err != nil {
+			writeContractError(w, http.StatusInternalServerError, err)
+			return
+		}
+		for name, values := range targetHeaders {
+			w.Header()[name] = values
+		}
 	}
 	w.WriteHeader(status)
 	if stub.ChunkedDelay != nil {

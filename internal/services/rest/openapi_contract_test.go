@@ -39,23 +39,26 @@ components:
 
 type widgetStore struct {
 	testStore
-	revision  int64
-	doc       string
-	fullReads int
+	revision          int64
+	doc               string
+	fullReads         int
+	validateResponses bool
 }
 
-func (s *widgetStore) OpenAPIContract(_ context.Context, project int, known int64) (int64, string, error) {
+func (s *widgetStore) OpenAPIContract(_ context.Context, project int, known int64) (models.OpenAPIContract, error) {
 	if project != 1 || s.doc == "" {
-		return 0, "", sql.ErrNoRows
+		return models.OpenAPIContract{}, sql.ErrNoRows
 	}
-	if known == s.revision {
-		return known, "", nil
+	contract := models.OpenAPIContract{Revision: s.revision, ValidateResponses: s.validateResponses}
+	if known != s.revision && known != -1 {
+		contract.Document = s.doc
+		s.fullReads++
 	}
-	s.fullReads++
-	return s.revision, s.doc, nil
+	return contract, nil
 }
-func (s *widgetStore) PutOpenAPIContract(_ context.Context, _ int, doc string) error {
-	s.doc = doc
+func (s *widgetStore) PutOpenAPIContract(_ context.Context, _ int, doc models.OpenAPIContract) error {
+	s.doc = doc.Document
+	s.validateResponses = doc.ValidateResponses
 	s.revision++
 	return nil
 }
@@ -111,7 +114,7 @@ func TestProjectContractRejectsUnsupportedDocuments(t *testing.T) {
 	for _, document := range []string{"{}", strings.Replace(widgetContract, "3.0.3", "3.1.0", 1),
 		strings.Replace(widgetContract, "#/components/schemas/Widget", "./widget.yaml", 1),
 		strings.Replace(widgetContract, "#/components/schemas/Widget", "#/components/schemas/Missing", 1)} {
-		if _, err := compileContract(context.Background(), document); err == nil {
+		if _, err := compileContract(context.Background(), document, false); err == nil {
 			t.Fatal("unexpectedly accepted", document)
 		}
 	}

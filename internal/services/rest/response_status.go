@@ -1,12 +1,16 @@
 package rest
 
-import "net/http"
+import (
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"net/http"
+)
 
 // Capture the final status actually sent by a handler, including errors
 // produced while rendering. Informational responses may precede it.
 type responseStatusWriter struct {
 	http.ResponseWriter
 	statusCode int
+	contract   *openapi3filter.RequestValidationInput
 }
 
 func (w *responseStatusWriter) finalStatus() int {

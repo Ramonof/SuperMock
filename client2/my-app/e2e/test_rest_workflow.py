@@ -518,6 +518,22 @@ class RestWorkflow(unittest.TestCase):
                 contract["paths"]["/template-status"]["post"]["requestBody"]["content"]["application/json"]["schema"]["properties"]["count"]["type"] = "string"
                 self.assertEqual(page.request.put(contract_url, data=contract, headers=auth).status, 204)
                 self.assertEqual(page.request.post(target, data={"count": "one"}).status, 201)
+                contract["paths"]["/latency"] = {"get": {"responses": {"2XX": {"description": "Delivery",
+                    "content": {"text/plain": {"schema": {"type": "string", "enum": ["ready"]}}}}}}}
+                contract["paths"]["/template-status"]["post"]["responses"] = {"202": {"description": "Accepted"}}
+                page.get_by_label("OpenAPI 3.0 contract").set_input_files({"name": "responses.json", "mimeType": "application/json", "buffer": json.dumps(contract).encode()})
+                page.get_by_label("Also validate stub responses").check()
+                page.get_by_role("button", name="Apply contract").click()
+                expect(page.get_by_text("Requests and stub responses must match the project contract.")).to_be_visible()
+                self.assertEqual(page.request.get(f"{api}/projects/{project_id}/latency").text(), "ready")
+                bad_response = page.request.post(target, data={"count": "one"})
+                self.assertEqual(bad_response.status, 500)
+                self.assertIn("201", bad_response.json()["errors"][0]["detail"])
+                recorded = page.request.get(journal, params={"path": "/template-status", "status": "500", "matched": "true"}, headers=auth)
+                self.assertEqual(len(recorded.json()), 1)
+                page.reload()
+                page.get_by_role("button", name="OpenAPI validation", exact=True).click()
+                expect(page.get_by_label("Also validate stub responses")).to_be_checked()
                 page.get_by_role("button", name="Disable request validation").click()
                 expect(page.get_by_text("Request validation is off.")).to_be_visible()
                 self.assertEqual(page.request.post(target, data={}).status, 201)

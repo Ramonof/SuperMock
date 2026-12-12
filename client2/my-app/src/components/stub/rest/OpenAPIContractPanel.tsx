@@ -7,14 +7,19 @@ import apiClient from "@/utils/request";
 
 export default function OpenAPIContractPanel({ project }: { project: string }) {
     const [file, setFile] = useState<File | null>(null);
+    const [responseChoice, setResponseChoice] = useState<boolean>();
     const queryClient = useQueryClient();
     const queryKey = ["openapiContract", project];
     const url = BASE_URL + `/projects/${project}/openapi-contract`;
-    const contract = useQuery({ queryKey, queryFn: async () => (await apiClient({ url, responseType: "text" })).status === 200 });
+    const contract = useQuery<{ enabled: boolean; validateResponses: boolean }>({
+        queryKey, queryFn: async () => (await apiClient({ url, params: { view: "settings" } })).data,
+    });
+    const responses = responseChoice ?? contract.data?.validateResponses ?? false;
     const change = useMutation({
         mutationFn: async (document: File | null) => {
             if (document) {
-                await apiClient({ url, method: "PUT", headers: { "Content-Type": "application/yaml" }, data: document });
+                await apiClient({ url, method: "PUT", params: { scope: responses ? "requests-and-responses" : "requests" },
+                    headers: { "Content-Type": "application/yaml" }, data: document });
             } else {
                 await apiClient({ url, method: "DELETE" });
             }
@@ -24,10 +29,12 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
     return <Box className="request-log" aria-label="OpenAPI request validation">
         {contract.isLoading && <Text>Loading contract…</Text>}
         {contract.isError && <Text role="alert">Could not load the project contract.</Text>}
-        {contract.isSuccess && <Text>{contract.data ? "Requests must match the project contract." : "Request validation is off."}</Text>}
+        {contract.isSuccess && <Text>{!contract.data.enabled ? "Request validation is off." : contract.data.validateResponses
+            ? "Requests and stub responses must match the project contract." : "Requests must match the project contract."}</Text>}
         <label>OpenAPI 3.0 contract <input type="file" accept=".json,.yaml,.yml" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
+        <label><input type="checkbox" checked={responses} onChange={e => setResponseChoice(e.target.checked)} /> Also validate stub responses</label>
         <Button disabled={!file || change.isPending} onClick={() => file && change.mutate(file)}>Apply contract</Button>
-        {contract.data && <Button disabled={change.isPending} onClick={() => change.mutate(null)}>Disable request validation</Button>}
+        {contract.data?.enabled && <Button disabled={change.isPending} onClick={() => change.mutate(null)}>Disable request validation</Button>}
         {change.isError && <Text role="alert">{isAxiosError(change.error) && typeof change.error.response?.data === "string"
             ? change.error.response.data.trim() : "Could not update the contract."}</Text>}
     </Box>;
