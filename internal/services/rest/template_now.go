@@ -30,6 +30,19 @@ func (c *calendarConfig) set(name, key string, value any) error {
 		return fmt.Errorf("%s %s requires a non-empty string", name, key)
 	}
 	switch key {
+	case "style":
+		switch text {
+		case "full":
+			c.format = "EEEE, MMMM d, yyyy"
+		case "long":
+			c.format = "MMMM d, yyyy"
+		case "medium":
+			c.format = "MMM d, yyyy"
+		case "short":
+			c.format = "M/d/yy"
+		default:
+			return fmt.Errorf("unknown date style %q", text)
+		}
 	case "timezone":
 		if text == "Local" {
 			return errors.New("expected an IANA time zone")
@@ -51,7 +64,7 @@ func (c *calendarConfig) set(name, key string, value any) error {
 			c.parser = parser
 			return err
 		}
-		if text != "epoch" && text != "unix" {
+		if name == "dateFormat" || text != "epoch" && text != "unix" {
 			if _, err := models.FormatTemplateDate(time.Time{}, text); err != nil {
 				return err
 			}
@@ -69,7 +82,7 @@ func calendarStart(source string) (string, string) {
 	}
 	name := source[:end]
 	switch name {
-	case "now", "parseDate", "date":
+	case "now", "parseDate", "date", "dateFormat":
 		return name, strings.TrimLeft(source[end:], " \t\r\n")
 	}
 	return "", ""
@@ -77,6 +90,9 @@ func calendarStart(source string) (string, string) {
 
 func (p *templateParser) parseCalendar(name, args, close string, depth int) (*calendarTemplate, string, error) {
 	call := &calendarTemplate{name: name, base: calendarConfig{zone: time.UTC}}
+	if name == "dateFormat" {
+		call.base.format = "MMM d, yyyy"
+	}
 	if name != "now" {
 		part, tail, err := p.operand(args, depth+1)
 		if err != nil {
@@ -94,10 +110,13 @@ func (p *templateParser) parseCalendar(name, args, close string, depth int) (*ca
 			return call, tail, nil
 		}
 		key, arg, ok := strings.Cut(args, "=")
-		if !ok || key != "format" && (name == "parseDate" || key != "offset" && key != "timezone") {
+		if name == "dateFormat" && !strings.HasPrefix(args, "format=") {
+			key, arg, ok = "style", args, true
+		}
+		if !ok || !validCalendarOption(name, key) {
 			return nil, "", fmt.Errorf("invalid %s option", name)
 		}
-		if seen[key] {
+		if seen[key] || name == "dateFormat" && len(seen) != 0 {
 			return nil, "", fmt.Errorf("duplicate %s option %s", name, key)
 		}
 		seen[key] = true
@@ -126,6 +145,17 @@ func (p *templateParser) parseCalendar(name, args, close string, depth int) (*ca
 	}
 }
 
+func validCalendarOption(name, key string) bool {
+	switch name {
+	case "parseDate":
+		return key == "format"
+	case "dateFormat":
+		return key == "style" || key == "format"
+	default:
+		return key == "format" || key == "timezone" || key == "offset"
+	}
+}
+
 func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem) (time.Time, calendarConfig, error) {
 	c := call.base
 	for key, part := range call.dynamic {
@@ -145,7 +175,7 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 		t = r.instant
 	} else {
 		var err error
-		if call.name != "parseDate" && call.input.calendar != nil {
+		if call.name != "parseDate" && call.input.calendar != nil && call.input.calendar.name != "dateFormat" {
 			t, _, err = r.calendarTime(call.input.calendar, scope)
 		} else {
 			t, err = r.dateArgument(call.input, scope, c.parser)

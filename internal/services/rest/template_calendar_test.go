@@ -9,6 +9,29 @@ import (
 	"SuperStub/internal/domain/models"
 )
 
+func TestDateFormatStylesAndCustomPattern(t *testing.T) {
+	req := httptest.NewRequest("GET", "/calendar?style=short", nil)
+	req.Header.Set("MyDate", "2020-01-01T11:11:11Z")
+	r := templateRenderer{request: newRequestMetadata(req, "/calendar")}
+	for arg, want := range map[string]string{
+		"'full'":                    "Wednesday, January 1, 2020",
+		"'long'":                    "January 1, 2020",
+		"'medium'":                  "Jan 1, 2020",
+		"request.query.style.first": "1/1/20",
+		"format='yyyy-MM-dd HH:mm'": "2020-01-01 11:11",
+	} {
+		got, err := r.render("{{dateFormat (parseDate request.headers.MyDate) "+arg+"}}", 256)
+		if err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", arg, got, err, want)
+		}
+	}
+	for _, arg := range []string{"'unknown'", "'short' format='yyyy'", "format='yyyy' 'short'", "format='qq'"} {
+		if _, err := parseRequestTemplate("{{dateFormat '2020-01-01' " + arg + "}}"); err == nil {
+			t.Errorf("accepted %s", arg)
+		}
+	}
+}
+
 func TestDateWithOffsetsAcrossDaylightSavingTime(t *testing.T) {
 	req := httptest.NewRequest("POST", "/appointments?zone=America%2FNew_York", nil)
 	req.Header.Set("MyDate", "2024-03-09T17:00:00Z")
