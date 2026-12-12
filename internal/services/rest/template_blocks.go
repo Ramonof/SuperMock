@@ -128,12 +128,15 @@ func (p *templateParser) parseLoop(args string, part *templatePart) error {
 	part.loop = loop
 	binding := loopBinding{}
 	header := args
-	if sub, ok := strings.CutPrefix(args, "("); ok {
-		rest, found, err := parseBodyPath(sub, ")", part)
+	if strings.HasPrefix(args, "(") {
+		source, rest, err := p.operand(args, 0)
 		if err != nil {
 			return err
 		}
-		if !found {
+		switch source.field {
+		case "jsonPath", "xPath", "soapXPath", "pickRandom":
+			part.field, part.path, part.xmlPath, part.random = source.field, source.path, source.xmlPath, source.random
+		default:
 			return errors.New("each requires a collection")
 		}
 		header = rest
@@ -159,7 +162,7 @@ func (p *templateParser) parseLoop(args string, part *templatePart) error {
 	} else if options != "" {
 		return errors.New("invalid each block parameter")
 	}
-	binding.json = part.field == "jsonPath" || part.field == "jsonItem" || part.collection
+	binding.json = part.field == "jsonPath" || part.field == "jsonItem" || part.field == "pickRandom" || part.collection
 	if binding.key != "" && (!binding.json || binding.key == binding.value) {
 		return errors.New("invalid each key parameter")
 	}

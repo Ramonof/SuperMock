@@ -14,6 +14,7 @@ import (
 type randomTemplateCall struct {
 	name    string
 	options map[string]templatePart
+	choices []templatePart
 }
 
 func randomHelperStart(source string) (string, string) {
@@ -23,7 +24,7 @@ func randomHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -33,19 +34,21 @@ func (p *templateParser) parseRandomHelper(name, args, close string, depth int) 
 	call := &randomTemplateCall{name: name, options: map[string]templatePart{}}
 	for {
 		if tail, ok := strings.CutPrefix(args, close); ok {
-			if name != "randomValue" {
+			if name == "pickRandom" && len(call.choices) == 0 {
+				return nil, "", errors.New("pickRandom requires at least one value")
+			}
+			if name == "randomInt" || name == "randomDecimal" {
 				if _, _, err := call.numberBounds(nil, nil); err != nil {
 					return nil, "", err
 				}
 			}
 			return call, tail, nil
 		}
-		key, value, ok := strings.Cut(args, "=")
-		valid := key == "lower" || key == "upper"
-		if name == "randomValue" {
-			valid = key == "type" || key == "length" || key == "uppercase"
+		key, value := "", args
+		if i := strings.IndexAny(args, "= \t\r\n(){}[]'\""); i > 0 && args[i] == '=' {
+			key, value = args[:i], args[i+1:]
 		}
-		if !ok || !valid {
+		if !validRandomOption(name, key) {
 			return nil, "", fmt.Errorf("invalid %s option", name)
 		}
 		if _, exists := call.options[key]; exists {
@@ -65,11 +68,31 @@ func (p *templateParser) parseRandomHelper(name, args, close string, depth int) 
 				return nil, "", err
 			}
 		}
-		call.options[key] = part
+		if key == "count" && part.field == "constant" {
+			if _, err := sampleCount(part.constant); err != nil {
+				return nil, "", err
+			}
+		}
+		if key == "" {
+			call.choices = append(call.choices, part)
+		} else {
+			call.options[key] = part
+		}
 		args = strings.TrimLeft(rest, " \t\r\n")
 		if args == rest && !strings.HasPrefix(rest, close) {
 			return nil, "", errors.New("expected whitespace between random helper options")
 		}
+	}
+}
+
+func validRandomOption(name, key string) bool {
+	switch name {
+	case "randomValue":
+		return key == "type" || key == "length" || key == "uppercase"
+	case "pickRandom":
+		return key == "" || key == "count"
+	default:
+		return key == "lower" || key == "upper"
 	}
 }
 
@@ -121,6 +144,9 @@ func (s *randomStringSettings) set(key string, value any) error {
 }
 
 func (r *templateRenderer) randomValue(call *randomTemplateCall, scope []loopItem, limit int) (any, error) {
+	if call.name == "pickRandom" {
+		return r.pickRandom(call, scope)
+	}
 	if call.name != "randomValue" {
 		return r.randomNumber(call, scope)
 	}
