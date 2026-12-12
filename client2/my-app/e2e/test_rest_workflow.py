@@ -1069,7 +1069,8 @@ class RestWorkflow(unittest.TestCase):
 
                 template = {
                     "name": "Greeting template",
-                    "request": {"method": "GET", "urlPathTemplate": "/greet/{name}"},
+                    "request": {"method": "GET", "urlPathTemplate": "/greet/{name}",
+                                "pathParameters": {"name":{"matches":"[A-Z][a-z]+"}}},
                     "response": {"body": "Hello {{request.path.[1]}}!",
                                  "headers": {"X-Greeting": "{{request.path.[1]}}"},
                                  "transformers": ["response-template"]},
@@ -1083,6 +1084,19 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.text(), "Hello Ada!")
                 self.assertEqual(response.header_value("x-greeting"), "Ada")
+
+                self.assertEqual(page.request.get(f"{api}/projects/{project_id}/greet/123").status, 404)
+                page.get_by_text("Greeting template", exact=True).click()
+                expect(page.get_by_label("URL match")).to_have_value("pathTemplate")
+                path_editor = page.get_by_label(re.compile(r"^Request conditions"))
+                expect(path_editor).to_have_value(re.compile("pathParameters"))
+                path_editor.fill(json.dumps({"pathParameters":{"name":{"equalTo":"Zoe"}}}))
+                with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as saved_template:
+                    page.get_by_role("button", name="Save", exact=True).click()
+                self.assertTrue(saved_template.value.ok)
+                self.assertEqual(page.request.get(f"{api}/projects/{project_id}/greet/Ada").status, 404)
+                self.assertEqual(page.request.get(f"{api}/projects/{project_id}/greet/Zoe").text(), "Hello Zoe!")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs")
 
                 page.get_by_role("link", name="Add stub").click()
                 page.get_by_label("Stub name").fill("Project fallback")

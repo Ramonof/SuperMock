@@ -209,8 +209,14 @@ func validateRestStub(stub models.RestStub) error {
 			return err
 		}
 	}
-	if stub.URLCondition() != nil && stub.Path != anyURL {
-		return errors.New("URL conditions require path *")
+	if rule := stub.URLCondition(); rule != nil {
+		if rule.PathTemplate != nil {
+			if rule.PathTemplate.Template != stub.Path {
+				return errors.New("stub path and URL template must match")
+			}
+		} else if stub.Path != anyURL {
+			return errors.New("URL conditions require path *")
+		}
 	}
 	if stub.EffectivePriority() < 1 {
 		return errors.New("priority must be a positive integer")

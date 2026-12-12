@@ -45,6 +45,9 @@ func matchesStubURL(stub models.RestStub, path string, target requestTarget) boo
 
 func stubPathSpecificity(stub models.RestStub) int {
 	if rule := stub.URLCondition(); rule != nil {
+		if rule.PathTemplate != nil {
+			return rule.PathTemplate.LiteralSegments()
+		}
 		if rule.EqualTo == "" {
 			return -1
 		}

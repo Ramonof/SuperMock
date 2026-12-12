@@ -282,7 +282,11 @@ func (c *RequestConditions) Count() int {
 		count++
 	}
 	if c.URL != nil {
-		count++
+		if c.URL.PathTemplate != nil {
+			count += len(c.URL.PathTemplate.Parameters)
+		} else {
+			count++
+		}
 	}
 	if c.Scenario != nil && c.Scenario.Required != "" {
 		count++

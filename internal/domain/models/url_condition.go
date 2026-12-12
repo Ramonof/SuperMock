@@ -1,6 +1,7 @@
 package models
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -9,10 +10,10 @@ import (
 )
 
 type URLCondition struct {
-	pathTemplate *PathTemplate
-	EqualTo      string `json:"equalTo,omitempty"`
-	Matches      string `json:"matches,omitempty"`
-	PathMatches  string `json:"pathMatches,omitempty"`
+	PathTemplate *PathTemplate `json:"pathTemplate,omitempty"`
+	EqualTo      string        `json:"equalTo,omitempty"`
+	Matches      string        `json:"matches,omitempty"`
+	PathMatches  string        `json:"pathMatches,omitempty"`
 	pattern      *regexp.Regexp
 }
 
@@ -25,6 +26,20 @@ func (c *URLCondition) UnmarshalJSON(data []byte) error {
 		return errors.New("expected a single URL condition")
 	}
 	for mode, raw := range fields {
+		if mode == "pathTemplate" {
+			var spec PathTemplate
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&spec); err != nil {
+				return err
+			}
+			parsed, err := NewPathTemplateURL(spec.Template, spec.Parameters)
+			if err != nil {
+				return err
+			}
+			*c = *parsed
+			return nil
+		}
 		var target string
 		if json.Unmarshal(raw, &target) != nil || target == "" {
 			return errors.New("expected a nonempty URL matcher")
@@ -65,8 +80,8 @@ func NewURLPattern(expression string, pathOnly bool) (*URLCondition, error) {
 }
 
 func (c *URLCondition) Accepts(path, full string) bool {
-	if c.pathTemplate != nil {
-		return c.pathTemplate.accepts(path)
+	if c.PathTemplate != nil {
+		return c.PathTemplate.accepts(path)
 	}
 	if c.EqualTo != "" {
 		return c.EqualTo == full

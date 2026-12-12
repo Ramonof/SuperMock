@@ -32,6 +32,10 @@ func nearestStubs(r *http.Request, path string, target requestTarget, stubs []mo
 			if rule := stub.URLCondition(); rule != nil {
 				field = "URL"
 				expected, actual = rule.EqualTo, target.full
+				if rule.PathTemplate != nil {
+					expected, actual = rule.PathTemplate.Template, target.path
+					field = "path template"
+				}
 			}
 			distance += routeDifference(expected, actual)
 			miss.Differences = append(miss.Differences, field)

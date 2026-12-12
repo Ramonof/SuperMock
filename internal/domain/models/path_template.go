@@ -68,7 +68,7 @@ func NewPathTemplateURL(template string, parameters map[string]StringMatcher) (*
 			return nil, fmt.Errorf("path parameter %q is missing from template", name)
 		}
 	}
-	return &URLCondition{pathTemplate: t}, nil
+	return &URLCondition{PathTemplate: t}, nil
 }
 
 func (t *PathTemplate) accepts(path string) bool {
@@ -103,4 +103,14 @@ func (t *PathTemplate) accepts(path string) bool {
 		rest = next
 	}
 	return len(t.segments) > 0
+}
+
+func (t *PathTemplate) LiteralSegments() int {
+	count := 0
+	for _, segment := range t.segments {
+		if segment.pattern == nil && segment.literal != "" {
+			count++
+		}
+	}
+	return count
 }

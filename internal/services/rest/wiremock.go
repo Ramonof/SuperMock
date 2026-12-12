@@ -35,6 +35,7 @@ type wireRequest struct {
 	Path              wireURL                         `json:"urlPath,omitempty"`
 	Template          wireURL                         `json:"urlPathTemplate,omitempty"`
 	Pattern           wireURL                         `json:"urlPattern,omitempty"`
+	PathParameters    map[string]models.StringMatcher `json:"pathParameters,omitempty"`
 	PathPattern       wireURL                         `json:"urlPathPattern,omitempty"`
 	Query             map[string]models.StringMatcher `json:"queryParameters,omitempty"`
 	FormParameters    map[string]models.StringMatcher `json:"formParameters,omitempty"`
@@ -51,6 +52,9 @@ func (req wireRequest) route() (string, *models.URLCondition, error) {
 	if count > 1 {
 		return "", nil, errors.New("expected only one URL matcher")
 	}
+	if req.PathParameters != nil && req.Template == "" {
+		return "", nil, errors.New("pathParameters require urlPathTemplate")
+	}
 	path := anyURL
 	var rule *models.URLCondition
 	var err error
@@ -65,6 +69,9 @@ func (req wireRequest) route() (string, *models.URLCondition, error) {
 		path = string(req.Path)
 	case req.Template != "":
 		path = string(req.Template)
+		if req.PathParameters != nil {
+			rule, err = models.NewPathTemplateURL(path, req.PathParameters)
+		}
 	}
 	if (req.Path != "" || req.Template != "") && !strings.HasPrefix(path, "/") {
 		return "", nil, errors.New("expected an absolute path")
@@ -145,6 +152,11 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 			req.Template = wireURL(s.Path)
 			break
 		}
+	}
+	if rule := s.URLCondition(); rule != nil && rule.PathTemplate != nil {
+		req.Path = ""
+		req.Template = wireURL(rule.PathTemplate.Template)
+		req.PathParameters = rule.PathTemplate.Parameters
 	}
 	if s.QueryParams != "" {
 		var query map[string]string
