@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
 import ScenarioPanel from "./ScenarioPanel";
+import ProxyRecordingPanel from "./ProxyRecordingPanel";
 import RateLimitsPanel from "./RateLimitsPanel";
 import ProjectDelayPanel from "./ProjectDelayPanel";
 import ChaosPanel from "./ChaosPanel";
@@ -56,6 +57,7 @@ type RequestLog = { request_id: string; method: string; path: string; status: nu
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const [showLogs, setShowLogs] = useState(false);
 	const [showScenarios, setShowScenarios] = useState(false);
+	const [showRecording, setShowRecording] = useState(false);
 	const [showLimits, setShowLimits] = useState(false);
 	const [showDelay, setShowDelay] = useState(false);
 	const [showChaos, setShowChaos] = useState(false);
@@ -202,6 +204,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button onClick={() => exportMappings("openapi")}>Export OpenAPI</Button>
 					<Button as="label">Import OpenAPI<input hidden type="file" accept="application/json,application/yaml,.json,.yaml,.yml" onChange={importArchive("openapi")} /></Button>
 					<label><input type="checkbox" checked={generateParameters} onChange={e => setGenerateParameters(e.target.checked)} /> Generate OpenAPI path and query values</label>
+					<Button onClick={() => setShowRecording(!showRecording)} aria-expanded={showRecording}>Record traffic</Button>
 					<Button as="label">Import HAR<input hidden type="file" accept=".har" onChange={importArchive("har")} /></Button>
 					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
 					<Button as="label">Import Mountebank<input hidden type="file" accept=".json" onChange={importArchive("mountebank")} /></Button>
@@ -217,6 +220,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button aria-expanded={showGraphQL} onClick={() => setShowGraphQL(!showGraphQL)}>GraphQL schema</Button>
 				</HStack>
 			</div>
+			{showRecording && <ProxyRecordingPanel key={ProjectId} project={ProjectId} />}
 			{showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
 			{showLimits && <RateLimitsPanel key={ProjectId} project={ProjectId} />}
 			{showDelay && <ProjectDelayPanel key={ProjectId} project={ProjectId} />}

@@ -1,0 +1,41 @@
+package postgresql
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
+)
+
+func (s *Storage) ProxyRecording(ctx context.Context, project int) (models.ProxyRecording, error) {
+	var session models.ProxyRecording
+	err := s.db.GetContext(ctx, &session, "SELECT session_id,target FROM project_proxy_recording WHERE project_id=$1", project)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return session, err
+}
+
+func (s *Storage) StartProxyRecording(ctx context.Context, project int, target string) (models.ProxyRecording, error) {
+	var session models.ProxyRecording
+	err := s.db.GetContext(ctx, &session, `INSERT INTO project_proxy_recording(project_id,target) VALUES($1,$2)
+		ON CONFLICT(project_id) DO NOTHING RETURNING session_id,target`, project, target)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = storage.ErrConflict
+	}
+	return session, err
+}
+
+func (s *Storage) StopProxyRecording(ctx context.Context, project int, id int64) error {
+	result, err := s.db.ExecContext(ctx, "DELETE FROM project_proxy_recording WHERE project_id=$1 AND session_id=$2", project, id)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return storage.ErrConflict
+	}
+	return err
+}

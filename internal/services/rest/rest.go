@@ -61,13 +61,14 @@ type StubDeleter interface {
 }
 
 type Rest struct {
-	log          *slog.Logger
-	stubSaver    StubSaver
-	stubProvider StubProvider
-	stubUpdater  StubUpdater
-	stubDeleter  StubDeleter
-	contracts    contractCache
-	graphSchemas graphSchemaCache
+	recordingOrigins map[string]bool
+	log              *slog.Logger
+	stubSaver        StubSaver
+	stubProvider     StubProvider
+	stubUpdater      StubUpdater
+	stubDeleter      StubDeleter
+	contracts        contractCache
+	graphSchemas     graphSchemaCache
 }
 
 type requestLogger interface {
@@ -79,7 +80,7 @@ type responseSequencer interface {
 }
 
 func New(log *slog.Logger, stubSaver StubSaver, stubProvider StubProvider, updater StubUpdater, deleter StubDeleter) *Rest {
-	return &Rest{log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter}
+	return &Rest{log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recordingOrigins: recordingOrigins()}
 }
 
 func (service *Rest) GetAllRestStubs(w http.ResponseWriter, r *http.Request) {
@@ -386,6 +387,9 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	}
 	target := projectRequestTarget(r.URL, projectId)
 	r = service.captureJournalData(r, projectNumber, target)
+	if service.serveRecording(w, r, projectNumber, target) {
+		return
+	}
 	var stubs []models.RestStub
 	method := r.Method
 	path := "/" + relativePath

@@ -1,0 +1,207 @@
+package rest
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
+	"github.com/gorilla/mux"
+)
+
+type recordingTestStore struct {
+	*testStore
+	session models.ProxyRecording
+}
+
+func (s *recordingTestStore) ProxyRecording(_ context.Context, project int) (models.ProxyRecording, error) {
+	if project != 1 {
+		return models.ProxyRecording{}, nil
+	}
+	return s.session, nil
+}
+func (s *recordingTestStore) StartProxyRecording(_ context.Context, _ int, target string) (models.ProxyRecording, error) {
+	if s.session.ID != 0 {
+		return s.session, storage.ErrConflict
+	}
+	s.session = models.ProxyRecording{ID: 11, Target: target}
+	return s.session, nil
+}
+func (s *recordingTestStore) StopProxyRecording(_ context.Context, _ int, id int64) error {
+	if s.session.ID != id {
+		return storage.ErrConflict
+	}
+	s.session = models.ProxyRecording{}
+	return nil
+}
+func (s *recordingTestStore) SaveStub(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
+	for _, existing := range s.stubs {
+		if importRouteKey(stub) == importRouteKey(existing) {
+			return models.RestStub{}, storage.ErrConflict
+		}
+	}
+	saved, err := s.testStore.SaveStub(ctx, stub)
+	s.stubs = append(s.stubs, saved)
+	return saved, err
+}
+
+func TestProxyRecordingLiveAndOfflineReplay(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RequestURI() == "/v1/go" {
+			http.Redirect(w, r, "/somewhere", 302)
+			return
+		}
+		if r.URL.RequestURI() != "/v1/order%2Fline?a=2&a=1" || r.Method != "POST" ||
+			r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Transient") != "" ||
+			r.Header.Get("X-Trace") != "yes" {
+			t.Errorf("unexpected upstream request %s %s", r.Method, r.URL.RequestURI())
+		}
+		input, _ := io.ReadAll(r.Body)
+		if !json.Valid(input) {
+			t.Errorf("invalid forwarded body")
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("X-Receipt", "123")
+		w.Header().Set("Set-Cookie", "once=live")
+		w.WriteHeader(201)
+		w.Write([]byte{0, 255})
+	}))
+	defer upstream.Close()
+	t.Setenv("SUPERMOCK_RECORDING_ORIGINS", upstream.URL)
+	store := &recordingTestStore{testStore: &testStore{}}
+	service := New(nil, store, store, store, store)
+	control := func(method, path, body string, want int) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := mux.SetURLVars(httptest.NewRequest(method, path, strings.NewReader(body)), map[string]string{"project_id": "1"})
+		service.ManageProxyRecording(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: %d %s", method, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	control("POST", "/", `{"target":"http://unconfigured.invalid"}`, 403)
+	config := `{"target":` + strconv.Quote(upstream.URL+"/v1/") + `}`
+	control("POST", "/", config, 200)
+	control("POST", "/", config, 409)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer secret")
+		r.Header.Set("Cookie", "private=true")
+		r.Header.Set("Connection", "X-Transient")
+		r.Header.Set("X-Transient", "drop")
+		r.Header.Set("X-Trace", "yes")
+		w := httptest.NewRecorder()
+		service.ServeStub(w, r)
+		return w
+	}
+	path := "/projects/1/order%2Fline?a=2&a=1"
+	for _, disposition := range []string{"created", "conflict"} {
+		w := call("POST", path, `{"n":1}`)
+		if w.Code != 201 || w.Body.String() != "\x00\xff" || w.Header().Get("X-SuperMock-Recording") != disposition || w.Header().Get("Set-Cookie") == "" {
+			t.Fatal(w.Code, w.Header(), w.Body.String())
+		}
+	}
+	if w := call("GET", "/projects/1/go", ""); w.Code != 302 || w.Header().Get("Location") != "/somewhere" {
+		t.Fatal(w)
+	}
+	if w := call("GET", "/projects/1/../admin", ""); w.Code != 400 {
+		t.Fatal(w.Code)
+	}
+	if w := call("POST", path, strings.Repeat("x", (1<<20)+1)); w.Code != 413 {
+		t.Fatal(w.Code)
+	}
+	if w := call("GET", "/projects/2/unrecorded", ""); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+	control("DELETE", "/?id=99", "", 409)
+	control("DELETE", "/?id=11", "", 200)
+	upstream.Close()
+	w := call("POST", path, `{ "n": 1.0 }`)
+	if w.Code != 201 || w.Body.String() != "\x00\xff" || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-Receipt") != "123" {
+		t.Fatal(w)
+	}
+	if w := call("POST", path, `{"n":2}`); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+	if w := call("POST", "/projects/1/order%2Fline?a=1&a=2", `{"n":1}`); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+}
+
+func TestStoppingRecordingWhileAnUpstreamCallFinishes(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		w.Write([]byte("captured"))
+	}))
+	defer upstream.Close()
+	t.Setenv("SUPERMOCK_RECORDING_ORIGINS", upstream.URL)
+	store := &recordingTestStore{testStore: &testStore{}, session: models.ProxyRecording{ID: 11, Target: upstream.URL}}
+	service := New(nil, store, store, store, store)
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		w := httptest.NewRecorder()
+		service.ServeStub(w, httptest.NewRequest("GET", "/projects/1/pending", nil))
+		done <- w
+	}()
+	<-started
+	err := store.StopProxyRecording(context.Background(), 1, 11)
+	close(release)
+	w := <-done
+	if err != nil || w.Code != 200 || w.Body.String() != "captured" || len(store.saved) != 1 {
+		t.Fatal(w, err)
+	}
+	w = httptest.NewRecorder()
+	service.ServeStub(w, httptest.NewRequest("GET", "/projects/1/pending", nil))
+	if w.Code != 200 || w.Body.String() != "captured" || w.Header().Get("X-SuperMock-Recording") != "" {
+		t.Fatal(w)
+	}
+}
+
+func TestRecordingFailuresDoNotCreateStubs(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "HEAD" {
+			w.Header().Set("Content-Length", "9876")
+			return
+		}
+		w.Write([]byte(strings.Repeat("x", (5<<20)+1)))
+	}))
+	defer upstream.Close()
+	t.Setenv("SUPERMOCK_RECORDING_ORIGINS", upstream.URL)
+	store := &recordingTestStore{testStore: &testStore{}, session: models.ProxyRecording{ID: 11, Target: upstream.URL}}
+	service := New(nil, store, store, store, store)
+	call := func(method, hop string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/projects/1/data", nil)
+		r.Header.Set(recorderHop, hop)
+		w := httptest.NewRecorder()
+		service.ServeStub(w, r)
+		return w
+	}
+	if w := call("GET", "1"); w.Code != 508 {
+		t.Fatal(w.Code)
+	}
+	if w := call("GET", ""); w.Code != 502 || len(store.saved) != 0 {
+		t.Fatal(w.Code, store.saved)
+	}
+	if w := call("HEAD", ""); w.Code != 200 || w.Header().Get("Content-Length") != "9876" {
+		t.Fatal(w)
+	}
+	upstream.Close()
+	if w := call("POST", ""); w.Code != 502 || len(store.saved) != 1 {
+		t.Fatal(w)
+	}
+	store.session = models.ProxyRecording{}
+	if w := call("HEAD", ""); w.Code != 200 || w.Header().Get("Content-Length") != "9876" {
+		t.Fatal(w)
+	}
+}

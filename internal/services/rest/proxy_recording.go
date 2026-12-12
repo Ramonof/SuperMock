@@ -1,0 +1,273 @@
+package rest
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
+	"github.com/gorilla/mux"
+)
+
+type proxyRecordingStore interface {
+	ProxyRecording(context.Context, int) (models.ProxyRecording, error)
+	StartProxyRecording(context.Context, int, string) (models.ProxyRecording, error)
+	StopProxyRecording(context.Context, int, int64) error
+}
+
+func recordingOrigins() map[string]bool {
+	origins := make(map[string]bool)
+	for _, raw := range strings.Split(os.Getenv("SUPERMOCK_RECORDING_ORIGINS"), ",") {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err == nil && validRecordingURL(u) && (u.Path == "/" || u.Path == "") {
+			origins[recordingOrigin(u)] = true
+		}
+	}
+	return origins
+}
+
+func recordingOrigin(u *url.URL) string {
+	return u.Scheme + "://" + strings.ToLower(u.Host)
+}
+
+func validRecordingURL(u *url.URL) bool {
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && !strings.Contains(u.Path, "\\")
+}
+
+func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(204)
+		return
+	}
+	project, err := strconv.Atoi(mux.Vars(r)["project_id"])
+	if err != nil || project < 1 {
+		http.Error(w, "invalid project", 400)
+		return
+	}
+	store, ok := s.stubProvider.(proxyRecordingStore)
+	if !ok {
+		http.Error(w, "recording unavailable", 503)
+		return
+	}
+	var session models.ProxyRecording
+	switch r.Method {
+	case http.MethodGet:
+		session, err = store.ProxyRecording(r.Context(), project)
+	case http.MethodPost:
+		var input struct {
+			Target string `json:"target"`
+		}
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+		d.DisallowUnknownFields()
+		if d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF {
+			http.Error(w, "expected a target URL", 400)
+			return
+		}
+		u, parseErr := url.Parse(input.Target)
+		if parseErr != nil || !validRecordingURL(u) {
+			http.Error(w, "expected an HTTP(S) base URL without credentials, query or fragment", 400)
+			return
+		}
+		if !s.recordingOrigins[recordingOrigin(u)] {
+			http.Error(w, "target origin is not configured in SUPERMOCK_RECORDING_ORIGINS", 403)
+			return
+		}
+		session, err = store.StartProxyRecording(r.Context(), project, u.String())
+	case http.MethodDelete:
+		id, parseErr := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
+		if parseErr != nil || id < 1 {
+			http.Error(w, "expected a recording session id", 400)
+			return
+		}
+		err = store.StopProxyRecording(r.Context(), project, id)
+	default:
+		http.Error(w, "unsupported recording operation", 405)
+		return
+	}
+	if errors.Is(err, storage.ErrConflict) {
+		http.Error(w, "recording session changed; refresh its status", 409)
+		return
+	}
+	if err != nil {
+		http.Error(w, "could not access project recording", 500)
+		return
+	}
+	writeJSON(w, session)
+}
+
+// An origin is chosen at session start. The incoming request only supplies
+// the relative path and query. Redirects are recorded as upstream responses.
+var recordingClient = &http.Client{
+	Timeout:       20 * time.Second,
+	Transport:     &http.Transport{DisableCompression: true, IdleConnTimeout: 60 * time.Second, MaxIdleConns: 32},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+const recorderHop = "X-Supermock-Recorder-Hop"
+
+func recordingHeaders(original http.Header) http.Header {
+	h := original.Clone()
+	for _, line := range h.Values("Connection") {
+		for _, token := range strings.Split(line, ",") {
+			h.Del(strings.TrimSpace(token))
+		}
+	}
+	for _, name := range []string{"Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Proxy-Connection", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Content-Length"} {
+		h.Del(name)
+	}
+	return h
+}
+
+func (s *Rest) serveRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget) bool {
+	store, ok := s.stubProvider.(proxyRecordingStore)
+	if !ok || len(s.recordingOrigins) == 0 {
+		return false
+	}
+	session, err := store.ProxyRecording(r.Context(), project)
+	if err != nil {
+		http.Error(w, "could not read recording session", 500)
+		return true
+	}
+	if session.ID == 0 {
+		return false
+	}
+	status := s.recordExchange(w, r, project, session, target)
+	if logger, ok := s.journalLogger(r); ok {
+		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: target.path, Status: status})
+	}
+	return true
+}
+
+func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project int, session models.ProxyRecording, target requestTarget) int {
+	fail := func(status int, message string) int { http.Error(w, message, status); return status }
+	if r.Header.Get(recorderHop) != "" {
+		return fail(508, "recording loop")
+	}
+	switch r.Method {
+	case "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE":
+	default:
+		return fail(405, "unsupported recording method")
+	}
+	base, err := url.Parse(session.Target)
+	if err != nil || !validRecordingURL(base) || !s.recordingOrigins[recordingOrigin(base)] {
+		return fail(403, "recording target is no longer configured")
+	}
+	relative, err := url.PathUnescape(target.path)
+	if err != nil || strings.Contains(relative, "\\") {
+		return fail(400, "invalid recording path")
+	}
+	for _, segment := range strings.Split(relative, "/") {
+		if segment == "." || segment == ".." {
+			return fail(400, "invalid recording path segment")
+		}
+	}
+	base.RawPath = strings.TrimSuffix(base.EscapedPath(), "/") + target.path
+	base.Path, _ = url.PathUnescape(base.RawPath)
+	base.RawQuery, base.ForceQuery = r.URL.RawQuery, r.URL.ForceQuery
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		var size *http.MaxBytesError
+		if errors.As(err, &size) {
+			return fail(413, "recorded request exceeds 1 MiB")
+		}
+		return fail(400, "could not read request body")
+	}
+	out, err := http.NewRequestWithContext(r.Context(), r.Method, base.String(), bytes.NewReader(body))
+	if err != nil {
+		return fail(400, "invalid recording request")
+	}
+	out.Header = recordingHeaders(r.Header)
+	for key := range out.Header {
+		switch strings.ToLower(key) {
+		case "authorization", "cookie", "forwarded", "x-real-ip":
+			out.Header.Del(key)
+		default:
+			if strings.HasPrefix(strings.ToLower(key), "x-forwarded-") {
+				out.Header.Del(key)
+			}
+		}
+	}
+	out.Header.Set(recorderHop, "1")
+	response, err := recordingClient.Do(out)
+	if err != nil {
+		return fail(502, "recording upstream unavailable")
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode > 599 {
+		return fail(502, "unsupported upstream status")
+	}
+	const maxResponse = 5 << 20
+	reply, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
+	if err != nil || len(reply) > maxResponse {
+		return fail(502, "could not record upstream response (5 MiB maximum)")
+	}
+	headers := recordingHeaders(response.Header)
+	if r.Method == http.MethodHead || response.StatusCode == http.StatusNotModified {
+		if size := response.Header.Get("Content-Length"); size != "" {
+			headers.Set("Content-Length", size)
+		}
+	}
+	stub, err := proxyRecordedStub(project, target.full, r.Method, body, response.StatusCode, headers, reply)
+	if err != nil {
+		return fail(422, "cannot represent the upstream exchange as a stub")
+	}
+	_, err = s.stubSaver.SaveStub(r.Context(), stub)
+	if err != nil && !errors.Is(err, storage.ErrConflict) {
+		return fail(500, "upstream replied but the recording could not be saved")
+	}
+	for name, values := range headers {
+		w.Header()[name] = values
+	}
+	if err == nil {
+		w.Header().Set("X-SuperMock-Recording", "created")
+	} else {
+		w.Header().Set("X-SuperMock-Recording", "conflict")
+	}
+	w.WriteHeader(response.StatusCode)
+	_, _ = w.Write(reply)
+	return response.StatusCode
+}
+
+func proxyRecordedStub(project int, target, method string, body []byte, status int, headers http.Header, reply []byte) (models.RestStub, error) {
+	urlRule, err := models.NewExactURL(target)
+	if err != nil {
+		return models.RestStub{}, err
+	}
+	rules := &models.RequestConditions{URL: urlRule}
+	if len(body) > 0 {
+		rules.BodyPatterns = []models.BodyMatcher{models.RecordedBodyMatcher(body)}
+	}
+	stored := map[string]string{}
+	for name, values := range headers {
+		if name != "Set-Cookie" && name != "Date" && name != "X-Supermock-Recording" {
+			stored[name] = strings.Join(values, ", ")
+		}
+	}
+	headerJSON, _ := json.Marshal(stored)
+	stub := models.RestStub{ProjectId: project, Method: method, Path: anyURL, RequestConditions: rules, ResponseStatus: status,
+		Type: "text", ResponseBody: string(reply), ResponseHeaders: string(headerJSON), QueryParams: "{}", ResponseSequence: "[]"}
+	if !utf8.Valid(reply) || bytes.IndexByte(reply, 0) >= 0 {
+		stub.Type, stub.ResponseBody = "base64", base64.StdEncoding.EncodeToString(reply)
+	}
+	digest := sha256.Sum256([]byte(importRouteKey(stub)))
+	path, _, _ := strings.Cut(target, "?")
+	label := []rune(path)
+	if len(label) > 100 {
+		label = label[:100]
+	}
+	stub.Name = fmt.Sprintf("Recorded %s %s [%x]", method, string(label), digest[:8])
+	return stub, validateRestStub(stub)
+}

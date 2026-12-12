@@ -19,6 +19,37 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
+    def check_proxy_recording(self, page, api, project, other_project, auth):
+        page.get_by_role("button", name="Record traffic").click()
+        target = page.get_by_label("Target API base URL")
+        target.fill("https://unconfigured.invalid")
+        page.get_by_role("button", name="Start recording").click()
+        expect(page.get_by_role("alert").filter(has_text="SUPERMOCK_RECORDING_ORIGINS")).to_be_visible()
+        origin = os.environ.get("SUPERMOCK_E2E_RECORD_ORIGIN")
+        if origin:
+            upstream = f"{api}/api/v1/projects/{other_project}"
+            path = "/recording-replay"
+            mapping = {"name":"Recording upstream fixture","request":{"method":"POST","urlPath":path},
+                       "response":{"status":201,"body":"from upstream","headers":{"X-Recorded":"yes"}}}
+            self.assertTrue(page.request.post(upstream + "/wiremock", data=mapping, headers=auth).ok)
+            target.fill(f"{origin}/projects/{other_project}")
+            page.get_by_role("button", name="Start recording").click()
+            stop = page.get_by_role("button", name="Stop recording")
+            expect(stop).to_be_visible()
+            url = f"{api}/projects/{project}{path}?tag=one&tag=two"
+            live = page.request.post(url, data={"sku":"tea","qty":1})
+            self.assertEqual((live.status, live.text(), live.headers.get("x-supermock-recording")), (201,"from upstream","created"))
+            page.reload()
+            page.get_by_role("button", name="Record traffic").click()
+            stop.click()
+            expect(target).to_be_visible()
+            stubs = page.request.get(upstream + "/stub", headers=auth).json()
+            fixture = next(s for s in stubs if s["name"] == mapping["name"])
+            self.assertTrue(page.request.delete(upstream + f"/stub/{fixture['id']}", headers=auth).ok)
+            replay = page.request.post(url, data={"qty":1.0,"sku":"tea"})
+            self.assertEqual((replay.status, replay.text(), replay.headers.get("x-recorded")), (201,"from upstream","yes"))
+        page.get_by_role("button", name="Record traffic").click()
+
     def check_binary_journal(self, page, target, journal, auth):
         toggle = page.get_by_label("Include binary request bodies")
         def include_binary(enabled):
@@ -1420,6 +1451,7 @@ class RestWorkflow(unittest.TestCase):
                 for item in ("coffee", "tea"):
                     replay = page.request.post(product_endpoint.rstrip("/") + har_route, data={"qty":1.0,"item":item})
                     self.assertEqual((replay.status, replay.text()), (201,item))
+                self.check_proxy_recording(page, api, mock_id, other_id, auth)
                 if os.environ.get("SUPERMOCK_APOLLO_TEST_DIR"):
                     subprocess.run(["node", str(Path(__file__).with_name("federation_gateway.cjs")),
                                     product_endpoint, review_endpoint], check=True, timeout=30)
