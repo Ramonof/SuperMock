@@ -52,7 +52,7 @@ func journalConditions(projectID string, filter models.RequestLogFilter) squirre
 			SELECT unnest(ARRAY[method, path, status::text, request_body]) AS value
 			UNION ALL
 			SELECT diagnostic #>> '{}' FROM jsonb_path_query(
-				jsonb_build_array(near_misses, validation_issues),
+				jsonb_build_array(near_misses, validation_issues, request_fields),
 				'strict $.** ?? (@.type() == "string")'
 			) AS diagnostic
 		) AS searchable
@@ -68,11 +68,11 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 	if filter == (models.RequestLogFilter{}) {
 		return 0, errors.New("request filter required")
 	}
-	if filter.BodyRules != nil {
-		if len(filter.BodyRules.BodyPatterns) == 0 {
-			return 0, errors.New("body matcher required")
+	if filter.Rules != nil {
+		if len(filter.Rules.BodyPatterns)+len(filter.Rules.Headers)+len(filter.Rules.QueryParameters) == 0 {
+			return 0, errors.New("recorded request matcher required")
 		}
-		return storage.deleteMatchingBodies(ctx, projectID, filter)
+		return storage.deleteMatchingRecords(ctx, projectID, filter)
 	}
 	query, args, err := queryBuilder.Delete("rest_request_logs").Where(journalConditions(projectID, filter)).ToSql()
 	if err != nil {
@@ -85,7 +85,7 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 	return result.RowsAffected()
 }
 
-var journalEntryColumns = []string{"id", "project_id", "stub_id", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert", "request_body IS NOT NULL AS has_request_body"}
+var journalEntryColumns = []string{"id", "project_id", "stub_id", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert", "request_body IS NOT NULL AS has_request_body", "request_fields IS NOT NULL AS has_request_fields"}
 
 func (storage *Storage) ReadGraphQLCapture(ctx context.Context, project int, id int64) (models.RestRequestLog, *models.GraphQLCapture, error) {
 	entry := models.RestRequestLog{ID: id, ProjectID: project}
@@ -100,7 +100,7 @@ func (storage *Storage) ReadGraphQLCapture(ctx context.Context, project int, id 
 }
 
 func (storage *Storage) GetRestRequest(ctx context.Context, project int, id int64) (*models.RestRequestLog, error) {
-	query, args, err := queryBuilder.Select(journalEntryColumns...).Column("request_body").From("rest_request_logs").
+	query, args, err := queryBuilder.Select(journalEntryColumns...).Columns("request_body", "request_fields").From("rest_request_logs").
 		Where(squirrel.Eq{"project_id": project, "id": id}).ToSql()
 	if err != nil {
 		return nil, err
@@ -119,11 +119,11 @@ func (storage *Storage) GetRestRequest(ctx context.Context, project int, id int6
 func (storage *Storage) FindRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter, limit int) ([]models.RestRequestLog, error) {
 	selection := journalQuery(projectID, filter, journalEntryColumns...).OrderBy("rest_request_logs.created_at DESC", "id DESC")
 	logs := []models.RestRequestLog{}
-	if filter.BodyRules != nil {
+	if filter.Rules != nil {
 		if limit <= 0 {
 			return logs, nil
 		}
-		err := storage.readMatchingBodies(ctx, selection, filter.BodyRules, func(entry models.RestRequestLog) bool {
+		err := storage.readMatchingRecords(ctx, selection, filter.Rules, func(entry models.RestRequestLog) bool {
 			logs = append(logs, entry)
 			return len(logs) < limit
 		})
@@ -139,8 +139,8 @@ func (storage *Storage) FindRestRequests(ctx context.Context, projectID string, 
 
 func (storage *Storage) CountRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter) (int64, error) {
 	var count int64
-	if filter.BodyRules != nil {
-		err := storage.readMatchingBodies(ctx, journalQuery(projectID, filter, "id"), filter.BodyRules, func(models.RestRequestLog) bool {
+	if filter.Rules != nil {
+		err := storage.readMatchingRecords(ctx, journalQuery(projectID, filter, "id"), filter.Rules, func(models.RestRequestLog) bool {
 			count++
 			return true
 		})

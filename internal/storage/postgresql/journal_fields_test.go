@@ -1,0 +1,72 @@
+package postgresql
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"SuperStub/internal/domain/models"
+)
+
+func TestJournalFieldSettingsAndSearch(t *testing.T) {
+	ctx := context.Background()
+	s := Storage{db: journalTestDB(t)}
+	_, err := s.db.Exec(`CREATE TEMP TABLE project_journal_capture(project_id int PRIMARY KEY,record_bodies boolean NOT NULL,header_names text[] NOT NULL,query_names text[] NOT NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.JournalSettings(ctx, 1)
+	if err != nil || cfg.RecordBodies || len(cfg.HeaderNames) > 0 {
+		t.Fatal(cfg, err)
+	}
+	on := true
+	if _, err := s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{RecordBodies: &on, HeaderNames: []string{"x-tag"}}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{QueryNames: []string{"q"}})
+	if err != nil || !cfg.RecordBodies || len(cfg.QueryNames) != 1 || len(cfg.HeaderNames) != 1 || cfg.HeaderNames[0] != "X-Tag" {
+		t.Fatal(cfg, err)
+	}
+	cfg, err = s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{HeaderNames: []string{}})
+	if err != nil || !cfg.RecordBodies || len(cfg.HeaderNames) != 0 || len(cfg.QueryNames) != 1 {
+		t.Fatal(cfg, err)
+	}
+	entry := models.RestRequestLog{Method: "POST", Path: "/post", Status: 200, ProjectID: 1}
+	if err := s.RecordRestRequest(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	body := "tea"
+	entry.RequestFields = &models.JournalFields{Headers: map[string][]string{"X-Tag": {"one", "two"}}, Query: map[string][]string{"q": {}}}
+	for _, project := range []int{1, 2, 1} {
+		entry.ProjectID = project
+		if err := s.RecordRestRequest(ctx, entry); err != nil {
+			t.Fatal(err)
+		}
+		entry.RequestBody = &body
+	}
+	var rules models.RequestConditions
+	if err := json.Unmarshal([]byte(`{"headers":{"x-tag":{"equalTo":"two"}},"queryParameters":{"q":{"absent":true}}}`), &rules); err != nil {
+		t.Fatal(err)
+	}
+	f := models.RequestLogFilter{Rules: &rules}
+	rows, err := s.FindRestRequests(ctx, "1", f, 10)
+	if err != nil || len(rows) != 2 || !rows[0].HasRequestFields || rows[0].RequestFields != nil {
+		t.Fatal(rows, err)
+	}
+	detail, err := s.GetRestRequest(ctx, 1, rows[0].ID)
+	if err != nil || detail == nil || detail.RequestFields == nil || !detail.RequestFields.Matches(&rules) {
+		t.Fatal(detail, err)
+	}
+	if n, err := s.CountRestRequests(ctx, "1", models.RequestLogFilter{Search: "TWO"}); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	if err := json.Unmarshal([]byte(`[{"equalTo":"tea"}]`), &rules.BodyPatterns); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.DeleteFilteredRestRequests(ctx, "1", f); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if n, err := s.CountRestRequests(ctx, "2", f); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+}

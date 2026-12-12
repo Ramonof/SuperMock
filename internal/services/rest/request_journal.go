@@ -155,6 +155,34 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 			return options, errors.New("limit and view apply only when reading the journal")
 		}
 		switch key {
+		case "headers", "queryParameters":
+			var fields map[string]models.StringMatcher
+			if !utf8.ValidString(value) {
+				return options, errors.New("field matchers must be valid UTF-8")
+			}
+			if err := json.Unmarshal([]byte(value), &fields); err != nil {
+				return options, err
+			}
+			if len(fields) == 0 {
+				return options, errors.New("provide at least one named field matcher")
+			}
+			if options.filter.Rules == nil {
+				options.filter.Rules = &models.RequestConditions{}
+			}
+			if key == "headers" {
+				normalized, err := models.NewRequestConditions(fields, nil, nil)
+				if err != nil {
+					return options, err
+				}
+				options.filter.Rules.Headers = normalized.Headers
+			} else {
+				for name := range fields {
+					if name == "" || strings.ContainsRune(name, 0) {
+						return options, errors.New("invalid query name")
+					}
+				}
+				options.filter.Rules.QueryParameters = fields
+			}
 		case "bodyPatterns":
 			if !utf8.ValidString(value) {
 				return options, errors.New("bodyPatterns must be valid UTF-8")
@@ -166,7 +194,10 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 			if len(patterns) == 0 {
 				return options, errors.New("bodyPatterns requires a nonempty array of body matchers")
 			}
-			options.filter.BodyRules = &models.RequestConditions{BodyPatterns: patterns}
+			if options.filter.Rules == nil {
+				options.filter.Rules = &models.RequestConditions{}
+			}
+			options.filter.Rules.BodyPatterns = patterns
 		case "search", "bodyContains":
 			if (key == "search" && strings.TrimSpace(value) == "") || strings.ContainsRune(value, 0) || !utf8.ValidString(value) {
 				return options, errors.New("search must contain text")

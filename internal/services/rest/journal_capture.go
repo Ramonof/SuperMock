@@ -14,8 +14,8 @@ import (
 )
 
 type journalCaptureStore interface {
-	JournalBodyCapture(context.Context, int) (bool, error)
-	SetJournalBodyCapture(context.Context, int, bool) error
+	JournalSettings(context.Context, int) (models.JournalSettings, error)
+	UpdateJournalSettings(context.Context, int, models.JournalSettingsUpdate) (models.JournalSettings, error)
 }
 
 func (s *Rest) ManageJournalCapture(w http.ResponseWriter, r *http.Request) {
@@ -33,22 +33,23 @@ func (s *Rest) ManageJournalCapture(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "journal settings unavailable", http.StatusInternalServerError)
 		return
 	}
-	var settings struct {
-		RecordBodies *bool `json:"recordBodies"`
-	}
+	var settings models.JournalSettings
 	switch r.Method {
 	case http.MethodGet:
-		var enabled bool
-		enabled, err = store.JournalBodyCapture(r.Context(), project)
-		settings.RecordBodies = &enabled
+		settings, err = store.JournalSettings(r.Context(), project)
 	case http.MethodPut:
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&settings) != nil || settings.RecordBodies == nil || dec.Decode(new(any)) != io.EOF {
-			http.Error(w, "expected a single recordBodies boolean", http.StatusBadRequest)
+		var update models.JournalSettingsUpdate
+		if dec.Decode(&update) != nil || dec.Decode(new(any)) != io.EOF {
+			http.Error(w, "expected a single journal settings object", http.StatusBadRequest)
 			return
 		}
-		err = store.SetJournalBodyCapture(r.Context(), project, *settings.RecordBodies)
+		if err := update.Validate(); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		settings, err = store.UpdateJournalSettings(r.Context(), project, update)
 	default:
 		w.Header().Set("Allow", "GET, PUT, OPTIONS")
 		http.Error(w, "unsupported method", http.StatusMethodNotAllowed)
@@ -63,7 +64,7 @@ func (s *Rest) ManageJournalCapture(w http.ResponseWriter, r *http.Request) {
 
 const maxJournalBody = 1 << 20
 
-type capturedBodyKey struct{}
+type journalCaptureKey struct{}
 
 type replayBody struct {
 	io.Reader
@@ -79,17 +80,26 @@ func (r *replayError) Read([]byte) (int, error) {
 	return 0, err
 }
 
-func (s *Rest) captureJournalBody(r *http.Request, project int) *http.Request {
-	if r.Body == nil || r.Body == http.NoBody || r.ContentLength > maxJournalBody {
-		return r
-	}
+func (s *Rest) captureJournalData(r *http.Request, project int) *http.Request {
 	store, ok := s.stubProvider.(journalCaptureStore)
 	if !ok {
 		return r
 	}
-	if enabled, err := store.JournalBodyCapture(r.Context(), project); err != nil || !enabled {
+	settings, err := store.JournalSettings(r.Context(), project)
+	if err != nil {
 		return r
 	}
+	data := journalCapture{fields: settings.CaptureFields(r)}
+	if settings.RecordBodies && r.Body != nil && r.Body != http.NoBody && r.ContentLength <= maxJournalBody {
+		data.body = captureBody(r)
+	}
+	if data.body == nil && data.fields == nil {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), journalCaptureKey{}, data))
+}
+
+func captureBody(r *http.Request) *string {
 	data, err := io.ReadAll(io.LimitReader(r.Body, maxJournalBody+1))
 	readers := []io.Reader{bytes.NewReader(data)}
 	if err != nil {
@@ -100,25 +110,31 @@ func (s *Rest) captureJournalBody(r *http.Request, project int) *http.Request {
 	}
 	r.Body = replayBody{io.MultiReader(readers...), r.Body}
 	if err != nil || len(data) == 0 || len(data) > maxJournalBody || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return r
+		return nil
 	}
-	return r.WithContext(context.WithValue(r.Context(), capturedBodyKey{}, string(data)))
+	body := string(data)
+	return &body
 }
 
-type journalBodyLogger struct {
+type journalCapture struct {
+	body   *string
+	fields *models.JournalFields
+}
+
+type capturedJournalLogger struct {
 	requestLogger
-	body string
+	journalCapture
 }
 
-func (l journalBodyLogger) RecordRestRequest(ctx context.Context, entry models.RestRequestLog) error {
-	entry.RequestBody = &l.body
+func (l capturedJournalLogger) RecordRestRequest(ctx context.Context, entry models.RestRequestLog) error {
+	entry.RequestBody, entry.RequestFields = l.body, l.fields
 	return l.requestLogger.RecordRestRequest(ctx, entry)
 }
 
 func (s *Rest) journalLogger(r *http.Request) (requestLogger, bool) {
 	logger, ok := s.stubProvider.(requestLogger)
-	if body, captured := r.Context().Value(capturedBodyKey{}).(string); ok && captured {
-		logger = journalBodyLogger{logger, body}
+	if data, captured := r.Context().Value(journalCaptureKey{}).(journalCapture); ok && captured {
+		logger = capturedJournalLogger{logger, data}
 	}
 	return logger, ok
 }

@@ -1,0 +1,120 @@
+package models
+
+import (
+	"database/sql/driver"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/net/http/httpguts"
+)
+
+type JournalSettings struct {
+	RecordBodies bool     `json:"recordBodies"`
+	HeaderNames  []string `json:"headerNames,omitempty"`
+	QueryNames   []string `json:"queryNames,omitempty"`
+}
+
+// Omitted fields retain their stored settings. An empty list disables
+// capture for that field type.
+type JournalSettingsUpdate struct {
+	RecordBodies *bool    `json:"recordBodies"`
+	HeaderNames  []string `json:"headerNames"`
+	QueryNames   []string `json:"queryNames"`
+}
+
+func (u *JournalSettingsUpdate) Validate() error {
+	if u.RecordBodies == nil && u.HeaderNames == nil && u.QueryNames == nil {
+		return errors.New("provide recordBodies, headerNames or queryNames")
+	}
+	for i, name := range u.HeaderNames {
+		if !httpguts.ValidHeaderFieldName(name) {
+			return fmt.Errorf("invalid header name %q", name)
+		}
+		u.HeaderNames[i] = http.CanonicalHeaderKey(name)
+	}
+	for _, name := range u.QueryNames {
+		if name == "" || !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
+			return errors.New("invalid query parameter name")
+		}
+	}
+	slices.Sort(u.HeaderNames)
+	u.HeaderNames = slices.Compact(u.HeaderNames)
+	slices.Sort(u.QueryNames)
+	u.QueryNames = slices.Compact(u.QueryNames)
+	return nil
+}
+
+type JournalFields struct {
+	Headers map[string][]string `json:"headers,omitempty"`
+	Query   map[string][]string `json:"queryParameters,omitempty"`
+}
+
+func (f *JournalFields) Value() (driver.Value, error) {
+	if f == nil {
+		return nil, nil
+	}
+	data, err := json.Marshal(f)
+	return string(data), err
+}
+
+func (f *JournalFields) Scan(v any) error {
+	switch data := v.(type) {
+	case []byte:
+		return json.Unmarshal(data, f)
+	case string:
+		return json.Unmarshal([]byte(data), f)
+	default:
+		return fmt.Errorf("unexpected journal fields type %T", v)
+	}
+}
+
+// Missing map entries were never captured; an empty slice records an
+// observed absence. This distinction matters for absent and NOT filters.
+func (f *JournalFields) Matches(rules *RequestConditions) bool {
+	matches := func(patterns map[string]StringMatcher, data map[string][]string) bool {
+		for name, pattern := range patterns {
+			values, observed := data[name]
+			if !observed || !pattern.accepts(values) {
+				return false
+			}
+		}
+		return true
+	}
+	return matches(rules.Headers, f.Headers) && matches(rules.QueryParameters, f.Query)
+}
+
+func (s JournalSettings) CaptureFields(r *http.Request) *JournalFields {
+	collect := func(names []string, lookup func(string) []string) map[string][]string {
+		if len(names) == 0 {
+			return nil
+		}
+		result := make(map[string][]string, len(names))
+		for _, name := range names {
+			values := lookup(name)
+			if slices.ContainsFunc(values, func(v string) bool { return !utf8.ValidString(v) || strings.ContainsRune(v, 0) }) {
+				continue
+			}
+			result[name] = append([]string{}, values...)
+		}
+		return result
+	}
+	f := &JournalFields{Headers: collect(s.HeaderNames, func(name string) []string {
+		if name == "Host" && r.Host != "" {
+			return []string{r.Host}
+		}
+		return r.Header.Values(name)
+	})}
+	if len(s.QueryNames) > 0 {
+		query := r.URL.Query()
+		f.Query = collect(s.QueryNames, func(name string) []string { return query[name] })
+	}
+	if len(f.Headers)+len(f.Query) == 0 {
+		return nil
+	}
+	return f
+}

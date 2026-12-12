@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-type Settings = { recordBodies: boolean };
+type Settings = { recordBodies: boolean; headerNames?: string[]; queryNames?: string[] };
 
 export function JournalCaptureSettings({project}: {project: string}) {
     const client = useQueryClient();
@@ -11,33 +11,53 @@ export function JournalCaptureSettings({project}: {project: string}) {
     const url = BASE_URL + `/projects/${project}/journal-settings`;
     const settings = useQuery<Settings>({queryKey: key, queryFn: async () => (await apiClient({url})).data});
     const [pendingValue, setPendingValue] = useState<boolean>();
+    const [headers, setHeaders] = useState<string>();
+    const [query, setQuery] = useState<string>();
     const save = useMutation({
-        mutationFn: async (recordBodies: boolean): Promise<Settings> =>
-            (await apiClient({url, method: "PUT", data: {recordBodies}})).data,
-        onSuccess: data => client.setQueryData(key, data),
+        mutationFn: async (update: Partial<Settings>): Promise<Settings> =>
+            (await apiClient({url, method: "PUT", data: update})).data,
+        onSuccess: (data, update) => {
+            client.setQueryData(key, data);
+            if (update.headerNames !== undefined) setHeaders(undefined);
+            if (update.queryNames !== undefined) setQuery(undefined);
+        },
         onSettled: () => setPendingValue(undefined),
     });
     return <div>
         <label><input type="checkbox" checked={pendingValue ?? settings.data?.recordBodies ?? false}
-            disabled={!settings.data || pendingValue !== undefined} onChange={e => {
+            disabled={!settings.data || save.isPending || pendingValue !== undefined} onChange={e => {
                 setPendingValue(e.target.checked);
-                save.mutate(e.target.checked);
+                save.mutate({recordBodies: e.target.checked});
             }} />
             Record text request bodies (up to 1 MiB)</label>
-        {(settings.isError || save.isError) && <span role="alert">Could not access body recording settings.</span>}
+        <details>
+            <summary>Choose request fields to record</summary>
+            <fieldset disabled={!settings.data || save.isPending}>
+                <label>Header names (one per line)<textarea value={headers ?? settings.data?.headerNames?.join("\n") ?? ""} onChange={e => setHeaders(e.target.value)} /></label>
+                <label>Query parameter names (one per line)<textarea value={query ?? settings.data?.queryNames?.join("\n") ?? ""} onChange={e => setQuery(e.target.value)} /></label>
+                <button type="button" disabled={headers === undefined && query === undefined} onClick={() => save.mutate({
+                    headerNames: headers?.split("\n").map(name => name.trim()).filter(Boolean),
+                    queryNames: query?.split("\n").filter(Boolean),
+                })}>Save recorded fields</button>
+            </fieldset>
+        </details>
+        {(settings.isError || save.isError) && <span role="alert">Could not access journal recording settings.</span>}
     </div>;
 }
 
-export function RecordedBody({project, id}: {project: string; id: string}) {
+export function RecordedRequestData({project, id, hasFields}: {project: string; id: string; hasFields?: boolean}) {
     const [open, setOpen] = useState(false);
-    const query = useQuery<{request_body?: string}>({
+    const query = useQuery<{request_body?: string; request_fields?: {headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>}}>({
         queryKey: ["restRequestLogs", project, "entry", id],
         enabled: open,
         queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/stub-requests/${id}`})).data,
     });
     return <details onToggle={event => setOpen(event.currentTarget.open)}>
-        <summary>Request body</summary>
-        {open && (query.isPending ? "Loading body…" : query.isError ? <span role="alert">Could not load request body.</span> :
-            <pre style={{whiteSpace: "pre-wrap", overflowWrap: "anywhere"}}>{query.data.request_body}</pre>)}
+        <summary>{hasFields ? "Recorded request data" : "Request body"}</summary>
+        {open && (query.isPending ? "Loading request…" : query.isError ? <span role="alert">Could not load request data.</span> :
+            <div style={{overflowWrap: "anywhere"}}>
+                {query.data.request_fields && <pre style={{whiteSpace: "pre-wrap"}}>{JSON.stringify(query.data.request_fields, null, 2)}</pre>}
+                {query.data.request_body !== undefined && <pre style={{whiteSpace: "pre-wrap"}}>{query.data.request_body}</pre>}
+            </div>)}
     </details>;
 }

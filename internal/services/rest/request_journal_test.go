@@ -54,7 +54,7 @@ func TestJournalBodyPatternsValidation(t *testing.T) {
 			}
 		}
 		o, err := parseJournalQuery("bodyPatterns="+url.QueryEscape(`[{"matchesJsonPath":"$.cart"},{"contains":"tea"}]`), filtersOnly)
-		if err != nil || !o.filter.BodyRules.MatchesBody([]byte(`{"cart":"tea"}`)) || o.filter.BodyRules.MatchesBody([]byte(`{"cart":"milk"}`)) {
+		if err != nil || !o.filter.Rules.MatchesBody([]byte(`{"cart":"tea"}`)) || o.filter.Rules.MatchesBody([]byte(`{"cart":"milk"}`)) {
 			t.Fatal(o, err)
 		}
 	}

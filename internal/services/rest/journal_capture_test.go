@@ -14,15 +14,23 @@ import (
 
 type recordingJournalStore struct {
 	*testStore
-	enabled bool
+	settings models.JournalSettings
 }
 
-func (s *recordingJournalStore) JournalBodyCapture(context.Context, int) (bool, error) {
-	return s.enabled, nil
+func (s *recordingJournalStore) JournalSettings(context.Context, int) (models.JournalSettings, error) {
+	return s.settings, nil
 }
-func (s *recordingJournalStore) SetJournalBodyCapture(_ context.Context, _ int, enabled bool) error {
-	s.enabled = enabled
-	return nil
+func (s *recordingJournalStore) UpdateJournalSettings(_ context.Context, _ int, u models.JournalSettingsUpdate) (models.JournalSettings, error) {
+	if u.RecordBodies != nil {
+		s.settings.RecordBodies = *u.RecordBodies
+	}
+	if u.HeaderNames != nil {
+		s.settings.HeaderNames = u.HeaderNames
+	}
+	if u.QueryNames != nil {
+		s.settings.QueryNames = u.QueryNames
+	}
+	return s.settings, nil
 }
 
 func TestProjectJournalCapture(t *testing.T) {
@@ -43,7 +51,7 @@ func TestProjectJournalCapture(t *testing.T) {
 	}
 	for _, body := range []string{`{}`, `{"recordBodies":null}`, `{"recordBodies":"true"}`, `{"recordBodies":true,"typo":1}`, `{"recordBodies":true}{}`} {
 		settings("PUT", body, 400)
-		if store.enabled {
+		if store.settings.RecordBodies {
 			t.Fatal(body)
 		}
 	}
@@ -68,7 +76,7 @@ func TestProjectJournalCapture(t *testing.T) {
 }
 
 func TestCapturePreservesStream(t *testing.T) {
-	store := &recordingJournalStore{testStore: &testStore{}, enabled: true}
+	store := &recordingJournalStore{testStore: &testStore{}, settings: models.JournalSettings{RecordBodies: true}}
 	s := New(nil, store, store, store, store)
 	for _, body := range []string{"", strings.Repeat("x", maxJournalBody), strings.Repeat("y", maxJournalBody+10), "A\x00B", "\xff"} {
 		for _, chunked := range []bool{false, true} {
@@ -76,22 +84,22 @@ func TestCapturePreservesStream(t *testing.T) {
 			if chunked {
 				r.ContentLength = -1
 			}
-			r = s.captureJournalBody(r, 1)
+			r = s.captureJournalData(r, 1)
 			data, err := io.ReadAll(r.Body)
 			if err != nil || string(data) != body {
 				t.Fatal("stream changed", len(body), chunked, err)
 			}
-			captured, ok := r.Context().Value(capturedBodyKey{}).(string)
-			if ok != (len(body) == maxJournalBody) || ok && captured != body {
+			captured, ok := r.Context().Value(journalCaptureKey{}).(journalCapture)
+			if ok != (len(body) == maxJournalBody) || ok && (captured.body == nil || *captured.body != body) {
 				t.Fatal("capture", len(body), chunked)
 			}
 		}
 	}
 	wantErr := errors.New("broken stream")
 	r := httptest.NewRequest("POST", "/", io.MultiReader(strings.NewReader("prefix"), &replayError{wantErr}))
-	r = s.captureJournalBody(r, 1)
+	r = s.captureJournalData(r, 1)
 	data, err := io.ReadAll(r.Body)
-	if string(data) != "prefix" || !errors.Is(err, wantErr) || r.Context().Value(capturedBodyKey{}) != nil {
+	if string(data) != "prefix" || !errors.Is(err, wantErr) || r.Context().Value(journalCaptureKey{}) != nil {
 		t.Fatal(string(data), err)
 	}
 }

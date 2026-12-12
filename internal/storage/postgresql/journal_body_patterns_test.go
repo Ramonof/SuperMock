@@ -27,7 +27,7 @@ func TestJournalBodyPatternsApplyBeforeLimitAndDeleteAtomically(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"bodyPatterns":[{"equalToJson":{"qty":1,"sku":"tea"}},{"matchesJsonPath":"$.sku"}]}`), &conditions); err != nil {
 		t.Fatal(err)
 	}
-	f := models.RequestLogFilter{Method: "POST", Path: "/orders", BodyRules: &conditions}
+	f := models.RequestLogFilter{Method: "POST", Path: "/orders", Rules: &conditions}
 	entries, err := s.FindRestRequests(ctx, "1", f, 1)
 	if err != nil || len(entries) != 1 || entries[0].ID != 259 || entries[0].RequestBody != nil {
 		t.Fatal(entries, err)
@@ -39,7 +39,7 @@ func TestJournalBodyPatternsApplyBeforeLimitAndDeleteAtomically(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"bodyPatterns":[{"matchesXPath":"/order/sku[text()='milk']"}]}`), &xml); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := s.CountRestRequests(ctx, "1", models.RequestLogFilter{BodyRules: &xml}); err != nil || n != 258 {
+	if n, err := s.CountRestRequests(ctx, "1", models.RequestLogFilter{Rules: &xml}); err != nil || n != 258 {
 		t.Fatal(n, err)
 	}
 	_, err = db.Exec(`CREATE FUNCTION pg_temp.prevent_removal() RETURNS trigger LANGUAGE plpgsql AS $$

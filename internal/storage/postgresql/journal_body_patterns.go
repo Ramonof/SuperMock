@@ -9,12 +9,18 @@ import (
 	"github.com/lib/pq"
 )
 
-func recordedBodyQuery(selection squirrel.SelectBuilder) (string, []any, error) {
-	return selection.Column("request_body").Where("request_body IS NOT NULL").ToSql()
+func recordedFieldsQuery(selection squirrel.SelectBuilder, rules *models.RequestConditions) (string, []any, error) {
+	if len(rules.BodyPatterns) > 0 {
+		selection = selection.Column("request_body").Where("request_body IS NOT NULL")
+	}
+	if len(rules.Headers)+len(rules.QueryParameters) > 0 {
+		selection = selection.Column("request_fields").Where("request_fields IS NOT NULL")
+	}
+	return selection.ToSql()
 }
 
-func (s *Storage) readMatchingBodies(ctx context.Context, selection squirrel.SelectBuilder, rules *models.RequestConditions, visit func(models.RestRequestLog) bool) error {
-	query, args, err := recordedBodyQuery(selection)
+func (s *Storage) readMatchingRecords(ctx context.Context, selection squirrel.SelectBuilder, rules *models.RequestConditions, visit func(models.RestRequestLog) bool) error {
+	query, args, err := recordedFieldsQuery(selection, rules)
 	if err != nil {
 		return err
 	}
@@ -22,13 +28,13 @@ func (s *Storage) readMatchingBodies(ctx context.Context, selection squirrel.Sel
 	if err != nil {
 		return err
 	}
-	_, err = visitMatchingBodies(ctx, rows, rules, visit)
+	_, err = visitMatchingRecords(ctx, rows, rules, visit)
 	return err
 }
 
 // The caller can stop at the requested result limit. Full bodies stay out
 // of the returned summaries and are released as each row is processed.
-func visitMatchingBodies(ctx context.Context, rows *sqlx.Rows, rules *models.RequestConditions, visit func(models.RestRequestLog) bool) (int, error) {
+func visitMatchingRecords(ctx context.Context, rows *sqlx.Rows, rules *models.RequestConditions, visit func(models.RestRequestLog) bool) (int, error) {
 	defer rows.Close()
 	scanned := 0
 	for rows.Next() {
@@ -40,18 +46,22 @@ func visitMatchingBodies(ctx context.Context, rows *sqlx.Rows, rules *models.Req
 			return scanned, err
 		}
 		scanned++
-		if rules.MatchesBody([]byte(*entry.RequestBody)) {
-			entry.RequestBody = nil
-			if !visit(entry) {
-				break
-			}
+		if entry.RequestFields != nil && !entry.RequestFields.Matches(rules) {
+			continue
+		}
+		if entry.RequestBody != nil && !rules.MatchesBody([]byte(*entry.RequestBody)) {
+			continue
+		}
+		entry.RequestBody, entry.RequestFields = nil, nil
+		if !visit(entry) {
+			break
 		}
 	}
 	return scanned, rows.Err()
 }
 
-func (s *Storage) deleteMatchingBodies(ctx context.Context, projectID string, filter models.RequestLogFilter) (int64, error) {
-	query, args, err := recordedBodyQuery(journalQuery(projectID, filter, "id").OrderBy("id"))
+func (s *Storage) deleteMatchingRecords(ctx context.Context, projectID string, filter models.RequestLogFilter) (int64, error) {
+	query, args, err := recordedFieldsQuery(journalQuery(projectID, filter, "id").OrderBy("id"), filter.Rules)
 	if err != nil {
 		return 0, err
 	}
@@ -72,7 +82,7 @@ func (s *Storage) deleteMatchingBodies(ctx context.Context, projectID string, fi
 			return 0, err
 		}
 		var ids []int64
-		scanned, err := visitMatchingBodies(ctx, rows, filter.BodyRules, func(entry models.RestRequestLog) bool {
+		scanned, err := visitMatchingRecords(ctx, rows, filter.Rules, func(entry models.RestRequestLog) bool {
 			ids = append(ids, entry.ID)
 			return true
 		})

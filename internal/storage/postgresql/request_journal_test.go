@@ -25,7 +25,7 @@ func journalTestDB(t *testing.T) *sqlx.DB {
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`CREATE TEMP TABLE rest_request_logs(
 		id serial, project_id int, stub_id int, method text, path text, status int,
-		matched boolean, near_misses jsonb, validation_issues jsonb, graphql_capture bytea, request_body text, created_at timestamptz default now())`)
+		matched boolean, near_misses jsonb, validation_issues jsonb, graphql_capture bytea, request_body text, request_fields jsonb, created_at timestamptz default now())`)
 	if err != nil {
 		t.Fatal(err)
 	}

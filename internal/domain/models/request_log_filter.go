@@ -3,7 +3,7 @@ package models
 type RequestLogFilter struct {
 	Search       string
 	BodyContains string
-	BodyRules    *RequestConditions
+	Rules        *RequestConditions
 	Method       string
 	Path         string
 	Status       int

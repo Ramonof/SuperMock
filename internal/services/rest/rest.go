@@ -384,7 +384,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	r = service.captureJournalBody(r, projectNumber)
+	r = service.captureJournalData(r, projectNumber)
 	var stubs []models.RestStub
 	method := r.Method
 	path := "/" + relativePath
