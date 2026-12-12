@@ -414,8 +414,8 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Project name").fill(name)
                 page.get_by_label("Create project").click()
                 page.get_by_role("link").filter(has_text=name).click()
-                page.get_by_text("Stub change history", exact=True).click()
-                expect(page.get_by_text("No stub changes recorded.")).to_be_visible()
+                page.get_by_text("Project change history", exact=True).click()
+                expect(page.get_by_text("No changes recorded.")).to_be_visible()
                 project = re.search(r"/project/(\d+)", page.url).group(1)
                 token = page.evaluate("localStorage.getItem('auth-token')")
                 url = f"{api}/api/v1/projects/{project}/stub"
@@ -428,11 +428,18 @@ class RestWorkflow(unittest.TestCase):
                 self.assertTrue(changed.ok, changed.text())
                 self.assertTrue(page.request.delete(item, headers=headers).ok)
                 page.get_by_role("button", name="Refresh history").click()
-                rows = page.get_by_label("Stub changes").get_by_role("listitem")
+                rows = page.get_by_label("Project changes").get_by_role("listitem")
                 expect(rows).to_have_count(3)
                 for index, action in enumerate(["deleted", "updated", "created"]):
                     expect(rows.nth(index)).to_contain_text(f"{action} by {username}")
                 expect(rows.nth(1)).to_contain_text("response_body")
+                source = f"{api}/api/v1/projects/{project}/csv-sources/inventory"
+                created = page.request.post(source, headers={**headers, "Content-Type": "text/csv"}, data="item\nprivate-sample\n")
+                self.assertTrue(created.ok, created.text())
+                page.get_by_role("button", name="Refresh history").click()
+                expect(rows).to_have_count(4)
+                expect(rows.first).to_contain_text(f"CSV data source · created by {username}")
+                expect(rows.first).not_to_contain_text("private-sample")
             finally:
                 browser.close()
 

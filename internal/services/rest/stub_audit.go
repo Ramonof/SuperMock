@@ -10,7 +10,7 @@ import (
 )
 
 type stubAuditReader interface {
-	StubAuditEvents(context.Context, int, int64, int) ([]models.StubAuditEvent, error)
+	ProjectAuditEvents(context.Context, int, int64, int, bool) ([]models.ProjectAuditEvent, error)
 }
 
 func (s *Rest) GetStubAuditEvents(w http.ResponseWriter, r *http.Request) {
@@ -24,6 +24,11 @@ func (s *Rest) GetStubAuditEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	scope := q.Get("scope")
+	if scope != "" && scope != "stub" && scope != "project" {
+		http.Error(w, "scope must be stub or project", http.StatusBadRequest)
+		return
+	}
 	limit := 50
 	if q.Has("limit") {
 		limit, err = strconv.Atoi(q.Get("limit"))
@@ -45,14 +50,14 @@ func (s *Rest) GetStubAuditEvents(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "audit storage unavailable", http.StatusInternalServerError)
 		return
 	}
-	events, err := store.StubAuditEvents(r.Context(), project, before, limit+1)
+	events, err := store.ProjectAuditEvents(r.Context(), project, before, limit+1, scope == "project")
 	if err != nil {
 		http.Error(w, "could not read audit events", http.StatusInternalServerError)
 		return
 	}
 	page := struct {
-		Events []models.StubAuditEvent `json:"events"`
-		Next   string                  `json:"next_before,omitempty"`
+		Events []models.ProjectAuditEvent `json:"events"`
+		Next   string                     `json:"next_before,omitempty"`
 	}{Events: events}
 	if len(events) > limit {
 		page.Events = events[:limit]

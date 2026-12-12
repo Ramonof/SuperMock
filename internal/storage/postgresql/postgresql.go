@@ -60,7 +60,7 @@ func (storage *Storage) writeRestStub(ctx context.Context, statement string, stu
 		return models.RestStub{}, err
 	}
 	var saved models.RestStub
-	tx, err := storage.beginStubChange(ctx, nil)
+	tx, err := storage.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return saved, err
 	}
@@ -116,7 +116,7 @@ func (storage *Storage) UpdateStub(ctx context.Context, stub models.RestStub) (m
 }
 
 func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) error {
-	tx, err := storage.beginStubChange(ctx, nil)
+	tx, err := storage.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -156,7 +156,7 @@ func nextRestResponse(ctx context.Context, db sqlx.QueryerContext, stub models.R
 }
 
 func (storage *Storage) DeleteStub(ctx context.Context, projectId string, stubId string) (int64, error) {
-	result, err := storage.execStubChange(ctx, "DELETE FROM reststubs WHERE project_id = $1 AND id = $2", projectId, stubId)
+	result, err := storage.execAuditedChange(ctx, "DELETE FROM reststubs WHERE project_id = $1 AND id = $2", projectId, stubId)
 	if err != nil {
 		return 0, fmt.Errorf("storage.postgres.DeleteStub: %w", err)
 	}

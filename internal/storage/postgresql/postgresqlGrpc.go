@@ -70,7 +70,7 @@ func (storage *Storage) UpdateGrpcStub(ctx context.Context, stub models.GrpcStub
 }
 
 func (storage *Storage) DeleteGrpcStub(ctx context.Context, projectId string, stubId string) (int64, error) {
-	result, err := storage.execStubChange(ctx, "DELETE FROM grpc_stubs WHERE id=$1 AND project_id=$2", stubId, projectId)
+	result, err := storage.execAuditedChange(ctx, "DELETE FROM grpc_stubs WHERE id=$1 AND project_id=$2", stubId, projectId)
 	if err != nil {
 		return 0, fmt.Errorf("storage.postgres.DeleteGrpcStub: %w", err)
 	}

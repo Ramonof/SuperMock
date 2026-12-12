@@ -36,7 +36,7 @@ func (s *Storage) SaveCSVSource(ctx context.Context, project int, info models.CS
 	if replace {
 		query = `UPDATE project_csv_sources SET columns=$3,row_count=$4,contents=$5 WHERE project_id=$1 AND name=$2`
 	}
-	result, err := s.db.ExecContext(ctx, query, project, info.Name, pq.Array(info.Columns), info.RowCount, contents)
+	result, err := s.execAuditedChange(ctx, query, project, info.Name, pq.Array(info.Columns), info.RowCount, contents)
 	if err != nil {
 		return false, err
 	}
@@ -45,7 +45,7 @@ func (s *Storage) SaveCSVSource(ctx context.Context, project int, info models.CS
 }
 
 func (s *Storage) DeleteCSVSource(ctx context.Context, project int, name string) error {
-	res, err := s.db.ExecContext(ctx, "DELETE FROM project_csv_sources WHERE project_id=$1 AND name=$2", project, name)
+	res, err := s.execAuditedChange(ctx, "DELETE FROM project_csv_sources WHERE project_id=$1 AND name=$2", project, name)
 	if err != nil {
 		return err
 	}

@@ -7,9 +7,11 @@ import apiClient from '@/utils/request'
 type AuditEvent = {
     id: string
     occurred_at: string
-    protocol: 'REST' | 'gRPC'
-    stub_id: number
-    stub_name: string
+    resource_type?: 'stub' | 'data_source'
+    resource_name?: string
+    protocol?: 'REST' | 'gRPC'
+    stub_id?: number
+    stub_name?: string
     action: 'created' | 'updated' | 'deleted'
     changed_fields: string[]
     actor?: string
@@ -21,13 +23,13 @@ export default function StubAuditHistory({ project }: { project: string }) {
     const [open, setOpen] = useState(false)
     const { user } = useAuth()
     const history = useInfiniteQuery({
-        queryKey: ['stubAudit', user?.user, project],
+        queryKey: ['projectAudit', user?.user, project],
         enabled: open && Boolean(user),
         initialPageParam: '',
         queryFn: async ({ pageParam, signal }) => {
             const response = await apiClient<AuditPage>({
                 url: BASE_URL + `/projects/${project}/audit-events`,
-                params: pageParam ? { before: pageParam } : {}, signal,
+                params: { scope: 'project', before: pageParam || undefined }, signal,
             })
             return response.data
         },
@@ -36,15 +38,17 @@ export default function StubAuditHistory({ project }: { project: string }) {
     const events = history.data?.pages.flatMap(page => page.events)
     return <details className="surface-card surface-card--flat project-meta-card"
         onToggle={e => setOpen(e.currentTarget.open)}>
-        <summary>Stub change history</summary>
+        <summary>Project change history</summary>
         {open && <>
             <button type="button" disabled={history.isFetching} onClick={() => history.refetch()}>Refresh history</button>
             {history.isPending && <p role="status">Loading changes…</p>}
             {history.isError && <p role="alert">Could not load change history.</p>}
-            {events?.length === 0 && <p>No stub changes recorded.</p>}
-            {events && events.length > 0 && <ol aria-label="Stub changes">
+            {events?.length === 0 && <p>No changes recorded.</p>}
+            {events && events.length > 0 && <ol aria-label="Project changes">
                 {events.map(event => <li key={event.id}>
-                    <strong>{event.stub_name}</strong> · {event.protocol} #{event.stub_id} · {event.action}
+                    <strong>{event.resource_name ?? event.stub_name}</strong>
+                    {' · '}{event.resource_type === 'data_source' ? 'CSV data source' : `${event.protocol} #${event.stub_id}`}
+                    {' · '}{event.action}
                     {event.actor && <> by {event.actor}</>}
                     {' · '}<time dateTime={event.occurred_at}>{new Date(event.occurred_at).toLocaleString()}</time>
                     {event.changed_fields.length > 0 && <p>Changed fields: {event.changed_fields.join(', ')}</p>}

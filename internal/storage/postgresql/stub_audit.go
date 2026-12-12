@@ -12,7 +12,7 @@ import (
 
 // A transaction-local setting ties every row in a batch to its verified
 // caller without persisting identity on a pooled database connection.
-func (s *Storage) beginStubChange(ctx context.Context, options *sql.TxOptions) (*sqlx.Tx, error) {
+func (s *Storage) beginAuditedChange(ctx context.Context, options *sql.TxOptions) (*sqlx.Tx, error) {
 	tx, err := s.db.BeginTxx(ctx, options)
 	if err != nil {
 		return nil, err
@@ -26,8 +26,8 @@ func (s *Storage) beginStubChange(ctx context.Context, options *sql.TxOptions) (
 	return tx, nil
 }
 
-func (s *Storage) execStubChange(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	tx, err := s.beginStubChange(ctx, nil)
+func (s *Storage) execAuditedChange(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -39,18 +39,18 @@ func (s *Storage) execStubChange(ctx context.Context, query string, args ...any)
 	return result, tx.Commit()
 }
 
-func (s *Storage) StubAuditEvents(ctx context.Context, project int, before int64, limit int) ([]models.StubAuditEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,occurred_at,protocol,stub_id,stub_name,action,changed_fields,actor
-		FROM stub_audit_events WHERE project_id=$1 AND ($2::bigint=0 OR id<$2)
-		ORDER BY id DESC LIMIT $3`, project, before, limit)
+func (s *Storage) ProjectAuditEvents(ctx context.Context, project int, before int64, limit int, includeResources bool) ([]models.ProjectAuditEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,occurred_at,resource_type,resource_name,COALESCE(protocol,''),COALESCE(stub_id,0),COALESCE(stub_name,''),action,changed_fields,actor
+		FROM project_audit_events WHERE project_id=$1 AND ($2::bigint=0 OR id<$2) AND ($4 OR resource_type='stub')
+		ORDER BY id DESC LIMIT $3`, project, before, limit, includeResources)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	events := []models.StubAuditEvent{}
+	events := []models.ProjectAuditEvent{}
 	for rows.Next() {
-		var e models.StubAuditEvent
-		if err := rows.Scan(&e.ID, &e.OccurredAt, &e.Protocol, &e.StubID, &e.StubName, &e.Action, pq.Array(&e.ChangedFields), &e.Actor); err != nil {
+		var e models.ProjectAuditEvent
+		if err := rows.Scan(&e.ID, &e.OccurredAt, &e.ResourceType, &e.ResourceName, &e.Protocol, &e.StubID, &e.StubName, &e.Action, pq.Array(&e.ChangedFields), &e.Actor); err != nil {
 			return nil, err
 		}
 		events = append(events, e)

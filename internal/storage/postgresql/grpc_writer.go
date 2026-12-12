@@ -13,7 +13,7 @@ import (
 // Serialize writers for each project and RPC. Use a separate statement after
 // the lock so READ COMMITTED sees the previous writer's committed row.
 func (s *Storage) writeGrpcStub(ctx context.Context, stub models.GrpcStub, update bool) (models.GrpcStub, error) {
-	tx, err := s.beginStubChange(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	tx, err := s.beginAuditedChange(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return stub, err
 	}
