@@ -223,6 +223,23 @@ class RestWorkflow(unittest.TestCase):
         with page.expect_response(lambda res: res.url.endswith("/grpc/request")) as call:
             page.get_by_role("button", name="Send gRPC request").click()
         self.assertEqual(call.value.json()["body"], json.loads(source))
+        replaced = page.request.put(url + "/descriptor-set", headers=auth, data=descriptor.replace(b"Get", b"Put"))
+        self.assertTrue(replaced.ok, replaced.text())
+        self.assertEqual(page.request.get(url + "/methods", headers=auth).json(), ["demo.Items.Put"])
+        versions = f"{api}/api/v1/projects/{project}/versions"
+        last = page.request.get(versions, headers=auth).json()["versions"][0]["id"]
+        page.get_by_text("API versions", exact=True).click()
+        page.get_by_role("button", name="Refresh versions").click()
+        page.get_by_label("Version", exact=True).select_option(last)
+        page.get_by_role("button", name=re.compile(r"^gRPC descriptor #\d+ · deleted$")).click()
+        page.once("dialog", lambda dialog: dialog.accept())
+        with page.expect_response(lambda r: r.url.endswith("/restore") and r.request.method == "POST") as restored:
+            page.get_by_role("button", name="Restore before state").click()
+        self.assertTrue(restored.value.ok)
+        self.assertEqual(page.request.get(url + "/methods", headers=auth).json(), ["demo.Items.Get"])
+        replay = page.request.post(url + "/request", headers=auth, data={"method": "demo.Items.Get", "body": {"text": "after restore"}})
+        self.assertEqual(replay.json()["body"], json.loads(source))
+        page.get_by_text("API versions", exact=True).click()
         clear = page.request.post(journal_url + "/remove?protocol=grpc", headers=auth)
         self.assertTrue(clear.ok, clear.text())
 

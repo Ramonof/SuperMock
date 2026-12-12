@@ -14,6 +14,15 @@ func (storage *Storage) DescriptorForProto(ctx context.Context, id int) ([]byte,
 	return data, err
 }
 
+// Return NULL on a cache hit, avoiding a transfer of up to 16 MiB per RPC.
+func (storage *Storage) ChangedDescriptor(ctx context.Context, id int, digest []byte) ([]byte, error) {
+	var data []byte
+	err := storage.db.QueryRowContext(ctx, `SELECT CASE WHEN f.digest=$2 THEN NULL ELSE d.contents END
+		FROM grpc_protos p JOIN grpc_descriptor_sets d ON d.id=p.descriptor_set_id
+		JOIN grpc_descriptor_fingerprints f ON f.descriptor_id=d.id WHERE p.id=$1`, id, digest).Scan(&data)
+	return data, err
+}
+
 func (storage *Storage) ReplaceDescriptorSet(ctx context.Context, projectID int, data []byte, packages []string) error {
 	tx, err := storage.beginAuditedChange(ctx, nil)
 	if err != nil {

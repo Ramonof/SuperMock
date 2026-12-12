@@ -18,7 +18,8 @@ function restoreQueryKeys(item: Change, project: string): string[][] {
     switch (item.asset) {
         case 'rest_stub': return [['getRestStubs', project], ['getStubById', project, item.key], ['restScenarios', project]]
         case 'openapi': return [['openapiContract', project]]
-        case 'grpc_proto': return [['grpcMethods', project]]
+        case 'grpc_proto':
+        case 'grpc_descriptor': return [['grpcMethods', project]]
         case 'rate_limit': return [['restRateLimits', project], ['getRestStubs', project]]
         case 'graphql': {
             const url = BASE_URL + `/projects/${project}/graphql-schema`
@@ -68,6 +69,10 @@ function RestoreControls({ change, latest, url, head, onRestored }: {
             if (named) action = `Delete ${name} to match the displayed ${label.toLowerCase()} state?`
             else if (isContract) action = `Remove the ${name} from this project?`
             else action = `Reset ${name} to project defaults?`
+        }
+        if (change.asset === 'grpc_descriptor') {
+            action = change[side] ? 'Replace the current gRPC descriptor set and its package registrations with this version?'
+                : 'Remove this gRPC descriptor set and its package registrations?'
         }
         return <button type="button" disabled={restore.isPending} onClick={() => {
             if (window.confirm(action)) restore.mutate(side)

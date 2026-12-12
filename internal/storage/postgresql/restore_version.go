@@ -135,7 +135,19 @@ func (s *Storage) RestoreVersionAsset(ctx context.Context, project int, version 
 	if err != nil {
 		return 0, err
 	}
-	if err := applyVersionSnapshot(ctx, tx, project, request.Asset, request.Key, snapshot); err != nil {
+	if request.Asset == "grpc_descriptor" {
+		cutoff := version
+		if request.Compare == "latest" && request.Side == "after" {
+			cutoff = head
+		}
+		if request.Compare == "" && request.Side == "before" {
+			cutoff = version - 1
+		}
+		err = restoreDescriptorSnapshot(ctx, tx, project, request.Key, cutoff, snapshot)
+	} else {
+		err = applyVersionSnapshot(ctx, tx, project, request.Asset, request.Key, snapshot)
+	}
+	if err != nil {
 		var pg *pq.Error
 		if errors.As(err, &pg) && (pg.Code.Class() == "23" || pg.Code == "40P01") {
 			return 0, storage.ErrConflict

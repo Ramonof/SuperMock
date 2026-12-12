@@ -88,7 +88,7 @@ func recordAndReplay(t *testing.T, recordError bool) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, file := range []string{"40_grpc_descriptor_sets.up.sql", "41_grpc_request_journal.up.sql", "42_grpc_response_templates.up.sql"} {
+	for _, file := range []string{"40_grpc_descriptor_sets.up.sql", "41_grpc_request_journal.up.sql", "42_grpc_response_templates.up.sql", "52_grpc_descriptor_fingerprints.up.sql"} {
 		migration, err := os.ReadFile(filepath.Join("../migrations", file))
 		if err != nil {
 			t.Fatal(err)
