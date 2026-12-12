@@ -11,7 +11,7 @@ import (
 func TestJournalFieldSettingsAndSearch(t *testing.T) {
 	ctx := context.Background()
 	s := Storage{db: journalTestDB(t)}
-	_, err := s.db.Exec(`CREATE TEMP TABLE project_journal_capture(project_id int PRIMARY KEY,record_bodies boolean NOT NULL,header_names text[] NOT NULL,query_names text[] NOT NULL)`)
+	_, err := s.db.Exec(`CREATE TEMP TABLE project_journal_capture(project_id int PRIMARY KEY,record_bodies boolean NOT NULL,header_names text[] NOT NULL,query_names text[] NOT NULL,cookie_names text[] NOT NULL)`)
 	if err != nil {
 		t.Fatal(err)
 	}

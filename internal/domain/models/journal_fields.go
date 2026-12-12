@@ -17,6 +17,7 @@ type JournalSettings struct {
 	RecordBodies bool     `json:"recordBodies"`
 	HeaderNames  []string `json:"headerNames,omitempty"`
 	QueryNames   []string `json:"queryNames,omitempty"`
+	CookieNames  []string `json:"cookieNames,omitempty"`
 }
 
 // Omitted fields retain their stored settings. An empty list disables
@@ -25,11 +26,12 @@ type JournalSettingsUpdate struct {
 	RecordBodies *bool    `json:"recordBodies"`
 	HeaderNames  []string `json:"headerNames"`
 	QueryNames   []string `json:"queryNames"`
+	CookieNames  []string `json:"cookieNames"`
 }
 
 func (u *JournalSettingsUpdate) Validate() error {
-	if u.RecordBodies == nil && u.HeaderNames == nil && u.QueryNames == nil {
-		return errors.New("provide recordBodies, headerNames or queryNames")
+	if u.RecordBodies == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
+		return errors.New("provide recordBodies, headerNames, queryNames or cookieNames")
 	}
 	for i, name := range u.HeaderNames {
 		if !httpguts.ValidHeaderFieldName(name) {
@@ -42,6 +44,13 @@ func (u *JournalSettingsUpdate) Validate() error {
 			return errors.New("invalid query parameter name")
 		}
 	}
+	for _, name := range u.CookieNames {
+		if !httpguts.ValidHeaderFieldName(name) {
+			return fmt.Errorf("invalid cookie name %q", name)
+		}
+	}
+	slices.Sort(u.CookieNames)
+	u.CookieNames = slices.Compact(u.CookieNames)
 	slices.Sort(u.HeaderNames)
 	u.HeaderNames = slices.Compact(u.HeaderNames)
 	slices.Sort(u.QueryNames)
@@ -52,6 +61,7 @@ func (u *JournalSettingsUpdate) Validate() error {
 type JournalFields struct {
 	Headers map[string][]string `json:"headers,omitempty"`
 	Query   map[string][]string `json:"queryParameters,omitempty"`
+	Cookies map[string][]string `json:"cookies,omitempty"`
 }
 
 func (f *JournalFields) Value() (driver.Value, error) {
@@ -85,7 +95,7 @@ func (f *JournalFields) Matches(rules *RequestConditions) bool {
 		}
 		return true
 	}
-	return matches(rules.Headers, f.Headers) && matches(rules.QueryParameters, f.Query)
+	return matches(rules.Headers, f.Headers) && matches(rules.QueryParameters, f.Query) && matches(rules.Cookies, f.Cookies)
 }
 
 func (s JournalSettings) CaptureFields(r *http.Request) *JournalFields {
@@ -113,7 +123,14 @@ func (s JournalSettings) CaptureFields(r *http.Request) *JournalFields {
 		query := r.URL.Query()
 		f.Query = collect(s.QueryNames, func(name string) []string { return query[name] })
 	}
-	if len(f.Headers)+len(f.Query) == 0 {
+	if len(s.CookieNames) > 0 {
+		values := make(map[string][]string)
+		for _, cookie := range r.Cookies() {
+			values[cookie.Name] = append(values[cookie.Name], cookie.Value)
+		}
+		f.Cookies = collect(s.CookieNames, func(name string) []string { return values[name] })
+	}
+	if len(f.Headers)+len(f.Query)+len(f.Cookies) == 0 {
 		return nil
 	}
 	return f

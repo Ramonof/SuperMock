@@ -69,12 +69,14 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [searchFilter, setSearchFilter] = useState("");
 	const [bodyPatterns, setBodyPatterns] = useState("");
 	const [headerPatterns, setHeaderPatterns] = useState("");
+	const [cookiePatterns, setCookiePatterns] = useState("");
 	const [queryPatterns, setQueryPatterns] = useState("");
 	const [statusFilter, setStatusFilter] = useState("");
 	const filters = new URLSearchParams();
 	if (searchFilter.trim()) filters.set("search", searchFilter);
 	if (bodyPatterns.trim()) filters.set("bodyPatterns", bodyPatterns);
 	if (headerPatterns.trim()) filters.set("headers", headerPatterns);
+	if (cookiePatterns.trim()) filters.set("cookies", cookiePatterns);
 	if (queryPatterns.trim()) filters.set("queryParameters", queryPatterns);
 	if (matchFilter) filters.set("matched", matchFilter);
 	if (methodFilter) filters.set("method", methodFilter);
@@ -82,7 +84,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	if (statusFilter) filters.set("status", statusFilter);
 	const validPathStatus = (!pathFilter || pathFilter.startsWith("/")) && (!statusFilter || /^[1-5]\d{2}$/.test(statusFilter));
 	const validPatterns = validMatcherJSON(bodyPatterns, "array");
-	const validFields = validMatcherJSON(headerPatterns, "object") && validMatcherJSON(queryPatterns, "object");
+	const validFields = validMatcherJSON(headerPatterns, "object") && validMatcherJSON(queryPatterns, "object") && validMatcherJSON(cookiePatterns, "object");
 	const validFilters = validPathStatus && validPatterns && validFields;
 	const queryClient = useQueryClient();
 	const convert = useMutation({
@@ -219,6 +221,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<label>Search log <input type="search" placeholder="Path, method, status, body or diagnostics" value={searchFilter} onChange={e => setSearchFilter(e.target.value)} /></label>
 					<label>Recorded body patterns <textarea placeholder={'[{"matchesJsonPath":"$.order.id"}]'} value={bodyPatterns} onChange={e => setBodyPatterns(e.target.value)} /></label>
 					<label>Recorded header patterns <textarea placeholder={'{"X-Region":{"equalTo":"west"}}'} value={headerPatterns} onChange={e => setHeaderPatterns(e.target.value)} /></label>
+					<label>Recorded cookie patterns <textarea placeholder={'{"tier":{"equalTo":"gold"}}'} value={cookiePatterns} onChange={e => setCookiePatterns(e.target.value)} /></label>
 					<label>Recorded query patterns <textarea placeholder={'{"tag":{"contains":"blue"}}'} value={queryPatterns} onChange={e => setQueryPatterns(e.target.value)} /></label>
 					<label>Log path <input value={pathFilter} onChange={e => setPathFilter(e.target.value)} /></label>
 					<label>Log status <input inputMode="numeric" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} /></label>

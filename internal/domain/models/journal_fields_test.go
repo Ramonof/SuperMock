@@ -44,3 +44,34 @@ func TestRecordedFieldSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestJournalRecordsOnlySelectedCookies(t *testing.T) {
+	u := JournalSettingsUpdate{CookieNames: []string{"tier", "Tier", "missing", "tier"}}
+	if err := u.Validate(); err != nil || len(u.CookieNames) != 3 {
+		t.Fatal(u, err)
+	}
+	invalid := JournalSettingsUpdate{CookieNames: []string{"no name"}}
+	if invalid.Validate() == nil {
+		t.Fatal("accepted invalid cookie name")
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Add("Cookie", "tier=gold; ignored=secret; Tier=")
+	r.Header.Add("Cookie", "tier=silver")
+	fields := (JournalSettings{CookieNames: u.CookieNames}).CaptureFields(r)
+	if !reflect.DeepEqual(fields.Cookies, map[string][]string{"Tier": {""}, "tier": {"gold", "silver"}, "missing": {}}) {
+		t.Fatal(fields)
+	}
+	for _, tc := range []struct {
+		pattern string
+		want    bool
+	}{
+		{`{"cookies":{"tier":{"equalTo":"silver"},"missing":{"absent":true}}}`, true},
+		{`{"cookies":{"ignored":{"absent":true}}}`, false},
+		{`{"cookies":{"Tier":{"absent":true}}}`, false},
+	} {
+		var rules RequestConditions
+		if err := json.Unmarshal([]byte(tc.pattern), &rules); err != nil || fields.Matches(&rules) != tc.want {
+			t.Fatal(tc, err)
+		}
+	}
+}

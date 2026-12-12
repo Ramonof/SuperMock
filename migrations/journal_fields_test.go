@@ -11,6 +11,27 @@ var journalFieldsUp string
 //go:embed 32_journal_request_fields.down.sql
 var journalFieldsDown string
 
+//go:embed 33_journal_cookies.up.sql
+var journalCookiesUp string
+
+//go:embed 33_journal_cookies.down.sql
+var journalCookiesDown string
+
+func TestJournalCookieMigration(t *testing.T) {
+	tx := migrationTx(t, "supermock_journal_cookie_settings")
+	execSQL(t, tx, "CREATE TABLE project_journal_capture(project_id int PRIMARY KEY,header_names text[]); INSERT INTO project_journal_capture VALUES(1,ARRAY['X-Tag'])")
+	execSQL(t, tx, journalCookiesUp)
+	var ok bool
+	if err := tx.QueryRow("SELECT cardinality(cookie_names)=0 FROM project_journal_capture").Scan(&ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	execSQL(t, tx, "UPDATE project_journal_capture SET cookie_names=ARRAY['tier']")
+	execSQL(t, tx, journalCookiesDown)
+	if err := tx.QueryRow("SELECT header_names=ARRAY['X-Tag'] FROM project_journal_capture").Scan(&ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}
+
 func TestJournalFieldMigrationPreservesBodySettings(t *testing.T) {
 	tx := migrationTx(t, "supermock_journal_field_settings")
 	execSQL(t, tx, "CREATE TABLE projects(id int PRIMARY KEY); INSERT INTO projects VALUES(1),(2); CREATE TABLE rest_request_logs(id int); INSERT INTO rest_request_logs VALUES(1)")

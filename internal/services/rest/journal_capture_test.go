@@ -24,6 +24,9 @@ func (s *recordingJournalStore) UpdateJournalSettings(_ context.Context, _ int, 
 	if u.RecordBodies != nil {
 		s.settings.RecordBodies = *u.RecordBodies
 	}
+	if u.CookieNames != nil {
+		s.settings.CookieNames = u.CookieNames
+	}
 	if u.HeaderNames != nil {
 		s.settings.HeaderNames = u.HeaderNames
 	}

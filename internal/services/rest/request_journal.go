@@ -155,7 +155,7 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 			return options, errors.New("limit and view apply only when reading the journal")
 		}
 		switch key {
-		case "headers", "queryParameters":
+		case "headers", "queryParameters", "cookies":
 			var fields map[string]models.StringMatcher
 			if !utf8.ValidString(value) {
 				return options, errors.New("field matchers must be valid UTF-8")
@@ -169,13 +169,20 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 			if options.filter.Rules == nil {
 				options.filter.Rules = &models.RequestConditions{}
 			}
-			if key == "headers" {
+			switch key {
+			case "headers":
 				normalized, err := models.NewRequestConditions(fields, nil, nil)
 				if err != nil {
 					return options, err
 				}
 				options.filter.Rules.Headers = normalized.Headers
-			} else {
+			case "cookies":
+				normalized, err := models.NewRequestConditions(nil, fields, nil)
+				if err != nil {
+					return options, err
+				}
+				options.filter.Rules.Cookies = normalized.Cookies
+			default:
 				for name := range fields {
 					if name == "" || strings.ContainsRune(name, 0) {
 						return options, errors.New("invalid query name")

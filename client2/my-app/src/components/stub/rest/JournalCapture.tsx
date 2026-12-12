@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-type Settings = { recordBodies: boolean; headerNames?: string[]; queryNames?: string[] };
+type Settings = { recordBodies: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
 
 export function JournalCaptureSettings({project}: {project: string}) {
     const client = useQueryClient();
@@ -12,6 +12,7 @@ export function JournalCaptureSettings({project}: {project: string}) {
     const settings = useQuery<Settings>({queryKey: key, queryFn: async () => (await apiClient({url})).data});
     const [pendingValue, setPendingValue] = useState<boolean>();
     const [headers, setHeaders] = useState<string>();
+    const [cookies, setCookies] = useState<string>();
     const [query, setQuery] = useState<string>();
     const save = useMutation({
         mutationFn: async (update: Partial<Settings>): Promise<Settings> =>
@@ -19,6 +20,7 @@ export function JournalCaptureSettings({project}: {project: string}) {
         onSuccess: (data, update) => {
             client.setQueryData(key, data);
             if (update.headerNames !== undefined) setHeaders(undefined);
+            if (update.cookieNames !== undefined) setCookies(undefined);
             if (update.queryNames !== undefined) setQuery(undefined);
         },
         onSettled: () => setPendingValue(undefined),
@@ -35,7 +37,9 @@ export function JournalCaptureSettings({project}: {project: string}) {
             <fieldset disabled={!settings.data || save.isPending}>
                 <label>Header names (one per line)<textarea value={headers ?? settings.data?.headerNames?.join("\n") ?? ""} onChange={e => setHeaders(e.target.value)} /></label>
                 <label>Query parameter names (one per line)<textarea value={query ?? settings.data?.queryNames?.join("\n") ?? ""} onChange={e => setQuery(e.target.value)} /></label>
-                <button type="button" disabled={headers === undefined && query === undefined} onClick={() => save.mutate({
+                <label>Cookie names (one per line)<textarea value={cookies ?? settings.data?.cookieNames?.join("\n") ?? ""} onChange={e => setCookies(e.target.value)} /></label>
+                <button type="button" disabled={headers === undefined && query === undefined && cookies === undefined} onClick={() => save.mutate({
+                    cookieNames: cookies?.split("\n").map(name => name.trim()).filter(Boolean),
                     headerNames: headers?.split("\n").map(name => name.trim()).filter(Boolean),
                     queryNames: query?.split("\n").filter(Boolean),
                 })}>Save recorded fields</button>
@@ -47,7 +51,7 @@ export function JournalCaptureSettings({project}: {project: string}) {
 
 export function RecordedRequestData({project, id, hasFields}: {project: string; id: string; hasFields?: boolean}) {
     const [open, setOpen] = useState(false);
-    const query = useQuery<{request_body?: string; request_fields?: {headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>}}>({
+    const query = useQuery<{request_body?: string; request_fields?: {headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>; cookies?: Record<string,string[]>}}>({
         queryKey: ["restRequestLogs", project, "entry", id],
         enabled: open,
         queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/stub-requests/${id}`})).data,
