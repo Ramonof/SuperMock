@@ -26,7 +26,6 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
-	"time"
 )
 
 const (
@@ -211,13 +210,7 @@ func (s *MyServer) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 func startRestServer(storage *postgresql.Storage, log *slog.Logger) *http.Server {
 	router := setupRouter(storage, log)
 
-	srv := &http.Server{
-		Handler: router,
-		//Addr:         "127.0.0.1:8000",
-		Addr:         "0.0.0.0:8080",
-		WriteTimeout: 15 * time.Second,
-		ReadTimeout:  15 * time.Second,
-	}
+	srv := newRESTHTTPServer(router)
 
 	go func() {
 		log.Info("Starting server on http://" + srv.Addr)
