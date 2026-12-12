@@ -69,7 +69,7 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 		return 0, errors.New("request filter required")
 	}
 	if filter.Rules != nil {
-		if len(filter.Rules.BodyPatterns)+len(filter.Rules.Headers)+len(filter.Rules.QueryParameters)+len(filter.Rules.Cookies) == 0 {
+		if filter.Rules.URL == nil && len(filter.Rules.BodyPatterns)+len(filter.Rules.Headers)+len(filter.Rules.QueryParameters)+len(filter.Rules.Cookies) == 0 {
 			return 0, errors.New("recorded request matcher required")
 		}
 		return storage.deleteMatchingRecords(ctx, projectID, filter)

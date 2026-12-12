@@ -14,6 +14,7 @@ import (
 )
 
 type JournalSettings struct {
+	RecordURL    bool     `json:"recordUrl,omitempty"`
 	RecordBodies bool     `json:"recordBodies"`
 	HeaderNames  []string `json:"headerNames,omitempty"`
 	QueryNames   []string `json:"queryNames,omitempty"`
@@ -23,6 +24,7 @@ type JournalSettings struct {
 // Omitted fields retain their stored settings. An empty list disables
 // capture for that field type.
 type JournalSettingsUpdate struct {
+	RecordURL    *bool    `json:"recordUrl"`
 	RecordBodies *bool    `json:"recordBodies"`
 	HeaderNames  []string `json:"headerNames"`
 	QueryNames   []string `json:"queryNames"`
@@ -30,8 +32,8 @@ type JournalSettingsUpdate struct {
 }
 
 func (u *JournalSettingsUpdate) Validate() error {
-	if u.RecordBodies == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
-		return errors.New("provide recordBodies, headerNames, queryNames or cookieNames")
+	if u.RecordBodies == nil && u.RecordURL == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
+		return errors.New("provide a journal capture setting")
 	}
 	for i, name := range u.HeaderNames {
 		if !httpguts.ValidHeaderFieldName(name) {
@@ -59,6 +61,7 @@ func (u *JournalSettingsUpdate) Validate() error {
 }
 
 type JournalFields struct {
+	URL     string              `json:"url,omitempty"`
 	Headers map[string][]string `json:"headers,omitempty"`
 	Query   map[string][]string `json:"queryParameters,omitempty"`
 	Cookies map[string][]string `json:"cookies,omitempty"`
@@ -86,6 +89,12 @@ func (f *JournalFields) Scan(v any) error {
 // Missing map entries were never captured; an empty slice records an
 // observed absence. This distinction matters for absent and NOT filters.
 func (f *JournalFields) Matches(rules *RequestConditions) bool {
+	if rules.URL != nil {
+		path, _, _ := strings.Cut(f.URL, "?")
+		if f.URL == "" || !rules.URL.Accepts(path, f.URL) {
+			return false
+		}
+	}
 	matches := func(patterns map[string]StringMatcher, data map[string][]string) bool {
 		for name, pattern := range patterns {
 			values, observed := data[name]

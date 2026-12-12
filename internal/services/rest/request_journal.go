@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -155,6 +156,33 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 			return options, errors.New("limit and view apply only when reading the journal")
 		}
 		switch key {
+		case "url", "urlPath", "urlPattern", "urlPathPattern":
+			if options.filter.Rules == nil {
+				options.filter.Rules = &models.RequestConditions{}
+			}
+			if options.filter.Rules.URL != nil {
+				return options, errors.New("provide only one recorded URL matcher")
+			}
+			if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+				return options, errors.New("invalid recorded URL matcher")
+			}
+			var rule *models.URLCondition
+			switch key {
+			case "url", "urlPath":
+				rule, err = models.NewExactURL(value)
+				if err == nil && key == "urlPath" {
+					if strings.Contains(value, "?") {
+						return options, errors.New("urlPath cannot contain a query")
+					}
+					rule, err = models.NewURLPattern(regexp.QuoteMeta(value), true)
+				}
+			default:
+				rule, err = models.NewURLPattern(value, key == "urlPathPattern")
+			}
+			if err != nil {
+				return options, err
+			}
+			options.filter.Rules.URL = rule
 		case "headers", "queryParameters", "cookies":
 			var fields map[string]models.StringMatcher
 			if !utf8.ValidString(value) {

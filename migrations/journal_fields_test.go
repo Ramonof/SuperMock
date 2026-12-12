@@ -17,6 +17,27 @@ var journalCookiesUp string
 //go:embed 33_journal_cookies.down.sql
 var journalCookiesDown string
 
+//go:embed 34_journal_url.up.sql
+var journalURLUp string
+
+//go:embed 34_journal_url.down.sql
+var journalURLDown string
+
+func TestJournalURLRecordingStartsDisabled(t *testing.T) {
+	tx := migrationTx(t, "supermock_journal_url")
+	execSQL(t, tx, "CREATE TABLE project_journal_capture(project_id int PRIMARY KEY); INSERT INTO project_journal_capture VALUES(1)")
+	execSQL(t, tx, journalURLUp)
+	execSQL(t, tx, "INSERT INTO project_journal_capture(project_id) VALUES(2)")
+	var count int
+	if err := tx.QueryRow("SELECT count(*) FROM project_journal_capture WHERE NOT record_url").Scan(&count); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+	execSQL(t, tx, journalURLDown)
+	if err := tx.QueryRow("SELECT count(*) FROM project_journal_capture").Scan(&count); err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+}
+
 func TestJournalCookieMigration(t *testing.T) {
 	tx := migrationTx(t, "supermock_journal_cookie_settings")
 	execSQL(t, tx, "CREATE TABLE project_journal_capture(project_id int PRIMARY KEY,header_names text[]); INSERT INTO project_journal_capture VALUES(1,ARRAY['X-Tag'])")

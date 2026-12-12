@@ -13,7 +13,7 @@ func recordedFieldsQuery(selection squirrel.SelectBuilder, rules *models.Request
 	if len(rules.BodyPatterns) > 0 {
 		selection = selection.Column("request_body").Where("request_body IS NOT NULL")
 	}
-	if len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0 {
+	if rules.URL != nil || len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0 {
 		selection = selection.Column("request_fields").Where("request_fields IS NOT NULL")
 	}
 	return selection.ToSql()

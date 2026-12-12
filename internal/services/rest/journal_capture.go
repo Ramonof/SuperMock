@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
@@ -80,7 +81,7 @@ func (r *replayError) Read([]byte) (int, error) {
 	return 0, err
 }
 
-func (s *Rest) captureJournalData(r *http.Request, project int) *http.Request {
+func (s *Rest) captureJournalData(r *http.Request, project int, target requestTarget) *http.Request {
 	store, ok := s.stubProvider.(journalCaptureStore)
 	if !ok {
 		return r
@@ -90,6 +91,12 @@ func (s *Rest) captureJournalData(r *http.Request, project int) *http.Request {
 		return r
 	}
 	data := journalCapture{fields: settings.CaptureFields(r)}
+	if settings.RecordURL && utf8.ValidString(target.full) && !strings.ContainsRune(target.full, 0) {
+		if data.fields == nil {
+			data.fields = &models.JournalFields{}
+		}
+		data.fields.URL = target.full
+	}
 	if settings.RecordBodies && r.Body != nil && r.Body != http.NoBody && r.ContentLength <= maxJournalBody {
 		data.body = captureBody(r)
 	}

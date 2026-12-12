@@ -21,6 +21,9 @@ func (s *recordingJournalStore) JournalSettings(context.Context, int) (models.Jo
 	return s.settings, nil
 }
 func (s *recordingJournalStore) UpdateJournalSettings(_ context.Context, _ int, u models.JournalSettingsUpdate) (models.JournalSettings, error) {
+	if u.RecordURL != nil {
+		s.settings.RecordURL = *u.RecordURL
+	}
 	if u.RecordBodies != nil {
 		s.settings.RecordBodies = *u.RecordBodies
 	}
@@ -87,7 +90,7 @@ func TestCapturePreservesStream(t *testing.T) {
 			if chunked {
 				r.ContentLength = -1
 			}
-			r = s.captureJournalData(r, 1)
+			r = s.captureJournalData(r, 1, requestTarget{full: "/"})
 			data, err := io.ReadAll(r.Body)
 			if err != nil || string(data) != body {
 				t.Fatal("stream changed", len(body), chunked, err)
@@ -100,7 +103,7 @@ func TestCapturePreservesStream(t *testing.T) {
 	}
 	wantErr := errors.New("broken stream")
 	r := httptest.NewRequest("POST", "/", io.MultiReader(strings.NewReader("prefix"), &replayError{wantErr}))
-	r = s.captureJournalData(r, 1)
+	r = s.captureJournalData(r, 1, requestTarget{full: "/"})
 	data, err := io.ReadAll(r.Body)
 	if string(data) != "prefix" || !errors.Is(err, wantErr) || r.Context().Value(journalCaptureKey{}) != nil {
 		t.Fatal(string(data), err)

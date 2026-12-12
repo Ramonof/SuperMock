@@ -384,14 +384,14 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	r = service.captureJournalData(r, projectNumber)
+	target := projectRequestTarget(r.URL, projectId)
+	r = service.captureJournalData(r, projectNumber, target)
 	var stubs []models.RestStub
 	method := r.Method
 	path := "/" + relativePath
 	if service.applyChaos(w, r, projectNumber, path) {
 		return
 	}
-	target := projectRequestTarget(r.URL, projectId)
 	validation, accepted := service.acceptContractRequest(w, r, projectNumber, path, target.path)
 	if !accepted {
 		return

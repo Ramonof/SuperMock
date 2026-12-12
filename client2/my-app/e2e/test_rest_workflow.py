@@ -366,6 +366,31 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_text("Deleted 1 matching requests.")).to_be_visible()
                 page.get_by_label("Recorded cookie patterns").fill("")
                 self.assertEqual(page.request.post(journal + "/remove", params={"path":"/cookie-check"}, headers=auth).json(), {"deleted":1})
+                record_url = page.get_by_label("Record request URL including query string")
+                def set_url_capture(enabled):
+                    with page.expect_response(lambda res: res.url.endswith("/journal-settings") and res.request.method == "PUT") as changed:
+                        record_url.set_checked(enabled)
+                    self.assertEqual(changed.value.json().get("recordUrl", False), enabled)
+                set_url_capture(True)
+                target = f"{api}/projects/{project_id}/url-check"
+                for suffix in ["?a=1&a=2", "?a=2&a=1"]:
+                    self.assertEqual(page.request.get(target+suffix).status, 404)
+                set_url_capture(False)
+                self.assertEqual(page.request.get(target+"?a=1&a=2").status, 404)
+                url_filter = page.get_by_label("Recorded URL filter")
+                url_filter.fill("/url-check?a=1&a=2")
+                expect(page.locator(".request-log p")).to_have_count(1)
+                page.get_by_text("Recorded request data", exact=True).click()
+                expect(pre).to_contain_text("/url-check?a=1&a=2")
+                self.assertEqual(page.request.get(journal, params={"view":"count","urlPath":"/url-check"}, headers=auth).json(), {"count":2})
+                page.get_by_label("Recorded URL match").select_option("urlPattern")
+                url_filter.fill(r"/url-check\?a=\d&a=\d")
+                expect(page.locator(".request-log p")).to_have_count(2)
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Delete filtered requests").click()
+                expect(page.get_by_text("Deleted 2 matching requests.")).to_be_visible()
+                url_filter.fill("")
+                self.assertEqual(page.request.post(journal + "/remove", params={"path":"/url-check"}, headers=auth).json(), {"deleted":1})
                 other_log = page.request.get(f"{api}/api/v1/projects/{other_id}/stub-requests", headers=auth)
                 self.assertEqual([entry["path"] for entry in other_log.json()], ["/other"])
 

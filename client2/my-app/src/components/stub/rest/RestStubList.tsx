@@ -69,6 +69,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [searchFilter, setSearchFilter] = useState("");
 	const [bodyPatterns, setBodyPatterns] = useState("");
 	const [headerPatterns, setHeaderPatterns] = useState("");
+	const [urlFilter, setUrlFilter] = useState("");
+	const [urlMode, setUrlMode] = useState("url");
 	const [cookiePatterns, setCookiePatterns] = useState("");
 	const [queryPatterns, setQueryPatterns] = useState("");
 	const [statusFilter, setStatusFilter] = useState("");
@@ -76,6 +78,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	if (searchFilter.trim()) filters.set("search", searchFilter);
 	if (bodyPatterns.trim()) filters.set("bodyPatterns", bodyPatterns);
 	if (headerPatterns.trim()) filters.set("headers", headerPatterns);
+	if (urlFilter) filters.set(urlMode, urlFilter);
 	if (cookiePatterns.trim()) filters.set("cookies", cookiePatterns);
 	if (queryPatterns.trim()) filters.set("queryParameters", queryPatterns);
 	if (matchFilter) filters.set("matched", matchFilter);
@@ -220,7 +223,12 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<label>Log method <input value={methodFilter} onChange={e => setMethodFilter(e.target.value.toUpperCase())} /></label>
 					<label>Search log <input type="search" placeholder="Path, method, status, body or diagnostics" value={searchFilter} onChange={e => setSearchFilter(e.target.value)} /></label>
 					<label>Recorded body patterns <textarea placeholder={'[{"matchesJsonPath":"$.order.id"}]'} value={bodyPatterns} onChange={e => setBodyPatterns(e.target.value)} /></label>
-					<label>Recorded header patterns <textarea placeholder={'{"X-Region":{"equalTo":"west"}}'} value={headerPatterns} onChange={e => setHeaderPatterns(e.target.value)} /></label>
+					<label>Recorded URL match <select value={urlMode} onChange={e => setUrlMode(e.target.value)}>
+                        <option value="url">Exact path and query</option><option value="urlPattern">Path and query regex</option>
+                        <option value="urlPath">Exact path</option><option value="urlPathPattern">Path regex</option>
+                    </select></label>
+                    <label>Recorded URL filter <input value={urlFilter} onChange={e => setUrlFilter(e.target.value)} /></label>
+                    <label>Recorded header patterns <textarea placeholder={'{"X-Region":{"equalTo":"west"}}'} value={headerPatterns} onChange={e => setHeaderPatterns(e.target.value)} /></label>
 					<label>Recorded cookie patterns <textarea placeholder={'{"tier":{"equalTo":"gold"}}'} value={cookiePatterns} onChange={e => setCookiePatterns(e.target.value)} /></label>
 					<label>Recorded query patterns <textarea placeholder={'{"tag":{"contains":"blue"}}'} value={queryPatterns} onChange={e => setQueryPatterns(e.target.value)} /></label>
 					<label>Log path <input value={pathFilter} onChange={e => setPathFilter(e.target.value)} /></label>

@@ -3,14 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-type Settings = { recordBodies: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
+type Settings = { recordBodies: boolean; recordUrl?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
 
 export function JournalCaptureSettings({project}: {project: string}) {
     const client = useQueryClient();
     const key = ["journalSettings", project];
     const url = BASE_URL + `/projects/${project}/journal-settings`;
     const settings = useQuery<Settings>({queryKey: key, queryFn: async () => (await apiClient({url})).data});
-    const [pendingValue, setPendingValue] = useState<boolean>();
+    const [pending, setPending] = useState<Partial<Settings>>();
     const [headers, setHeaders] = useState<string>();
     const [cookies, setCookies] = useState<string>();
     const [query, setQuery] = useState<string>();
@@ -23,15 +23,20 @@ export function JournalCaptureSettings({project}: {project: string}) {
             if (update.cookieNames !== undefined) setCookies(undefined);
             if (update.queryNames !== undefined) setQuery(undefined);
         },
-        onSettled: () => setPendingValue(undefined),
+        onSettled: () => setPending(undefined),
     });
     return <div>
-        <label><input type="checkbox" checked={pendingValue ?? settings.data?.recordBodies ?? false}
-            disabled={!settings.data || save.isPending || pendingValue !== undefined} onChange={e => {
-                setPendingValue(e.target.checked);
+        <label><input type="checkbox" checked={pending?.recordBodies ?? settings.data?.recordBodies ?? false}
+            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
+                setPending({recordBodies: e.target.checked});
                 save.mutate({recordBodies: e.target.checked});
             }} />
             Record text request bodies (up to 1 MiB)</label>
+        <label><input type="checkbox" checked={pending?.recordUrl ?? settings.data?.recordUrl ?? false}
+            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
+                setPending({recordUrl: e.target.checked});
+                save.mutate({recordUrl: e.target.checked});
+            }} />Record request URL including query string</label>
         <details>
             <summary>Choose request fields to record</summary>
             <fieldset disabled={!settings.data || save.isPending}>
@@ -51,7 +56,7 @@ export function JournalCaptureSettings({project}: {project: string}) {
 
 export function RecordedRequestData({project, id, hasFields}: {project: string; id: string; hasFields?: boolean}) {
     const [open, setOpen] = useState(false);
-    const query = useQuery<{request_body?: string; request_fields?: {headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>; cookies?: Record<string,string[]>}}>({
+    const query = useQuery<{request_body?: string; request_fields?: {url?: string; headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>; cookies?: Record<string,string[]>}}>({
         queryKey: ["restRequestLogs", project, "entry", id],
         enabled: open,
         queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/stub-requests/${id}`})).data,
