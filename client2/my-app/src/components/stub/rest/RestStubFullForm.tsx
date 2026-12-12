@@ -192,8 +192,10 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                         </Radio>
                         <Radio textColor={color} value='text' colorScheme='blue'><Text color={color}>text</Text></Radio>
                         <Radio textColor={color} value='base64' colorScheme='purple'><Text color={color}>base64</Text></Radio>
+                        <Radio textColor={color} value='template' colorScheme='purple'><Text color={color}>template</Text></Radio>
                     </Stack>
                 </RadioGroup>
+                {newRestStubType === "template" && <Text fontSize="sm">Use {'{{request.method}}'}, {'{{request.path.[0]}}'} or {'{{request.query.name}}'}. Triple braces insert the raw value.</Text>}
                 {/* <CodeMirror value={newRestStubResponseBody} height="200px" extensions={[json(), linter(jsonParseLinter()), javascript()]} onChange={onChange} /> */}
                 <div ref={editor} />
                 <Button

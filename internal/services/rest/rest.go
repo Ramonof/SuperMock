@@ -219,9 +219,14 @@ func validateRestStub(stub models.RestStub) error {
 	if stub.Type == "json" && !json.Valid([]byte(stub.ResponseBody)) {
 		return errors.New("JSON response body must contain valid JSON")
 	}
-	if stub.Type != "json" && stub.Type != "goroovy" && stub.Type != "javascript" {
+	if stub.Type == "template" {
+		if _, err := parseRequestTemplate(stub.ResponseBody); err != nil {
+			return err
+		}
+	}
+	if stub.Type != "template" && stub.Type != "json" && stub.Type != "goroovy" && stub.Type != "javascript" {
 		if stub.Type != "text" && stub.Type != "base64" {
-			return errors.New("type must be json, text, base64, goroovy, or javascript")
+			return errors.New("type must be json, text, base64, template, goroovy, or javascript")
 		}
 	}
 	if stub.ResponseDelayMs < 0 || stub.ResponseDelayMs > 60000 {
@@ -382,7 +387,9 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		if status == 0 {
 			status = http.StatusOK
 		}
-		if stub.Type == "json" {
+		if stub.Type == "template" {
+			service.serveRequestTemplate(w, r, stub, path)
+		} else if stub.Type == "json" {
 			service.handleJsonResponse(w, stub)
 		} else if stub.Type == "text" || stub.Type == "base64" {
 			body := []byte(stub.ResponseBody)
