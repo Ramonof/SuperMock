@@ -1,3 +1,4 @@
+import { useGrpcExamples, useGrpcMethods } from './grpcMethods'
 import { useState } from 'react'
 import GrpcRequester from './GrpcRequester'
 import { isAxiosError } from 'axios'
@@ -17,6 +18,10 @@ export default function GrpcStubs({ project }: { project: string }) {
     const cache = useQueryClient()
     const list = useQuery<Stub[]>({ queryKey: key, queryFn: async () => (await apiClient({ url })).data ?? [] })
     const [stub, setStub] = useState<Stub>(blank)
+    const methods = useGrpcMethods(project)
+    const examples = useGrpcExamples(project, methods.data?.includes(stub.path) ? stub.path : '')
+    const [autoResponse, setAutoResponse] = useState(true)
+    const responseBody = autoResponse && examples.data ? JSON.stringify(examples.data.response, null, 2) : stub.response_body
     const [matcher, setMatcher] = useState('')
     const [descriptor, setDescriptor] = useState<File | null>(null)
     const upload = useMutation({
@@ -36,6 +41,7 @@ export default function GrpcStubs({ project }: { project: string }) {
         },
         onSuccess: async () => {
             await cache.invalidateQueries({ queryKey: key })
+            setAutoResponse(true)
             setStub(blank)
             setMatcher('')
         },
@@ -44,6 +50,7 @@ export default function GrpcStubs({ project }: { project: string }) {
         mutationFn: async (id: number) => apiClient({ url: `${url}/${id}`, method: 'DELETE' }),
         onSuccess: async () => {
             await cache.invalidateQueries({ queryKey: key })
+            setAutoResponse(true)
             setStub(blank)
             setMatcher('')
             save.reset()
@@ -52,6 +59,7 @@ export default function GrpcStubs({ project }: { project: string }) {
     const edit = (value: Stub) => {
         save.reset()
         remove.reset()
+        setAutoResponse(!value.id)
         setStub(value)
         setMatcher(value.request_matcher ? JSON.stringify(value.request_matcher, null, 2) : '')
     }
@@ -72,20 +80,26 @@ export default function GrpcStubs({ project }: { project: string }) {
             <button type="button" disabled={save.isPending || remove.isPending} onClick={() => edit(s)}>{s.name}</button>
             {' В· '}{s.path}{' В· '}{codes[s.status_code ?? 0]}
         </li>)}</ul>
-        <form onSubmit={e => { e.preventDefault(); remove.reset(); save.mutate(stub) }}>
+        <form onSubmit={e => { e.preventDefault(); remove.reset(); save.mutate({ ...stub, response_body: responseBody }) }}>
             <fieldset disabled={save.isPending || remove.isPending}>
                 <legend>{stub.id ? 'Edit gRPC stub' : 'New gRPC stub'}</legend>
                 <label>Stub name <input required value={stub.name} onChange={e => setStub({ ...stub, name: e.target.value })} /></label>
-                <label>Protobuf method <input required placeholder="package.Service.Method" value={stub.path} onChange={e => setStub({ ...stub, path: e.target.value })} /></label>
+                <label>Protobuf method <input required list="grpc-editor-methods" placeholder="package.Service.Method" value={stub.path} onChange={e => setStub({ ...stub, path: e.target.value })} /></label>
+                <datalist id="grpc-editor-methods">{methods.data?.map(name => <option key={name} value={name} />)}</datalist>
+                {examples.isError && <p role="alert">Could not generate examples for this method.</p>}
                 <label>Request matcher (optional JSON) <textarea value={matcher}
                     placeholder={'{"matchesJsonPath":"$.orderId"}'} onChange={e => setMatcher(e.target.value)} /></label>
+                <button type="button" disabled={!examples.data} onClick={() => {
+                    if (examples.data) setMatcher(JSON.stringify({ equalToJson: JSON.stringify(examples.data.request) }, null, 2))
+                }}>Use example equality matcher</button>
                 <small>Use equalToJson or matchesJsonPath. Leave empty to match any message.</small>
                 <label>gRPC status <select value={stub.status_code ?? 0} onChange={e => setStub({ ...stub, status_code: Number(e.target.value) })}>
                     {codes.map((c, i) => <option key={i} value={i}>{i} {c}</option>)}
                 </select></label>
                 {stub.status_code ? <label>Status reason <textarea required value={stub.status_reason ?? ''} onChange={e => setStub({ ...stub, status_reason: e.target.value })} /></label> :
-                    <label>Response JSON <textarea required value={stub.response_body} onChange={e => setStub({ ...stub, response_body: e.target.value })} /></label>}
-                <button type="submit">Save gRPC stub</button>
+                    <label>Response JSON <textarea required value={responseBody} onChange={e => { setAutoResponse(false); setStub({ ...stub, response_body: e.target.value }) }} /></label>}
+                {!stub.status_code && <button type="button" disabled={!examples.data} onClick={() => setAutoResponse(true)}>Use example response</button>}
+                <button type="submit" disabled={!stub.status_code && autoResponse && examples.isFetching}>Save gRPC stub</button>
                 {stub.id && <button type="button" onClick={() => edit(blank)}>Cancel edit</button>}
                 {stub.id && <button type="button" onClick={() => {
                     if (stub.id && window.confirm(`Delete gRPC stub вЂњ${stub.name}вЂќ?`)) remove.mutate(stub.id)

@@ -121,11 +121,6 @@ func (service *Grpc) Requester(port int) http.HandlerFunc {
 			http.Error(w, "invalid request JSON", 400)
 			return
 		}
-		method := protoreflect.FullName(call.Method)
-		if !method.IsValid() || method.Parent() == "" {
-			http.Error(w, "expected Service.Method with optional package", 400)
-			return
-		}
 		md, err := callMetadata(id, call.Metadata)
 		if err != nil {
 			http.Error(w, err.Error(), 400)
@@ -133,29 +128,8 @@ func (service *Grpc) Requester(port int) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		record, err := service.protoSaver.GetProtoByNameInProject(ctx, id, string(method.Parent().Parent()))
-		if errors.Is(err, sql.ErrNoRows) {
-			http.Error(w, "unknown project method", 404)
-			return
-		}
-		if err != nil {
-			http.Error(w, "cannot load project schema", 500)
-			return
-		}
-		reader, _ := service.protoSaver.(grpcschema.Reader)
-		schema, err := grpcschema.Load(ctx, record, reader)
-		if err != nil {
-			http.Error(w, "cannot read project schema", 500)
-			return
-		}
-		path := "/" + string(method.Parent()) + "/" + string(method.Name())
-		rpc := schema.Methods[path]
+		schema, rpc := service.unaryMethod(ctx, w, id, call.Method)
 		if rpc == nil {
-			http.Error(w, "unknown project method", 404)
-			return
-		}
-		if rpc.IsStreamingClient() || rpc.IsStreamingServer() {
-			http.Error(w, "only unary methods are supported", 400)
 			return
 		}
 		req, res := dynamicpb.NewMessage(rpc.Input()), dynamicpb.NewMessage(rpc.Output())
@@ -174,7 +148,7 @@ func (service *Grpc) Requester(port int) http.HandlerFunc {
 			return
 		}
 		defer conn.Close()
-		err = conn.Invoke(metadata.NewOutgoingContext(ctx, md), path, req, res)
+		err = conn.Invoke(metadata.NewOutgoingContext(ctx, md), "/"+string(rpc.Parent().FullName())+"/"+string(rpc.Name()), req, res)
 		if err != nil {
 			s := status.Convert(err)
 			writeJSON(w, testReply{Code: int(s.Code()), Reason: s.Message()})
@@ -187,4 +161,62 @@ func (service *Grpc) Requester(port int) http.HandlerFunc {
 		}
 		writeJSON(w, testReply{Body: body})
 	}
+}
+
+func (service *Grpc) unaryMethod(ctx context.Context, w http.ResponseWriter, id int, name string) (*grpcschema.Schema, protoreflect.MethodDescriptor) {
+	method := protoreflect.FullName(name)
+	if !method.IsValid() || method.Parent() == "" {
+		http.Error(w, "expected Service.Method with optional package", 400)
+		return nil, nil
+	}
+	record, err := service.protoSaver.GetProtoByNameInProject(ctx, id, string(method.Parent().Parent()))
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "unknown project method", 404)
+		return nil, nil
+	}
+	if err != nil {
+		http.Error(w, "cannot load project schema", 500)
+		return nil, nil
+	}
+	reader, _ := service.protoSaver.(grpcschema.Reader)
+	schema, err := grpcschema.Load(ctx, record, reader)
+	if err != nil {
+		http.Error(w, "cannot read project schema", 500)
+		return nil, nil
+	}
+	path := "/" + string(method.Parent()) + "/" + string(method.Name())
+	rpc := schema.Methods[path]
+	if rpc == nil {
+		http.Error(w, "unknown project method", 404)
+		return nil, nil
+	}
+	if rpc.IsStreamingClient() || rpc.IsStreamingServer() {
+		http.Error(w, "only unary methods are supported", 400)
+		return nil, nil
+	}
+	return schema, rpc
+}
+
+func (service *Grpc) Examples(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+	id, err := strconv.Atoi(params["project_id"])
+	if err != nil || id < 1 {
+		http.Error(w, "invalid project ID", 400)
+		return
+	}
+	schema, rpc := service.unaryMethod(r.Context(), w, id, params["method"])
+	if rpc == nil {
+		return
+	}
+	request, err := schema.Example(rpc.Input())
+	if err != nil {
+		http.Error(w, "cannot generate request example: "+err.Error(), 422)
+		return
+	}
+	response, err := schema.Example(rpc.Output())
+	if err != nil {
+		http.Error(w, "cannot generate response example: "+err.Error(), 422)
+		return
+	}
+	writeJSON(w, map[string]json.RawMessage{"request": request, "response": response})
 }
