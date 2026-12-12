@@ -19,6 +19,8 @@
 
 ## Воспроизводимые проверки
 
+`{{arrayJoin '|' (split 'one,two' ',')}}` даёт `one|two`. Для форматирования каждого элемента используйте блок, например `{{#arrayJoin ', ' (jsonPath request.body '$.users') as |user|}}{{user.name}}{{/arrayJoin}}`. Обе формы принимают `prefix` и `suffix`. [Примеры arrayJoin в WireMock Cloud](https://docs.wiremock.io/response-templating/misc-helpers#arrayjoin-helper)
+
 `{{split request.query.tags.first ','}}` разбивает строку по буквальному разделителю. Результат можно перебрать через `#each`, передать в `join` или подставить в шаблон gRPC как массив JSON. SuperMock сохраняет пустые поля между разделителями и в конце строки. [Разделение строк в WireMock Cloud](https://docs.wiremock.io/response-templating/string-helpers#split)
 
 `{{join request.query.tag ', ' prefix='[' suffix=']'}}` объединяет повторяющиеся значения параметра `tag` в порядке их получения. Например, запрос с `?tag=red&tag=blue` даёт `[red, blue]`. Вместо коллекции можно передать значения по отдельности. Последний позиционный аргумент задаёт разделитель. Вложенный вызов `(join (randomInt lower=1 upper=3) ' days' '')` формирует смещение для `now` или `date`. [Строковые функции WireMock Cloud](https://docs.wiremock.io/response-templating/string-helpers#join)

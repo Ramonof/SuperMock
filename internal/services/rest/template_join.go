@@ -78,27 +78,22 @@ func (r *templateRenderer) stringArgument(p templatePart, scope []loopItem) (str
 }
 
 func (r *templateRenderer) join(call *templateHelperCall, scope []loopItem, limit int) (string, error) {
-	args := call.args
-	first, err := r.operandValue(args[0], scope)
+	values, delimiter := call.joinArguments()
+	first, err := r.operandValue(values[0], scope)
 	if err != nil {
 		return "", err
 	}
 	items, isList := first.([]any)
-	if first == nil || isList && len(items) == 0 {
+	if call.name == "join" && (first == nil || isList && len(items) == 0) {
 		return "", nil
 	}
-	last := len(args) - 1
-	sep, err := r.stringArgument(args[last], scope)
+	sep, err := r.stringArgument(delimiter, scope)
 	if err != nil {
 		return "", err
 	}
 	out := joinOutput{limit: limit}
 	affix := func(key string) error {
-		part, ok := call.options[key]
-		if !ok {
-			return nil
-		}
-		s, err := r.stringArgument(part, scope)
+		s, err := r.joinAffix(call, key, scope)
 		if err != nil {
 			return err
 		}
@@ -108,7 +103,7 @@ func (r *templateRenderer) join(call *templateHelperCall, scope []loopItem, limi
 	if err := affix("prefix"); err != nil {
 		return "", err
 	}
-	count := last
+	count := len(values)
 	if isList {
 		count = len(items)
 	}
@@ -123,7 +118,7 @@ func (r *templateRenderer) join(call *templateHelperCall, scope []loopItem, limi
 		if isList {
 			item = items[i]
 		} else if i > 0 {
-			item, err = r.operandValue(args[i], scope)
+			item, err = r.operandValue(values[i], scope)
 			if err != nil {
 				return "", err
 			}
@@ -137,4 +132,20 @@ func (r *templateRenderer) join(call *templateHelperCall, scope []loopItem, limi
 		return "", err
 	}
 	return out.String(), nil
+}
+
+func (r *templateRenderer) joinAffix(call *templateHelperCall, key string, scope []loopItem) (string, error) {
+	part, ok := call.options[key]
+	if !ok {
+		return "", nil
+	}
+	return r.stringArgument(part, scope)
+}
+
+func (call *templateHelperCall) joinArguments() ([]templatePart, templatePart) {
+	if call.name == "arrayJoin" {
+		return call.args[1:], call.args[0]
+	}
+	last := len(call.args) - 1
+	return call.args[:last], call.args[last]
 }

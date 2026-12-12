@@ -19,7 +19,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -29,13 +29,28 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	if name == "random" {
 		return p.parseFaker(args, close, depth)
 	}
+	return p.parseHelperArguments(name, args, close, depth, nil)
+}
+
+func (p *templateParser) parseHelperArguments(name, args, close string, depth int, binding *loopBinding) (*templateHelperCall, string, error) {
 	call := &templateHelperCall{name: name, options: map[string]templatePart{}}
 	for {
+		if binding != nil {
+			if _, found := cutTemplateWord(args, "as"); found {
+				aliases, _, ok := strings.Cut(args, close)
+				matches := loopAlias.FindStringSubmatch(strings.TrimSpace(aliases))
+				if !ok || matches == nil || matches[0] != strings.TrimSpace(aliases) || matches[2] != "" && matches[2] == matches[1] {
+					return nil, "", errors.New("invalid arrayJoin block parameters")
+				}
+				binding.value, binding.key = matches[1], matches[2]
+				args = args[len(aliases):]
+			}
+		}
 		if tail, ok := strings.CutPrefix(args, close); ok {
 			if name == "split" && len(call.args) != 2 {
 				return nil, "", errors.New("split requires a string and a delimiter")
 			}
-			if name == "join" && len(call.args) < 2 {
+			if (name == "join" || name == "arrayJoin") && len(call.args) < 2 {
 				return nil, "", errors.New("join requires values and a separator")
 			}
 			if name == "pickRandom" && len(call.args) == 0 {
@@ -95,7 +110,7 @@ func validHelperOption(name, key string) bool {
 		return key == ""
 	case "randomValue":
 		return key == "type" || key == "length" || key == "uppercase"
-	case "join":
+	case "join", "arrayJoin":
 		return key == "" || key == "prefix" || key == "suffix"
 	case "pickRandom":
 		return key == "" || key == "count"
@@ -108,7 +123,7 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 	switch call.name {
 	case "split":
 		return r.split(call, scope)
-	case "join":
+	case "join", "arrayJoin":
 		return r.join(call, scope, limit)
 	default:
 		return r.randomValue(call, scope, limit)

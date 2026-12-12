@@ -128,25 +128,77 @@ func (r *templateRenderer) each(out *strings.Builder, p templatePart, scope []lo
 	if err != nil {
 		return err
 	}
+	var prefix, separator, suffix string
+	if p.field == "arrayJoin" {
+		_, delim := p.helper.joinArguments()
+		separator, err = r.stringArgument(delim, scope)
+		if err != nil {
+			return err
+		}
+		prefix, err = r.joinAffix(p.helper, "prefix", scope)
+		if err != nil {
+			return err
+		}
+		suffix, err = r.joinAffix(p.helper, "suffix", scope)
+		if err != nil {
+			return err
+		}
+	}
+	writeLiteral := func(value string) error {
+		if value == "" {
+			return nil
+		}
+		return r.write(out, []templatePart{{literal: value}}, scope, limit)
+	}
+	if err := writeLiteral(prefix); err != nil {
+		return err
+	}
 	if len(items) == 0 {
-		return r.write(out, p.loop.fallback, scope, limit)
+		if err := r.write(out, p.loop.fallback, scope, limit); err != nil {
+			return err
+		}
 	}
 	r.iterations += len(items)
 	if r.iterations > 4096 {
 		return errors.New("too many template loop iterations")
 	}
 	for i, item := range items {
+		if i > 0 {
+			if err := writeLiteral(separator); err != nil {
+				return err
+			}
+		}
 		item.index, item.count = i, len(items)
 		if err := r.write(out, p.loop.body, append(scope, item), limit); err != nil {
 			return err
 		}
 	}
-	return nil
+	return writeLiteral(suffix)
 }
 
 func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopItem, error) {
 	remaining := 4096 - r.iterations
 	switch p.field {
+	case "arrayJoin":
+		args, _ := p.helper.joinArguments()
+		values := make([]any, 0, len(args))
+		budget := maxTemplateOutput
+		for i, arg := range args {
+			v, err := r.operandValue(arg, scope)
+			if err != nil {
+				return nil, err
+			}
+			if i == 0 {
+				if list, ok := v.([]any); ok {
+					return jsonLoopItems(list, remaining)
+				}
+			}
+			if !sampleFits(v, &budget) {
+				return nil, errors.New("arrayJoin values exceed size limit")
+			}
+			values = append(values, v)
+		}
+		return jsonLoopItems(values, remaining)
 	case "pickRandom", "split":
 		v, err := r.helperValue(p.helper, scope, maxTemplateOutput)
 		if err != nil {

@@ -68,7 +68,11 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			p.source = args
 			return parts, "else " + kind, nil
 		} else if args, ok := cutTemplateWord(tail, "#each"); ok && !raw {
-			if err := p.parseLoop(args, &part); err != nil {
+			if err := p.parseLoop("each", args, &part); err != nil {
+				return nil, "", err
+			}
+		} else if args, ok := cutTemplateWord(tail, "#arrayJoin"); ok && !raw {
+			if err := p.parseLoop("arrayJoin", args, &part); err != nil {
 				return nil, "", err
 			}
 		} else if name, args := calendarStart(tail); name != "" {
@@ -124,14 +128,22 @@ type loopBinding struct {
 
 var loopAlias = regexp.MustCompile(`(?:^|[[:space:]]+)as[[:space:]]+\|([A-Za-z_][A-Za-z0-9_-]*)(?:[[:space:]]+([A-Za-z_][A-Za-z0-9_-]*))?\|$`)
 
-func (p *templateParser) parseLoop(args string, part *templatePart) error {
+func (p *templateParser) parseLoop(kind, args string, part *templatePart) error {
 	if p.nesting >= 32 {
 		return errors.New("template blocks exceed nesting limit")
 	}
 	p.nesting++
 	defer func() { p.nesting-- }()
-	loop := &templateLoop{}
-	part.loop = loop
+	part.loop = &templateLoop{}
+	if kind == "arrayJoin" {
+		binding := loopBinding{json: true}
+		call, rest, err := p.parseHelperArguments(kind, args, "}}", 0, &binding)
+		if err != nil {
+			return err
+		}
+		part.field, part.helper = kind, call
+		return p.loopBody(part.loop, kind, rest, binding)
+	}
 	binding := loopBinding{}
 	header := args
 	if strings.HasPrefix(args, "(") {
@@ -173,6 +185,10 @@ func (p *templateParser) parseLoop(args string, part *templatePart) error {
 		return errors.New("invalid each key parameter")
 	}
 
+	return p.loopBody(part.loop, kind, rest, binding)
+}
+
+func (p *templateParser) loopBody(loop *templateLoop, kind, rest string, binding loopBinding) error {
 	p.source = rest
 	p.scopes = append(p.scopes, binding)
 	body, stop, err := p.sequence()
@@ -187,8 +203,8 @@ func (p *templateParser) parseLoop(args string, part *templatePart) error {
 			return err
 		}
 	}
-	if stop != "/each" {
-		return errors.New("missing /each")
+	if stop != "/"+kind {
+		return errors.New("missing /" + kind)
 	}
 	return nil
 }
