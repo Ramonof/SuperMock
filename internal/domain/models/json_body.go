@@ -84,7 +84,7 @@ func compileJSONPlaceholder(source string) (any, error) {
 		return jsonPlaceholder(token), nil
 	}
 	if expression, ok := strings.CutPrefix(token, "${json-unit.regex}"); ok {
-		return regexp.Compile(`\A(?:` + expression + `)\z`)
+		return compileFullValuePattern(expression)
 	}
 	return nil, errors.New("unsupported JSON placeholder")
 }
@@ -107,7 +107,7 @@ func (p *jsonBodyPattern) matchesValue(expected, actual any) bool {
 		}
 	case *regexp.Regexp:
 		s, ok := actual.(string)
-		return ok && v.MatchString(s)
+		return ok && matchesFullValue(v, s)
 	case []any:
 		items, ok := actual.([]any)
 		if !ok || len(items) < len(v) || (!p.ignoreExtra && len(items) != len(v)) {

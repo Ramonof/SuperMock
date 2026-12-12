@@ -24,6 +24,21 @@ type StringMatcher struct {
 	pattern         *regexp.Regexp
 }
 
+func compileFullValuePattern(expression string) (*regexp.Regexp, error) {
+	pattern, err := regexp.Compile(expression)
+	if err != nil {
+		return nil, err
+	}
+	// A shorter alternative must not hide a full-value match at the same offset.
+	pattern.Longest()
+	return pattern, nil
+}
+
+func matchesFullValue(pattern *regexp.Regexp, value string) bool {
+	span := pattern.FindStringIndex(value)
+	return span != nil && span[0] == 0 && span[1] == len(value)
+}
+
 func (m *StringMatcher) UnmarshalJSON(data []byte) error {
 	type fields StringMatcher
 	var parsed fields
@@ -52,12 +67,10 @@ func (m *StringMatcher) UnmarshalJSON(data []byte) error {
 		expression = parsed.DoesNotMatch
 	}
 	if expression != nil {
-		pattern, err := regexp.Compile("(?s)" + *expression)
+		pattern, err := compileFullValuePattern("(?s)" + *expression)
 		if err != nil {
 			return fmt.Errorf("invalid regular expression: %w", err)
 		}
-		// A shorter alternative must not hide a full-value match at the same offset.
-		pattern.Longest()
 		parsed.pattern = pattern
 	}
 	*m = StringMatcher(parsed)
@@ -78,9 +91,7 @@ func (m StringMatcher) accepts(values []string) bool {
 		case m.DoesNotContain != nil:
 			match = !strings.Contains(value, *m.DoesNotContain)
 		case m.pattern != nil:
-			span := m.pattern.FindStringIndex(value)
-			full := span != nil && span[0] == 0 && span[1] == len(value)
-			match = full == (m.Matches != nil)
+			match = matchesFullValue(m.pattern, value) == (m.Matches != nil)
 		}
 		if match {
 			return true

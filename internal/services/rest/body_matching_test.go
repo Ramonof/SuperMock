@@ -124,6 +124,8 @@ func TestBodyPatternsSurviveMappingAndVariantRoundTrip(t *testing.T) {
 		{`{"equalToJson":["#{json-unit.ignore}"]}`, []byte(`[{"a":1}]`), true},
 		{`{"equalToJson":["${json-unit.regex}AB|ABC"]}`, []byte(`["ABC"]`), true},
 		{`{"equalToJson":["${json-unit.regex}AB|ABC"]}`, []byte(`["ZABC"]`), false},
+		{`{"equalToJson":["${json-unit.regex}AB|ABC"]}`, []byte(`["ABCZ"]`), false},
+		{`{"equalToJson":["${json-unit.regex}(?i:a|abc)"]}`, []byte(`["ABC"]`), true},
 	} {
 		var m wireMapping
 		if err := json.Unmarshal([]byte(`{"request":{"urlPath":"/x","bodyPatterns":[`+tc.pattern+`]},"response":{"body":"ok"}}`), &m); err != nil {
@@ -169,6 +171,7 @@ func TestInvalidJSONBodyPatterns(t *testing.T) {
 	for _, pattern := range []string{
 		`{"equalToJson":"not json"}`, `{"equalToJson":"1 2"}`,
 		`{"equalToJson":{"id":"${json-unit.regex}["}}`,
+		`{"equalToJson":{"id":"${json-unit.regex})(?:"}}`,
 		`{"equalToJson":["${json-unit.unknown}"]}`,
 		`{"equalToJson":{},"equalTo":"{}"}`,
 		`{"equalToJson":{},"ignoreExtraElements":"true"}`,

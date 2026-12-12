@@ -50,11 +50,10 @@ func NewURLPattern(expression string, pathOnly bool) (*URLCondition, error) {
 	if expression == "" {
 		return nil, errors.New("URL pattern must not be empty")
 	}
-	re, err := regexp.Compile(expression)
+	re, err := compileFullValuePattern(expression)
 	if err != nil {
 		return nil, err
 	}
-	re.Longest()
 	rule := &URLCondition{pattern: re}
 	if pathOnly {
 		rule.PathMatches = expression
@@ -75,8 +74,7 @@ func (c *URLCondition) Accepts(path, full string) bool {
 	if c.PathMatches != "" {
 		value = path
 	}
-	span := c.pattern.FindStringIndex(value)
-	return span != nil && span[0] == 0 && span[1] == len(value)
+	return matchesFullValue(c.pattern, value)
 }
 
 func NewExactURL(target string) (*URLCondition, error) {
