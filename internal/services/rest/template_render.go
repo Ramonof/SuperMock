@@ -21,11 +21,13 @@ type templateRenderer struct {
 	document          templateJSONDocument
 	xmlDoc            models.XMLTemplateDocument
 	iterations, steps int
-	loopNodes         map[*templateLoop][]models.XMLTemplateNode
+	loopItems         map[*templateLoop][]loopItem
 	pathConditions    map[*templatePart]bool
 }
 
 type loopItem struct {
+	jsonValue    any
+	key          *string
 	node         models.XMLTemplateNode
 	detail       *string
 	index, count int
@@ -37,7 +39,7 @@ func (r *templateRenderer) render(source string, limit int) (string, error) {
 		return "", err
 	}
 	var out strings.Builder
-	r.loopNodes = nil
+	r.loopItems = nil
 	r.pathConditions = nil
 	if err := r.write(&out, parts, nil, limit); err != nil {
 		return "", err
@@ -109,46 +111,19 @@ func (r *templateRenderer) loopStep() error {
 }
 
 func (r *templateRenderer) each(out *strings.Builder, p templatePart, scope []loopItem, limit int) error {
-	var nodes []models.XMLTemplateNode
-	var count int
-	if p.field == "errors" {
-		count = len(r.contract.details)
-	} else {
-		if err := r.loadBody(); err != nil {
-			return err
-		}
-		var cached bool
-		nodes, cached = r.loopNodes[p.loop]
-		if !cached {
-			var err error
-			nodes, err = r.xmlDoc.Nodes(r.body, p.xmlPath, p.field == "soapXPath", 4096-r.iterations)
-			if err != nil {
-				return err
-			}
-			// Nested loops select from the same request on every outer iteration.
-			if len(scope) > 0 {
-				if r.loopNodes == nil {
-					r.loopNodes = make(map[*templateLoop][]models.XMLTemplateNode)
-				}
-				r.loopNodes[p.loop] = nodes
-			}
-		}
-		count = len(nodes)
+	items, err := r.iterable(p, scope)
+	if err != nil {
+		return err
 	}
-	if count == 0 {
+	if len(items) == 0 {
 		return r.write(out, p.loop.fallback, scope, limit)
 	}
-	r.iterations += count
+	r.iterations += len(items)
 	if r.iterations > 4096 {
 		return errors.New("too many template loop iterations")
 	}
-	for i := 0; i < count; i++ {
-		item := loopItem{index: i, count: count}
-		if p.field == "errors" {
-			item.detail = &r.contract.details[i]
-		} else {
-			item.node = nodes[i]
-		}
+	for i, item := range items {
+		item.index, item.count = i, len(items)
 		if err := r.write(out, p.loop.body, append(scope, item), limit); err != nil {
 			return err
 		}
@@ -156,8 +131,67 @@ func (r *templateRenderer) each(out *strings.Builder, p templatePart, scope []lo
 	return nil
 }
 
+func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopItem, error) {
+	remaining := 4096 - r.iterations
+	switch p.field {
+	case "errors":
+		if len(r.contract.details) > remaining {
+			return nil, errors.New("too many template loop iterations")
+		}
+		items := make([]loopItem, len(r.contract.details))
+		for i := range items {
+			items[i].detail = &r.contract.details[i]
+		}
+		return items, nil
+	case "jsonItem":
+		return jsonLoopItems(scopedJSONValue(p, scope), remaining)
+	}
+	if items, ok := r.loopItems[p.loop]; ok {
+		return items, nil
+	}
+	if err := r.loadBody(); err != nil {
+		return nil, err
+	}
+	var items []loopItem
+	if p.field == "jsonPath" {
+		var err error
+		items, err = r.document.items(r.body, p.path, remaining)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		nodes, err := r.xmlDoc.Nodes(r.body, p.xmlPath, p.field == "soapXPath", remaining)
+		if err != nil {
+			return nil, err
+		}
+		items = make([]loopItem, len(nodes))
+		for i, n := range nodes {
+			items[i].node = n
+		}
+	}
+	// Only absolute body selections are invariant across outer iterations.
+	if len(scope) > 0 {
+		if r.loopItems == nil {
+			r.loopItems = make(map[*templateLoop][]loopItem)
+		}
+		r.loopItems[p.loop] = items
+	}
+	return items, nil
+}
+
 func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (string, error) {
 	switch p.field {
+	case "jsonItem":
+		return jsonTemplateText(scopedJSONValue(p, scope))
+	case "@key", "loopKey":
+		item := scope[len(scope)-1-p.depth]
+		if item.key != nil {
+			return *item.key, nil
+		}
+		if p.field == "loopKey" {
+			return strconv.Itoa(item.index), nil
+		}
+		return "", nil
 	case "item", "name", "text", "attribute", "@index", "@first", "@last":
 		item := scope[len(scope)-1-p.depth]
 		switch p.field {

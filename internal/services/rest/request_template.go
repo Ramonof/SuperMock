@@ -32,6 +32,7 @@ type templatePart struct {
 	xmlPath    *xpath.Expr
 	loop       *templateLoop
 	branches   []conditionalBranch
+	properties []string
 	collection bool
 	depth      int // lexical distance to a loop variable
 }

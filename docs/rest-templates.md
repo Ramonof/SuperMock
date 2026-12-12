@@ -39,6 +39,14 @@
 
 Внутри блока доступны имя узла `line.name`, текст `line.text`, атрибуты и сам узел `line`. Переменная `@index` отсчитывает позиции с нуля, `@first` и `@last` отмечают границы выборки. Для SOAP замените `xPath` на `soapXPath`. Вложенные блоки могут обращаться к именованным элементам внешних циклов. На один ответ вместе с заголовками допускается до 4096 итераций. [Циклы по XML в WireMock Cloud](https://docs.wiremock.io/response-templating/xml#iterating-over-xml-elements)
 
+Через `each` можно перебрать и результат `jsonPath`. Например, для заказа с массивом `lines` этот шаблон выводит артикул и количество каждой позиции.
+
+```handlebars
+{{#each (jsonPath request.body '$.lines') as |line|}}{{line.sku}} × {{line.qty}}{{#unless @last}}, {{/unless}}{{else}}Нет позиций{{/each}}
+```
+
+Для объекта используйте `as |value key|`. Например, при `{"bins":{"west":3,"east":2}}` шаблон `{{#each (jsonPath request.body '$.bins') as |v k|}}[{{k}}={{v}}]{{/each}}` вернёт `[west=3][east=2]`. Ключи идут в порядке исходного JSON. Вложенные коллекции доступны через `{{#each line.tags}}`, ключ с точкой — через `{{line.[product.id]}}`. [Циклы по JSON в WireMock Cloud](https://docs.wiremock.io/response-templating/json#iterating-over-json-elements)
+
 Для условного ответа используйте `if`, `else if` и `else`. Блок `unless` выполняется при ложном условии. Например, этот шаблон проверяет логическое поле JSON, затем заголовок запроса.
 
 ```handlebars

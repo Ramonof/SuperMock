@@ -59,7 +59,8 @@ func (doc *templateJSONDocument) parse(body string) error {
 		if utf8.ValidString(body) && json.Valid([]byte(body)) {
 			dec := json.NewDecoder(strings.NewReader(body))
 			dec.UseNumber()
-			if err := dec.Decode(&doc.value); err != nil {
+			var err error
+			if doc.value, err = readTemplateJSON(dec); err != nil {
 				return err
 			}
 		}
@@ -76,19 +77,12 @@ func (doc *templateJSONDocument) selectValue(body string, path jp.Expr, limit in
 	}
 	if path.Normal() {
 		value, _ := path.FirstFound(doc.value)
-		if value == nil {
-			return "", nil
-		}
-		if s, ok := value.(string); ok {
-			return s, nil
-		}
-		data, err := json.Marshal(value)
-		return string(data), err
+		return jsonTemplateText(value)
 	}
 	// OJG predicates compare native numbers. Read the selected locations
 	// from the original document to preserve numeric precision in the output.
 	const maxResults = 4096
-	locations, err := doc.locations(body, path, maxResults+1)
+	locations, err := doc.locations(path, maxResults+1)
 	if err != nil {
 		return "", err
 	}
@@ -99,7 +93,7 @@ func (doc *templateJSONDocument) selectValue(body string, path jp.Expr, limit in
 	out.WriteByte('[')
 	for i, location := range locations {
 		value, _ := location.FirstFound(doc.value)
-		data, err := json.Marshal(value)
+		data, err := json.Marshal(plainTemplateJSON(value))
 		if err != nil {
 			return "", err
 		}
@@ -115,14 +109,48 @@ func (doc *templateJSONDocument) selectValue(body string, path jp.Expr, limit in
 	return out.String(), nil
 }
 
-func (doc *templateJSONDocument) locations(body string, path jp.Expr, limit int) ([]jp.Expr, error) {
+func (doc *templateJSONDocument) locations(path jp.Expr, limit int) ([]jp.Expr, error) {
 	if !doc.queryParsed {
 		var err error
-		doc.query, err = oj.ParseString(body)
+		doc.query, err = nativeJSONQuery(doc.value)
 		if err != nil {
 			return nil, err
 		}
 		doc.queryParsed = true
 	}
 	return path.Locate(doc.query, limit), nil
+}
+
+// OJG predicates compare native numbers. Preserve object encounter order in
+// the query tree, and retain the original number lexemes for rendering.
+func nativeJSONQuery(value any) (any, error) {
+	switch v := value.(type) {
+	case *templateJSONObject:
+		m := make(map[string]any, len(v.fields))
+		for key, child := range v.fields {
+			var err error
+			m[key], err = nativeJSONQuery(child)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return &templateJSONObject{keys: v.keys, fields: m}, nil
+	case []any:
+		a := make([]any, len(v))
+		for i, child := range v {
+			var err error
+			a[i], err = nativeJSONQuery(child)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return a, nil
+	case json.Number:
+		if i, err := v.Int64(); err == nil {
+			return i, nil
+		}
+		return oj.ParseString(v.String())
+	default:
+		return value, nil
+	}
 }

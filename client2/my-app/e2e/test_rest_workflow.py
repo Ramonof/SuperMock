@@ -546,6 +546,18 @@ class RestWorkflow(unittest.TestCase):
                     response = page.request.post(target, data=changed, headers={"Content-Type": "text/xml", "SOAPAction": '"lookup"'})
                     self.assertEqual((response.status, response.headers.get("x-lines")), (200, expected))
                 self.assertEqual(page.request.post(target, data=envelope, headers={"SOAPAction": '"cancel"'}).json(), {"fallback": True})
+                packing = {"name": "Packing list", "request": {"method": "POST", "urlPath": "/packing"},
+                           "response": {"transformers": ["response-template"],
+                                        "headers": {"X-Bins": "{{#each (jsonPath request.body '$.bins') as |v k|}}{{k}}{{#unless @last}},{{/unless}}{{/each}}"},
+                                        "body": "{{#each (jsonPath request.body '$.lines') as |line|}}{{line.id}}={{line.qty}};{{else}}empty{{/each}}"}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as imported:
+                    upload.set_input_files({"name": "packing.json", "mimeType": "application/json", "buffer": json.dumps(packing).encode()})
+                self.assertTrue(imported.value.ok, imported.value.text())
+                packing_url = f"{api}/projects/{project_id}/packing"
+                response = page.request.post(packing_url, data={"lines": [{"id": "tea", "qty": 3}, {"id": "milk", "qty": 2}],
+                                                                "bins": {"west": 1, "east": 2}})
+                self.assertEqual((response.status, response.text(), response.headers.get("x-bins")), (200, "tea=3;milk=2;", "west,east"))
+                self.assertEqual(page.request.post(packing_url, data={"lines": []}).text(), "empty")
                 page.get_by_role("button", name="Show CSV sources").click()
                 page.get_by_label("Source name", exact=True).fill("catalog")
                 csv_file = {"name": "catalog.csv", "mimeType": "text/csv", "buffer": b"SKU,Title\n001,Tea\n002,Coffee\n"}

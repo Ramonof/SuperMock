@@ -15,7 +15,7 @@ type templateParser struct {
 	contract bool
 	count    int
 	nesting  int
-	scopes   []string
+	scopes   []loopBinding
 }
 
 func parseRequestTemplate(source string) ([]templatePart, error) {
@@ -98,7 +98,12 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 	return parts, "", nil
 }
 
-var loopAlias = regexp.MustCompile(`^as[[:space:]]+\|([A-Za-z_][A-Za-z0-9_-]*)\|$`)
+type loopBinding struct {
+	value, key string
+	json       bool
+}
+
+var loopAlias = regexp.MustCompile(`(?:^|[[:space:]]+)as[[:space:]]+\|([A-Za-z_][A-Za-z0-9_-]*)(?:[[:space:]]+([A-Za-z_][A-Za-z0-9_-]*))?\|$`)
 
 func (p *templateParser) parseLoop(args string, part *templatePart) error {
 	if p.nesting >= 32 {
@@ -108,41 +113,46 @@ func (p *templateParser) parseLoop(args string, part *templatePart) error {
 	defer func() { p.nesting-- }()
 	loop := &templateLoop{}
 	part.loop = loop
-	var alias string
+	binding := loopBinding{}
 	header := args
 	if sub, ok := strings.CutPrefix(args, "("); ok {
 		rest, found, err := parseBodyPath(sub, ")", part)
 		if err != nil {
 			return err
 		}
-		if !found || part.xmlPath == nil {
-			return errors.New("each requires an XPath collection")
+		if !found {
+			return errors.New("each requires a collection")
 		}
 		header = rest
-	} else if p.contract {
-		part.field = "errors"
-	} else {
-		return errors.New("each requires an XPath collection")
 	}
 	options, rest, closed := strings.Cut(header, "}}")
 	if !closed {
 		return errors.New("unclosed each expression")
 	}
 	options = strings.TrimSpace(options)
-	if part.field == "errors" {
-		if options != "errors" {
-			return errors.New("invalid error collection")
+	if m := loopAlias.FindStringSubmatchIndex(options); m != nil {
+		binding.value = options[m[2]:m[3]]
+		if m[4] >= 0 {
+			binding.key = options[m[4]:m[5]]
 		}
-		alias = "#errors"
-	} else if options != "" {
-		m := loopAlias.FindStringSubmatch(options)
-		if m == nil {
-			return errors.New("invalid each block parameter")
-		}
-		alias = m[1]
+		options = strings.TrimSpace(options[:m[0]])
 	}
+	if part.field == "" {
+		if options == "errors" && p.contract {
+			part.field = "errors"
+		} else if err := p.field(options, part); err != nil || part.field != "jsonItem" {
+			return errors.New("each requires a collection")
+		}
+	} else if options != "" {
+		return errors.New("invalid each block parameter")
+	}
+	binding.json = part.field == "jsonPath" || part.field == "jsonItem"
+	if binding.key != "" && (!binding.json || binding.key == binding.value) {
+		return errors.New("invalid each key parameter")
+	}
+
 	p.source = rest
-	p.scopes = append(p.scopes, alias)
+	p.scopes = append(p.scopes, binding)
 	body, stop, err := p.sequence()
 	p.scopes = p.scopes[:len(p.scopes)-1]
 	if err != nil {
@@ -167,14 +177,21 @@ func (p *templateParser) field(expr string, part *templatePart) error {
 	}
 	if len(p.scopes) > 0 {
 		switch expr {
-		case "@index", "@first", "@last":
+		case "@index", "@first", "@last", "@key":
 			part.field = expr
 			return nil
 		}
 		head, prop, _ := strings.Cut(expr, ".")
 		depth := -1
 		for i := len(p.scopes) - 1; i >= 0; i-- {
-			if p.scopes[i] == head {
+			if p.scopes[i].key != "" && p.scopes[i].key == head {
+				if prop != "" {
+					return errors.New("key has no properties")
+				}
+				part.field, part.depth = "loopKey", len(p.scopes)-1-i
+				return nil
+			}
+			if p.scopes[i].value != "" && p.scopes[i].value == head {
 				depth = len(p.scopes) - 1 - i
 				break
 			}
@@ -183,12 +200,22 @@ func (p *templateParser) field(expr string, part *templatePart) error {
 			switch head {
 			case "this":
 				depth = 0
-			case "name", "text", "attributes":
-				depth, prop = 0, expr
+			default:
+				if p.scopes[len(p.scopes)-1].json && head != "request" && head != "data" && !(p.contract && (head == "message" || head == "response" || head == "errors")) {
+					depth, prop = 0, expr
+				} else if head == "name" || head == "text" || head == "attributes" {
+					depth, prop = 0, expr
+				}
 			}
 		}
 		if depth >= 0 {
 			part.depth = depth
+			if p.scopes[len(p.scopes)-1-depth].json {
+				part.field = "jsonItem"
+				var err error
+				part.properties, err = parseJSONProperties(prop)
+				return err
+			}
 			switch prop {
 			case "":
 				part.field = "item"

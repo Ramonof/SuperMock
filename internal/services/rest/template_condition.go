@@ -149,6 +149,14 @@ func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error)
 	switch p.field {
 	case "constant":
 		return p.key != "", nil
+	case "loopKey":
+		item := scope[len(scope)-1-p.depth]
+		if item.key == nil {
+			return item.index != 0, nil
+		}
+		return *item.key != "", nil
+	case "jsonItem":
+		return jsonTruthy(scopedJSONValue(p, scope)), nil
 	case "@first":
 		return scope[len(scope)-1].index == 0, nil
 	case "@last":
@@ -178,24 +186,11 @@ func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error)
 			return false, err
 		}
 		if !p.path.Normal() {
-			hits, err := doc.locations(r.body, p.path, 1)
+			hits, err := doc.locations(p.path, 1)
 			return len(hits) > 0, err
 		}
 		v, _ := p.path.FirstFound(doc.value)
-		switch v := v.(type) {
-		case nil:
-			return false, nil
-		case bool:
-			return v, nil
-		case string:
-			return v != "", nil
-		case json.Number:
-			return nonzeroJSONNumber(v.String()), nil
-		case []any:
-			return len(v) > 0, nil
-		default:
-			return true, nil
-		}
+		return jsonTruthy(v), nil
 	}
 	if p.collection {
 		_, present := r.request.lookup(p)
@@ -203,4 +198,21 @@ func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error)
 	}
 	value, err := r.value(p, scope, maxTemplateOutput)
 	return value != "", err
+}
+
+func jsonTruthy(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return v
+	case string:
+		return v != ""
+	case json.Number:
+		return nonzeroJSONNumber(v.String())
+	case []any:
+		return len(v) > 0
+	default:
+		return true
+	}
 }
