@@ -5,6 +5,7 @@ import "SuperStub/internal/domain/models"
 // OpenAPI has one operation per path and method. This extension preserves
 // its individual mock responses without exporting database identifiers.
 type openAPIVariant struct {
+	Priority *int32 `json:"priority,omitempty"`
 	Name     string `json:"name"`
 	Query    string `json:"query_params"`
 	Type     string `json:"type"`
@@ -16,9 +17,9 @@ type openAPIVariant struct {
 }
 
 func variantFromStub(s models.RestStub) openAPIVariant {
-	return openAPIVariant{Name: s.Name, Query: s.QueryParams, Type: s.Type, Body: s.ResponseBody, Headers: s.ResponseHeaders, Status: s.ResponseStatus, Delay: s.ResponseDelayMs, Sequence: s.ResponseSequence}
+	return openAPIVariant{Priority: s.Priority, Name: s.Name, Query: s.QueryParams, Type: s.Type, Body: s.ResponseBody, Headers: s.ResponseHeaders, Status: s.ResponseStatus, Delay: s.ResponseDelayMs, Sequence: s.ResponseSequence}
 }
 
 func (v openAPIVariant) stub(project int, path, method string) models.RestStub {
-	return models.RestStub{ProjectId: project, Path: path, Method: method, Name: v.Name, QueryParams: v.Query, Type: v.Type, ResponseBody: v.Body, ResponseHeaders: v.Headers, ResponseStatus: v.Status, ResponseDelayMs: v.Delay, ResponseSequence: v.Sequence}
+	return models.RestStub{Priority: v.Priority, ProjectId: project, Path: path, Method: method, Name: v.Name, QueryParams: v.Query, Type: v.Type, ResponseBody: v.Body, ResponseHeaders: v.Headers, ResponseStatus: v.Status, ResponseDelayMs: v.Delay, ResponseSequence: v.Sequence}
 }

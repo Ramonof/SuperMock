@@ -194,6 +194,9 @@ func writeStorageError(w http.ResponseWriter, err error) {
 }
 
 func validateRestStub(stub models.RestStub) error {
+	if stub.EffectivePriority() < 1 {
+		return errors.New("priority must be a positive integer")
+	}
 	if strings.TrimSpace(stub.Name) == "" {
 		return errors.New("name is required")
 	}
@@ -356,6 +359,9 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.SliceStable(matching, func(i, j int) bool {
+		if a, b := matching[i].EffectivePriority(), matching[j].EffectivePriority(); a != b {
+			return a < b
+		}
 		if a, b := pathSpecificity(matching[i].Path), pathSpecificity(matching[j].Path); a != b {
 			return a > b
 		}
@@ -557,7 +563,7 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 						http.Error(w, "invalid mock variant: "+err.Error(), 400)
 						return
 					}
-					route := path + "\x00" + method + "\x00" + stub.QueryParams
+					route := importRouteKey(stub)
 					if seenNames[stub.Name] || seenRoutes[route] {
 						http.Error(w, "duplicate variant name or route", 400)
 						return
@@ -604,7 +610,7 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 				name = method + " " + path
 			}
 			name = strings.ReplaceAll(name, " ", "_")
-			routeKey := path + "\x00" + method + "\x00{}"
+			routeKey := importRouteKey(models.RestStub{Path: path, Method: method, QueryParams: "{}"})
 			if seenNames[name] || seenRoutes[routeKey] {
 				http.Error(w, "OpenAPI document contains duplicate operation names or routes", http.StatusBadRequest)
 				return

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { IoMdAdd } from "react-icons/io";
 
 const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
+	const [priority, setPriority] = useState(5);
 	const [newRestStubName, setNewRestStubName] = useState("");
 	const [newRestStubPath, setNewRestStubPath] = useState("");
 	const [newRestStubResponseBody, setNewRestStubResponseBody] = useState("");
@@ -21,13 +22,12 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 
 	const { mutate: createRestStub, isPending: isCreating } = useMutation({
 		mutationKey: ["createRestStub"],
-		mutationFn: async (e: React.FormEvent) => {
-			e.preventDefault();
+		mutationFn: async () => {
 			try {
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ name: newRestStubName, path: newRestStubPath, method, type: "json", response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: delayMs }),
+					data: JSON.stringify({ priority, name: newRestStubName, path: newRestStubPath, method, type: "json", response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: delayMs }),
 				});
 
 				setNewRestStubName("");
@@ -52,7 +52,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 	});
 
 	return (
-		<form onSubmit={createRestStub} className="stub-form">
+		<form onSubmit={(event) => { event.preventDefault(); createRestStub(); }} className="stub-form">
 			<Stack gap={2}>
 				<Text>
 					Name
@@ -82,6 +82,9 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Text>
 					Body
 				</Text>
+				<label>Priority (1 is highest)
+				    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
+				</label>
 				<Text>Status code</Text>
 				<Input type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
 				<Text>Response headers (JSON object)</Text>

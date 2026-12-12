@@ -34,6 +34,7 @@ type wireResponse struct {
 	Base64       *string           `json:"base64Body,omitempty"`
 }
 type wireMapping struct {
+	Priority   *int32          `json:"priority,omitempty"`
 	Name       string          `json:"name,omitempty"`
 	ID         string          `json:"id,omitempty"`
 	UUID       string          `json:"uuid,omitempty"`
@@ -107,7 +108,7 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if !hasType {
 		res.Headers["Content-Type"] = defaultType
 	}
-	return wireMapping{Name: s.Name, Request: req, Response: &res}, nil
+	return wireMapping{Name: s.Name, Priority: s.Priority, Request: req, Response: &res}, nil
 }
 
 func (m wireMapping) stub(project int) (models.RestStub, error) {
@@ -122,7 +123,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	if req.Method == "" {
 		req.Method = "ANY"
 	}
-	s := models.RestStub{Name: m.Name, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, ResponseSequence: "[]"}
+	s := models.RestStub{Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, ResponseSequence: "[]"}
 	if s.ResponseStatus == 0 {
 		s.ResponseStatus = 200
 	}
@@ -143,6 +144,9 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		s.Name = s.Method + " " + path
 		if len(query) > 0 {
 			s.Name += " " + s.QueryParams
+		}
+		if s.EffectivePriority() != 5 {
+			s.Name += fmt.Sprintf(" (priority %d)", s.EffectivePriority())
 		}
 	}
 	bodies := 0
@@ -236,7 +240,7 @@ func (service *Rest) ImportWireMock(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, fmt.Sprintf("mapping %d: %v", i+1, err), 400)
 			return
 		}
-		key := strings.Join([]string{s.Path, s.Method, s.QueryParams}, "\x00")
+		key := importRouteKey(s)
 		if names[s.Name] || routes[key] {
 			http.Error(w, "duplicate mapping name or route", 409)
 			return

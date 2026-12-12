@@ -1,6 +1,7 @@
 package models
 
 type RestStub struct {
+	Priority              *int32 `json:"priority,omitempty" db:"priority"`
 	ID                    int    `json:"id" db:"id"`
 	Name                  string `json:"name" db:"name"`
 	ProjectId             int    `json:"project_id" db:"project_id"`

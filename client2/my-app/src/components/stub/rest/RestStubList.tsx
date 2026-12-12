@@ -12,6 +12,7 @@ export type RestStub = {
 	name: string;
     project_id: string;
 	created_at: string;
+    type: string;
     path: string;
 	method: string;
     response_body: string;
@@ -20,6 +21,7 @@ export type RestStub = {
 	response_sequence: string;
 	query_params: string;
 	response_delay_ms: number;
+	priority?: number;
 };
 
 type RequestLog = { id: number; method: string; path: string; status: number; matched: boolean; created_at: string };

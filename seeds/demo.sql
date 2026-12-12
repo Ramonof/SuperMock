@@ -110,7 +110,7 @@ SELECT
     demo_stubs.response_delay_ms
 FROM demo_stubs
 CROSS JOIN demo_project
-ON CONFLICT (project_id, path, method, query_params) DO UPDATE SET
+ON CONFLICT (project_id, path, method, query_params, priority) DO UPDATE SET
     name = EXCLUDED.name,
     path = EXCLUDED.path,
     method = EXCLUDED.method,

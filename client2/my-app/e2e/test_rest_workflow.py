@@ -33,9 +33,21 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_role("link", name="Add stub").click()
                 page.get_by_label("Stub name").fill("Hello")
                 page.get_by_label("Request path").fill("/hello")
+                page.get_by_label("Priority (1 is highest)").fill("9")
                 page.get_by_label("Response body", exact=True).fill('{"hello":"world"}')
                 page.locator('form.stub-form button[type="submit"]').click()
                 page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
+                save_button = page.get_by_role("button", name="Save", exact=True)
+                expect(save_button).to_be_visible()
+                priority = page.get_by_label("Priority (1 is highest)")
+                expect(priority).to_have_value("9")
+                priority.fill("7")
+                expect(priority).to_have_value("7")
+                with page.expect_response(lambda response: response.request.method == "PUT" and "/stub/" in response.url) as saved:
+                    save_button.click()
+                self.assertTrue(saved.value.ok)
+                self.assertEqual(saved.value.request.post_data_json["priority"], 7)
+                self.assertEqual(saved.value.json()["priority"], 7)
 
                 mock = browser.new_page()
                 response = mock.goto(f"{api}/projects/{project_id}/hello")
@@ -87,6 +99,7 @@ class RestWorkflow(unittest.TestCase):
                     exported = json.load(file)
                 mapping, = exported["mappings"]
                 self.assertEqual(mapping["request"]["urlPath"], "/hello")
+                self.assertEqual(mapping["priority"], 7)
                 self.assertEqual(mapping["response"]["jsonBody"], {"hello": "world"})
                 mapping["name"] = "Imported hello"
                 mapping["request"]["urlPath"] = "/imported"
@@ -100,6 +113,19 @@ class RestWorkflow(unittest.TestCase):
                 response = imported.goto(f"{api}/projects/{project_id}/imported")
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.json(), {"hello": "world"})
+
+                override = {"name": "Priority override", "priority": 1, "request": dict(mapping["request"]),
+                            "response": {"status": 202, "body": "queued"}}
+                with page.expect_response(lambda response: response.url.endswith("/wiremock") and response.request.method == "POST") as applied:
+                    upload.set_input_files({
+                        "name": "priority.json", "mimeType": "application/json",
+                        "buffer": json.dumps(override).encode(),
+                    })
+                self.assertTrue(applied.value.ok, applied.value.text())
+                expect(page.get_by_text("Priority override", exact=True)).to_be_visible()
+                response = imported.goto(f"{api}/projects/{project_id}/imported")
+                self.assertEqual(response.status, 202)
+                self.assertEqual(response.text(), "queued")
 
                 template = {
                     "name": "Greeting template",

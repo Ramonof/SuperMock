@@ -46,7 +46,7 @@ func (storage *Storage) SaveStub(ctx context.Context, stub models.RestStub) (int
 	const op = "storage.postgres.SaveStub"
 
 	rows, err := storage.db.NamedQuery(
-		"INSERT INTO reststubs (name, project_id, path, method, type, response_body, response_status, response_headers, response_sequence, query_params, response_delay_ms) VALUES (:name, :project_id, :path, :method, :type, :response_body, :response_status, :response_headers, :response_sequence, :query_params, :response_delay_ms) RETURNING id",
+		"INSERT INTO reststubs (name, project_id, path, method, type, response_body, response_status, response_headers, response_sequence, query_params, response_delay_ms, priority) VALUES (:name, :project_id, :path, :method, :type, :response_body, :response_status, :response_headers, :response_sequence, :query_params, :response_delay_ms, COALESCE(:priority, 5)) RETURNING id",
 		&stub,
 	)
 	if err != nil {
@@ -105,7 +105,7 @@ func (storage *Storage) UpdateStub(ctx context.Context, stub models.RestStub) (i
 	const op = "storage.postgres.SaveStub"
 
 	_, err := storage.db.NamedExec(
-		"update reststubs set name=:name, project_id=:project_id, path=:path, method=:method, type=:type, response_body=:response_body, response_status=:response_status, response_headers=:response_headers, response_sequence=:response_sequence, query_params=:query_params, response_delay_ms=:response_delay_ms, response_sequence_index=0 where id=:id",
+		"update reststubs set name=:name, project_id=:project_id, path=:path, method=:method, type=:type, response_body=:response_body, response_status=:response_status, response_headers=:response_headers, response_sequence=:response_sequence, query_params=:query_params, response_delay_ms=:response_delay_ms, priority=COALESCE(:priority, 5), response_sequence_index=0 where id=:id",
 		&stub,
 	)
 	if err != nil {
@@ -131,7 +131,7 @@ func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) 
 		return err
 	}
 	defer tx.Rollback()
-	query := `INSERT INTO reststubs (name, project_id, path, method, type, response_body, response_status, response_headers, response_sequence, query_params, response_delay_ms) VALUES (:name, :project_id, :path, :method, :type, :response_body, :response_status, :response_headers, :response_sequence, :query_params, :response_delay_ms)`
+	query := `INSERT INTO reststubs (name, project_id, path, method, type, response_body, response_status, response_headers, response_sequence, query_params, response_delay_ms, priority) VALUES (:name, :project_id, :path, :method, :type, :response_body, :response_status, :response_headers, :response_sequence, :query_params, :response_delay_ms, COALESCE(:priority, 5))`
 	for _, stub := range stubs {
 		if _, err := tx.NamedExecContext(ctx, query, &stub); err != nil {
 			var pqErr *pq.Error

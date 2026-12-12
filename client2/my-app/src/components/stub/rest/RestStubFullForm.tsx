@@ -18,6 +18,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     const color = useColorModeValue("gray.800", "yellow.100")
     const { colorMode } = useColorMode();
     
+    const [priority, setPriority] = useState(5);
     const [newRestStubName, setNewRestStubName] = useState("");
     const [newRestStubPath, setNewRestStubPath] = useState("");
     const [newRestStubMethod, setNewRestStubMethod] = useState("");
@@ -62,45 +63,33 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
 
     const queryClient = useQueryClient();
 
-    const { isLoading } = useQuery<RestStub>({
-		queryKey: ["getStubById" + StubId],
-		queryFn: async () => {
-			try {
-				const response = await apiClient({
-					url: BASE_URL + "/projects/" + ProjectId + "/stub/" + StubId, 
-					method: 'get'
-				});
+    const { data: stub, isLoading } = useQuery<RestStub>({
+        queryKey: ["getStubById", ProjectId, StubId],
+        queryFn: async () => (await apiClient({ url: BASE_URL + "/projects/" + ProjectId + "/stub/" + StubId })).data,
+    });
 
-				const data = response.data
-                if (newRestStubName == "" || newRestStubName != data.name) {
-                    setNewRestStubName(data.name);
-                    setNewRestStubPath(data.path);
-                    setNewRestStubMethod(data.method);
-                    setNewRestStubResponseBody(data.response_body)
-                    setResponseStatus(data.response_status || 200)
-                    setResponseHeaders(data.response_headers || "{}")
-                    setResponseSequence(data.response_sequence || "[]")
-                    setQueryParams(data.query_params || "{}")
-                    setResponseDelayMs(data.response_delay_ms || 0)
-                    setNewRestStubType(data.type)
-                    if (data.type === "json") {
-                        setExtensions(extensionsJson)
-                    } else {
-                        setExtensions(extensionsJs)
-                    }
-                }
-
-				return data || null;
-			} catch (error) {
-				console.log(error);
-			}
-		},
-	});
+    const initializedStub = useRef<string | null>(null);
+    useEffect(() => {
+        const key = ProjectId + "/" + StubId;
+        if (!stub || initializedStub.current === key) return;
+        initializedStub.current = key;
+        setNewRestStubName(stub.name);
+        setNewRestStubPath(stub.path);
+        setNewRestStubMethod(stub.method);
+        setNewRestStubResponseBody(stub.response_body);
+        setResponseStatus(stub.response_status || 200);
+        setResponseHeaders(stub.response_headers || "{}");
+        setResponseSequence(stub.response_sequence || "[]");
+        setQueryParams(stub.query_params || "{}");
+        setPriority(stub.priority ?? 5);
+        setResponseDelayMs(stub.response_delay_ms || 0);
+        setNewRestStubType(stub.type);
+        setExtensions(stub.type === "json" ? extensionsJson : extensionsJs);
+    }, [ProjectId, StubId, stub]);
 
     const { mutate: updateRestStub, isPending: isCreating } = useMutation({
         mutationKey: ["updateRestStub"],
-        mutationFn: async (e: React.FormEvent) => {
-            e.preventDefault();
+        mutationFn: async () => {
             try {
                 const res = await apiClient({
 					url: BASE_URL + "/projects/" + ProjectId + "/stub/" + StubId, 
@@ -108,7 +97,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     headers: {
                         "Content-Type": "application/json",
                     },
-                    data: JSON.stringify({ name: newRestStubName, path: newRestStubPath, method: newRestStubMethod, type: newRestStubType, response_body: newRestStubResponseBody, response_status: responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: responseDelayMs }),
+                    data: JSON.stringify({ priority, name: newRestStubName, path: newRestStubPath, method: newRestStubMethod, type: newRestStubType, response_body: newRestStubResponseBody, response_status: responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: responseDelayMs }),
 				});
 
                 setRestStubs(restStubs.map(item => (item.id == res.data.id ? res.data : item)));
@@ -127,7 +116,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     });
 
     return (
-        <form onSubmit={updateRestStub} className="stub-form">
+        <form onSubmit={(event) => { event.preventDefault(); updateRestStub(); }} className="stub-form">
             <Stack gap={2}>
                 {isLoading && <Spinner size="sm" />}
                 <Text color={getColor()}  fontSize='xl'>
@@ -168,6 +157,9 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 <Text color={getColor()}  fontSize='xl'>
                     Response
                 </Text>
+                <label>Priority (1 is highest)
+                    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
+                </label>
                 <Text color={getColor()}>Status code</Text>
                 <Input type="number" min={100} max={599} value={responseStatus} onChange={(e) => setResponseStatus(Number(e.target.value))} />
                 <Text color={getColor()}>Response delay (milliseconds, max 60000)</Text>

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"github.com/gorilla/mux"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 )
 
@@ -14,6 +15,8 @@ func TestOpenAPIVariantRoundTrip(t *testing.T) {
 	special := base
 	special.ID, special.Name, special.QueryParams, special.ResponseDelayMs = 51, "filtered", `{"view":"short"}`, 30
 	special.ResponseSequence = `[{"response_status":503}]`
+	priority := int32(2)
+	special.Priority = &priority
 	fallback := base
 	fallback.ID, fallback.Method, fallback.Name = 52, "ANY", "fallback"
 	input := &testStore{stubs: []models.RestStub{special, fallback, base}}
@@ -43,7 +46,7 @@ func TestOpenAPIVariantRoundTrip(t *testing.T) {
 		want[s.Name] = s
 	}
 	for _, s := range store.saved {
-		if s != want[s.Name] {
+		if !reflect.DeepEqual(s, want[s.Name]) {
 			t.Fatalf("unexpected imported variant: %+v", s)
 		}
 		delete(want, s.Name)
