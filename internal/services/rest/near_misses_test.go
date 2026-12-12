@@ -52,7 +52,7 @@ func TestNearMissesReportFieldNamesWithoutRequestValues(t *testing.T) {
 	r.Header.Set("Authorization", "secret")
 	r.Header.Set("Cookie", "session=token")
 	target := projectRequestTarget(r.URL, "7")
-	misses := nearestStubs(r, "/orders", target, []models.RestStub{{ID: 2, Path: "*", Method: "ANY", QueryParams: `{"q":"active"}`, RequestConditions: &conditions}}, nil, nil)
+	misses := nearestStubs(r, "/orders", target, []models.RestStub{{ID: 2, Path: "*", Method: "ANY", QueryParams: `{"q":"active"}`, RequestConditions: &conditions}}, nil, nil, nil)
 	if len(misses) != 1 || !reflect.DeepEqual(misses[0].Differences, []string{"URL", "cookie session", "header Authorization", "query q"}) {
 		t.Fatal(misses)
 	}

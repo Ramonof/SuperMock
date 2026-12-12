@@ -156,29 +156,8 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 	}
 	r := templateRenderer{request: newRequestMetadata(req, path).withStubPath(*stub, escapedPath), rows: rows,
 		readBody: func() ([]byte, error) { return io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20)) }}
-	readDefault := sync.OnceValues(func() (string, error) {
-		if settings, ok := s.stubProvider.(stateSettingsStore); ok {
-			return settings.DefaultStateContext(req.Context(), project)
-		}
-		return "", nil
-	})
-	r.defaultStateContext = sync.OnceValues(func() (string, error) {
-		source, err := readDefault()
-		if err != nil || source == "" {
-			return "", err
-		}
-		selector := templateRenderer{request: r.request, plainText: true, readBody: func() ([]byte, error) {
-			if err := r.loadBody(); err != nil {
-				return nil, err
-			}
-			return []byte(r.body), nil
-		}}
-		name, err := selector.render(source, 1024)
-		if err == nil && (name == "" || !validStateText(name)) {
-			return "", errors.New("default state context resolved to an empty or invalid value")
-		}
-		return name, err
-	})
+	readDefault := s.defaultContextSource(req.Context(), project)
+	r.setDefaultContext(readDefault)
 	store, ok := s.stubProvider.(dynamicStateStorage)
 	if len(ops) == 0 {
 		if ok {
@@ -218,5 +197,35 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 			return renderTemplateResponse(stub, &r)
 		}
 		return nil
+	})
+}
+
+var errEmptyStateContext = errors.New("default state context resolved to an empty or invalid value")
+
+func (s *Rest) defaultContextSource(ctx context.Context, project int) func() (string, error) {
+	return sync.OnceValues(func() (string, error) {
+		if settings, ok := s.stubProvider.(stateSettingsStore); ok {
+			return settings.DefaultStateContext(ctx, project)
+		}
+		return "", nil
+	})
+}
+func (r *templateRenderer) setDefaultContext(readDefault func() (string, error)) {
+	r.defaultStateContext = sync.OnceValues(func() (string, error) {
+		source, err := readDefault()
+		if err != nil || source == "" {
+			return "", err
+		}
+		selector := templateRenderer{request: r.request, plainText: true, readBody: func() ([]byte, error) {
+			if err := r.loadBody(); err != nil {
+				return nil, err
+			}
+			return []byte(r.body), nil
+		}}
+		name, err := selector.render(source, 1024)
+		if err == nil && (name == "" || !validStateText(name)) {
+			return "", errEmptyStateContext
+		}
+		return name, err
 	})
 }

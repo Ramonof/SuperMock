@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 )
 
 // Serialize state writers per project, including first inserts and context deletion.
@@ -78,4 +79,28 @@ func (s *Storage) PutDefaultStateContext(ctx context.Context, project int, sourc
 	_, err := s.execAuditedChange(ctx, `INSERT INTO project_state_settings(project_id,default_context_expression) VALUES($1,$2)
         ON CONFLICT(project_id) DO UPDATE SET default_context_expression=excluded.default_context_expression`, project, source)
 	return err
+}
+
+// Read all conditions for one candidate from the same PostgreSQL snapshot.
+func (s *Storage) ReadStateValues(ctx context.Context, project int, addresses []models.StateAddress) (map[models.StateAddress]string, error) {
+	names, keys := make([]string, len(addresses)), make([]string, len(addresses))
+	for i, a := range addresses {
+		names[i], keys[i] = a.Context, a.Key
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT context_name,state_key,value FROM dynamic_state_values WHERE project_id=$1 AND
+        (context_name,state_key) IN (SELECT * FROM unnest($2::text[],$3::text[]))`, project, pq.Array(names), pq.Array(keys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	values := make(map[models.StateAddress]string)
+	for rows.Next() {
+		var a models.StateAddress
+		var value string
+		if err := rows.Scan(&a.Context, &a.Key, &value); err != nil {
+			return nil, err
+		}
+		values[a] = value
+	}
+	return values, rows.Err()
 }

@@ -109,6 +109,15 @@ class RestWorkflow(unittest.TestCase):
         page.get_by_role("button", name="Save state context").click()
         expect(page.get_by_text("Default state context saved.")).to_be_visible()
         self.assertEqual(page.request.get(default_target,headers=b).text(), "")
+        for label, rule, response in [("present", {"not":{"absent":True}}, "has item"), ("absent", {"absent":True}, "empty cart")]:
+            checked = page.request.post(url,headers=auth,data={"name":"State match " + label,"method":"GET",
+                "path":"/state-match","type":"text","response_body":response,"response_status":200,
+                "response_headers":"{}","query_params":"{}","response_sequence":"[]",
+                "request_conditions":{"stateMatchers":[{"key":"item","context":context,"matcher":rule}]}})
+            self.assertTrue(checked.ok,checked.text())
+        match_target = f"{api}/projects/{project}/state-match"
+        self.assertEqual(page.request.get(match_target,headers=a).text(),"empty cart")
+        self.assertEqual(page.request.get(match_target,headers=b).text(),"has item")
         page.goto(page.url.split("/rest/stubs")[0] + f"/rest/stubs/{writer}")
         expect(page.get_by_label(re.compile(r"^Request conditions"))).to_have_value(re.compile("previousValue"))
 

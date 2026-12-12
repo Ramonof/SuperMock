@@ -218,6 +218,9 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if binding := s.CSVBinding(); binding != nil {
 		metadata["supermockDataSource"] = binding
 	}
+	if rules := s.StateMatchers(); len(rules) > 0 {
+		metadata["supermockStateMatchers"] = rules
+	}
 	if ops := s.StateOperations(); len(ops) > 0 {
 		metadata["supermockStateOperations"] = ops
 	}
@@ -253,12 +256,20 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	_ = json.Unmarshal(m.Metadata, &metadata)
 	rawBinding := metadata["supermockDataSource"]
 	rawOps := metadata["supermockStateOperations"]
-	if rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	rawRules := metadata["supermockStateMatchers"]
+	if rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
 		}
 		s.RequestConditions = &conditions
+		if rawRules != nil {
+			dec := json.NewDecoder(bytes.NewReader(rawRules))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&conditions.StateMatchers); err != nil {
+				return s, err
+			}
+		}
 		if rawOps != nil {
 			dec := json.NewDecoder(bytes.NewReader(rawOps))
 			dec.DisallowUnknownFields()

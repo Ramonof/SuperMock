@@ -191,6 +191,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
+	StateMatchers         []StateMatcher           `json:"stateMatchers,omitempty"`
 	StateOperations       []StateOperation         `json:"stateOperations,omitempty"`
 	GraphQLQuery          *graphql.Matcher         `json:"graphqlQuery,omitempty"`
 	DataSource            *CSVBinding              `json:"dataSource,omitempty"`
@@ -221,6 +222,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	if err := parsed.Scenario.Validate(); err != nil {
 		return err
 	}
+	normalized.StateMatchers = parsed.StateMatchers
 	normalized.StateOperations = parsed.StateOperations
 	normalized.Scenario = parsed.Scenario
 	normalized.GraphQLQuery = parsed.GraphQLQuery
@@ -275,7 +277,7 @@ func (c *RequestConditions) Count() int {
 	if c == nil {
 		return 0
 	}
-	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters) + len(c.MultipartPatterns)
+	count := len(c.StateMatchers) + len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters) + len(c.MultipartPatterns)
 	count += len(c.FoldedQueryParameters) + len(c.FoldedFormParameters)
 	if c.GraphQLQuery != nil {
 		count++

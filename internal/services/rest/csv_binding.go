@@ -118,12 +118,30 @@ func csvCompare(cmp int, op string) bool {
 	return false
 }
 
-func (s *Rest) filterCSVStubs(r *http.Request, project int, path, escapedPath string, candidates []models.RestStub) ([]models.RestStub, map[int]models.CSVTable, error) {
+func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string, candidates []models.RestStub) ([]models.RestStub, map[int]models.CSVTable, map[int]string, error) {
 	var tables map[string]models.CSVTable
 	var selected map[int]models.CSVTable
 	var meta requestMetadata
+	var matchState func(models.RestStub) (bool, error)
+	var stateMisses map[int]string
 	eligible := candidates[:0]
 	for _, stub := range candidates {
+		if len(stub.StateMatchers()) > 0 {
+			if matchState == nil {
+				matchState = s.stateCandidateMatcher(w, r, project, path, escapedPath)
+			}
+			accepted, err := matchState(stub)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if !accepted {
+				if stateMisses == nil {
+					stateMisses = make(map[int]string)
+				}
+				stateMisses[stub.ID] = "dynamic state"
+				continue
+			}
+		}
 		if binding := stub.CSVBinding(); binding != nil {
 			if tables == nil {
 				tables = make(map[string]models.CSVTable)
@@ -132,20 +150,20 @@ func (s *Rest) filterCSVStubs(r *http.Request, project int, path, escapedPath st
 			}
 			filter, err := parseCSVFilter(binding)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			table, loaded := tables[binding.Name]
 			if !loaded {
 				store, ok := s.stubProvider.(csvReader)
 				if !ok {
-					return nil, nil, errors.New("CSV storage unavailable")
+					return nil, nil, nil, errors.New("CSV storage unavailable")
 				}
 				data, err := store.CSVContents(r.Context(), project, binding.Name)
 				if err == nil {
 					table, err = data.Table()
 				}
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				tables[binding.Name] = table
 			}
@@ -160,7 +178,7 @@ func (s *Rest) filterCSVStubs(r *http.Request, project int, path, escapedPath st
 			break
 		}
 	}
-	return eligible, selected, nil
+	return eligible, selected, stateMisses, nil
 }
 
 func csvTemplateValue(table models.CSVTable, part templatePart, limit int) (string, error) {

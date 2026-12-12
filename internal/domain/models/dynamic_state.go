@@ -21,3 +21,22 @@ type DynamicState interface {
 	Delete(contextName, key string) error
 	DeleteContext(contextName string) error
 }
+
+type StateMatcher struct {
+	Context string         `json:"context,omitempty"`
+	Key     string         `json:"key"`
+	Matcher *StringMatcher `json:"matcher"`
+}
+
+type StateAddress struct{ Context, Key string }
+
+func (m StateMatcher) Matches(value string, present bool) bool {
+	return m.Matcher != nil && m.Matcher.acceptsValue(value, present, false)
+}
+
+func (s RestStub) StateMatchers() []StateMatcher {
+	if s.RequestConditions == nil {
+		return nil
+	}
+	return s.RequestConditions.StateMatchers
+}

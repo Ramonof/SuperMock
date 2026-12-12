@@ -201,6 +201,9 @@ func writeStorageError(w http.ResponseWriter, err error) {
 }
 
 func validateRestStub(stub models.RestStub) error {
+	if err := validateStateMatchers(stub.StateMatchers()); err != nil {
+		return err
+	}
 	if err := validateStateOperations(stub.StateOperations()); err != nil {
 		return err
 	}
@@ -443,10 +446,15 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		return matching[i].ID < matching[j].ID
 	})
-	matching, dataRows, err := service.filterCSVStubs(r, projectNumber, path, target.path, matching)
+	matching, dataRows, stateMisses, err := service.filterDataStubs(w, r, projectNumber, path, target.path, matching)
 	if err != nil {
-		http.Error(w, "failed to read CSV data source", http.StatusInternalServerError)
-		service.logUnservedContractIssues(r, projectNumber, path, http.StatusInternalServerError, validation.issues)
+		status := http.StatusInternalServerError
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		http.Error(w, "failed to evaluate request data", status)
+		service.logUnservedContractIssues(r, projectNumber, path, status, validation.issues)
 		return
 	}
 	graphFallback := (path == "/" || path == "/graphql") && graph != nil
@@ -518,7 +526,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if logger, ok := service.journalLogger(r); ok {
-		misses := nearestStubs(r, path, target, stubs, rejectedBodies, dataRows)
+		misses := nearestStubs(r, path, target, stubs, rejectedBodies, dataRows, stateMisses)
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, Method: method, Path: path, Status: http.StatusNotFound, Matched: false, NearMisses: misses, ValidationIssues: validation.issues})
 	}
 	http.Error(w, "No such stub", http.StatusNotFound)

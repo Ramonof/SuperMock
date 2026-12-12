@@ -159,3 +159,50 @@ func (s *stateSettingsTestStore) PutDefaultStateContext(_ context.Context, _ int
 	s.expression = v
 	return nil
 }
+
+func (s *stateTestStore) ReadStateValues(_ context.Context, project int, addresses []models.StateAddress) (map[models.StateAddress]string, error) {
+	out := make(map[models.StateAddress]string)
+	for _, a := range addresses {
+		if v, ok := s.state[[2]string{a.Context, a.Key}]; ok {
+			out[a] = v
+		}
+	}
+	return out, nil
+}
+func TestStateMatchingUsesPreOperationStateAndPreservesRequestBody(t *testing.T) {
+	var stub models.RestStub
+	if err := json.Unmarshal([]byte(`{"id":1,"name":"add item","method":"POST","path":"/cart/{id}","type":"template","response_body":"{{request.body}}","request_conditions":{"stateMatchers":[{"key":"{{request.path.id}}","context":"{{request.body}}","matcher":{"absent":true}},{"key":"enabled","matcher":{"equalTo":"yes"}}],"bodyPatterns":[{"contains":"cart"}],"stateOperations":[{"key":"{{request.path.id}}","context":"{{request.body}}","operation":"SET","value":""}]}}`), &stub); err != nil {
+		t.Fatal(err)
+	}
+	m, err := mappingFromStub(stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub, err = m.stub(1)
+	if err != nil || len(stub.StateMatchers()) != 2 {
+		t.Fatal(stub, err)
+	}
+	stub.ID = 1
+	fallback := models.RestStub{ID: 2, Name: "fallback", Method: "POST", Path: stub.Path, Type: "text", ResponseBody: "occupied"}
+	store := &stateSettingsTestStore{stateTestStore: &stateTestStore{testStore: &testStore{stubs: []models.RestStub{fallback, stub}}, state: stateTable{{"app", "enabled"}: "yes"}}, expression: "app"}
+	s := New(nil, store, store, store, store)
+	call := func(body string) string {
+		w := httptest.NewRecorder()
+		s.ServeStub(w, httptest.NewRequest("POST", "/projects/1/cart/item", strings.NewReader(body)))
+		return w.Body.String()
+	}
+	for _, tc := range []struct{ body, want string }{{"wrong", "occupied"}, {"cart-A", "cart-A"}, {"cart-A", "occupied"}, {"cart-B", "cart-B"}} {
+		if got := call(tc.body); got != tc.want {
+			t.Fatal(tc, got)
+		}
+	}
+	store.stubs = store.stubs[1:]
+	call("cart-A")
+	last := store.logs[len(store.logs)-1]
+	if last.Matched || len(last.NearMisses) != 1 || strings.Join(last.NearMisses[0].Differences, ",") != "dynamic state" {
+		t.Fatal(last.NearMisses)
+	}
+	if err := validateStateMatchers([]models.StateMatcher{{Key: "a"}}); err == nil {
+		t.Fatal("missing matcher accepted")
+	}
+}
