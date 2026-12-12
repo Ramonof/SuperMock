@@ -1,0 +1,65 @@
+package rest
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestFakerImportGeneratesDocumentedFields(t *testing.T) {
+	properties := map[string]any{}
+	for key := range openAPIFakers {
+		properties[key] = map[string]string{"type": "string", "x-faker": key}
+	}
+	props, _ := json.Marshal(properties)
+	src := fmt.Sprintf(`{"openapi":"3.0.3","paths":{"/profile":{"get":{"responses":{"200":{"content":{"application/json":{"schema":{"type":"object","properties":%s}}}}}}}}}`, props)
+	store, status := importExampleDocument(t, src)
+	if status != 200 || len(store.saved) != 1 {
+		t.Fatal(status)
+	}
+	var profile map[string]string
+	if err := json.Unmarshal([]byte(store.saved[0].ResponseBody), &profile); err != nil {
+		t.Fatal(err)
+	}
+	for key := range properties {
+		if profile[key] == "" {
+			t.Fatal(key)
+		}
+	}
+	for key, pattern := range map[string]string{"country.code2": "^[A-Z]{2}$", "country.code3": "^[A-Z]{3}$", "currency.code": "^[A-Z]{3}$", "id.alphanumeric_id": "^[A-Za-z0-9]+$", "id.uuid": "^[a-f0-9-]{36}$", "uri.url": "^https?://"} {
+		if !regexp.MustCompile(pattern).MatchString(profile[key]) {
+			t.Fatal(key, profile[key])
+		}
+	}
+	dob, err := time.Parse(time.DateOnly, profile["date_and_time.birthday"])
+	if err != nil || dob.After(time.Now()) || dob.Before(time.Now().AddDate(-100, 0, 0)) {
+		t.Fatal(dob, err)
+	}
+	image, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(profile["avatar.image"], "data:image/png;base64,"))
+	if err != nil || !strings.HasPrefix(string(image), "\x89PNG\r\n\x1a\n") {
+		t.Fatal("invalid generated avatar", err)
+	}
+}
+
+func TestFakerImportErrorsAndLiteralPrecedence(t *testing.T) {
+	tpl := `{"openapi":"3.0.3","paths":{"/a":{"get":{"responses":{"200":{"content":{"application/json":{"schema":SCHEMA}}}}}}}}`
+	for _, tc := range []struct {
+		schema string
+		status int
+	}{
+		{`{"type":"string","x-faker":"unknown.method"}`, 400},
+		{`{"type":"string","x-faker":true}`, 400},
+		{`{"type":"integer","x-faker":"id.uuid"}`, 400},
+		{`{"type":"string","maxLength":2,"x-faker":"id.uuid"}`, 400},
+		{`{"type":"string","example":"explicit","x-faker":"id.uuid"}`, 200},
+	} {
+		store, status := importExampleDocument(t, strings.Replace(tpl, "SCHEMA", tc.schema, 1))
+		if status != tc.status || status == 400 && store.batchCalls != 0 || status == 200 && store.saved[0].ResponseBody != `"explicit"` {
+			t.Fatal(tc, status, store.saved)
+		}
+	}
+}

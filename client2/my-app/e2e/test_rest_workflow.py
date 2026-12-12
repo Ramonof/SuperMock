@@ -584,6 +584,8 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.put(contract_url + "?mode=unknown", headers=auth, data=contract).status, 400)
                 shape = {"type": "object", "required": ["id", "pieces"], "properties": {
                     "id": {"type": "string", "format": "uuid"},
+                    "recipient": {"type": "string", "x-faker": "name.first_name"},
+                    "country": {"type": "string", "pattern": "^[A-Z]{3}$", "x-faker": "country.code3"},
                     "pieces": {"type": "array", "minItems": 2, "maxItems": 2,
                                "items": {"type": "integer", "minimum": 2, "maximum": 8, "multipleOf": 2}}}}
                 shipment = {"openapi": "3.0.3", "info": {"title": "Shipment", "version": "1"},
@@ -600,6 +602,8 @@ class RestWorkflow(unittest.TestCase):
                 result = page.request.get(shipment_url)
                 self.assertEqual(result.status, 201, result.text())
                 self.assertEqual(uuid.UUID(result.json()["id"]).version, 4)
+                self.assertTrue(result.json()["recipient"].strip())
+                self.assertRegex(result.json()["country"], r"^[A-Z]{3}$")
                 self.assertEqual(len(result.json()["pieces"]), 2)
                 self.assertTrue(all(n in (2, 4, 6, 8) for n in result.json()["pieces"]))
                 self.assertEqual(page.request.get(shipment_url).body(), result.body())
