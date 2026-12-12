@@ -31,12 +31,7 @@ func (r *templateRenderer) formatJSON(call *templateHelperCall, scope []loopItem
 	var value any
 	var err error
 	if len(call.args) == 0 {
-		var inner strings.Builder
-		outer := r.jsonOutput
-		r.jsonOutput = &jsonStringState{}
-		err = r.write(&inner, call.body, scope, maxTemplateOutput)
-		r.jsonOutput = outer
-		value = inner.String()
+		value, err = r.renderJSONBlock(call.body, scope)
 	} else if call.args[0].collection {
 		value, _ = r.request.lookup(call.args[0])
 	} else {
@@ -61,6 +56,15 @@ func (r *templateRenderer) formatJSON(call *templateHelperCall, scope []loopItem
 		return "", errors.New("formatJson requires JSON input")
 	}
 	return writeTemplateJSON(value, pretty, limit)
+}
+
+func (r *templateRenderer) renderJSONBlock(body []templatePart, scope []loopItem) (string, error) {
+	var inner strings.Builder
+	outer := r.jsonOutput
+	r.jsonOutput = &jsonStringState{}
+	defer func() { r.jsonOutput = outer }()
+	err := r.write(&inner, body, scope, maxTemplateOutput)
+	return inner.String(), err
 }
 
 // Jackson's default pretty printer indents objects and keeps arrays inline.

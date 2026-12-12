@@ -12,7 +12,7 @@ func isEncodingHelper(name string) bool { return name == "base64" || name == "ur
 func textBlockStart(source string) (string, string) {
 	rest, ok := strings.CutPrefix(strings.TrimLeft(source, " \t\r\n"), "#")
 	if ok {
-		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "assign" || name == "parseJson" || name == "formatJson" {
+		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "assign" || name == "parseJson" || name == "formatJson" || name == "jsonMerge" {
 			return name, args
 		}
 	}
@@ -35,6 +35,10 @@ func (p *templateParser) parseTextBlock(name, args string, part *templatePart) e
 		if len(call.args) > 1 {
 			return errors.New("parseJson block accepts an optional variable name")
 		}
+	} else if name == "jsonMerge" {
+		if len(call.args) != 1 {
+			return errors.New("jsonMerge block requires one base object")
+		}
 	} else if len(call.args) != 0 {
 		return fmt.Errorf("%s block takes its input from the body", name)
 	}
@@ -53,7 +57,9 @@ func (p *templateParser) parseTextBlock(name, args string, part *templatePart) e
 			return err
 		}
 	}
-	call.args = nil // Block input comes from its body; the name is stored in call.assign.
+	if name != "jsonMerge" {
+		call.args = nil
+	}
 	call.body = body
 	part.field, part.helper, part.raw = name, call, true
 	return nil
