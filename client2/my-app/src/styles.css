@@ -177,6 +177,12 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 .dashboard-card { max-width: 540px; padding: 26px; }.dashboard-card .empty-state__mark { margin-left: 0; }.dashboard-card .primary-link { margin-top: 18px; }
 .module-card__arrow { color: var(--muted); font-size: 20px; }.module-card h2 { margin: 0 0 7px; font-size: 17px; }.module-card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .project-meta-card { margin-top: 18px; padding: 20px 22px; }.project-meta-card p { margin: 0; color: var(--muted); font-size: 14px; }
+.project-versions > :not(summary) { margin: .6rem .75rem 0 0; }
+.project-versions select { max-width: 100%; }
+.version-fields { overflow-x: auto; }
+.version-fields table { border-collapse: collapse; width: 100%; text-align: left; }
+.version-fields th, .version-fields td { padding: .4rem .6rem; vertical-align: top; border-bottom: 1px solid var(--line); }
+.version-fields pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; }
 
 .project-name { width: min(1160px, calc(100% - 48px)); margin: 0 auto; padding: 36px 0 18px; color: var(--ink); font-size: 28px; font-weight: 800; letter-spacing: -.045em; }
 .stub-workspace { width: min(1320px, calc(100% - 48px)); margin: 0 auto 64px; display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: start; gap: 20px; }

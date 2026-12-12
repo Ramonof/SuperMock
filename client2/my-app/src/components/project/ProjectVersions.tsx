@@ -1,0 +1,92 @@
+import { useState } from 'react'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useAuth } from '@/context/auth'
+import { BASE_URL } from '@/main'
+import apiClient from '@/utils/request'
+
+type Version = { id: string; created_at: string; baseline: boolean; change_count: number; actor?: string }
+type VersionPage = { versions: Version[]; next_before?: string }
+type Change = { asset: string; key: string; name: string; action: string; before?: Record<string, unknown>; after?: Record<string, unknown> }
+type Diff = { head: string; changes: Change[] }
+const labels: Record<string, string> = { rest_stub: 'REST stub', grpc_stub: 'gRPC stub', grpc_proto: 'Protobuf definition',
+    grpc_descriptor: 'gRPC descriptor', rate_limit: 'Rate limit', graphql: 'GraphQL schema', openapi: 'OpenAPI contract',
+    chaos: 'Chaos settings', delay: 'Response delay', journal_settings: 'Journal settings' }
+
+function display(value: unknown) {
+    if (value === undefined) return '—'
+    return typeof value === 'string' && value.length ? value : JSON.stringify(value, null, 2)
+}
+
+function ChangedFields({ change, latest }: { change: Change; latest: boolean }) {
+    const fields = new Set([...Object.keys(change.before ?? {}), ...Object.keys(change.after ?? {})])
+    return <div className="version-fields">
+        {change.asset === 'grpc_descriptor' && <p>Binary descriptor sizes are shown in bytes.</p>}
+        <table aria-label="Changed version fields">
+            <thead><tr><th scope="col">Field</th><th scope="col">{latest ? 'Selected version' : 'Before'}</th><th scope="col">{latest ? 'Latest version' : 'After'}</th></tr></thead>
+            <tbody>{Array.from(fields).filter(key => change.asset === 'grpc_descriptor' ||
+                JSON.stringify(change.before?.[key]) !== JSON.stringify(change.after?.[key])).sort().map(key => <tr key={key}>
+                <th scope="row">{key}</th><td><pre>{display(change.before?.[key])}</pre></td><td><pre>{display(change.after?.[key])}</pre></td>
+            </tr>)}</tbody>
+        </table>
+    </div>
+}
+
+function VersionBrowser({ project, account }: { project: string; account: string }) {
+    const url = BASE_URL + `/projects/${project}/versions`
+    const queryKey = ['projectVersions', account, project]
+    const client = useQueryClient()
+    const [selected, setSelected] = useState('')
+    const [latest, setLatest] = useState(false)
+    const [item, setItem] = useState<Change | null>(null)
+    const history = useInfiniteQuery({
+        queryKey: [...queryKey, 'list'], initialPageParam: '',
+        queryFn: async ({ pageParam, signal }) => (await apiClient<VersionPage>({ url, params: { before: pageParam || undefined }, signal })).data,
+        getNextPageParam: page => page.next_before,
+    })
+    const diffKey = [...queryKey, selected, latest]
+    const params = { compare: latest ? 'latest' : undefined }
+    const diff = useQuery({
+        queryKey: diffKey, enabled: Boolean(selected),
+        queryFn: async ({ signal }) => (await apiClient<Diff>({ url: url + '/' + selected, params, signal })).data,
+    })
+    const detail = useQuery({
+        queryKey: [...diffKey, item?.asset, item?.key, diff.data?.head], enabled: Boolean(selected && item && diff.data),
+        queryFn: async ({ signal }) => (await apiClient<Diff>({ url: url + '/' + selected,
+            params: { ...params, asset: item?.asset, key: item?.key }, signal })).data,
+    })
+    const versions = history.data?.pages.flatMap(page => page.versions)
+    return <>
+        <button type="button" onClick={() => client.invalidateQueries({ queryKey })}>Refresh versions</button>
+        {history.isPending && <p role="status">Loading versions…</p>}
+        {history.isError && <p role="alert">Could not load API versions.</p>}
+        {versions?.length === 0 && <p>No versions recorded yet.</p>}
+        {Boolean(versions?.length) && <label>Version <select aria-label="Version" value={selected} onChange={e => { setSelected(e.target.value); setItem(null) }}>
+            <option value="">Choose a version</option>
+            {versions?.map(v => <option key={v.id} value={v.id}>#{v.id} · {v.baseline ? 'Initial snapshot' : new Date(v.created_at).toLocaleString()}
+                {v.actor ? ' · ' + v.actor : ''} · {v.change_count} {v.change_count === 1 ? 'change' : 'changes'}</option>)}
+        </select></label>}
+        {history.hasNextPage && <button type="button" disabled={history.isFetchingNextPage} onClick={() => history.fetchNextPage()}>Load older versions</button>}
+        {selected && <>
+            <label><input type="checkbox" checked={latest} onChange={e => { setLatest(e.target.checked); setItem(null) }} /> Compare with latest</label>
+            {diff.isPending && <p role="status">Loading changes…</p>}
+            {diff.isError && <p role="alert">Could not load version changes.</p>}
+            {diff.data?.changes.length === 0 && <p>No differences.</p>}
+            {!!diff.data?.changes.length && <ul aria-label="Version changes">{diff.data.changes.map(c =>
+                <li key={JSON.stringify([c.asset, c.key])}><button type="button" onClick={() => setItem(c)}>
+                    {labels[c.asset] ?? c.asset}{c.name ? ' · ' + c.name : c.key === 'project' ? '' : ' #' + c.key} · {c.action}
+                </button></li>)}</ul>}
+            {item && detail.isPending && <p role="status">Loading fields…</p>}
+            {item && detail.isError && <p role="alert">Could not load version fields.</p>}
+            {item && detail.data?.changes[0] && <ChangedFields change={detail.data.changes[0]} latest={latest} />}
+        </>}
+    </>
+}
+
+export default function ProjectVersions({ project }: { project: string }) {
+    const [open, setOpen] = useState(false)
+    const { user } = useAuth()
+    return <details className="surface-card surface-card--flat project-meta-card project-versions" onToggle={e => setOpen(e.currentTarget.open)}>
+        <summary>API versions</summary>
+        {open && user && <VersionBrowser key={JSON.stringify([project, user.user])} project={project} account={user.user} />}
+    </details>
+}

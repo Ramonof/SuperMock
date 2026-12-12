@@ -550,6 +550,19 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual({e["parentEntity"]["id"] for e in events}, {project})
                 self.assertEqual({e["principal"]["name"] for e in events}, {username})
                 self.assertNotIn("private-sample", content)
+                page.get_by_text("API versions", exact=True).click()
+                versions_url = f"{api}/api/v1/projects/{project}/versions"
+                versions = page.request.get(versions_url, headers=headers).json()["versions"]
+                self.assertEqual(len(versions), 6)
+                page.get_by_label("Version", exact=True).select_option(versions[-2]["id"])
+                page.get_by_role("button", name="REST stub · Stock check · updated").click()
+                diff = page.get_by_role("table", name="Changed version fields")
+                expect(diff.get_by_role("row").filter(has_text="response_body")).to_contain_text("ready")
+                expect(diff.get_by_role("row").filter(has_text="response_body")).to_contain_text("unavailable")
+                page.get_by_label("Compare with latest").check()
+                page.get_by_role("button", name="REST stub · Stock check · deleted").click()
+                expect(diff.get_by_role("row").filter(has_text="response_body")).to_contain_text("unavailable")
+                expect(diff.get_by_role("columnheader", name="Latest version")).to_be_visible()
             finally:
                 browser.close()
 
