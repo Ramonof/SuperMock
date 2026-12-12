@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"golang.org/x/net/http/httpguts"
 	"html"
 	"io"
 	"net/http"
@@ -14,12 +13,13 @@ import (
 	"strings"
 
 	"SuperStub/internal/domain/models"
+	"github.com/ohler55/ojg/jp"
+	"golang.org/x/net/http/httpguts"
 )
 
 const maxTemplateOutput = 4 << 20
 
-// Accept request-model expressions only. Values are substituted once, so
-// delimiters in request data cannot introduce another expression.
+// Values are substituted once, so request data cannot introduce another expression.
 var requestExpression = regexp.MustCompile(`^request\.(?:(method|url|path|body|bodyAsBase64)|(path)\.\[([0-9]+)\]|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[([0-9]+)\]|([0-9]+|first|last)))?)$`)
 
 type templatePart struct {
@@ -28,6 +28,7 @@ type templatePart struct {
 	key     string
 	index   int // -1 selects the last value
 	raw     bool
+	path    jp.Expr
 }
 
 func parseRequestTemplate(source string) ([]templatePart, error) {
@@ -47,43 +48,60 @@ func parseRequestTemplate(source string) ([]templatePart, error) {
 			tail = tail[1:]
 			close = "}}}"
 		}
-		expr, rest, closed := strings.Cut(tail, close)
-		if !closed {
-			return nil, errors.New("unclosed template expression")
-		}
-		match := requestExpression.FindStringSubmatch(strings.TrimSpace(expr))
-		if match == nil {
-			return nil, fmt.Errorf("unsupported request expression %.120q", expr)
-		}
-		part := templatePart{literal: literal, field: match[1], raw: raw}
-		idx := ""
-		if match[2] != "" {
-			part.field = "segment"
-			idx = match[3]
-		}
-		if match[4] != "" {
-			part.field = match[4]
-			part.key = match[5] + match[6]
-			idx = match[7] + match[8]
-		}
-		switch idx {
-		case "", "first":
-		case "last":
-			part.index = -1
-		default:
-			n, err := strconv.Atoi(idx)
+		part := templatePart{literal: literal, raw: raw}
+		if helper, ok := cutTemplateWord(tail, "jsonPath"); ok {
+			var err error
+			part.field = "jsonPath"
+			part.path, source, err = parseTemplateJSONPath(helper, close)
 			if err != nil {
-				return nil, errors.New("invalid request value index")
+				return nil, err
 			}
-			part.index = n
+		} else {
+			expr, rest, closed := strings.Cut(tail, close)
+			if !closed {
+				return nil, errors.New("unclosed template expression")
+			}
+			if err := part.parseRequestField(expr); err != nil {
+				return nil, err
+			}
+			source = rest
 		}
 		parts = append(parts, part)
 		if len(parts) > 4096 {
 			return nil, errors.New("too many template substitutions")
 		}
-		source = rest
 	}
 	return parts, nil
+}
+
+func (part *templatePart) parseRequestField(expr string) error {
+	match := requestExpression.FindStringSubmatch(strings.TrimSpace(expr))
+	if match == nil {
+		return fmt.Errorf("unsupported request expression %.120q", expr)
+	}
+	part.field = match[1]
+	idx := ""
+	if match[2] != "" {
+		part.field = "segment"
+		idx = match[3]
+	}
+	if match[4] != "" {
+		part.field = match[4]
+		part.key = match[5] + match[6]
+		idx = match[7] + match[8]
+	}
+	switch idx {
+	case "", "first":
+	case "last":
+		part.index = -1
+	default:
+		n, err := strconv.Atoi(idx)
+		if err != nil {
+			return errors.New("invalid request value index")
+		}
+		part.index = n
+	}
+	return nil
 }
 
 func templateValueAt(values []string, index int) string {
@@ -105,6 +123,7 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 	}
 	var body, encoded string
 	var bodyRead bool
+	var document templateJSONDocument
 	render := func(source string, limit int) (string, error) {
 		parts, err := parseRequestTemplate(source)
 		if err != nil {
@@ -131,7 +150,7 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 				value = templateValueAt(r.Header.Values(part.key), part.index)
 			case "cookies":
 				value = templateValueAt(cookies[part.key], part.index)
-			case "body", "bodyAsBase64":
+			case "body", "bodyAsBase64", "jsonPath":
 				if !bodyRead {
 					data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 					if err != nil {
@@ -141,7 +160,13 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 					bodyRead = true
 				}
 				value = body
-				if part.field == "bodyAsBase64" {
+				switch part.field {
+				case "jsonPath":
+					value, err = document.selectValue(body, part.path, limit-out.Len()-len(part.literal))
+					if err != nil {
+						return "", err
+					}
+				case "bodyAsBase64":
 					if encoded == "" {
 						encoded = base64.StdEncoding.EncodeToString([]byte(body))
 					}

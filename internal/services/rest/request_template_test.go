@@ -40,3 +40,42 @@ func TestTemplateValidationAndBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestJSONPathResponseTemplate(t *testing.T) {
+	const order = `{"order":{"id":123456789012345678901,"note":"<x>{{request.method}}","isFree":false},"items":[{"n":1},{"n":2}],"odd}}key":"ok"}`
+	for _, tc := range []struct {
+		source, body, want string
+		status             int
+	}{
+		{`{{jsonPath request.body "$.order.note"}}`, order, "&lt;x&gt;{{request.method}}", 200},
+		{`{{{jsonPath request.body '$.order'}}}`, order, `{"id":123456789012345678901,"isFree":false,"note":"\u003cx\u003e{{request.method}}"}`, 200},
+		{`{{ jsonPath request.body '$.order.isFree' }}`, order, "false", 200},
+		{`{{jsonPath request.body "$['odd}}key']"}}`, order, "ok", 200},
+		{`{{{jsonPath request.body '$.items[?(@.n >= 2)].n'}}}`, order, "[2]", 200},
+		{`{{{jsonPath request.body '$.items[*].n'}}}`, order, "[1,2]", 200},
+		{`{{{jsonPath request.body '$[*].id'}}}`, `[{"id":123456789012345678901},{"id":null}]`, "[123456789012345678901,null]", 200},
+		{`{{jsonPath request.body '$.items[?(@.n < 0)].n'}}`, order, "[]", 200},
+		{`{{jsonPath request.body '$.missing'}}`, order, "", 200},
+		{`{{jsonPath request.body '$.order.id'}}`, order + " trailing", "", 200},
+		{`{{jsonPath request.body '$[*]'}}`, "[" + strings.Repeat("0,", 4096) + "0]", "", 500},
+		{`{{jsonPath request.body '$.x'}}`, strings.Repeat("x", 1<<20+1), "", 413},
+	} {
+		s := models.RestStub{Name: "Order template", Path: "/orders", Method: "POST", Type: "template", ResponseBody: tc.source, ResponseHeaders: `{"X-Order":"{{jsonPath request.body '$.order.id'}}"}`}
+		if err := validateRestStub(s); err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		newTestService(&testStore{stubs: []models.RestStub{s}}).ServeStub(w, httptest.NewRequest("POST", "/projects/7/orders", strings.NewReader(tc.body)))
+		if w.Code != tc.status || (tc.status == 200 && w.Body.String() != tc.want) {
+			t.Errorf("%s: got %d %q, want %d %q", tc.source, w.Code, w.Body.String(), tc.status, tc.want)
+		}
+		if tc.body == order && w.Header().Get("X-Order") != "123456789012345678901" {
+			t.Fatal(w.Header())
+		}
+	}
+	for _, source := range []string{`{{jsonPath request.body '$['}}`, `{{jsonPath request.body '$.id' extra}}`, `{{jsonPath request.body $.id}}`, `{{jsonPath request.path '$.id'}}`, `{{jsonPath request.body 'id'}}`, `{{jsonPath request.body '$.id}}`} {
+		if _, err := parseRequestTemplate(source); err == nil {
+			t.Errorf("accepted %s", source)
+		}
+	}
+}
