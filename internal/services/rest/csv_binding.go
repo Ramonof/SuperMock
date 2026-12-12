@@ -118,7 +118,7 @@ func csvCompare(cmp int, op string) bool {
 	return false
 }
 
-func (s *Rest) filterCSVStubs(r *http.Request, project int, path string, candidates []models.RestStub) ([]models.RestStub, map[int]models.CSVTable, error) {
+func (s *Rest) filterCSVStubs(r *http.Request, project int, path, escapedPath string, candidates []models.RestStub) ([]models.RestStub, map[int]models.CSVTable, error) {
 	var tables map[string]models.CSVTable
 	var selected map[int]models.CSVTable
 	var meta requestMetadata
@@ -149,7 +149,7 @@ func (s *Rest) filterCSVStubs(r *http.Request, project int, path string, candida
 				}
 				tables[binding.Name] = table
 			}
-			rows := filter.selectRows(table, meta)
+			rows := filter.selectRows(table, meta.withStubPath(stub, escapedPath))
 			selected[stub.ID] = rows
 			if len(rows.Rows) == 0 && !binding.AllowEmpty {
 				continue

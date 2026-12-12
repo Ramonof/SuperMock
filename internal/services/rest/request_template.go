@@ -20,7 +20,7 @@ import (
 const maxTemplateOutput = 4 << 20
 
 // Values are substituted once, so request data cannot introduce another expression.
-var requestExpression = regexp.MustCompile(`^request\.(?:(method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path)\.\[([0-9]+)\]|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[([0-9]+)\]|([0-9]+|first|last)))?)$`)
+var requestExpression = regexp.MustCompile(`^request\.(?:(method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path)\.(?:\[([[:alnum:]_.-]+)\]|([[:alnum:]_-]+))|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[([0-9]+)\]|([0-9]+|first|last)))?)$`)
 
 type templatePart struct {
 	calendar   *calendarTemplate
@@ -109,13 +109,17 @@ func (part *templatePart) parseRequestField(expr string) error {
 	part.field = match[1]
 	idx := ""
 	if match[2] != "" {
-		part.field = "segment"
-		idx = match[3]
+		key := match[3] + match[4]
+		if strings.Trim(key, "0123456789") != "" {
+			part.field, part.key = "pathParameter", key
+			return nil
+		}
+		part.field, idx = "segment", key
 	}
-	if match[4] != "" {
-		part.field = match[4]
-		part.key = match[5] + match[6]
-		idx = match[7] + match[8]
+	if match[5] != "" {
+		part.field = match[5]
+		part.key = match[6] + match[7]
+		idx = match[8] + match[9]
 		part.collection = idx == ""
 	}
 	switch idx {
@@ -143,11 +147,12 @@ func templateValueAt(values []string, index int) string {
 }
 
 type requestMetadata struct {
-	request  *http.Request
-	path     string
-	segments []string
-	query    url.Values
-	cookies  map[string][]string
+	request        *http.Request
+	path           string
+	segments       []string
+	pathParameters map[string]string
+	query          url.Values
+	cookies        map[string][]string
 }
 
 func newRequestMetadata(r *http.Request, path string) requestMetadata {
@@ -156,6 +161,25 @@ func newRequestMetadata(r *http.Request, path string) requestMetadata {
 		cookies[c.Name] = append(cookies[c.Name], c.Value)
 	}
 	return requestMetadata{request: r, path: path, segments: strings.Split(strings.TrimPrefix(path, "/"), "/"), query: r.URL.Query(), cookies: cookies}
+}
+
+func (m requestMetadata) withStubPath(stub models.RestStub, escapedPath string) requestMetadata {
+	if rule := stub.URLCondition(); rule != nil && rule.PathTemplate != nil {
+		m.pathParameters = rule.PathTemplate.Values(escapedPath)
+	} else if strings.Contains(stub.Path, "{") {
+		// Older stubs match a decoded path and ignore leading/trailing slashes.
+		segments := strings.Split(strings.Trim(m.path, "/"), "/")
+		pattern := strings.Split(strings.Trim(stub.Path, "/"), "/")
+		if len(pattern) == len(segments) {
+			m.pathParameters = make(map[string]string)
+			for i, part := range pattern {
+				if len(part) > 2 && part[0] == '{' && part[len(part)-1] == '}' {
+					m.pathParameters[part[1:len(part)-1]] = segments[i]
+				}
+			}
+		}
+	}
+	return m
 }
 
 func requestAuthority(r *http.Request) (url.URL, string) {
@@ -201,6 +225,9 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 		return m.path, true
 	case "path":
 		return m.path, true
+	case "pathParameter":
+		v, ok := m.pathParameters[part.key]
+		return v, ok
 	}
 	values := m.values(part)
 	return templateValueAt(values, part.index), len(values) > 0 && part.index < len(values)
@@ -221,9 +248,9 @@ func (m requestMetadata) values(part templatePart) []string {
 	}
 }
 
-func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request, stub models.RestStub, path string, rows models.CSVTable) {
+func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request, stub models.RestStub, path, escapedPath string, rows models.CSVTable) {
 	renderer := templateRenderer{
-		request: newRequestMetadata(r, path), rows: rows,
+		request: newRequestMetadata(r, path).withStubPath(stub, escapedPath), rows: rows,
 		readBody: func() ([]byte, error) { return io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20)) },
 	}
 	var headers map[string]string

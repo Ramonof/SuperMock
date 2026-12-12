@@ -243,3 +243,17 @@ func TestCSVBooleanPredicates(t *testing.T) {
 		}
 	}
 }
+
+func TestCSVFilterUsesCandidatePathBindings(t *testing.T) {
+	binding := &models.CSVBinding{Name: "catalog", Where: "sku = '{{request.path.code}}'"}
+	first := models.RestStub{ID: 1, Name: "by second", Path: "/catalog/{name}/{code}", Method: "GET", Type: "template",
+		RequestConditions: &models.RequestConditions{DataSource: binding}, ResponseBody: "second"}
+	next := first
+	next.ID, next.Name, next.Path, next.ResponseBody = 2, "by first", "/catalog/{code}/{name}", "{{data.items.0.title}} {{request.path.code}}"
+	store := &bindingTestStore{testStore: &testStore{stubs: []models.RestStub{first, next}}, data: "sku,title\n001,Tea\n"}
+	w := httptest.NewRecorder()
+	New(nil, store, store, store, store).ServeStub(w, httptest.NewRequest("GET", "/projects/1/catalog/001/missing", nil))
+	if w.Code != 200 || w.Body.String() != "Tea 001" || store.reads != 1 {
+		t.Fatal(w.Code, w.Body.String(), store.reads)
+	}
+}

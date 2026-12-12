@@ -81,7 +81,7 @@ func NewURLPattern(expression string, pathOnly bool) (*URLCondition, error) {
 
 func (c *URLCondition) Accepts(path, full string) bool {
 	if c.PathTemplate != nil {
-		return c.PathTemplate.accepts(path)
+		return c.PathTemplate.match(path, nil)
 	}
 	if c.EqualTo != "" {
 		return c.EqualTo == full

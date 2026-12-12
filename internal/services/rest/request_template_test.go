@@ -79,3 +79,28 @@ func TestJSONPathResponseTemplate(t *testing.T) {
 		}
 	}
 }
+
+func TestTemplateUsesNamedParametersOfMatchedRoute(t *testing.T) {
+	pattern := "/orders/{region}/item-{item.id}"
+	compiled, err := models.NewPathTemplateURL(pattern, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := models.RestStub{ID: 1, Path: pattern, Method: "GET", Type: "template",
+		RequestConditions: &models.RequestConditions{URL: compiled},
+		ResponseHeaders:   `{"X-Item":"{{request.path.[item.id]}}"}`,
+		ResponseBody:      `{{upper request.path.region}}:{{request.path.[item.id]}}:{{#if request.path.unknown}}unknown{{else}}absent{{/if}}`}
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, httptest.NewRequest("GET", "/projects/001/orders/a%2Fb/item-a%26b", nil))
+	if w.Code != 200 || w.Body.String() != "A/B:a&amp;b:absent" || w.Header().Get("X-Item") != "a&amp;b" {
+		t.Fatal(w.Code, w.Body.String(), w.Header())
+	}
+	stub.Path = "/orders/{order}"
+	stub.RequestConditions = nil
+	stub.ResponseBody = `{{request.path.order}}:{{request.path.1}}:{{request.path.[1]}}`
+	w = httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, httptest.NewRequest("GET", "/projects/1/orders/next/", nil))
+	if w.Code != 200 || w.Body.String() != "next:next:next" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

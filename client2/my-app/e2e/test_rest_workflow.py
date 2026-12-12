@@ -1071,8 +1071,8 @@ class RestWorkflow(unittest.TestCase):
                     "name": "Greeting template",
                     "request": {"method": "GET", "urlPathTemplate": "/greet/{name}",
                                 "pathParameters": {"name":{"matches":"[A-Z][a-z]+"}}},
-                    "response": {"body": "Hello {{request.path.[1]}}!",
-                                 "headers": {"X-Greeting": "{{request.path.[1]}}"},
+                    "response": {"body": "Hello {{request.path.name}}!",
+                                 "headers": {"X-Greeting": "{{request.path.name}}"},
                                  "transformers": ["response-template"]},
                 }
                 upload.set_input_files({

@@ -439,7 +439,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		return matching[i].ID < matching[j].ID
 	})
-	matching, dataRows, err := service.filterCSVStubs(r, projectNumber, path, matching)
+	matching, dataRows, err := service.filterCSVStubs(r, projectNumber, path, target.path, matching)
 	if err != nil {
 		http.Error(w, "failed to read CSV data source", http.StatusInternalServerError)
 		service.logUnservedContractIssues(r, projectNumber, path, http.StatusInternalServerError, validation.issues)
@@ -485,7 +485,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		if stub.Fault != "" {
 			abortStream = sendResponseFault(response, stub.Fault)
 		} else if stub.Type == "template" {
-			service.serveRequestTemplate(response, r, stub, path, dataRows[stub.ID])
+			service.serveRequestTemplate(response, r, stub, path, target.path, dataRows[stub.ID])
 		} else if stub.Type == "json" {
 			service.handleJsonResponse(response, r, stub)
 		} else if stub.Type == "text" || stub.Type == "base64" {

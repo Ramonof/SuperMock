@@ -71,7 +71,16 @@ func NewPathTemplateURL(template string, parameters map[string]StringMatcher) (*
 	return &URLCondition{PathTemplate: t}, nil
 }
 
-func (t *PathTemplate) accepts(path string) bool {
+// Values resolves the path variables using the same boundaries as routing.
+func (t *PathTemplate) Values(path string) map[string]string {
+	out := make(map[string]string)
+	if !t.match(path, out) {
+		return nil
+	}
+	return out
+}
+
+func (t *PathTemplate) match(path string, out map[string]string) bool {
 	rest, ok := strings.CutPrefix(path, "/")
 	if !ok {
 		return false
@@ -95,6 +104,10 @@ func (t *PathTemplate) accepts(path string) bool {
 				return false
 			}
 			for j, name := range segment.names {
+				if out != nil {
+					out[name] = matches[j+1]
+					continue
+				}
 				if rule, ok := t.Parameters[name]; ok && !rule.accepts([]string{matches[j+1]}) {
 					return false
 				}

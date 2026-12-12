@@ -221,7 +221,7 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 	case "port":
 		value, _ := r.request.lookup(p)
 		return json.Number(value), nil
-	case "query", "headers", "cookies", "segment":
+	case "query", "headers", "cookies", "segment", "pathParameter":
 		if p.collection {
 			values := r.request.values(p)
 			if values == nil {
