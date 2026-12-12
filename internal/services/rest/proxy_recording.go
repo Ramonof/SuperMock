@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -81,8 +82,12 @@ func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "expected an HTTP(S) base URL without credentials, query or fragment", 400)
 			return
 		}
-		if !s.recordingOrigins[recordingOrigin(u)] {
+		if !s.recording.origins[recordingOrigin(u)] {
 			http.Error(w, "target origin is not configured in SUPERMOCK_RECORDING_ORIGINS", 403)
+			return
+		}
+		if s.recording.tlsErr != nil {
+			http.Error(w, "recording TLS configuration unavailable", 503)
 			return
 		}
 		session, err = store.StartProxyRecording(r.Context(), project, u.String())
@@ -110,10 +115,14 @@ func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
 
 // An origin is chosen at session start. The incoming request only supplies
 // the relative path and query. Redirects are recorded as upstream responses.
-var recordingClient = &http.Client{
-	Timeout:       20 * time.Second,
-	Transport:     &http.Transport{DisableCompression: true, IdleConnTimeout: 60 * time.Second, MaxIdleConns: 32},
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+var recordingClient = newRecordingClient(nil)
+
+func newRecordingClient(config *tls.Config) *http.Client {
+	return &http.Client{
+		Timeout:       20 * time.Second,
+		Transport:     &http.Transport{TLSClientConfig: config, DisableCompression: true, IdleConnTimeout: 60 * time.Second, MaxIdleConns: 32},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 const recorderHop = "X-Supermock-Recorder-Hop"
@@ -133,7 +142,7 @@ func recordingHeaders(original http.Header) http.Header {
 
 func (s *Rest) serveRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget) bool {
 	store, ok := s.stubProvider.(proxyRecordingStore)
-	if !ok || len(s.recordingOrigins) == 0 {
+	if !ok || len(s.recording.origins) == 0 {
 		return false
 	}
 	session, err := store.ProxyRecording(r.Context(), project)
@@ -162,8 +171,15 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 		return fail(405, "unsupported recording method")
 	}
 	base, err := url.Parse(session.Target)
-	if err != nil || !validRecordingURL(base) || !s.recordingOrigins[recordingOrigin(base)] {
+	if err != nil || !validRecordingURL(base) || !s.recording.origins[recordingOrigin(base)] {
 		return fail(403, "recording target is no longer configured")
+	}
+	if s.recording.tlsErr != nil {
+		return fail(503, "recording TLS configuration unavailable")
+	}
+	client := s.recording.clients[recordingPeer{project, recordingOrigin(base)}]
+	if client == nil {
+		client = recordingClient
 	}
 	relative, err := url.PathUnescape(target.path)
 	if err != nil || strings.Contains(relative, "\\") {
@@ -201,7 +217,7 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 		}
 	}
 	out.Header.Set(recorderHop, "1")
-	response, err := recordingClient.Do(out)
+	response, err := client.Do(out)
 	if err != nil {
 		return fail(502, "recording upstream unavailable")
 	}

@@ -61,14 +61,14 @@ type StubDeleter interface {
 }
 
 type Rest struct {
-	recordingOrigins map[string]bool
-	log              *slog.Logger
-	stubSaver        StubSaver
-	stubProvider     StubProvider
-	stubUpdater      StubUpdater
-	stubDeleter      StubDeleter
-	contracts        contractCache
-	graphSchemas     graphSchemaCache
+	recording    recordingConfig
+	log          *slog.Logger
+	stubSaver    StubSaver
+	stubProvider StubProvider
+	stubUpdater  StubUpdater
+	stubDeleter  StubDeleter
+	contracts    contractCache
+	graphSchemas graphSchemaCache
 }
 
 type requestLogger interface {
@@ -80,7 +80,7 @@ type responseSequencer interface {
 }
 
 func New(log *slog.Logger, stubSaver StubSaver, stubProvider StubProvider, updater StubUpdater, deleter StubDeleter) *Rest {
-	return &Rest{log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recordingOrigins: recordingOrigins()}
+	return &Rest{log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recording: loadRecordingConfig(log)}
 }
 
 func (service *Rest) GetAllRestStubs(w http.ResponseWriter, r *http.Request) {
