@@ -19,7 +19,7 @@ var openAPIFakers = map[string]func() string{
 	"name.prefix":           gofakeit.NamePrefix,
 	"name.suffix":           gofakeit.NameSuffix,
 	"name.username":         gofakeit.Username,
-	"name.name_with_middle": func() string { return gofakeit.FirstName() + " " + gofakeit.MiddleName() + " " + gofakeit.LastName() },
+	"name.name_with_middle": nameWithMiddle,
 	"id.alphanumeric_id":    func() string { return gofakeit.LetterN(6) + gofakeit.DigitN(6) },
 	"id.uuid":               gofakeit.UUID,
 	"date_and_time.birthday": func() string {
@@ -45,6 +45,10 @@ var openAPIFakers = map[string]func() string{
 	"avatar.image": func() string {
 		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(gofakeit.ImagePng(32, 32))
 	},
+}
+
+func nameWithMiddle() string {
+	return gofakeit.FirstName() + " " + gofakeit.MiddleName() + " " + gofakeit.LastName()
 }
 
 func fakerSample(s *openapi3.Schema, extension any) (string, error) {

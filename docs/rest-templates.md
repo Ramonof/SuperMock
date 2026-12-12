@@ -18,6 +18,10 @@
 | `{{jsonPath request.body '$.order.id'}}` | Значение поля JSON из тела запроса |
 | `{{xPath request.body '/order/@ref'}}` | Атрибут корневого XML-элемента |
 | `{{soapXPath request.body '/order/id/text()'}}` | Текст элемента внутри SOAP Body |
+| `{{randomValue type='UUID'}}` | Новый UUID при каждом вычислении |
+| `{{randomInt lower=1 upper=7}}`, `{{randomDecimal lower=0 upper=1}}` | Случайное целое от 1 до 6 или дробное число от 0 включительно до 1 исключительно |
+| `{{pickRandom 'tea' 'milk'}}`, `{{{pickRandom 1 2 3 count=2}}}` | Одно из переданных значений или JSON-массив из двух случайных позиций |
+| `{{random 'Name.firstName'}}`, `{{random 'Currency.code'}}` | Тестовое имя или трёхбуквенный код валюты. Доступны ключи категорий `Name` и `Currency` |
 | `{{data.items.0.title}}`, `{{data.items.1.[first name]}}` | Ячейка из выборки прикреплённой CSV-таблицы. Индекс строки начинается с нуля. Отсутствующая ячейка даёт пустую строку |
 | `{{{data.items}}}` | Выбранные строки CSV как массив объектов JSON. Значения ячеек остаются строками |
 

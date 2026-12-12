@@ -657,6 +657,7 @@ class RestWorkflow(unittest.TestCase):
                            "response": {"transformers": ["response-template"],
                                         "headers": {"X-Packing-Id": "{{randomValue type='UUID'}}",
                                                     "X-Batch": "{{randomInt lower=10 upper=11}}/{{lt (randomDecimal lower=0 upper=1) 1}}",
+                                                    "X-Currency": "{{random 'Currency.code'}}",
                                                     "X-Chosen": "{{#each (pickRandom (jsonPath request.body '$.lines') count=1) as |item|}}{{item.id}}{{else}}empty{{/each}}",
                                                     "X-Bins": "{{#each (jsonPath request.body '$.bins') as |v k|}}{{k}}{{#unless @last}},{{/unless}}{{/each}}",
                                                     "X-Priority": "{{#and (gte (jsonPath request.body '$.priority') 10) (not request.query.preview)}}high{{else eq (jsonPath request.body '$.priority') 5}}medium{{else}}low{{/and}}"},
@@ -671,6 +672,7 @@ class RestWorkflow(unittest.TestCase):
                                   response.headers.get("x-priority")), (200, "tea=3;milk=2;", "west,east", "high"))
                 packing_id = uuid.UUID(response.headers["x-packing-id"])
                 self.assertEqual(response.headers["x-batch"], "10/true")
+                self.assertRegex(response.headers["x-currency"], r"^[A-Z]{3}$")
                 self.assertIn(response.headers["x-chosen"], {"tea", "milk"})
                 self.assertEqual(packing_id.version, 4)
                 for priority, expected in [(5, "medium"), (0, "low")]:

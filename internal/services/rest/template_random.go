@@ -24,13 +24,16 @@ func randomHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
 }
 
 func (p *templateParser) parseRandomHelper(name, args, close string, depth int) (*randomTemplateCall, string, error) {
+	if name == "random" {
+		return p.parseFaker(args, close, depth)
+	}
 	call := &randomTemplateCall{name: name, options: map[string]templatePart{}}
 	for {
 		if tail, ok := strings.CutPrefix(args, close); ok {
@@ -144,6 +147,9 @@ func (s *randomStringSettings) set(key string, value any) error {
 }
 
 func (r *templateRenderer) randomValue(call *randomTemplateCall, scope []loopItem, limit int) (any, error) {
+	if call.name == "random" {
+		return r.fakerValue(call.choices[0], scope, limit)
+	}
 	if call.name == "pickRandom" {
 		return r.pickRandom(call, scope)
 	}
