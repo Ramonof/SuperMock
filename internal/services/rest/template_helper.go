@@ -11,6 +11,7 @@ type templateHelperCall struct {
 	name    string
 	options map[string]templatePart
 	args    []templatePart
+	body    []templatePart
 }
 
 func templateHelperStart(source string) (string, string) {
@@ -20,7 +21,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -30,7 +31,11 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	if name == "random" {
 		return p.parseFaker(args, close, depth)
 	}
-	return p.parseHelperArguments(name, args, close, depth, nil)
+	call, tail, err := p.parseHelperArguments(name, args, close, depth, nil)
+	if err == nil && isEncodingHelper(name) && len(call.args) != 1 {
+		return nil, "", fmt.Errorf("%s requires one input", name)
+	}
+	return call, tail, err
 }
 
 func (p *templateParser) parseHelperArguments(name, args, close string, depth int, binding *loopBinding) (*templateHelperCall, string, error) {
@@ -110,6 +115,11 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 				return nil, "", err
 			}
 		}
+		if (key == "padding" || key == "decode") && part.field == "constant" {
+			if _, err := encodingFlag(part.constant); err != nil {
+				return nil, "", err
+			}
+		}
 		if key == "" {
 			call.args = append(call.args, part)
 		} else {
@@ -124,6 +134,8 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 
 func validHelperOption(name, key string) bool {
 	switch name {
+	case "base64":
+		return key == "" || key == "decode" || key == "padding"
 	case "arrayAdd", "arrayRemove":
 		return key == "" || key == "position"
 	case "split", "array", "size", "range":
@@ -140,6 +152,9 @@ func validHelperOption(name, key string) bool {
 }
 
 func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopItem, limit int) (any, error) {
+	if isEncodingHelper(call.name) {
+		return r.encodingValue(call, scope, limit)
+	}
 	switch call.name {
 	case "range":
 		return r.templateRange(call.args, scope)

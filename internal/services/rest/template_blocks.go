@@ -75,6 +75,10 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			if err := p.parseLoop("arrayJoin", args, &part); err != nil {
 				return nil, "", err
 			}
+		} else if name, args := encodingBlockStart(tail); name != "" && !raw {
+			if err := p.parseEncodingBlock(name, args, &part); err != nil {
+				return nil, "", err
+			}
 		} else if name, args := calendarStart(tail); name != "" {
 			call, rest, err := p.parseCalendar(name, args, close, 0)
 			if err != nil {

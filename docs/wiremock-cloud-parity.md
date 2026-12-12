@@ -19,6 +19,8 @@
 
 ## Воспроизводимые проверки
 
+`{{base64 request.headers.X-Text padding=false}}` кодирует текст без завершающих знаков `=`. Для декодирования укажите `decode=true`. Блочная форма `{{#base64}}…{{/base64}}` обрабатывает результат вложенного шаблона. [Кодирование строк в WireMock Cloud](https://docs.wiremock.io/response-templating/string-encodings)
+
 `{{arrayJoin ',' (range 1 3)}}` возвращает `1,2,3`. SuperMock включает обе границы в соответствии с реализацией WireMock 3.13.1 и примером `arrayJoin` в WireMock Cloud. В справочнике Cloud для `range` верхняя граница описана как исключительная. [Пример с arrayJoin](https://docs.wiremock.io/response-templating/misc-helpers#arrayjoin-helper) · [Справочник range](https://docs.wiremock.io/response-templating/helper-reference#range)
 
 В `arrayAdd` и `arrayRemove` параметр `position` принимает индекс с нуля, `start` или `end`. Без него операция применяется к концу массива. Например, `{{arrayRemove (jsonPath request.body '$.items') position=1}}` возвращает копию без второго элемента. Следующее обращение к `$.items` в том же ответе получает исходный массив. [Операции с массивами в WireMock Cloud](https://docs.wiremock.io/response-templating/misc-helpers#array-add-remove-helpers)

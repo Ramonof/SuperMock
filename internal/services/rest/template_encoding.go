@@ -1,0 +1,134 @@
+package rest
+
+import (
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+func isEncodingHelper(name string) bool { return name == "base64" }
+
+func encodingBlockStart(source string) (string, string) {
+	rest, ok := strings.CutPrefix(strings.TrimLeft(source, " \t\r\n"), "#")
+	if ok {
+		if name, args := templateHelperStart(rest); isEncodingHelper(name) {
+			return name, args
+		}
+	}
+	return "", ""
+}
+
+func (p *templateParser) parseEncodingBlock(name, args string, part *templatePart) error {
+	if p.nesting >= 32 {
+		return errors.New("template blocks exceed nesting limit")
+	}
+	call, rest, err := p.parseHelperArguments(name, args, "}}", 0, nil)
+	if err != nil {
+		return err
+	}
+	if len(call.args) != 0 {
+		return fmt.Errorf("%s block takes its input from the body", name)
+	}
+	p.source = rest
+	p.nesting++
+	body, stop, err := p.sequence()
+	p.nesting--
+	if err != nil {
+		return err
+	}
+	if stop != "/"+name {
+		return fmt.Errorf("missing /%s", name)
+	}
+	call.body = body
+	part.field, part.helper, part.raw = name, call, true
+	return nil
+}
+
+func encodingFlag(v any) (bool, error) {
+	switch v {
+	case true, "true":
+		return true, nil
+	case false, "false":
+		return false, nil
+	}
+	return false, errors.New("encoding flag must be true or false")
+}
+
+func (r *templateRenderer) encodingOption(call *templateHelperCall, key string, scope []loopItem, fallback bool) (bool, error) {
+	part, ok := call.options[key]
+	if !ok {
+		return fallback, nil
+	}
+	v, err := r.operandValue(part, scope)
+	if err != nil {
+		return false, err
+	}
+	return encodingFlag(v)
+}
+
+func (r *templateRenderer) encodingInput(call *templateHelperCall, scope []loopItem) (string, error) {
+	if len(call.args) > 0 {
+		arg := call.args[0]
+		if arg.collection {
+			s, _ := r.request.lookup(arg)
+			return s, nil
+		}
+		v, err := r.operandValue(arg, scope)
+		if err != nil {
+			return "", err
+		}
+		return jsonTemplateText(v)
+	}
+	var inner strings.Builder
+	// The block produces text. Only its final encoded value belongs to the outer JSON document.
+	outer := r.jsonOutput
+	r.jsonOutput = nil
+	defer func() { r.jsonOutput = outer }()
+	err := r.write(&inner, call.body, scope, maxTemplateOutput)
+	return inner.String(), err
+}
+
+func (r *templateRenderer) encodingValue(call *templateHelperCall, scope []loopItem, limit int) (string, error) {
+	input, err := r.encodingInput(call, scope)
+	if err != nil {
+		return "", err
+	}
+	decode, err := r.encodingOption(call, "decode", scope, false)
+	if err != nil {
+		return "", err
+	}
+	padding, err := r.encodingOption(call, "padding", scope, true)
+	if err != nil {
+		return "", err
+	}
+	enc := base64.StdEncoding
+	if decode {
+		// The Java decoder accepts unpadded input and rejects whitespace.
+		if strings.ContainsAny(input, "\r\n") {
+			return "", errors.New("invalid base64 input")
+		}
+		if !strings.HasSuffix(input, "=") {
+			enc = base64.RawStdEncoding
+		}
+		if enc.DecodedLen(len(input))-2 > limit {
+			return "", errors.New("decoded value exceeds size limit")
+		}
+		data, err := enc.DecodeString(input)
+		if err != nil {
+			return "", err
+		}
+		result := strings.ToValidUTF8(string(data), "\uFFFD")
+		if len(result) > limit {
+			return "", errors.New("decoded value exceeds size limit")
+		}
+		return result, nil
+	}
+	if !padding {
+		enc = base64.RawStdEncoding
+	}
+	if enc.EncodedLen(len(input)) > limit {
+		return "", errors.New("encoded value exceeds size limit")
+	}
+	return enc.EncodeToString([]byte(input)), nil
+}
