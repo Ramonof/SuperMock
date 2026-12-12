@@ -582,6 +582,27 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual([issue["httpMessage"] for issue in warnings["validation_issues"]], ["request", "response"])
                 self.assertEqual(page.request.get(contract_url, headers=auth, params={"view": "settings"}).json()["mode"], "soft")
                 self.assertEqual(page.request.put(contract_url + "?mode=unknown", headers=auth, data=contract).status, 400)
+                shape = {"type": "object", "required": ["id", "pieces"], "properties": {
+                    "id": {"type": "string", "format": "uuid"},
+                    "pieces": {"type": "array", "minItems": 2, "maxItems": 2,
+                               "items": {"type": "integer", "minimum": 2, "maximum": 8, "multipleOf": 2}}}}
+                shipment = {"openapi": "3.0.3", "info": {"title": "Shipment", "version": "1"},
+                            "paths": {"/generated-shipment": {"get": {"responses": {"201": {
+                                "description": "Shipment", "content": {"application/json": {
+                                    "schema": {"$ref": "#/components/schemas/Shipment"}}}}}}}},
+                            "components": {"schemas": {"Shipment": shape}}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/openapi")) as generated:
+                    page.get_by_text("Import OpenAPI", exact=True).locator("input").set_input_files({
+                        "name": "shipment.json", "mimeType": "application/json", "buffer": json.dumps(shipment).encode()})
+                self.assertTrue(generated.value.ok, generated.value.text())
+                self.assertEqual(page.request.put(contract_url + "?scope=requests-and-responses", data=shipment, headers=auth).status, 204)
+                shipment_url = f"{api}/projects/{project_id}/generated-shipment"
+                result = page.request.get(shipment_url)
+                self.assertEqual(result.status, 201, result.text())
+                self.assertEqual(uuid.UUID(result.json()["id"]).version, 4)
+                self.assertEqual(len(result.json()["pieces"]), 2)
+                self.assertTrue(all(n in (2, 4, 6, 8) for n in result.json()["pieces"]))
+                self.assertEqual(page.request.get(shipment_url).body(), result.body())
             finally:
                 browser.close()
 

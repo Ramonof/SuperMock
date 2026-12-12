@@ -8,9 +8,13 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+
+	"github.com/getkin/kin-openapi/openapi3"
 )
 
 type importComponents struct {
+	document           []byte
+	schemaDocument     *openapi3.T
 	Responses          map[string]json.RawMessage `json:"responses"`
 	Examples           map[string]json.RawMessage `json:"examples"`
 	Parameters         map[string]json.RawMessage `json:"parameters"`
@@ -32,6 +36,7 @@ type namedImportExample struct {
 }
 
 type importMedia struct {
+	Schema   json.RawMessage            `json:"schema"`
 	Example  json.RawMessage            `json:"example"`
 	Examples map[string]json.RawMessage `json:"examples"`
 }
@@ -79,7 +84,7 @@ func readImportComponent[T any](raw json.RawMessage, collection string, componen
 	return value, nil
 }
 
-func (c *importComponents) responseExamples(raw json.RawMessage) (string, []namedImportExample, error) {
+func (c *importComponents) responseExamples(raw json.RawMessage, path, method string, status int) (string, []namedImportExample, error) {
 	response, err := readImportComponent(raw, "responses", c.Responses, &c.resolvedResponses)
 	if err != nil {
 		return "", nil, err
@@ -95,6 +100,12 @@ func (c *importComponents) responseExamples(raw json.RawMessage) (string, []name
 	media := mediaTypes[0]
 	entry := response.Content[media]
 	if len(entry.Examples) == 0 {
+		if len(entry.Example) == 0 && len(entry.Schema) > 0 {
+			entry.Example, err = c.generateResponseExample(path, method, status, media)
+			if err != nil {
+				return "", nil, err
+			}
+		}
 		return media, []namedImportExample{{importExample: &importExample{Value: entry.Example}}}, nil
 	}
 	if len(entry.Example) > 0 {

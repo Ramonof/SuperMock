@@ -103,7 +103,7 @@ func (c *importComponents) operationStubs(project int, method, path string, inhe
 		status = 200
 	} else {
 		var err error
-		media, examples, err = c.responseExamples(op.Responses[strconv.Itoa(status)])
+		media, examples, err = c.responseExamples(op.Responses[strconv.Itoa(status)], path, method, status)
 		if err != nil {
 			return nil, err
 		}

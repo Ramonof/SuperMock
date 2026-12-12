@@ -560,6 +560,7 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "an OpenAPI 3 document with paths is required", http.StatusBadRequest)
 		return
 	}
+	doc.Components.document = specBytes
 	paths := make([]string, 0, len(doc.Paths))
 	for path := range doc.Paths {
 		paths = append(paths, path)

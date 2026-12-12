@@ -1,0 +1,333 @@
+package rest
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"math/big"
+	"math/rand/v2"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/getkin/kin-openapi/openapi3"
+)
+
+func (c *importComponents) generateResponseExample(path, method string, status int, media string) (json.RawMessage, error) {
+	if c.schemaDocument == nil {
+		loader := openapi3.NewLoader()
+		doc, err := loader.LoadFromData(c.document)
+		if err != nil {
+			return nil, fmt.Errorf("resolve OpenAPI schemas: %w", err)
+		}
+		if !strings.HasPrefix(doc.OpenAPI, "3.0.") {
+			return nil, errors.New("schema generation requires OpenAPI 3.0 or an explicit media example")
+		}
+		c.schemaDocument = doc
+	}
+	item := c.schemaDocument.Paths.Value(path)
+	if item == nil || item.GetOperation(method) == nil {
+		return nil, errors.New("response operation missing from schema document")
+	}
+	response := item.GetOperation(method).Responses.Status(status)
+	if response == nil || response.Value == nil {
+		return nil, errors.New("response definition could not be resolved")
+	}
+	content := response.Value.Content[media]
+	if content == nil || content.Schema == nil || content.Schema.Value == nil {
+		return nil, errors.New("response schema could not be resolved")
+	}
+	return generateSchemaExample(content.Schema.Value)
+}
+
+const maxGeneratedBytes = 1 << 20
+const maxSampleNodes = 4096
+
+var errSampleLimit = errors.New("response schema exceeds the sample generation limit")
+
+// Bound the expanded reference graph before handing it to the schema validator.
+func checkSampleSchema(s *openapi3.Schema, stack map[*openapi3.Schema]bool, remaining *int) error {
+	if s == nil {
+		return errors.New("unresolved response schema")
+	}
+	if stack[s] {
+		return errors.New("recursive response schema requires an explicit example")
+	}
+	*remaining--
+	if *remaining < 0 || len(stack) >= 64 {
+		return errSampleLimit
+	}
+	stack[s] = true
+	defer delete(stack, s)
+	children := []*openapi3.SchemaRef{s.Not, s.Items, s.AdditionalProperties.Schema}
+	children = append(children, s.OneOf...)
+	children = append(children, s.AnyOf...)
+	children = append(children, s.AllOf...)
+	for _, v := range s.Properties {
+		children = append(children, v)
+	}
+	for _, ref := range children {
+		if ref != nil {
+			if err := checkSampleSchema(ref.Value, stack, remaining); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func generateSchemaExample(s *openapi3.Schema) (json.RawMessage, error) {
+	nodes := maxSampleNodes
+	if err := checkSampleSchema(s, map[*openapi3.Schema]bool{}, &nodes); err != nil {
+		return nil, err
+	}
+	if err := s.Validate(context.Background()); err != nil {
+		return nil, fmt.Errorf("invalid response schema: %w", err)
+	}
+	budget := sampleBudget{nodes: maxSampleNodes, bytes: maxGeneratedBytes}
+	value, err := budget.generate(s)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxGeneratedBytes {
+		return nil, errSampleLimit
+	}
+	if err := s.VisitJSON(value, openapi3.VisitAsResponse()); err != nil {
+		return nil, errors.New("could not generate a value satisfying the response schema; supply a media example")
+	}
+	return data, nil
+}
+
+type sampleBudget struct{ nodes, bytes int }
+
+func (b *sampleBudget) generate(s *openapi3.Schema) (any, error) {
+	b.nodes--
+	if b.nodes < 0 || b.bytes < 0 {
+		return nil, errSampleLimit
+	}
+	var literal any
+	switch {
+	case s.Example != nil:
+		literal = s.Example
+	case s.Default != nil:
+		literal = s.Default
+	case len(s.Enum) > 0:
+		literal = s.Enum[rand.IntN(len(s.Enum))]
+	}
+	if literal != nil || (len(s.Enum) > 0 && s.Nullable) {
+		if !preciseSampleLiteral(literal) {
+			return nil, errors.New("provide a media example to preserve integers outside the exact floating-point range")
+		}
+		raw, err := json.Marshal(literal)
+		if err != nil {
+			return nil, err
+		}
+		b.bytes -= len(raw)
+		if b.bytes < 0 {
+			return nil, errSampleLimit
+		}
+		return literal, nil
+	}
+	if len(s.OneOf) > 0 {
+		return b.generate(s.OneOf[0].Value)
+	}
+	if len(s.AnyOf) > 0 {
+		return b.generate(s.AnyOf[0].Value)
+	}
+	switch {
+	case s.Type.Is("object") || len(s.Properties) > 0 || len(s.AllOf) > 0:
+		obj := map[string]any{}
+		for _, branch := range s.AllOf {
+			v, err := b.generate(branch.Value)
+			if err != nil {
+				return nil, err
+			}
+			fields, ok := v.(map[string]any)
+			if !ok {
+				return nil, errors.New("non-object allOf requires a response example")
+			}
+			for k, v := range fields {
+				obj[k] = v
+			}
+		}
+		names := make([]string, 0, len(s.Properties))
+		for name := range s.Properties {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		// Required properties must fit before optional properties when maxProperties is set.
+		for _, required := range []bool{true, false} {
+			for _, name := range names {
+				prop := s.Properties[name].Value
+				if prop.WriteOnly || slices.Contains(s.Required, name) != required {
+					continue
+				}
+				if !required && s.MaxProps != nil && uint64(len(obj)) >= *s.MaxProps {
+					break
+				}
+				b.bytes -= len(name)
+				v, err := b.generate(prop)
+				if err != nil {
+					return nil, err
+				}
+				obj[name] = v
+			}
+		}
+		return obj, nil
+	case s.Type.Is("array") || s.Items != nil:
+		n := max(uint64(1), s.MinItems)
+		if s.MaxItems != nil {
+			n = min(n, *s.MaxItems)
+		}
+		if n > uint64(b.nodes) {
+			return nil, errSampleLimit
+		}
+		items := make([]any, 0, n)
+		seen := map[string]bool{}
+		for uint64(len(items)) < n {
+			v, err := b.generate(s.Items.Value)
+			if err != nil {
+				return nil, err
+			}
+			if s.UniqueItems {
+				key, err := json.Marshal(v)
+				if err != nil {
+					return nil, err
+				}
+				if seen[string(key)] {
+					continue
+				}
+				seen[string(key)] = true
+			}
+			items = append(items, v)
+		}
+		return items, nil
+	case s.Type.Is("integer") || s.Type.Is("number"):
+		return sampleNumber(s)
+	case s.Type.Is("boolean"):
+		return rand.IntN(2) == 1, nil
+	case s.Type.Is("string"):
+		value := sampleString(s.Format)
+		if s.MinLength > uint64(b.bytes) {
+			return nil, errSampleLimit
+		}
+		if uint64(len(value)) < s.MinLength {
+			value += strings.Repeat("x", int(s.MinLength)-len(value))
+		}
+		if s.MaxLength != nil && uint64(len(value)) > *s.MaxLength {
+			value = value[:*s.MaxLength]
+		}
+		b.bytes -= len(value)
+		return value, nil
+	case s.Nullable:
+		return nil, nil
+	default:
+		return map[string]any{}, nil
+	}
+}
+
+func preciseSampleLiteral(value any) bool {
+	switch v := value.(type) {
+	case float64:
+		return math.Abs(v) < 1<<53
+	case []any:
+		for _, item := range v {
+			if !preciseSampleLiteral(item) {
+				return false
+			}
+		}
+	case map[string]any:
+		for _, item := range v {
+			if !preciseSampleLiteral(item) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func sampleNumber(s *openapi3.Schema) (float64, error) {
+	step := 1.0
+	if s.MultipleOf != nil {
+		step = *s.MultipleOf
+		if step <= 0 || step < 1e-10 {
+			return 0, errors.New("supply a response example for this multipleOf")
+		}
+		if s.Type.Is("integer") {
+			// For a reduced fraction p/q, every integer multiple is a multiple of p.
+			f, _ := new(big.Rat).SetString(strconv.FormatFloat(step, 'g', -1, 64))
+			step, _ = new(big.Float).SetInt(f.Num()).Float64()
+		}
+	}
+	window := math.Max(100, 32*step)
+	lo, hi := 0.0, window
+	if s.Min != nil {
+		lo = *s.Min
+		hi = math.Max(hi, lo+window)
+	}
+	if s.Max != nil {
+		hi = *s.Max
+		if s.Min == nil {
+			lo = math.Min(0, hi-window)
+		}
+	}
+	if s.ExclusiveMin {
+		lo = math.Nextafter(lo, math.Inf(1))
+	}
+	if s.ExclusiveMax {
+		hi = math.Nextafter(hi, math.Inf(-1))
+	}
+	if s.Type.Is("integer") {
+		lo = math.Max(lo, -(1<<53)+1)
+		hi = math.Min(hi, (1<<53)-1)
+	}
+	if hi < lo || step <= 0 {
+		return 0, errors.New("response schema has no usable numeric interval")
+	}
+	if !s.Type.Is("integer") && s.MultipleOf == nil {
+		return lo + (hi-lo)*rand.Float64(), nil
+	}
+	first, last := math.Ceil(lo/step), math.Floor(hi/step)
+	if first > last {
+		return 0, errors.New("response schema has no multiple in the numeric interval")
+	}
+	index := first + math.Floor(rand.Float64()*math.Min(last-first+1, 100))
+	return index * step, nil
+}
+
+func sampleString(format string) string {
+	n := rand.Uint32()
+	switch format {
+	case "uuid":
+		return fmt.Sprintf("%08x-%04x-4%03x-8%03x-%012x", n, rand.Uint32()&0xffff, rand.Uint32()&0xfff, rand.Uint32()&0xfff, rand.Uint64()&0xffffffffffff)
+	case "date", "date-time":
+		t := time.Unix(946684800+rand.Int64N(30*365*86400), 0).UTC()
+		if format == "date" {
+			return t.Format(time.DateOnly)
+		}
+		return t.Format(time.RFC3339)
+	case "email":
+		return fmt.Sprintf("user-%x@example.test", n)
+	case "hostname":
+		return fmt.Sprintf("host-%x.example.test", n)
+	case "uri", "url":
+		return fmt.Sprintf("https://example.test/items/%x", n)
+	case "ipv4":
+		return fmt.Sprintf("192.0.2.%d", 1+rand.IntN(254))
+	case "ipv6":
+		return fmt.Sprintf("2001:db8::%x", n&0xffff)
+	case "byte":
+		return base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("sample-%x", n)))
+	default:
+		return fmt.Sprintf("sample-%x", n)
+	}
+}
