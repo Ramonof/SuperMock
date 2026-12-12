@@ -3,7 +3,9 @@ package postgresql
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,13 +14,13 @@ import (
 )
 
 func TestCSVChangesShareProjectAuditCursor(t *testing.T) {
-	s := auditTestStorage(t, 44)
+	s := auditTestStorage(t, 49)
 	ctx := audit.WithActor(context.Background(), "csv editor")
 	info := models.CSVSourceInfo{Name: "customers", Columns: []string{"key"}, RowCount: 1}
 	save := func(data string, replace, want bool) {
 		t.Helper()
-		ok, err := s.SaveCSVSource(ctx, 1, info, data, replace)
-		if err != nil || ok != want {
+		ok, err := s.SaveCSVSource(ctx, 1, info.Name, &data, nil, replace)
+		if err != nil || (ok != nil) != want {
 			t.Fatal(ok, err)
 		}
 	}
@@ -55,12 +57,18 @@ func TestCSVChangesShareProjectAuditCursor(t *testing.T) {
 	if err != nil || len(other) != 0 {
 		t.Fatal(other, err)
 	}
-	down, err := os.ReadFile("../../../migrations/44_data_source_audit.down.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(string(down)); err != nil {
-		t.Fatal(err)
+	for version := 49; version >= 44; version-- {
+		files, err := filepath.Glob(fmt.Sprintf("../../../migrations/%d_*.down.sql", version))
+		if err != nil || len(files) != 1 {
+			t.Fatal(files, err)
+		}
+		down, err := os.ReadFile(files[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.db.Exec(string(down)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var remaining int
 	if err = s.db.Get(&remaining, "SELECT count(*) FROM stub_audit_events"); err != nil || remaining != 1 {

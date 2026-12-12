@@ -67,14 +67,15 @@ func parseCSVFilter(binding *models.CSVBinding) (csvFilter, error) {
 }
 
 func (f csvFilter) selectRows(table models.CSVTable, meta requestMetadata) models.CSVTable {
-	result := models.CSVTable{Columns: table.Columns}
+	result := table
+	result.Rows = nil
 	order := slices.Index(table.Columns, f.order)
 	if f.order != "" && order < 0 {
 		return result
 	}
 	var evaluate func([]string) csvTruth
 	if f.predicate != nil {
-		evaluate = f.predicate.bind(table.Columns, meta)
+		evaluate = f.predicate.bind(table, meta)
 	}
 	for _, row := range table.Rows {
 		if evaluate != nil && evaluate(row) != csvTrue {
@@ -85,10 +86,11 @@ func (f csvFilter) selectRows(table models.CSVTable, meta requestMetadata) model
 	if order >= 0 {
 		sort.SliceStable(result.Rows, func(i, j int) bool {
 			a, b := result.Rows[i][order], result.Rows[j][order]
+			cmp := table.Cell(order, a).Compare(table.Cell(order, b))
 			if f.desc {
-				return a > b
+				return cmp > 0
 			}
-			return a < b
+			return cmp < 0
 		})
 	}
 	result.Rows = result.Rows[min(len(result.Rows), f.offset):]
@@ -98,20 +100,20 @@ func (f csvFilter) selectRows(table models.CSVTable, meta requestMetadata) model
 	return result
 }
 
-func csvCompare(a, op, b string) bool {
+func csvCompare(cmp int, op string) bool {
 	switch op {
 	case "=", "==":
-		return a == b
+		return cmp == 0
 	case "!=", "<>":
-		return a != b
+		return cmp != 0
 	case "<":
-		return a < b
+		return cmp < 0
 	case ">":
-		return a > b
+		return cmp > 0
 	case "<=":
-		return a <= b
+		return cmp <= 0
 	case ">=":
-		return a >= b
+		return cmp >= 0
 	}
 	return false
 }
@@ -140,7 +142,7 @@ func (s *Rest) filterCSVStubs(r *http.Request, project int, path string, candida
 				}
 				data, err := store.CSVContents(r.Context(), project, binding.Name)
 				if err == nil {
-					table, err = models.ParseCSVTable(data)
+					table, err = data.Table()
 				}
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return nil, nil, err
@@ -167,14 +169,14 @@ func csvTemplateValue(table models.CSVTable, part templatePart, limit int) (stri
 		if i < 0 || part.index >= len(table.Rows) {
 			return "", nil
 		}
-		return table.Rows[part.index][i], nil
+		return table.Cell(i, table.Rows[part.index][i]).Text(), nil
 	}
 	var out strings.Builder
 	out.WriteByte('[')
 	for i, row := range table.Rows {
-		item := make(map[string]string, len(row))
+		item := make(map[string]any, len(row))
 		for j, v := range row {
-			item[table.Columns[j]] = v
+			item[table.Columns[j]] = table.Cell(j, v).JSON()
 		}
 		data, err := json.Marshal(item)
 		if err != nil {

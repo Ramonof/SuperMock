@@ -16,15 +16,16 @@ import (
 type bindingTestStore struct {
 	*testStore
 	data    string
+	types   models.CSVColumnTypes
 	err     error
 	reads   int
 	project int
 }
 
-func (s *bindingTestStore) CSVContents(ctx context.Context, project int, name string) (string, error) {
+func (s *bindingTestStore) CSVContents(ctx context.Context, project int, name string) (models.CSVSourceData, error) {
 	s.reads++
 	s.project = project
-	return s.data, s.err
+	return models.CSVSourceData{Contents: s.data, ColumnTypes: s.types}, s.err
 }
 
 func TestCSVBindingRoutesAndRendersASingleSnapshot(t *testing.T) {
@@ -64,6 +65,31 @@ func TestCSVBindingRoutesAndRendersASingleSnapshot(t *testing.T) {
 	service.ServeStub(w, httptest.NewRequest("GET", "/projects/4/catalog", nil))
 	if w.Code != 500 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestTypedCSVRouteFilteringSortingAndTemplates(t *testing.T) {
+	binding := &models.CSVBinding{Name: "source", Where: "ok = true AND score > '{{request.query.min}}' ORDER BY score", AllowEmpty: true}
+	stub := models.RestStub{ID: 1, Method: "GET", Path: "/csv", Type: "template", ResponseBody: "{{{data.items}}}", RequestConditions: &models.RequestConditions{DataSource: binding}}
+	store := &bindingTestStore{testStore: &testStore{stubs: []models.RestStub{stub}},
+		data:  "sku,score,ok\n001,10,true\n002,2,TRUE\n003,3,false\n004,,true",
+		types: models.CSVColumnTypes{"score": {Type: "INTEGER"}, "ok": {Type: "BOOLEAN"}}}
+	service := New(nil, store, store, store, store)
+	for _, tc := range []struct{ query, want string }{
+		{"?min=1", `[{"ok":true,"score":2,"sku":"002"},{"ok":true,"score":10,"sku":"001"}]`},
+		{"?min=no", "[]"}, {"", "[]"},
+	} {
+		w := httptest.NewRecorder()
+		service.ServeStub(w, httptest.NewRequest("GET", "/projects/1/csv"+tc.query, nil))
+		if w.Code != 200 || w.Body.String() != tc.want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	binding.Where = "ORDER BY score DESC LIMIT 1"
+	w := httptest.NewRecorder()
+	service.ServeStub(w, httptest.NewRequest("GET", "/projects/1/csv", nil))
+	if w.Body.String() != `[{"ok":true,"score":null,"sku":"004"}]` {
+		t.Fatal(w.Body.String())
 	}
 }
 

@@ -1,13 +1,14 @@
 package rest
 
 import (
+	"SuperStub/internal/domain/models"
 	"errors"
 	"regexp"
 	"slices"
 	"strings"
 )
 
-var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s*(==|=|<>|!=|<=|>=|<|>)\s*'((?:''|[^'])*)'`)
+var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s*(==|=|<>|!=|<=|>=|<|>)\s*(?:'((?:''|[^'])*)'|(true\b|false\b|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?))`)
 
 type csvPredicate struct {
 	op, column, operand string
@@ -91,6 +92,9 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 	}
 	p.advance(len(m[0]))
 	node := &csvPredicate{column: csvColumn(m[1]), op: m[2], operand: strings.ReplaceAll(m[3], "''", "'")}
+	if m[4] != "" {
+		node.operand = m[4]
+	}
 	if strings.Contains(node.operand, "{{") {
 		raw, ok := strings.CutPrefix(node.operand, "{{")
 		raw, closed := strings.CutSuffix(raw, "}}")
@@ -113,13 +117,13 @@ const (
 	csvTrue    csvTruth = 1
 )
 
-func (p csvPredicate) bind(columns []string, meta requestMetadata) func([]string) csvTruth {
+func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]string) csvTruth {
 	if p.left != nil {
-		left := p.left.bind(columns, meta)
+		left := p.left.bind(table, meta)
 		if p.op == "NOT" {
 			return func(row []string) csvTruth { return -left(row) }
 		}
-		right := p.right.bind(columns, meta)
+		right := p.right.bind(table, meta)
 		if p.op == "AND" {
 			return func(row []string) csvTruth {
 				l := left(row)
@@ -137,16 +141,21 @@ func (p csvPredicate) bind(columns []string, meta requestMetadata) func([]string
 			return max(l, right(row))
 		}
 	}
-	column := slices.Index(columns, p.column)
+	column := slices.Index(table.Columns, p.column)
 	operand, present := p.operand, true
 	if p.ref != nil {
 		operand, present = meta.lookup(*p.ref)
 	}
-	if column < 0 || !present {
+	value, err := table.Operand(column, operand)
+	if column < 0 || !present || err != nil || value.Null() {
 		return func([]string) csvTruth { return csvUnknown }
 	}
 	return func(row []string) csvTruth {
-		if csvCompare(row[column], p.op, operand) {
+		cell := table.Cell(column, row[column])
+		if cell.Null() {
+			return csvUnknown
+		}
+		if csvCompare(cell.Compare(value), p.op) {
 			return csvTrue
 		}
 		return csvFalse

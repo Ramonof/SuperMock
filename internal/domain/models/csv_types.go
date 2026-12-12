@@ -1,0 +1,236 @@
+package models
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+type CSVColumnType struct {
+	Type   string `json:"type"`
+	Format string `json:"format,omitempty"`
+}
+type CSVColumnTypes map[string]CSVColumnType
+
+var ErrInvalidCSVSource = errors.New("invalid CSV source")
+
+type CSVSourceData struct {
+	Contents    string
+	ColumnTypes CSVColumnTypes
+}
+
+type csvTypedColumn struct {
+	CSVColumnType
+	pattern *datePattern
+	values  map[string]CSVValue
+}
+
+// Raw text is kept in the CSV download. The parsed representation is shared
+// by filtering, sorting and response rendering for one request snapshot.
+type CSVValue struct {
+	text    string
+	kind    string
+	number  decimal
+	instant time.Time
+	null    bool
+}
+
+func (v CSVValue) Null() bool   { return v.null }
+func (v CSVValue) Text() string { return v.text }
+func (v CSVValue) JSON() any {
+	if v.null {
+		return nil
+	}
+	switch v.kind {
+	case "INTEGER", "DECIMAL":
+		return json.Number(v.text)
+	case "BOOLEAN":
+		return v.text == "true"
+	default:
+		return v.text
+	}
+}
+
+func (v CSVValue) Compare(other CSVValue) int {
+	if v.null || other.null {
+		if v.null == other.null {
+			return 0
+		}
+		if v.null {
+			return 1
+		}
+		return -1
+	}
+	switch v.kind {
+	case "DECIMAL", "INTEGER":
+		return compareDecimal(v.number, other.number)
+	case "DATE", "TIME", "TIME_TZ", "DATETIME", "DATETIME_TZ":
+		return v.instant.Compare(other.instant)
+	default:
+		return strings.Compare(v.text, other.text)
+	}
+}
+
+func (t CSVTable) Cell(col int, raw string) CSVValue {
+	if c := t.typed[col]; c != nil {
+		return c.values[raw]
+	}
+	return CSVValue{text: raw}
+}
+
+func (t CSVTable) Operand(col int, raw string) (CSVValue, error) {
+	if c := t.typed[col]; c != nil {
+		return c.parse(raw)
+	}
+	return CSVValue{text: raw}, nil
+}
+
+func (s CSVSourceData) Table() (CSVTable, error) {
+	t, err := ParseCSVTable(s.Contents)
+	if err != nil {
+		return t, err
+	}
+	for name, spec := range s.ColumnTypes {
+		col := slices.Index(t.Columns, name)
+		if col < 0 {
+			return t, fmt.Errorf("unknown CSV column %q", name)
+		}
+		c := &csvTypedColumn{CSVColumnType: spec}
+		switch spec.Type {
+		case "DATE", "TIME", "TIME_TZ", "DATETIME", "DATETIME_TZ":
+			if spec.Format != "" {
+				pattern := spec.Format
+				if spec.Type == "TIME" || spec.Type == "TIME_TZ" {
+					pattern = "yyyy-MM-dd " + pattern
+				}
+				c.pattern, err = compileDatePattern(pattern)
+				if err != nil {
+					return t, fmt.Errorf("column %q: %w", name, err)
+				}
+			}
+		case "STRING", "BOOLEAN", "INTEGER", "DECIMAL":
+			if spec.Format != "" {
+				return t, fmt.Errorf("format is only supported on temporal columns: %q", name)
+			}
+		default:
+			return t, fmt.Errorf("unknown type %q for column %q", spec.Type, name)
+		}
+		if spec.Type == "STRING" {
+			continue
+		}
+		if t.typed == nil {
+			t.typed = make(map[int]*csvTypedColumn)
+		}
+		t.typed[col] = c
+		c.values = make(map[string]CSVValue)
+		for i, row := range t.Rows {
+			raw := row[col]
+			if _, ok := c.values[raw]; ok {
+				continue
+			}
+			v, err := c.parse(raw)
+			if err != nil {
+				return t, fmt.Errorf("CSV row %d, column %q: expected %s", i+2, name, spec.Type)
+			}
+			c.values[raw] = v
+		}
+	}
+	return t, nil
+}
+
+var csvInteger = regexp.MustCompile(`^[+-]?[0-9]+$`)
+
+func (c csvTypedColumn) parse(raw string) (CSVValue, error) {
+	v := CSVValue{kind: c.Type, text: raw, null: raw == ""}
+	if v.null {
+		return v, nil
+	}
+	switch c.Type {
+	case "BOOLEAN":
+		v.text = strings.ToLower(raw)
+		if v.text != "true" && v.text != "false" {
+			return v, errors.New("expected boolean")
+		}
+	case "INTEGER", "DECIMAL":
+		if c.Type == "INTEGER" && !csvInteger.MatchString(raw) {
+			return v, errors.New("expected integer")
+		}
+		n, err := parseNumericText(raw)
+		if err != nil {
+			return v, err
+		}
+		v.number = n
+		// Preserve precision and scale while converting CSV signs and leading
+		// zeros to a valid JSON number.
+		unsigned := strings.TrimLeft(raw, "+-")
+		i := strings.IndexAny(unsigned, ".eE")
+		if i < 0 {
+			i = len(unsigned)
+		}
+		whole := strings.TrimLeft(unsigned[:i], "0")
+		if whole == "" {
+			whole = "0"
+		}
+		tail := unsigned[i:]
+		if tail == "." || strings.HasPrefix(tail, ".e") || strings.HasPrefix(tail, ".E") {
+			tail = ".0" + tail[1:]
+		}
+		v.text = whole + tail
+		if raw[0] == '-' {
+			v.text = "-" + v.text
+		}
+	default:
+		var err error
+		v.instant, err = c.parseTime(raw)
+		if err != nil {
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+func (c csvTypedColumn) parseTime(raw string) (time.Time, error) {
+	timeOnly := c.Type == "TIME" || c.Type == "TIME_TZ"
+	zoned := strings.HasSuffix(c.Type, "_TZ")
+	if timeOnly {
+		raw = "2000-01-01 " + raw
+	}
+	if c.pattern != nil {
+		t, hasZone, err := c.pattern.parse(raw)
+		if err == nil && hasZone != zoned {
+			return time.Time{}, errors.New("time zone does not match column type")
+		}
+		return t, err
+	}
+	if c.Type == "DATE" {
+		return time.Parse(time.DateOnly, raw)
+	}
+	layout := "2006-01-02T15:04"
+	if timeOnly {
+		layout = "2006-01-02 15:04"
+	}
+	zone := ""
+	if zoned {
+		zone = "Z07:00"
+		if c.Type == "DATETIME_TZ" && strings.HasSuffix(raw, "]") {
+			value, region, ok := strings.Cut(raw, "[")
+			if !ok || region == "]" {
+				return time.Time{}, errors.New("invalid time zone")
+			}
+			if _, err := time.LoadLocation(strings.TrimSuffix(region, "]")); err != nil {
+				return time.Time{}, err
+			}
+			// The explicit offset identifies the instant, including on DST transitions.
+			raw = value
+		}
+	}
+	t, err := time.Parse(layout+":05"+zone, raw)
+	if err != nil {
+		return time.Parse(layout+zone, raw)
+	}
+	return t, nil
+}
