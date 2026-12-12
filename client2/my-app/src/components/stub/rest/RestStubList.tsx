@@ -1,3 +1,4 @@
+import type { DelayDistribution } from "./ResponseDelayFields";
 import { isAxiosError } from "axios";
 import { Flex, Spinner, Text, Button, HStack, Box } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +25,7 @@ export type RestStub = {
 	query_params: string;
 	request_conditions?: Record<string, unknown>;
 	response_delay_ms: number;
+	delay_distribution?: DelayDistribution;
 	priority?: number;
 };
 

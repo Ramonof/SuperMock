@@ -1,6 +1,7 @@
 package models
 
 type RestStub struct {
+	DelayDistribution     *DelayDistribution `json:"delay_distribution,omitempty" db:"delay_distribution"`
 	RequestConditions     *RequestConditions `json:"request_conditions,omitempty" db:"request_conditions"`
 	Priority              *int32             `json:"priority,omitempty" db:"priority"`
 	ID                    int                `json:"id" db:"id"`

@@ -241,7 +241,13 @@ func validateRestStub(stub models.RestStub) error {
 			return errors.New("type must be json, text, base64, template, goroovy, or javascript")
 		}
 	}
-	if stub.ResponseDelayMs < 0 || stub.ResponseDelayMs > 60000 {
+	if err := stub.DelayDistribution.Validate(); err != nil {
+		return err
+	}
+	if stub.DelayDistribution != nil && stub.ResponseDelayMs != 0 {
+		return errors.New("select either a fixed or a random response delay")
+	}
+	if stub.ResponseDelayMs < 0 || stub.ResponseDelayMs > models.MaxResponseDelayMS {
 		return errors.New("response_delay_ms must be between 0 and 60000")
 	}
 	if stub.Type == "base64" {
@@ -406,8 +412,8 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if found {
-		if stub.ResponseDelayMs > 0 {
-			timer := time.NewTimer(time.Duration(stub.ResponseDelayMs) * time.Millisecond)
+		if delay := stub.ResponseDelayMilliseconds(); delay > 0 {
+			timer := time.NewTimer(time.Duration(delay) * time.Millisecond)
 			select {
 			case <-r.Context().Done():
 				timer.Stop()

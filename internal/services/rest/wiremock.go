@@ -75,13 +75,14 @@ func (req wireRequest) route() (string, *models.URLCondition, error) {
 }
 
 type wireResponse struct {
-	Transformers []string          `json:"transformers,omitempty"`
-	Status       int               `json:"status"`
-	Headers      map[string]string `json:"headers,omitempty"`
-	Delay        int               `json:"fixedDelayMilliseconds,omitempty"`
-	Body         *string           `json:"body,omitempty"`
-	JSON         json.RawMessage   `json:"jsonBody,omitempty"`
-	Base64       *string           `json:"base64Body,omitempty"`
+	Distribution *models.DelayDistribution `json:"delayDistribution,omitempty"`
+	Transformers []string                  `json:"transformers,omitempty"`
+	Status       int                       `json:"status"`
+	Headers      map[string]string         `json:"headers,omitempty"`
+	Delay        int                       `json:"fixedDelayMilliseconds,omitempty"`
+	Body         *string                   `json:"body,omitempty"`
+	JSON         json.RawMessage           `json:"jsonBody,omitempty"`
+	Base64       *string                   `json:"base64Body,omitempty"`
 }
 type wireMapping struct {
 	ScenarioName  string          `json:"scenarioName,omitempty"`
@@ -141,7 +142,7 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 			req.Query[k] = wireQuery{EqualTo: &v}
 		}
 	}
-	res := wireResponse{Status: s.ResponseStatus, Delay: s.ResponseDelayMs, Headers: map[string]string{}}
+	res := wireResponse{Status: s.ResponseStatus, Delay: s.ResponseDelayMs, Distribution: s.DelayDistribution, Headers: map[string]string{}}
 	if res.Status == 0 {
 		res.Status = 200
 	}
@@ -201,7 +202,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	if req.Method == "" {
 		req.Method = "ANY"
 	}
-	s := models.RestStub{Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, ResponseSequence: "[]"}
+	s := models.RestStub{Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, DelayDistribution: res.Distribution, ResponseSequence: "[]"}
 	var metadata map[string]json.RawMessage
 	_ = json.Unmarshal(m.Metadata, &metadata)
 	rawBinding := metadata["supermockDataSource"]

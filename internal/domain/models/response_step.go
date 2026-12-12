@@ -8,11 +8,12 @@ import (
 // A missing field inherits from the base response. Pointers preserve explicit
 // empty bodies and zero delays, both of which are meaningful overrides.
 type ResponseStep struct {
-	Body    *string `json:"response_body"`
-	Delay   *int    `json:"response_delay_ms"`
-	Type    string  `json:"type"`
-	Headers string  `json:"response_headers"`
-	Status  int     `json:"response_status"`
+	Distribution *DelayDistribution `json:"delay_distribution,omitempty"`
+	Body         *string            `json:"response_body"`
+	Delay        *int               `json:"response_delay_ms"`
+	Type         string             `json:"type"`
+	Headers      string             `json:"response_headers"`
+	Status       int                `json:"response_status"`
 }
 
 func ParseResponseSteps(raw string) ([]*ResponseStep, error) {
@@ -38,6 +39,13 @@ func (step ResponseStep) Apply(base RestStub) RestStub {
 	}
 	if step.Delay != nil {
 		base.ResponseDelayMs = *step.Delay
+		base.DelayDistribution = nil
+	}
+	if step.Distribution != nil {
+		base.DelayDistribution = step.Distribution
+		if step.Delay == nil {
+			base.ResponseDelayMs = 0
+		}
 	}
 	if step.Type != "" {
 		base.Type = step.Type

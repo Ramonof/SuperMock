@@ -454,6 +454,25 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_text("No CSV sources in this project.")).to_be_visible()
                 self.assertEqual(page.request.get(csv_url, headers=auth).status, 404)
                 self.assertEqual(page.request.get(product + "?sku=001").json(), [])
+                delay = {"name": "Variable latency", "request": {"method": "GET", "urlPath": "/latency"},
+                         "response": {"body": "ready", "delayDistribution": {"type": "uniform", "lower": 8, "upper": 15}}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as loaded:
+                    upload.set_input_files({"name": "latency.json", "mimeType": "application/json", "buffer": json.dumps(delay).encode()})
+                self.assertTrue(loaded.value.ok, loaded.value.text())
+                page.get_by_role("link", name=re.compile("Variable latency")).click()
+                expect(page.get_by_label("Response delay mode")).to_have_value("uniform")
+                expect(page.get_by_label("Minimum delay (ms)")).to_have_value("8")
+                page.get_by_label("Response delay mode").select_option("lognormal")
+                page.get_by_label("Median delay (ms)").fill("5")
+                page.get_by_label("Sigma", exact=True).fill("0.2")
+                page.get_by_label("Maximum delay (ms, optional)").fill("12")
+                with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as updated:
+                    page.get_by_role("button", name="Save", exact=True).click()
+                self.assertTrue(updated.value.ok)
+                self.assertEqual(updated.value.json()["delay_distribution"], {"type": "lognormal", "median": 5, "sigma": 0.2, "maxValue": 12})
+                self.assertEqual(page.request.get(f"{api}/projects/{project_id}/latency").text(), "ready")
+                page.reload()
+                expect(page.get_by_label("Response delay mode")).to_have_value("lognormal")
             finally:
                 browser.close()
 

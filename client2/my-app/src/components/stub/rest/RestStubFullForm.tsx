@@ -1,3 +1,4 @@
+import ResponseDelayFields, { type DelayDistribution } from "./ResponseDelayFields";
 import { UrlMatchMode, readUrlMatch, writeUrlMatch, type UrlMode } from "./UrlMatchMode";
 import CSVBindingFields from "./CSVBindingFields";
 import { BASE_URL } from "@/main";
@@ -33,6 +34,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     const [responseSequence, setResponseSequence] = useState("[]");
     const [queryParams, setQueryParams] = useState("{}");
     const [responseDelayMs, setResponseDelayMs] = useState(0);
+    const [distribution, setDistribution] = useState<DelayDistribution>();
 
     const [extensions, setExtensions] = useState(extensionsJson)
 
@@ -90,6 +92,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         setQueryParams(stub.query_params || "{}");
         setPriority(stub.priority ?? 5);
         setResponseDelayMs(stub.response_delay_ms || 0);
+        setDistribution(stub.delay_distribution);
         setNewRestStubType(stub.type);
         setExtensions(stub.type === "json" ? extensionsJson : extensionsJs);
     }, [ProjectId, StubId, stub]);
@@ -104,7 +107,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     headers: {
                         "Content-Type": "application/json",
                     },
-                    data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method: newRestStubMethod, type: newRestStubType, response_body: newRestStubResponseBody, response_status: responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: responseDelayMs }),
+                    data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method: newRestStubMethod, type: newRestStubType, response_body: newRestStubResponseBody, response_status: responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: distribution ? 0 : responseDelayMs, delay_distribution: distribution }),
 				});
 
                 setRestStubs(restStubs.map(item => (item.id == res.data.id ? res.data : item)));
@@ -175,8 +178,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 </label>
                 <Text color={getColor()}>Status code</Text>
                 <Input type="number" min={100} max={599} value={responseStatus} onChange={(e) => setResponseStatus(Number(e.target.value))} />
-                <Text color={getColor()}>Response delay (milliseconds, max 60000)</Text>
-                <Input type="number" min={0} max={60000} value={responseDelayMs} onChange={(e) => setResponseDelayMs(Number(e.target.value))} />
+                <ResponseDelayFields fixed={responseDelayMs} setFixed={setResponseDelayMs} distribution={distribution} setDistribution={setDistribution} />
                 <Text color={getColor()}>Response headers (JSON object)</Text>
                 <Textarea value={responseHeaders} onChange={(e) => setResponseHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
                 <Text color={getColor()}>Response sequence (JSON array; cycles in order)</Text>

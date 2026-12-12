@@ -1,3 +1,4 @@
+import ResponseDelayFields, { type DelayDistribution } from "./ResponseDelayFields";
 import { UrlMatchMode, writeUrlMatch, type UrlMode } from "./UrlMatchMode";
 import CSVBindingFields from "./CSVBindingFields";
 import { BASE_URL } from "@/main";
@@ -20,6 +21,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 	const [status, setStatus] = useState(200);
 	const [headers, setHeaders] = useState("{}");
 	const [delayMs, setDelayMs] = useState(0);
+	const [distribution, setDistribution] = useState<DelayDistribution>();
 
 	const navigate = useNavigate();
 
@@ -32,7 +34,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: delayMs }),
+					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution }),
 				});
 
 				setNewRestStubName("");
@@ -99,8 +101,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Input type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
 				<Text>Response headers (JSON object)</Text>
 				<Textarea aria-label="Response headers" value={headers} onChange={(e) => setHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
-				<Text>Response delay (milliseconds, max 60000)</Text>
-				<Input type="number" min={0} max={60000} value={delayMs} onChange={(e) => setDelayMs(Number(e.target.value))} />
+				<ResponseDelayFields fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} />
 				<label htmlFor="new-stub-response-type">Response type</label>
 				<Select id="new-stub-response-type" value={responseType} onChange={e => setResponseType(e.target.value)}>
 					<option value="json">JSON</option>
