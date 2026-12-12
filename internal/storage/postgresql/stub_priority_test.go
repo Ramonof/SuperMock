@@ -2,7 +2,10 @@ package postgresql
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"os"
+	"reflect"
 	"strconv"
 	"testing"
 
@@ -32,17 +35,30 @@ func TestPersistPriorityThroughRESTAndImportWriters(t *testing.T) {
 	ctx := context.Background()
 	store := Storage{db: db}
 	s := models.RestStub{ProjectId: 1, Name: "original", Path: "/items", Method: "GET", Type: "text", QueryParams: "{}"}
-	if _, err := store.SaveStub(ctx, s); err != nil {
+	created, err := store.SaveStub(ctx, s)
+	if err != nil {
 		t.Fatal(err)
 	}
 	s, err = store.Stub(ctx, "1", "1")
-	if err != nil || s.Priority == nil || *s.Priority != 5 {
+	if err != nil || s.Priority == nil || *s.Priority != 5 || !reflect.DeepEqual(created, s) {
 		t.Fatalf("default priority %+v: %v", s, err)
 	}
 	over := int32(1)
 	s.Priority = &over
-	if _, err := store.UpdateStub(ctx, s); err != nil {
+	other := s
+	other.ProjectId = 2
+	if _, err := store.UpdateStub(ctx, other); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("unexpected update result for project without stub: %v", err)
+	}
+	if persisted, err := store.Stub(ctx, "1", "1"); err != nil || !reflect.DeepEqual(persisted, created) {
+		t.Fatalf("original row changed: %+v, %v", persisted, err)
+	}
+	updated, err := store.UpdateStub(ctx, s)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if updated.CreatedAt != created.CreatedAt || updated.EffectivePriority() != 1 {
+		t.Fatalf("unexpected row returned by update: %+v", updated)
 	}
 	s.Name, s.Priority = "fallback", nil
 	if err := store.SaveStubs(ctx, []models.RestStub{s}); err != nil {

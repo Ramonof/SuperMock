@@ -42,36 +42,29 @@ func (storage *Storage) Close() error {
 	}
 	return nil
 }
-func (storage *Storage) SaveStub(ctx context.Context, stub models.RestStub) (int64, error) {
-	const op = "storage.postgres.SaveStub"
 
-	rows, err := storage.db.NamedQuery(
-		"INSERT INTO reststubs (name, project_id, path, method, type, response_body, response_status, response_headers, response_sequence, query_params, response_delay_ms, priority) VALUES (:name, :project_id, :path, :method, :type, :response_body, :response_status, :response_headers, :response_sequence, :query_params, :response_delay_ms, COALESCE(:priority, 5)) RETURNING id",
-		&stub,
-	)
+const insertRestStub = `INSERT INTO reststubs
+    (name, project_id, path, method, type, response_body, response_status, response_headers,
+     response_sequence, query_params, response_delay_ms, priority)
+    VALUES (:name, :project_id, :path, :method, :type, :response_body, :response_status,
+     :response_headers, :response_sequence, :query_params, :response_delay_ms, COALESCE(:priority, 5))`
+
+func (storage *Storage) SaveStub(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
+	return storage.writeRestStub(ctx, insertRestStub+" RETURNING *", stub)
+}
+
+func (storage *Storage) writeRestStub(ctx context.Context, statement string, stub models.RestStub) (models.RestStub, error) {
+	query, args, err := storage.db.BindNamed(statement, stub)
 	if err != nil {
-		//var sqlErr pq.Error
-		//
-		//if errors.As(err, &sqlErr) && sqlErr.ExtendedCode == pq.ErrConstraintUnique {
-		//	return 0, fmt.Errorf("%s: %w", op, storage.ErrUserExists)
-		//}
-
-		var pqErr *pq.Error
-		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
-			return 0, fmt.Errorf("%w: %s", storageerrors.ErrConflict, pqErr.Constraint)
-		}
-		return 0, fmt.Errorf("%s: %w", op, err)
+		return models.RestStub{}, err
 	}
-
-	defer rows.Close()
-	if !rows.Next() {
-		return 0, fmt.Errorf("%s: insert returned no id", op)
+	var saved models.RestStub
+	err = storage.db.GetContext(ctx, &saved, query, args...)
+	var pgErr *pq.Error
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return models.RestStub{}, fmt.Errorf("%w: %s", storageerrors.ErrConflict, pgErr.Constraint)
 	}
-	var id int64
-	if err := rows.Scan(&id); err != nil {
-		return 0, fmt.Errorf("%s: %w", op, err)
-	}
-	return id, nil
+	return saved, err
 }
 
 func (storage *Storage) Stub(ctx context.Context, projectId string, stubId string) (models.RestStub, error) {
@@ -101,28 +94,12 @@ func (storage *Storage) Stubs(ctx context.Context, projectId string) ([]models.R
 	return stubs, nil
 }
 
-func (storage *Storage) UpdateStub(ctx context.Context, stub models.RestStub) (int64, error) {
-	const op = "storage.postgres.SaveStub"
-
-	_, err := storage.db.NamedExec(
-		"update reststubs set name=:name, project_id=:project_id, path=:path, method=:method, type=:type, response_body=:response_body, response_status=:response_status, response_headers=:response_headers, response_sequence=:response_sequence, query_params=:query_params, response_delay_ms=:response_delay_ms, priority=COALESCE(:priority, 5), response_sequence_index=0 where id=:id",
-		&stub,
-	)
-	if err != nil {
-		//var sqlErr pq.Error
-		//
-		//if errors.As(err, &sqlErr) && sqlErr.ExtendedCode == pq.ErrConstraintUnique {
-		//	return 0, fmt.Errorf("%s: %w", op, storage.ErrUserExists)
-		//}
-
-		var pqErr *pq.Error
-		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
-			return 0, fmt.Errorf("%w: %s", storageerrors.ErrConflict, pqErr.Constraint)
-		}
-		return 0, fmt.Errorf("%s: %w", op, err)
-	}
-
-	return 0, nil
+func (storage *Storage) UpdateStub(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
+	return storage.writeRestStub(ctx, `UPDATE reststubs SET name=:name, path=:path, method=:method, type=:type,
+        response_body=:response_body, response_status=:response_status, response_headers=:response_headers,
+        response_sequence=:response_sequence, query_params=:query_params, response_delay_ms=:response_delay_ms,
+        priority=COALESCE(:priority, 5), response_sequence_index=0
+        WHERE id=:id AND project_id=:project_id RETURNING *`, stub)
 }
 
 func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) error {
@@ -131,9 +108,8 @@ func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) 
 		return err
 	}
 	defer tx.Rollback()
-	query := `INSERT INTO reststubs (name, project_id, path, method, type, response_body, response_status, response_headers, response_sequence, query_params, response_delay_ms, priority) VALUES (:name, :project_id, :path, :method, :type, :response_body, :response_status, :response_headers, :response_sequence, :query_params, :response_delay_ms, COALESCE(:priority, 5))`
 	for _, stub := range stubs {
-		if _, err := tx.NamedExecContext(ctx, query, &stub); err != nil {
+		if _, err := tx.NamedExecContext(ctx, insertRestStub, &stub); err != nil {
 			var pqErr *pq.Error
 			if errors.As(err, &pqErr) && pqErr.Code == "23505" {
 				return fmt.Errorf("%w: %s", storageerrors.ErrConflict, pqErr.Constraint)

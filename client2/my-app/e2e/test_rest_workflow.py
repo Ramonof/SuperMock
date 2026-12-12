@@ -36,7 +36,11 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Request path").fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("9")
                 page.get_by_label("Response body", exact=True).fill('{"hello":"world"}')
-                page.locator('form.stub-form button[type="submit"]').click()
+                with page.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/stub")) as added:
+                    page.locator('form.stub-form button[type="submit"]').click()
+                created_stub = added.value.json()
+                self.assertGreater(created_stub["id"], 0)
+                self.assertIsNotNone(datetime.fromisoformat(created_stub["created_at"].replace("Z", "+00:00")).tzinfo)
                 page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
                 save_button = page.get_by_role("button", name="Save", exact=True)
                 expect(save_button).to_be_visible()
@@ -49,6 +53,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertTrue(saved.value.ok)
                 self.assertEqual(saved.value.request.post_data_json["priority"], 7)
                 self.assertEqual(saved.value.json()["priority"], 7)
+                self.assertEqual(saved.value.json()["created_at"], created_stub["created_at"])
 
                 mock = browser.new_page()
                 response = mock.goto(f"{api}/projects/{project_id}/hello")

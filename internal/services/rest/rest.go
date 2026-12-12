@@ -25,7 +25,7 @@ type StubSaver interface {
 	SaveStub(
 		ctx context.Context,
 		stub models.RestStub,
-	) (int64, error)
+	) (models.RestStub, error)
 }
 
 type StubBatchSaver interface {
@@ -48,7 +48,7 @@ type StubUpdater interface {
 	UpdateStub(
 		ctx context.Context,
 		stub models.RestStub,
-	) (int64, error)
+	) (models.RestStub, error)
 }
 
 type StubDeleter interface {
@@ -134,19 +134,16 @@ func (service *Rest) CreateRestStub(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	id, err := service.stubSaver.SaveStub(context.TODO(), stub)
+	stub, err = service.stubSaver.SaveStub(r.Context(), stub)
 	if err != nil {
 		writeStorageError(w, err)
 		return
 	}
-	stub.ID = int(id)
-	stub.CreatedAt = "now" // Placeholder
-	json.NewEncoder(w).Encode(stub)
+	writeJSON(w, stub)
 }
 
 func (service *Rest) UpdateRestStub(w http.ResponseWriter, r *http.Request) {
 	params := mux.Vars(r)
-	id := params["id"]
 	projectId := params["project_id"]
 	stubId := params["id"]
 	var stub models.RestStub
@@ -175,14 +172,16 @@ func (service *Rest) UpdateRestStub(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	_, err = service.stubUpdater.UpdateStub(context.TODO(), stub)
+	saved, err := service.stubUpdater.UpdateStub(r.Context(), stub)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
 	if err != nil {
 		writeStorageError(w, err)
 		return
 	}
-	stub.ID, _ = strconv.Atoi(id)
-	stub.CreatedAt = "now" // Placeholder
-	json.NewEncoder(w).Encode(stub)
+	writeJSON(w, saved)
 }
 
 func writeStorageError(w http.ResponseWriter, err error) {
@@ -719,4 +718,9 @@ func (service *Rest) handleGoroovyResponse(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
 	service.writeStubResponse(w, stub, []byte(res), "application/json")
+}
+
+func writeJSON(w http.ResponseWriter, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(value)
 }

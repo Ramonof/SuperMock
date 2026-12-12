@@ -27,13 +27,13 @@ type testStore struct {
 	batchCalls  int
 }
 
-func (s *testStore) SaveStub(_ context.Context, stub models.RestStub) (int64, error) {
+func (s *testStore) SaveStub(_ context.Context, stub models.RestStub) (models.RestStub, error) {
 	if s.createErr != nil {
-		return 0, s.createErr
+		return models.RestStub{}, s.createErr
 	}
 	stub.ID = len(s.saved) + 1
 	s.saved = append(s.saved, stub)
-	return int64(stub.ID), nil
+	return stub, nil
 }
 
 func (s *testStore) SaveStubs(_ context.Context, stubs []models.RestStub) error {
@@ -55,7 +55,9 @@ func (s *testStore) Stub(_ context.Context, _, _ string) (models.RestStub, error
 func (s *testStore) Stubs(_ context.Context, _ string) ([]models.RestStub, error) {
 	return s.stubs, nil
 }
-func (s *testStore) UpdateStub(_ context.Context, _ models.RestStub) (int64, error) { return 0, nil }
+func (s *testStore) UpdateStub(_ context.Context, stub models.RestStub) (models.RestStub, error) {
+	return stub, nil
+}
 func (s *testStore) DeleteStub(_ context.Context, _, _ string) (int64, error) {
 	return s.deleteRows, s.deleteErr
 }
