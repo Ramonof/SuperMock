@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func isEncodingHelper(name string) bool { return name == "base64" }
+func isEncodingHelper(name string) bool { return name == "base64" || name == "urlEncode" }
 
 func encodingBlockStart(source string) (string, string) {
 	rest, ok := strings.CutPrefix(strings.TrimLeft(source, " \t\r\n"), "#")
@@ -97,6 +97,16 @@ func (r *templateRenderer) encodingValue(call *templateHelperCall, scope []loopI
 	decode, err := r.encodingOption(call, "decode", scope, false)
 	if err != nil {
 		return "", err
+	}
+	if call.name == "urlEncode" {
+		charset := "UTF-8"
+		if part, ok := call.options["encoding"]; ok {
+			charset, err = r.stringArgument(part, scope)
+			if err != nil {
+				return "", err
+			}
+		}
+		return templateURL(input, charset, decode, limit)
 	}
 	padding, err := r.encodingOption(call, "padding", scope, true)
 	if err != nil {

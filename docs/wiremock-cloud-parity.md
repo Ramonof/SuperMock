@@ -19,6 +19,8 @@
 
 ## Воспроизводимые проверки
 
+`{{urlEncode request.query.search.first}}` кодирует строку для передачи в параметре URL. Пробел превращается в `+`, а буквальный плюс — в `%2B`. Обратное преобразование доступно через `decode=true`. Кодировка по умолчанию — UTF-8. Можно передать, например, `encoding='ISO-8859-1'`. [URL-кодирование в WireMock Cloud](https://docs.wiremock.io/response-templating/string-encodings)
+
 `{{base64 request.headers.X-Text padding=false}}` кодирует текст без завершающих знаков `=`. Для декодирования укажите `decode=true`. Блочная форма `{{#base64}}…{{/base64}}` обрабатывает результат вложенного шаблона. [Кодирование строк в WireMock Cloud](https://docs.wiremock.io/response-templating/string-encodings)
 
 `{{arrayJoin ',' (range 1 3)}}` возвращает `1,2,3`. SuperMock включает обе границы в соответствии с реализацией WireMock 3.13.1 и примером `arrayJoin` в WireMock Cloud. В справочнике Cloud для `range` верхняя граница описана как исключительная. [Пример с arrayJoin](https://docs.wiremock.io/response-templating/misc-helpers#arrayjoin-helper) · [Справочник range](https://docs.wiremock.io/response-templating/helper-reference#range)
