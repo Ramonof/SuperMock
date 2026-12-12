@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "parseJson":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -36,6 +36,15 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 		return p.parseFaker(args, close, depth)
 	}
 	call, tail, err := p.parseHelperArguments(name, args, close, depth, nil)
+	if err == nil && name == "parseJson" {
+		switch len(call.args) {
+		case 1:
+		case 2:
+			err = p.declareVariable(call, call.args[1])
+		default:
+			return nil, "", errors.New("parseJson requires JSON text and an optional variable name")
+		}
+	}
 	if err == nil && name == "val" {
 		if len(call.args) != 1 {
 			return nil, "", errors.New("val requires one value")
@@ -161,7 +170,7 @@ func validHelperOption(name, key string) bool {
 		return key == "" || key == "decode" || key == "padding"
 	case "arrayAdd", "arrayRemove":
 		return key == "" || key == "position"
-	case "split", "array", "size", "range", "assign":
+	case "split", "array", "size", "range", "assign", "parseJson":
 		return key == ""
 	case "randomValue":
 		return key == "type" || key == "length" || key == "uppercase"
@@ -179,6 +188,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "parseJson":
+		return r.parseJSONValue(call, scope)
 	case "capitalize":
 		return r.capitalize(call, scope, limit)
 	case "val":

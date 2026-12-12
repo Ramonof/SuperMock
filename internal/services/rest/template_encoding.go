@@ -12,7 +12,7 @@ func isEncodingHelper(name string) bool { return name == "base64" || name == "ur
 func textBlockStart(source string) (string, string) {
 	rest, ok := strings.CutPrefix(strings.TrimLeft(source, " \t\r\n"), "#")
 	if ok {
-		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "assign" {
+		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "assign" || name == "parseJson" {
 			return name, args
 		}
 	}
@@ -31,6 +31,10 @@ func (p *templateParser) parseTextBlock(name, args string, part *templatePart) e
 		if len(call.args) != 1 {
 			return errors.New("assign requires a variable name")
 		}
+	} else if name == "parseJson" {
+		if len(call.args) > 1 {
+			return errors.New("parseJson block accepts an optional variable name")
+		}
 	} else if len(call.args) != 0 {
 		return fmt.Errorf("%s block takes its input from the body", name)
 	}
@@ -44,11 +48,12 @@ func (p *templateParser) parseTextBlock(name, args string, part *templatePart) e
 	if stop != "/"+name {
 		return fmt.Errorf("missing /%s", name)
 	}
-	if name == "assign" {
+	if name == "assign" || name == "parseJson" && len(call.args) == 1 {
 		if err := p.declareVariable(call, call.args[0]); err != nil {
 			return err
 		}
 	}
+	call.args = nil // Block input comes from its body; the name is stored in call.assign.
 	call.body = body
 	part.field, part.helper, part.raw = name, call, true
 	return nil
