@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "parseJson", "formatJson":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "parseJson", "formatJson", "toJson":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -56,7 +56,7 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	if err == nil && name == "formData" {
 		err = p.formDeclaration(call)
 	}
-	if err == nil && (isEncodingHelper(name) || name == "capitalize" || name == "formatJson") && len(call.args) != 1 {
+	if err == nil && (isEncodingHelper(name) || name == "capitalize" || name == "formatJson" || name == "toJson") && len(call.args) != 1 {
 		return nil, "", fmt.Errorf("%s requires one input", name)
 	}
 	return call, tail, err
@@ -177,7 +177,7 @@ func validHelperOption(name, key string) bool {
 		return key == "" || key == "decode" || key == "padding"
 	case "arrayAdd", "arrayRemove":
 		return key == "" || key == "position"
-	case "split", "array", "size", "range", "assign", "parseJson":
+	case "split", "array", "size", "range", "assign", "parseJson", "toJson":
 		return key == ""
 	case "randomValue":
 		return key == "type" || key == "length" || key == "uppercase"
@@ -195,6 +195,19 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "toJson":
+		part := call.args[0]
+		v, err := r.operandValue(part, scope)
+		if err != nil {
+			return nil, err
+		}
+		if v == nil {
+			return "", nil
+		}
+		if items, ok := v.([]any); ok && part.collection && len(items) == 1 {
+			v = items[0]
+		}
+		return writeTemplateJSON(v, true, limit)
 	case "formatJson":
 		return r.formatJSON(call, scope, limit)
 	case "parseJson":
