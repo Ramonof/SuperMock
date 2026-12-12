@@ -7,6 +7,7 @@ import RestStubItem from "./RestStubItem";
 import ScenarioPanel from "./ScenarioPanel";
 import CSVSourcePanel from "./CSVSourcePanel";
 import OpenAPIContractPanel from "./OpenAPIContractPanel";
+import GraphQLSchemaPanel from "./GraphQLSchemaPanel";
 import apiClient from "@/utils/request";
 import { useState } from "react";
 
@@ -40,6 +41,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [showScenarios, setShowScenarios] = useState(false);
 	const [showSources, setShowSources] = useState(false);
 	const [showContract, setShowContract] = useState(false);
+	const [showGraphQL, setShowGraphQL] = useState(false);
 	const [generateParameters, setGenerateParameters] = useState(false);
 	const [matchFilter, setMatchFilter] = useState("");
 	const [methodFilter, setMethodFilter] = useState("");
@@ -155,11 +157,13 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
 					<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
 					<Button aria-expanded={showContract} onClick={() => setShowContract(!showContract)}>OpenAPI validation</Button>
+					<Button aria-expanded={showGraphQL} onClick={() => setShowGraphQL(!showGraphQL)}>GraphQL schema</Button>
 				</HStack>
 			</div>
 			{showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
 			{showSources && <CSVSourcePanel key={ProjectId} project={ProjectId} />}
 			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} />}
+			{showGraphQL && <GraphQLSchemaPanel key={ProjectId} project={ProjectId} />}
 			{showLogs && <Box className="request-log">
 					<label>Show requests <select value={matchFilter} onChange={(event) => setMatchFilter(event.target.value)}>
 						<option value="">All</option>

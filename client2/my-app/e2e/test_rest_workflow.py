@@ -800,6 +800,31 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(get.json(), reply.json())
                 miss = page.request.post(url, data={**request, "operationName": "Other"})
                 self.assertNotEqual(miss.body(), reply.body())
+                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.get_by_role("button", name="GraphQL schema", exact=True).click()
+                schema_url = f"{api}/api/v1/projects/{project_id}/graphql-schema"
+                self.assertEqual(page.request.get(schema_url, headers=auth).status, 204)
+                sdl = "type Query { book(id: ID!): Book }\ntype Book { title: String! isbn: ID! }\n"
+                page.get_by_label("GraphQL schema file").set_input_files({
+                    "name": "books.graphql", "mimeType": "application/graphql", "buffer": sdl.encode()})
+                schema_editor = page.get_by_label("Schema definition (SDL)")
+                expect(schema_editor).to_have_value(sdl)
+                page.get_by_role("button", name="Save schema").click()
+                expect(page.get_by_text("Schema saved.", exact=True)).to_be_visible()
+                self.assertEqual(page.request.get(schema_url, headers=auth).text(), sdl)
+                oversized = page.request.put(schema_url, headers=auth, data=b" " * (2 * 1024 * 1024 + 1))
+                self.assertEqual(oversized.status, 413)
+                self.assertEqual(page.request.get(f"{api}/api/v1/projects/{other_id}/graphql-schema", headers=auth).status, 204)
+                schema_editor.fill("type Query { broken: Missing }")
+                page.get_by_role("button", name="Save schema").click()
+                expect(page.get_by_role("alert").filter(has_text="Missing")).to_be_visible()
+                page.reload()
+                page.get_by_role("button", name="GraphQL schema", exact=True).click()
+                expect(schema_editor).to_have_value(sdl)
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Remove schema").click()
+                expect(page.get_by_text("Schema removed.", exact=True)).to_be_visible()
+                self.assertEqual(page.request.get(schema_url, headers=auth).status, 204)
             finally:
                 browser.close()
 
