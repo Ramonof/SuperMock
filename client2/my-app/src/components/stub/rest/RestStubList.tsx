@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
 import ScenarioPanel from "./ScenarioPanel";
+import ChaosPanel from "./ChaosPanel";
 import CSVSourcePanel from "./CSVSourcePanel";
 import OpenAPIContractPanel from "./OpenAPIContractPanel";
 import GraphQLSchemaPanel from "./GraphQLSchemaPanel";
@@ -40,6 +41,7 @@ type RequestLog = { request_id: string; method: string; path: string; status: nu
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const [showLogs, setShowLogs] = useState(false);
 	const [showScenarios, setShowScenarios] = useState(false);
+	const [showChaos, setShowChaos] = useState(false);
 	const [showSources, setShowSources] = useState(false);
 	const [showContract, setShowContract] = useState(false);
 	const [showGraphQL, setShowGraphQL] = useState(false);
@@ -163,10 +165,12 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
 					<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
 					<Button aria-expanded={showContract} onClick={() => setShowContract(!showContract)}>OpenAPI validation</Button>
+					<Button aria-expanded={showChaos} onClick={() => setShowChaos(!showChaos)}>Project chaos</Button>
 					<Button aria-expanded={showGraphQL} onClick={() => setShowGraphQL(!showGraphQL)}>GraphQL schema</Button>
 				</HStack>
 			</div>
 			{showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
+			{showChaos && <ChaosPanel key={ProjectId} project={ProjectId} />}
 			{showSources && <CSVSourcePanel key={ProjectId} project={ProjectId} />}
 			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} />}
 			{showGraphQL && <GraphQLSchemaPanel key={ProjectId} project={ProjectId} />}

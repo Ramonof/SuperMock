@@ -10,6 +10,9 @@ import (
 	"SuperStub/internal/domain/models"
 )
 
+// Project chaos can corrupt the headers immediately after a valid status line.
+const invalidHTTPHeaders models.ResponseFault = "INVALID_HTTP_HEADERS"
+
 // Returns true when net/http must abort the stream after recording the request.
 func sendResponseFault(w *responseStatusWriter, fault models.ResponseFault) bool {
 	w.noResponse = true
@@ -33,9 +36,12 @@ func sendResponseFault(w *responseStatusWriter, fault models.ResponseFault) bool
 	}
 	defer conn.Close()
 	switch fault {
-	case models.RandomDataThenClose:
+	case invalidHTTPHeaders, models.RandomDataThenClose:
+		if fault == invalidHTTPHeaders {
+			_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\n")
+		}
 		var noise [32]byte
-		_, _ = rand.Read(noise[1:]) // The leading NUL guarantees an invalid status line.
+		_, _ = rand.Read(noise[1:]) // The leading NUL guarantees invalid HTTP framing.
 		_, _ = conn.Write(noise[:])
 	case models.MalformedChunk:
 		const headers = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"

@@ -381,6 +381,9 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	var stubs []models.RestStub
 	method := r.Method
 	path := "/" + relativePath
+	if service.applyChaos(w, r, projectNumber, path) {
+		return
+	}
 	target := projectRequestTarget(r.URL, projectId)
 	validation, accepted := service.acceptContractRequest(w, r, projectNumber, path, target.path)
 	if !accepted {
