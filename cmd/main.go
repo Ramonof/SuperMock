@@ -144,9 +144,13 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 			return err
 		}
 
-		stub, err := storage.GetGrpcStubByFullPath(stream.Context(), protoRecord.ProjectId, fmt.Sprintf("%s.%s", service, method))
+		stubs, err := storage.GrpcStubsForMethod(stream.Context(), protoRecord.ProjectId, fmt.Sprintf("%s.%s", service, method))
 		if err != nil {
 			log.Error("Failed to get grpc stub", "error", err)
+			return err
+		}
+		stub, err := matchGrpcRequest(stubs, messageRq)
+		if err != nil {
 			return err
 		}
 		if stub.StatusCode != 0 {

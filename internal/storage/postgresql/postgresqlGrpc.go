@@ -21,9 +21,9 @@ func (storage *Storage) GetGrpcStubByFullPath(ctx context.Context, projectID int
 
 	var newStub models.GrpcStub
 	err := storage.db.QueryRowxContext(ctx,
-		"SELECT id, name, created_at, path, response_body, status_code, status_reason FROM grpc_stubs WHERE project_id = $1 AND path = $2 ORDER BY id LIMIT 1",
+		"SELECT id, name, created_at, path, response_body, status_code, status_reason, request_matcher FROM grpc_stubs WHERE project_id = $1 AND path = $2 ORDER BY id LIMIT 1",
 		projectID, path,
-	).Scan(&newStub.ID, &newStub.Name, &newStub.CreatedAt, &newStub.Path, &newStub.ResponseBody, &newStub.StatusCode, &newStub.StatusReason)
+	).Scan(&newStub.ID, &newStub.Name, &newStub.CreatedAt, &newStub.Path, &newStub.ResponseBody, &newStub.StatusCode, &newStub.StatusReason, &newStub.RequestMatcher)
 	if err != nil {
 		return models.GrpcStub{}, err
 	}
@@ -35,9 +35,9 @@ func (storage *Storage) GrpcStub(ctx context.Context, projectId string, stubId s
 
 	var newStub models.GrpcStub
 	err := storage.db.QueryRow(
-		"SELECT id, name, created_at, path, response_body, status_code, status_reason FROM grpc_stubs WHERE id = $1 AND project_id = $2",
+		"SELECT id, name, created_at, path, response_body, status_code, status_reason, request_matcher FROM grpc_stubs WHERE id = $1 AND project_id = $2",
 		stubId, projectId,
-	).Scan(&newStub.ID, &newStub.Name, &newStub.CreatedAt, &newStub.Path, &newStub.ResponseBody, &newStub.StatusCode, &newStub.StatusReason)
+	).Scan(&newStub.ID, &newStub.Name, &newStub.CreatedAt, &newStub.Path, &newStub.ResponseBody, &newStub.StatusCode, &newStub.StatusReason, &newStub.RequestMatcher)
 	if err != nil {
 		return models.GrpcStub{}, err
 	}

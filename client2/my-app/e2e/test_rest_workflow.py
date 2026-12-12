@@ -31,6 +31,7 @@ class RestWorkflow(unittest.TestCase):
         page.get_by_role("button", name="gRPC stubs").click()
         page.get_by_label("Stub name").fill("Missing item")
         page.get_by_label("Protobuf method").fill("demo.Items.Get")
+        page.get_by_label("Request matcher (optional JSON)").fill('{"equalToJson":{}}')
         page.get_by_label("gRPC status").select_option("5")
         page.get_by_label("Status reason").fill("Item unavailable")
         with page.expect_response(lambda res: res.url.endswith("/grpc/stub") and res.request.method == "POST") as create:
@@ -41,12 +42,15 @@ class RestWorkflow(unittest.TestCase):
         page.get_by_role("button", name="gRPC stubs").click()
         page.get_by_role("button", name="Missing item").click()
         expect(page.get_by_label("Status reason")).to_have_value("Item unavailable")
+        self.assertEqual(json.loads(page.get_by_label("Request matcher (optional JSON)").input_value()), {"equalToJson":"{}"})
+        page.get_by_label("Request matcher (optional JSON)").fill('{"matchesJsonPath":"$"}')
         page.get_by_label("gRPC status").select_option("0")
         page.get_by_label("Response JSON").fill("{}")
         page.get_by_role("button", name="Save gRPC stub").click()
         expect(page.get_by_text("gRPC stub saved.")).to_be_visible()
         saved, = page.request.get(url + "/stub", headers=auth).json()
         self.assertEqual((saved.get("status_code", 0), saved.get("status_reason", ""), saved["response_body"]), (0, "", "{}"))
+        self.assertEqual(saved["request_matcher"], {"matchesJsonPath":"$"})
 
     def check_proxy_recording(self, page, api, project, other_project, auth):
         page.get_by_role("button", name="Record traffic").click()

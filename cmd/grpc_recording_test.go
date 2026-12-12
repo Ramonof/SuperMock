@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -71,7 +72,7 @@ func recordAndReplay(t *testing.T, recordError bool) {
 	service Health {rpc Check(HealthCheckRequest) returns (HealthCheckResponse);}`
 	for _, q := range []string{
 		"CREATE TABLE " + schema + ".grpc_protos(id serial primary key, service_name text,project_id int,created_at timestamptz default now(),proto_file text)",
-		"CREATE TABLE " + schema + ".grpc_stubs(id serial primary key,name text,project_id int, created_at timestamptz,path text,response_body text,status_code smallint default 0,status_reason text default '')",
+		"CREATE TABLE " + schema + ".grpc_stubs(id serial primary key,name text,project_id int, created_at timestamptz,path text,response_body text,status_code smallint default 0,status_reason text default '',request_matcher jsonb)",
 	} {
 		if _, err := admin.Exec(q); err != nil {
 			t.Fatal(err)
@@ -214,6 +215,46 @@ func recordAndReplay(t *testing.T, recordError bool) {
 	}
 	_, err = client(replay.Addr().String()).Check(metadata.AppendToOutgoingContext(ctx, "x-project-id", "7"), req)
 	if status.Code(err) != codes.Unavailable || status.Convert(err).Message() != "maintenance" {
+		t.Fatal(err)
+	}
+	create := func(name, rule string, want int) {
+		t.Helper()
+		data := fmt.Sprintf(`{"name":%q,"path":"grpc.health.v1.Health.Check","request_matcher":%s,"status_code":5,"status_reason":%q}`, name, rule, name)
+		r, err := http.NewRequestWithContext(ctx, "POST", api.URL+"/api/v1/projects/7/grpc/stub", strings.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Authorization", "Bearer project-token")
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			msg, _ := io.ReadAll(res.Body)
+			t.Fatalf("%s got %d: %s", name, res.StatusCode, msg)
+		}
+	}
+	create("orders only", `{"equalToJson":{"service":"orders"}}`, 200)
+	create("same rule", `{"equalToJson":"{ \"service\" : \"orders\" }"}`, 409)
+	create("named services", `{"matchesJsonPath":"$.service"}`, 200)
+	create("invalid", `{"contains":"orders"}`, 400)
+	replayClient := client(replay.Addr().String())
+	call := metadata.AppendToOutgoingContext(ctx, "x-project-id", "7")
+	for service, reason := range map[string]string{"orders": "orders only", "catalog": "named services", "": "maintenance"} {
+		_, err := replayClient.Check(call, &pb.HealthCheckRequest{Service: service})
+		if status.Convert(err).Message() != reason {
+			t.Fatalf("%q got %v, want %q", service, err, reason)
+		}
+	}
+	if err := json.Unmarshal([]byte(`{"equalToJson":{"service":"maintenance"}}`), &stub.RequestMatcher); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UpdateGrpcStub(ctx, stub); err != nil {
+		t.Fatal(err)
+	}
+	_, err = replayClient.Check(call, &pb.HealthCheckRequest{})
+	if status.Code(err) != codes.NotFound || status.Convert(err).Message() != "no gRPC stub matched this request" {
 		t.Fatal(err)
 	}
 }

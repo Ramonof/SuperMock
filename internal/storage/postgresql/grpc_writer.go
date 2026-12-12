@@ -22,16 +22,16 @@ func (s *Storage) writeGrpcStub(ctx context.Context, stub models.GrpcStub, updat
 		return stub, err
 	}
 	var duplicate bool
-	if err = tx.GetContext(ctx, &duplicate, "SELECT EXISTS (SELECT 1 FROM grpc_stubs WHERE project_id=$1 AND path=$2 AND (NOT $3::boolean OR id<>$4))", stub.ProjectId, stub.Path, update, stub.ID); err != nil {
+	if err = tx.GetContext(ctx, &duplicate, "SELECT EXISTS (SELECT 1 FROM grpc_stubs WHERE project_id=$1 AND path=$2 AND request_matcher IS NOT DISTINCT FROM $5::jsonb AND (NOT $3::boolean OR id<>$4))", stub.ProjectId, stub.Path, update, stub.ID, stub.RequestMatcher); err != nil {
 		return stub, err
 	}
 	if duplicate {
 		return stub, storage.ErrConflict
 	}
 	if update {
-		err = tx.QueryRowContext(ctx, "UPDATE grpc_stubs SET name=$1,path=$2,response_body=$3,status_code=$4,status_reason=$5 WHERE id=$6 AND project_id=$7 RETURNING created_at", stub.Name, stub.Path, stub.ResponseBody, stub.StatusCode, stub.StatusReason, stub.ID, stub.ProjectId).Scan(&stub.CreatedAt)
+		err = tx.QueryRowContext(ctx, "UPDATE grpc_stubs SET name=$1,path=$2,response_body=$3,status_code=$4,status_reason=$5,request_matcher=$8 WHERE id=$6 AND project_id=$7 RETURNING created_at", stub.Name, stub.Path, stub.ResponseBody, stub.StatusCode, stub.StatusReason, stub.ID, stub.ProjectId, stub.RequestMatcher).Scan(&stub.CreatedAt)
 	} else {
-		err = tx.QueryRowContext(ctx, "INSERT INTO grpc_stubs (name,project_id,created_at,path,response_body,status_code,status_reason) VALUES ($1,$2,CURRENT_TIMESTAMP,$3,$4,$5,$6) RETURNING id,created_at", stub.Name, stub.ProjectId, stub.Path, stub.ResponseBody, stub.StatusCode, stub.StatusReason).Scan(&stub.ID, &stub.CreatedAt)
+		err = tx.QueryRowContext(ctx, "INSERT INTO grpc_stubs (name,project_id,created_at,path,response_body,status_code,status_reason,request_matcher) VALUES ($1,$2,CURRENT_TIMESTAMP,$3,$4,$5,$6,$7) RETURNING id,created_at", stub.Name, stub.ProjectId, stub.Path, stub.ResponseBody, stub.StatusCode, stub.StatusReason, stub.RequestMatcher).Scan(&stub.ID, &stub.CreatedAt)
 	}
 	if err != nil {
 		var pe *pq.Error
