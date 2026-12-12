@@ -111,6 +111,9 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	}
 	req := wireRequest{Method: s.Method, Path: wireURL(s.Path)}
 	if s.RequestConditions != nil {
+		if s.RequestConditions.GraphQLQuery != nil {
+			return wireMapping{}, errors.New("GraphQL query conditions cannot be exported as static WireMock mappings")
+		}
 		if len(s.RequestConditions.FoldedQueryParameters)+len(s.RequestConditions.FoldedFormParameters) > 0 {
 			return wireMapping{}, errors.New("WireMock mappings require case-sensitive query and form field names")
 		}

@@ -219,7 +219,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Request path", exact=True).fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("7")
                 conditions = {"headers": {"X-Mode": {"equalTo": "preview"}}, "cookies": {"tier": {"equalTo": "gold"}}}
-                editor = page.get_by_label("Request conditions (queryParameters, formParameters, headers, cookies, bodyPatterns, multipartPatterns, scenario)")
+                editor = page.get_by_label(re.compile(r"^Request conditions"))
                 editor.fill(json.dumps(conditions))
                 page.get_by_label("Response body", exact=True).fill('{"preview":true}')
                 page.locator('form.stub-form button[type="submit"]').click()
@@ -752,6 +752,26 @@ class RestWorkflow(unittest.TestCase):
                         self.assertEqual(reply.body(), bytes([0, 255]))
                 repeated = page.request.post(f"{api}/api/v1/projects/{project_id}/mountebank", headers=auth, data=imposter)
                 self.assertEqual(repeated.status, 409)
+                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.get_by_role("link", name="Add stub").click()
+                page.get_by_label("Stub name").fill("Find book")
+                page.get_by_label("Request path", exact=True).fill("/graphql")
+                page.get_by_label("HTTP method").select_option("ANY")
+                page.get_by_label("Priority (1 is highest)").fill("1")
+                editor.fill(json.dumps({"graphqlQuery": "query Book { book(id:42){ title isbn } }"}))
+                page.get_by_label("Response body", exact=True).fill('{"data":{"book":{"title":"SQL","isbn":"42"}}}')
+                page.locator('form.stub-form button[type="submit"]').click()
+                expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
+                expect(editor).to_have_value(re.compile("graphqlQuery"))
+                url = f"{api}/projects/{project_id}/graphql"
+                query = "query Other {id} query Book($n: ID){book(id:$n){isbn title}}"
+                request = {"query": query, "operationName": "Book", "variables": {"n": 42}}
+                reply = page.request.post(url, data=request)
+                self.assertEqual(reply.json()["data"]["book"]["title"], "SQL")
+                get = page.request.get(url, params={**request, "variables": '{"n":42}'})
+                self.assertEqual(get.json(), reply.json())
+                miss = page.request.post(url, data={**request, "operationName": "Other"})
+                self.assertNotEqual(miss.body(), reply.body())
             finally:
                 browser.close()
 

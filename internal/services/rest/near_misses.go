@@ -13,7 +13,7 @@ import (
 
 // Capture diagnostics while we still have the request and the actual outcome
 // of body/scenario selection. Looking at a journal entry never reruns a stub.
-func nearestStubs(r *http.Request, path string, target requestTarget, stubs []models.RestStub, rejectedBodies map[int]bool, dataRows map[int]models.CSVTable) models.NearMisses {
+func nearestStubs(r *http.Request, path string, target requestTarget, stubs []models.RestStub, rejectedBodies map[int]string, dataRows map[int]models.CSVTable) models.NearMisses {
 	type candidate struct {
 		miss     models.NearMiss
 		distance float64
@@ -54,8 +54,8 @@ func nearestStubs(r *http.Request, path string, target requestTarget, stubs []mo
 		if rows, evaluated := dataRows[stub.ID]; evaluated && len(rows.Rows) == 0 && !stub.CSVBinding().AllowEmpty {
 			miss.Differences = append(miss.Differences, "CSV source "+stub.CSVBinding().Name)
 		}
-		if rejectedBodies[stub.ID] {
-			miss.Differences = append(miss.Differences, "request body")
+		if difference := rejectedBodies[stub.ID]; difference != "" {
+			miss.Differences = append(miss.Differences, difference)
 		} else if len(miss.Differences) == 0 && stub.ScenarioRule() != nil {
 			miss.Differences = append(miss.Differences, "scenario state")
 		}

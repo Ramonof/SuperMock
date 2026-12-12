@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 
+	"SuperStub/internal/graphql"
+
 	"golang.org/x/net/http/httpguts"
 )
 
@@ -169,6 +171,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
+	GraphQLQuery          *graphql.Matcher         `json:"graphqlQuery,omitempty"`
 	DataSource            *CSVBinding              `json:"dataSource,omitempty"`
 	URL                   *URLCondition            `json:"url,omitempty"`
 	Scenario              *ScenarioRule            `json:"scenario,omitempty"`
@@ -198,6 +201,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	normalized.Scenario = parsed.Scenario
+	normalized.GraphQLQuery = parsed.GraphQLQuery
 	normalized.DataSource = parsed.DataSource
 	normalized.URL = parsed.URL
 	normalized.QueryParameters = parsed.QueryParameters
@@ -251,6 +255,9 @@ func (c *RequestConditions) Count() int {
 	}
 	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters) + len(c.MultipartPatterns)
 	count += len(c.FoldedQueryParameters) + len(c.FoldedFormParameters)
+	if c.GraphQLQuery != nil {
+		count++
+	}
 	if c.DataSource != nil && !c.DataSource.AllowEmpty {
 		count++
 	}

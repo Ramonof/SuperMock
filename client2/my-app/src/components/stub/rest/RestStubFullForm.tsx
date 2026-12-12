@@ -171,7 +171,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 <Text color={getColor()}  fontSize='xl'>
                     Response
                 </Text>
-                <label>Request conditions (queryParameters, formParameters, headers, cookies, bodyPatterns, multipartPatterns, scenario)
+                <label>Request conditions (queryParameters, formParameters, headers, cookies, bodyPatterns, multipartPatterns, graphqlQuery, scenario)
                     <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
                 </label>
                 <CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />

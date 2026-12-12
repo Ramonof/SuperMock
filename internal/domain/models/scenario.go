@@ -42,6 +42,10 @@ func (s RestStub) ScenarioRule() *ScenarioRule {
 }
 
 func (s RestStub) HasBodyPatterns() bool {
+	return (s.RequestConditions != nil && s.RequestConditions.GraphQLQuery != nil) || s.MatchesRawBody()
+}
+
+func (s RestStub) MatchesRawBody() bool {
 	c := s.RequestConditions
 	return c != nil && (len(c.BodyPatterns) > 0 || len(c.FormParameters)+len(c.FoldedFormParameters) > 0 || len(c.MultipartPatterns) > 0)
 }

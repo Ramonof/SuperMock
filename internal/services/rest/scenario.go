@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/graphql"
 )
 
 type scenarioSelector interface {
@@ -35,27 +36,46 @@ func (s *Rest) chooseCandidate(ctx context.Context, project int, candidates []mo
 	return first, true, nil
 }
 
-func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project int, candidates []models.RestStub) (models.RestStub, bool, map[int]bool, error) {
+func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project int, candidates []models.RestStub) (models.RestStub, bool, map[int]string, error) {
 	selected, found, err := s.chooseCandidate(r.Context(), project, candidates, false)
 	if err != nil || !found || !selected.HasBodyPatterns() {
 		return selected, found, nil, err
 	}
 	// Read outside the database transaction. Another request may advance a
 	// scenario meanwhile, so select again against the current states.
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil {
-		return selected, false, nil, errors.Join(errReadingBody, err)
-	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	input := models.NewRequestBody(body, r.Header.Get("Content-Type"))
-	var rejectedBodies map[int]bool
+	var body []byte
+	var input *models.RequestBody
+	var operation *graphql.Request
+	var parsedGraphQL bool
+	var rejectedBodies map[int]string
 	eligible := candidates[:0]
 	for _, stub := range candidates {
-		if stub.HasBodyPatterns() && !input.Matches(stub.RequestConditions) {
-			if rejectedBodies == nil {
-				rejectedBodies = make(map[int]bool)
+		conditions := stub.RequestConditions
+		hasGraphQL := conditions != nil && conditions.GraphQLQuery != nil
+		if input == nil && (stub.MatchesRawBody() || hasGraphQL && r.Method != http.MethodGet) {
+			body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+			if err != nil {
+				return selected, false, nil, errors.Join(errReadingBody, err)
 			}
-			rejectedBodies[stub.ID] = true
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			input = models.NewRequestBody(body, r.Header.Get("Content-Type"))
+		}
+		if hasGraphQL && !parsedGraphQL {
+			operation = graphql.ReadRequest(r, body)
+			parsedGraphQL = true
+		}
+		var difference string
+		switch {
+		case hasGraphQL && !conditions.GraphQLQuery.Matches(operation):
+			difference = "GraphQL operation"
+		case stub.MatchesRawBody() && !input.Matches(conditions):
+			difference = "request body"
+		}
+		if difference != "" {
+			if rejectedBodies == nil {
+				rejectedBodies = make(map[int]string)
+			}
+			rejectedBodies[stub.ID] = difference
 			continue
 		}
 		eligible = append(eligible, stub)
