@@ -60,7 +60,12 @@ func (storage *Storage) writeRestStub(ctx context.Context, statement string, stu
 		return models.RestStub{}, err
 	}
 	var saved models.RestStub
-	err = storage.db.GetContext(ctx, &saved, query, args...)
+	tx, err := storage.beginStubChange(ctx, nil)
+	if err != nil {
+		return saved, err
+	}
+	defer tx.Rollback()
+	err = tx.GetContext(ctx, &saved, query, args...)
 	if rateLimitForeignKeyError(err) {
 		return models.RestStub{}, models.ErrUnknownRateLimit
 	}
@@ -68,7 +73,10 @@ func (storage *Storage) writeRestStub(ctx context.Context, statement string, stu
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return models.RestStub{}, fmt.Errorf("%w: %s", storageerrors.ErrConflict, pgErr.Constraint)
 	}
-	return saved, err
+	if err != nil {
+		return saved, err
+	}
+	return saved, tx.Commit()
 }
 
 func (storage *Storage) Stub(ctx context.Context, projectId string, stubId string) (models.RestStub, error) {
@@ -108,7 +116,7 @@ func (storage *Storage) UpdateStub(ctx context.Context, stub models.RestStub) (m
 }
 
 func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) error {
-	tx, err := storage.db.BeginTxx(ctx, nil)
+	tx, err := storage.beginStubChange(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -148,7 +156,7 @@ func nextRestResponse(ctx context.Context, db sqlx.QueryerContext, stub models.R
 }
 
 func (storage *Storage) DeleteStub(ctx context.Context, projectId string, stubId string) (int64, error) {
-	result, err := storage.db.ExecContext(ctx, "DELETE FROM reststubs WHERE project_id = $1 AND id = $2", projectId, stubId)
+	result, err := storage.execStubChange(ctx, "DELETE FROM reststubs WHERE project_id = $1 AND id = $2", projectId, stubId)
 	if err != nil {
 		return 0, fmt.Errorf("storage.postgres.DeleteStub: %w", err)
 	}

@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"SuperStub/internal/audit"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -101,7 +102,7 @@ func AuthMiddleware(next http.Handler) http.Handler {
 		r.Header.Set("name", name)
 		r.Header.Set("role", role)
 
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(audit.WithActor(r.Context(), name)))
 	})
 }
 
