@@ -8,6 +8,7 @@ import (
 )
 
 type dateComparison struct {
+	adjust   DateAdjustment
 	operator string
 	expected time.Time
 	zoned    bool
@@ -25,7 +26,7 @@ var actualDateLayouts = map[string]string{
 	"yyyy-MM-dd'T'HH:mm:ss.SSSXXX": "2006-01-02T15:04:05.000Z07:00",
 }
 
-func compileDate(before, after, equal *string, format string) (*dateComparison, error) {
+func compileDate(before, after, equal *string, format string, adjust DateAdjustment) (*dateComparison, error) {
 	var rule *dateComparison
 	for _, entry := range []struct {
 		op    string
@@ -37,14 +38,20 @@ func compileDate(before, after, equal *string, format string) (*dateComparison, 
 		if rule != nil {
 			return nil, errors.New("supply exactly one date matcher")
 		}
-		rule = &dateComparison{operator: entry.op, now: *entry.value == "now", format: format}
+		rule = &dateComparison{operator: entry.op, format: format}
+		var err error
+		if rule.adjust, rule.now, err = adjust.compile(*entry.value); err != nil {
+			return nil, err
+		}
 		if !rule.now {
-			var err error
 			rule.expected, rule.zoned, err = parseDate(*entry.value, "")
 			if err != nil {
 				return nil, fmt.Errorf("invalid %s date", entry.op)
 			}
 		}
+	}
+	if rule == nil && adjust != (DateAdjustment{}) {
+		return nil, errors.New("date adjustments require a date matcher")
 	}
 	if format != "" {
 		if rule == nil {
@@ -82,14 +89,20 @@ func wallClock(t time.Time, zone *time.Location) time.Time {
 }
 
 func (m *dateComparison) matches(value string) bool {
+	return m.matchesAt(value, time.Now())
+}
+
+func (m *dateComparison) matchesAt(value string, now time.Time) bool {
 	actual, actualZoned, err := parseDate(value, m.format)
 	if err != nil {
 		return false
 	}
 	expected, zoned := m.expected, m.zoned
 	if m.now {
-		expected, zoned = time.Now(), true
+		expected, zoned = now, true
 	}
+	expected = m.adjust.expectedDate(expected)
+	actual = calendarBoundary(actual, m.adjust.TruncateActual)
 	if !zoned {
 		actual = wallClock(actual, time.UTC)
 	} else if !actualZoned {

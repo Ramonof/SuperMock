@@ -16,6 +16,7 @@ import (
 )
 
 type StringMatcher struct {
+	DateAdjustment
 	Before          *string `json:"before,omitempty"`
 	After           *string `json:"after,omitempty"`
 	EqualToDateTime *string `json:"equalToDateTime,omitempty"`
@@ -72,7 +73,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
 		return err
 	}
 	parsed := wire.fields
-	date, err := compileDate(parsed.Before, parsed.After, parsed.EqualToDateTime, parsed.ActualFormat)
+	date, err := compileDate(parsed.Before, parsed.After, parsed.EqualToDateTime, parsed.ActualFormat, parsed.DateAdjustment)
 	if err != nil {
 		return err
 	}

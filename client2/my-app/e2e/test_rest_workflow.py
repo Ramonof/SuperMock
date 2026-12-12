@@ -288,6 +288,15 @@ class RestWorkflow(unittest.TestCase):
                 cutoff = f"{api}/projects/{project_id}/cutoff"
                 self.assertEqual(page.request.get(cutoff, params={"at": "2027-01-01T00:30:00+01:00"}).status, 203)
                 self.assertEqual(page.request.get(cutoff, params={"at": "2027-01-01T01:00:00+01:00"}).status, 200)
+                month_rule = {"name": "Billing month", "request": {"method": "GET", "urlPath": "/billing-month",
+                    "queryParameters": {"at": {"equalToDateTime": "2024-02-01", "truncateActual": "first day of month"}}},
+                    "response": {"status": 203, "body": "February"}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as months:
+                    upload.set_input_files({"name": "months.json", "mimeType": "application/json", "buffer": json.dumps(month_rule).encode()})
+                self.assertTrue(months.value.ok, months.value.text())
+                billing = f"{api}/projects/{project_id}/billing-month"
+                self.assertEqual(page.request.get(billing, params={"at": "2024-02-29T23:55:00"}).status, 203)
+                self.assertEqual(page.request.get(billing, params={"at": "2024-03-01"}).status, 200)
 
                 form_mapping = {"name": "Form order", "request": {"method": "POST", "urlPath": "/submit-form",
                     "formParameters": {"sku": {"equalTo": "A+B C"}, "draft": {"absent": True}}},
