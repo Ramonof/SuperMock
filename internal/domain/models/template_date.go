@@ -24,6 +24,14 @@ func TemplateDateOffset(value string) (DateAdjustment, error) {
 
 func (a DateAdjustment) Apply(t time.Time) time.Time { return a.expectedDate(t) }
 
+func TemplateDateTruncation(boundary string) (DateAdjustment, error) {
+	if boundary == "" {
+		return DateAdjustment{}, errors.New("missing date truncation")
+	}
+	a, _, err := (DateAdjustment{TruncateExpected: boundary}).compile("")
+	return a, err
+}
+
 // FormatTemplateDate implements the numeric and English textual fields of the
 // Java SimpleDateFormat used for response templates.
 func FormatTemplateDate(t time.Time, format string) (string, error) {

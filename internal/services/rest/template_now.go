@@ -30,6 +30,10 @@ func (c *calendarConfig) set(name, key string, value any) error {
 		return fmt.Errorf("%s %s requires a non-empty string", name, key)
 	}
 	switch key {
+	case "boundary":
+		adjust, err := models.TemplateDateTruncation(text)
+		c.offset = adjust
+		return err
 	case "style":
 		switch text {
 		case "full":
@@ -82,7 +86,7 @@ func calendarStart(source string) (string, string) {
 	}
 	name := source[:end]
 	switch name {
-	case "now", "parseDate", "date", "dateFormat":
+	case "now", "parseDate", "date", "dateFormat", "truncateDate":
 		return name, strings.TrimLeft(source[end:], " \t\r\n")
 	}
 	return "", ""
@@ -107,9 +111,15 @@ func (p *templateParser) parseCalendar(name, args, close string, depth int) (*ca
 	seen := map[string]bool{}
 	for {
 		if tail, ok := strings.CutPrefix(args, close); ok {
+			if name == "truncateDate" && !seen["boundary"] {
+				return nil, "", errors.New("truncateDate requires a calendar boundary")
+			}
 			return call, tail, nil
 		}
 		key, arg, ok := strings.Cut(args, "=")
+		if name == "truncateDate" {
+			key, arg, ok = "boundary", args, true
+		}
 		if name == "dateFormat" && !strings.HasPrefix(args, "format=") {
 			key, arg, ok = "style", args, true
 		}
@@ -147,6 +157,8 @@ func (p *templateParser) parseCalendar(name, args, close string, depth int) (*ca
 
 func validCalendarOption(name, key string) bool {
 	switch name {
+	case "truncateDate":
+		return key == "boundary"
 	case "parseDate":
 		return key == "format"
 	case "dateFormat":
@@ -184,13 +196,19 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 			return time.Time{}, c, err
 		}
 	}
-	return c.offset.Apply(t.In(c.zone)), c, nil
+	if call.name != "truncateDate" {
+		t = t.In(c.zone)
+	}
+	return c.offset.Apply(t), c, nil
 }
 
 func (r *templateRenderer) calendarValue(call *calendarTemplate, scope []loopItem) (any, error) {
 	t, c, err := r.calendarTime(call, scope)
 	if err != nil {
 		return nil, err
+	}
+	if call.name == "truncateDate" {
+		return t.Format("Mon Jan 02 15:04:05 MST 2006"), nil
 	}
 	switch c.format {
 	case "":

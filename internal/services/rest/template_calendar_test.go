@@ -9,6 +9,46 @@ import (
 	"SuperStub/internal/domain/models"
 )
 
+func TestTruncateDateCalendarBoundaries(t *testing.T) {
+	r := templateRenderer{}
+	for boundary, want := range map[string]string{
+		"first minute of hour":    "2024-02-14T15:00:00Z",
+		"first hour of day":       "2024-02-14T00:00:00Z",
+		"first day of month":      "2024-02-01T00:00:00Z",
+		"first day of next month": "2024-03-01T00:00:00Z",
+		"last day of month":       "2024-02-29T00:00:00Z",
+		"first day of year":       "2024-01-01T00:00:00Z",
+		"first day of next year":  "2025-01-01T00:00:00Z",
+		"last day of year":        "2024-12-31T00:00:00Z",
+	} {
+		got, err := r.render("{{date (truncateDate (parseDate '2024-02-14T15:42:31.009Z') '"+boundary+"')}}", 256)
+		if err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", boundary, got, err, want)
+		}
+	}
+	for _, source := range []string{`{{truncateDate '2024-02-14'}}`, `{{truncateDate '2024-02-14' 'unknown'}}`, `{{truncateDate '2024-02-14' 'last day of year' 'last day of month'}}`} {
+		if _, err := parseRequestTemplate(source); err == nil {
+			t.Errorf("accepted %s", source)
+		}
+	}
+}
+
+func TestTruncateDateResponseAndLocalMidnight(t *testing.T) {
+	stub := models.RestStub{Name: "month end", Path: "/calendar", Method: "GET", Type: "template", ResponseBody: `{{truncateDate (parseDate request.headers.MyDate) request.query.boundary.first}}`}
+	req := httptest.NewRequest("GET", "/projects/1/calendar?boundary=last+day+of+month", nil)
+	req.Header.Set("MyDate", "2021-06-14T00:00:00Z")
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, req)
+	if w.Code != 200 || w.Body.String() != "Wed Jun 30 00:00:00 UTC 2021" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	r := templateRenderer{}
+	got, err := r.render(`{{date (truncateDate (date '2024-03-10T17:00:00Z' timezone='America/New_York') 'first hour of day')}}`, 256)
+	if err != nil || got != "2024-03-10T05:00:00Z" {
+		t.Fatal(got, err)
+	}
+}
+
 func TestDateFormatStylesAndCustomPattern(t *testing.T) {
 	req := httptest.NewRequest("GET", "/calendar?style=short", nil)
 	req.Header.Set("MyDate", "2020-01-01T11:11:11Z")
