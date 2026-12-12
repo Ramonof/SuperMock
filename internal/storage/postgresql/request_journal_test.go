@@ -9,7 +9,8 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-func TestJournalFiltersBeforeLimitAndScopesCountToProject(t *testing.T) {
+func journalTestDB(t *testing.T) *sqlx.DB {
+	t.Helper()
 	dsn := os.Getenv("SUPERMOCK_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set SUPERMOCK_TEST_DATABASE_URL for PostgreSQL integration")
@@ -18,12 +19,36 @@ func TestJournalFiltersBeforeLimitAndScopesCountToProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`CREATE TEMP TABLE rest_request_logs(
 		id serial, project_id int, stub_id int, method text, path text, status int,
-		matched boolean, near_misses jsonb, validation_issues jsonb, created_at timestamptz default now());
-		INSERT INTO rest_request_logs(project_id,method,path,status,matched) VALUES
+		matched boolean, near_misses jsonb, validation_issues jsonb, created_at timestamptz default now())`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func TestJournalOrdersByInstantAcrossClockChange(t *testing.T) {
+	db := journalTestDB(t)
+	_, err := db.Exec(`SET TIME ZONE 'America/New_York';
+		INSERT INTO rest_request_logs(project_id,method,path,status,matched,created_at) VALUES
+		(1,'GET','/later',200,true,'2024-11-03 06:10:00+00'),
+		(1,'GET','/earlier',200,true,'2024-11-03 05:50:00+00')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := Storage{db: db}
+	logs, err := store.FindRestRequests(context.Background(), "1", models.RequestLogFilter{}, 1)
+	if err != nil || len(logs) != 1 || logs[0].Path != "/later" {
+		t.Fatalf("newest journal row = %+v, error = %v", logs, err)
+	}
+}
+
+func TestJournalFiltersBeforeLimitAndScopesCountToProject(t *testing.T) {
+	db := journalTestDB(t)
+	_, err := db.Exec(`INSERT INTO rest_request_logs(project_id,method,path,status,matched) VALUES
 		(1,'GET','/same',404,false),(1,'GET','/same',404,false),(2,'GET','/same',404,false),
 		(1,'POST','/same',404,false),(1,'GET','/other',404,false),(1,'GET','/same',200,true)`)
 	if err != nil {
