@@ -1,10 +1,12 @@
 package rest
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
 	"github.com/gorilla/mux"
 )
@@ -20,6 +22,49 @@ func importMB(store *testStore, source, query string) *httptest.ResponseRecorder
 	out := httptest.NewRecorder()
 	newTestService(store).ImportMountebank(out, r)
 	return out
+}
+
+func TestMountebankImportsWaitPerResponse(t *testing.T) {
+	doc := `{"protocol":"http","stubs":[{"responses":[
+		{"is":{"body":"first"},"behaviors":[{"wait":7},{"wait":8}],"repeat":2},
+		{"is":{"body":"second"}},
+		{"is":{"body":"third"},"_behaviors":{"wait":2}}
+	]}]}`
+	store := &testStore{}
+	out := importMB(store, doc, "")
+	if out.Code != 200 || len(store.saved) != 1 || store.saved[0].ResponseDelayMs != 15 {
+		t.Fatal(out.Code, out.Body.String(), store.saved)
+	}
+	base := store.saved[0]
+	steps, err := models.ParseResponseSteps(base.ResponseSequence)
+	if err != nil || len(steps) != 4 {
+		t.Fatal(steps, err)
+	}
+	for i, want := range []int{15, 15, 0, 2} {
+		if got := steps[i].Apply(base).ResponseDelayMs; got != want {
+			t.Fatalf("step %d delay %d, want %d", i, got, want)
+		}
+	}
+	single := `{"protocol":"http","stubs":[{"responses":[{"is":{},"behaviors":[{"wait":60000}]}]}]}`
+	store = &testStore{}
+	out = importMB(store, single, "")
+	if out.Code != 200 || len(store.saved) != 1 || store.saved[0].ResponseDelayMs != 60000 || store.saved[0].ResponseSequence != "[]" {
+		t.Fatal(out.Code, out.Body.String(), store.saved)
+	}
+}
+
+func TestMountebankInvalidWaitDoesNotPartiallyImport(t *testing.T) {
+	for _, field := range []string{
+		`"behaviors":[{"wait":-1}]`, `"behaviors":[{"wait":1.5}]`, `"behaviors":[{"wait":"dynamic"}]`,
+		`"behaviors":[{"wait":60000},{"wait":1}]`, `"behaviors":[{}]`, `"behaviors":[{"other":1}]`,
+		`"behaviors":[{"wait":1}],"_behaviors":{"wait":2}`,
+	} {
+		store := &testStore{}
+		doc := fmt.Sprintf(`{"protocol":"http","stubs":[{"responses":[{"is":{}}]},{"responses":[{"is":{},%s}]}]}`, field)
+		if out := importMB(store, doc, ""); out.Code != 400 || store.batchCalls != 0 {
+			t.Fatal(field, out.Code, store.batchCalls)
+		}
+	}
 }
 
 func TestMountebankImportsRoutesDefaultsAndResponseCycle(t *testing.T) {

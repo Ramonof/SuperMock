@@ -1528,7 +1528,8 @@ class RestWorkflow(unittest.TestCase):
                 imposter = {"protocol": "http", "name": "Dispatch", "port": 4545,
                     "stubs": [{"predicates": [{"equals": {"method": "GET", "path": "/mb-dispatch",
                         "query": {"zone": "north"}}}], "responses": [
-                            {"is": {"statusCode": 201, "body": {"queued": True}}, "repeat": 2},
+                            {"is": {"statusCode": 201, "body": {"queued": True}}, "repeat": 2,
+                             "behaviors": [{"wait": 80}, {"wait": 40}]},
                             {"is": {"statusCode": 202, "body": "AP8=", "_mode": "binary"}}]}],
                     "defaultResponse": {"statusCode": 404, "body": "no dispatch"}}
                 imposters = {"imposters": [{"protocol": "tcp", "stubs": []}, imposter]}
@@ -1539,9 +1540,11 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(selected.value.json(), {"imported": 2}, selected.value.text())
                 dispatch = f"{api}/projects/{project_id}/MB-DISPATCH?ZONE=NORTH"
                 for status in (201, 201, 202, 201):
+                    started = time.monotonic()
                     reply = page.request.get(dispatch)
                     self.assertEqual(reply.status, status, reply.body())
                     if status == 201:
+                        self.assertGreaterEqual(time.monotonic() - started, 0.115)
                         self.assertEqual(reply.json(), {"queued": True})
                     else:
                         self.assertEqual(reply.body(), bytes([0, 255]))

@@ -30,13 +30,42 @@ type mbImposter struct {
 }
 type mbStub struct {
 	Predicates []json.RawMessage
-	Responses  []struct {
-		Is     *mbResponse
-		Repeat *int
-	}
-	Matches json.RawMessage
-	Links   json.RawMessage `json:"_links"`
+	Responses  []mbResponseEntry
+	Matches    json.RawMessage
+	Links      json.RawMessage `json:"_links"`
 }
+type mbResponseEntry struct {
+	Is              *mbResponse
+	Repeat          *int
+	Behaviors       []mbWaitBehavior
+	LegacyBehaviors *mbWaitBehavior `json:"_behaviors"`
+}
+
+type mbWaitBehavior struct {
+	Wait *int
+}
+
+func (r mbResponseEntry) delay() (*int, error) {
+	behaviors := r.Behaviors
+	if r.LegacyBehaviors != nil {
+		if behaviors != nil {
+			return nil, errors.New("use either behaviors or _behaviors")
+		}
+		behaviors = []mbWaitBehavior{*r.LegacyBehaviors}
+	}
+	if len(behaviors) == 0 {
+		return nil, nil
+	}
+	total := 0
+	for _, b := range behaviors {
+		if b.Wait == nil || *b.Wait < 0 || *b.Wait > models.MaxResponseDelayMS-total {
+			return nil, fmt.Errorf("expected fixed wait values totalling at most %d milliseconds", models.MaxResponseDelayMS)
+		}
+		total += *b.Wait
+	}
+	return &total, nil
+}
+
 type mbResponse struct {
 	StatusCode *int
 	Headers    map[string]string
@@ -240,6 +269,14 @@ func (entry mbStub) applyResponses(stub *models.RestStub, defaults mbResponse, r
 		step, err := r.Is.step(defaults)
 		if err != nil {
 			return err
+		}
+		step.Delay, err = r.delay()
+		if err != nil {
+			return err
+		}
+		if step.Delay == nil && len(steps) > 0 && steps[0].Delay != nil && *steps[0].Delay > 0 {
+			// A later response without wait must not inherit the first response's delay.
+			step.Delay = new(int)
 		}
 		repeat := 1
 		if r.Repeat != nil {

@@ -39,6 +39,8 @@ go run ./cmd/audit-delivery -project 7 -bucket example-audit-events
 
 ## Воспроизводимые проверки
 
+При импорте Mountebank статические `behaviors: [{"wait":80},{"wait":40}]` задают задержку ответа 120 мс. Поддерживается также прежняя форма `_behaviors: {"wait":120}`. Сумма ограничена 60 секундами на один ответ. В последовательности задержка применяется к каждому повтору соответствующего ответа. [Описание wait в Mountebank](https://www.mbtest.dev/docs/api/behaviors).
+
 Первым аргументом `jsonPath` может быть строка JSON, объект или массив. Например, после `{{parseJson request.headers.Payload 'doc'}}` выражение `{{jsonPath doc '$.items[0].id'}}` читает идентификатор из заголовка. Внутри `each` можно передать текущий элемент, например `{{jsonPath this '$.id'}}`.
 
 `{{toJson (array 1 2 3)}}` выводит `[ 1, 2, 3 ]`. Результат — строка JSON. Её можно сохранить через `val`, включить в строковое поле ответа или передать в `parseJson` для восстановления объекта или массива. [Запись JSON в строку в WireMock Cloud](https://docs.wiremock.io/response-templating/json#writing-data-as-a-json-string)
