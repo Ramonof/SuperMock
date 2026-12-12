@@ -1,4 +1,5 @@
 """Run against a disposable SuperMock stack with the indicated E2E settings."""
+import json
 import os
 import re
 import unittest
@@ -45,6 +46,26 @@ class RestWorkflow(unittest.TestCase):
                 page.goto(f"{ui}/project/{project_id}/rest/stubs")
                 page.get_by_role("button", name="Show request log").click()
                 expect(page.locator(".request-log p")).to_contain_text(re.compile(r"GET /hello\s*·\s*200\s+(?:·\s*)?matched\b"))
+
+                with page.expect_download() as event:
+                    page.get_by_role("button", name="Export WireMock").click()
+                with open(event.value.path(), encoding="utf-8") as file:
+                    exported = json.load(file)
+                mapping, = exported["mappings"]
+                self.assertEqual(mapping["request"]["urlPath"], "/hello")
+                self.assertEqual(mapping["response"]["jsonBody"], {"hello": "world"})
+                mapping["name"] = "Imported hello"
+                mapping["request"]["urlPath"] = "/imported"
+                upload = page.locator("label").filter(has_text="Import WireMock").locator('input[type="file"]')
+                upload.set_input_files({
+                    "name": "wiremock.json", "mimeType": "application/json",
+                    "buffer": json.dumps(exported).encode(),
+                })
+                expect(page.get_by_text("Imported hello", exact=True)).to_be_visible()
+                imported = browser.new_page()
+                response = imported.goto(f"{api}/projects/{project_id}/imported")
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.json(), {"hello": "world"})
             finally:
                 browser.close()
 

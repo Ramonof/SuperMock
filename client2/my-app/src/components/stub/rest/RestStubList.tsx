@@ -30,15 +30,15 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 		enabled: showLogs,
 		queryFn: async () => (await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub-requests?limit=500`, method: "GET" })).data || [],
 	});
-	const exportOpenAPI = async () => {
+	const exportMappings = async (format: "openapi" | "wiremock") => {
 		try {
-			const response = await apiClient({ url: BASE_URL + `/projects/${ProjectId}/openapi`, method: "GET" });
+			const response = await apiClient({ url: BASE_URL + `/projects/${ProjectId}/${format}`, method: "GET" });
 			const blob = new Blob([JSON.stringify(response.data, null, 2)], { type: "application/json" });
 			const url = URL.createObjectURL(blob); const link = document.createElement("a");
-			link.href = url; link.download = `project-${ProjectId}-openapi.json`; link.click(); URL.revokeObjectURL(url);
-		} catch { alert("OpenAPI export failed."); }
+			link.href = url; link.download = `project-${ProjectId}-${format}.json`; link.click(); URL.revokeObjectURL(url);
+		} catch { alert(`${format} export failed. WireMock export supports static responses only.`); }
 	};
-	const importArchive = (format: "openapi" | "har" | "postman") => async (event: React.ChangeEvent<HTMLInputElement>) => {
+	const importArchive = (format: "openapi" | "har" | "postman" | "wiremock") => async (event: React.ChangeEvent<HTMLInputElement>) => {
 		const file = event.target.files?.[0]; if (!file) return;
 		try {
 			const contents = await file.text();
@@ -74,11 +74,13 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 			)}
 			<div className="stub-toolbar">
 				<Text className="section-copy">{restStubs.length} {restStubs.length === 1 ? 'endpoint' : 'endpoints'}</Text>
-				<HStack className="stub-toolbar__actions" gap={2}>
-					<Button onClick={exportOpenAPI}>Export OpenAPI</Button>
+				<HStack className="stub-toolbar__actions" gap={2} flexWrap="wrap">
+					<Button onClick={() => exportMappings("openapi")}>Export OpenAPI</Button>
 					<Button as="label">Import OpenAPI<input hidden type="file" accept="application/json,application/yaml,.json,.yaml,.yml" onChange={importArchive("openapi")} /></Button>
 					<Button as="label">Import HAR<input hidden type="file" accept=".har" onChange={importArchive("har")} /></Button>
 					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
+					<Button as="label">Import WireMock<input hidden type="file" accept=".json" onChange={importArchive("wiremock")} /></Button>
+                    <Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
 				</HStack>
 			</div>
