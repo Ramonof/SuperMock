@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import time
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -573,10 +574,23 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Also validate stub responses").check()
                 page.get_by_role("button", name="Apply contract").click()
                 expect(page.get_by_text("Contract violations are logged as warnings.")).to_be_visible()
+                options = page.request.get(contract_url, headers=auth, params={"view": "settings"}).json()
+                self.assertEqual(options, {"enabled": True, "mode": "soft", "validateResponses": True})
+                self.assertEqual(page.request.get(contract_url, headers=auth).json(), contract)
+                journal_query = {"path": "/template-status", "limit": 100}
+                earlier = {row["request_id"] for row in page.request.get(journal, headers=auth, params=journal_query).json()}
                 original = page.request.post(target, data={"count": 10})
                 self.assertEqual(original.status, 201)
                 self.assertIn("10", original.text())
-                warnings = page.request.get(journal, headers=auth, params={"path": "/template-status", "limit": 1}).json()[0]
+                deadline = time.monotonic() + 5
+                while True:
+                    entries = page.request.get(journal, headers=auth, params=journal_query).json()
+                    fresh = [row for row in entries if row["request_id"] not in earlier]
+                    if fresh or time.monotonic() >= deadline:
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(len(fresh), 1, entries)
+                warnings = fresh[0]
                 self.assertTrue(warnings["matched"])
                 self.assertEqual(warnings["status"], 201)
                 self.assertEqual([issue["httpMessage"] for issue in warnings["validation_issues"]], ["request", "response"])
@@ -607,6 +621,24 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(len(result.json()["pieces"]), 2)
                 self.assertTrue(all(n in (2, 4, 6, 8) for n in result.json()["pieces"]))
                 self.assertEqual(page.request.get(shipment_url).body(), result.body())
+                shipment["paths"]["/shipment-route/{id}"] = shipment["paths"].pop("/generated-shipment")
+                operation = shipment["paths"]["/shipment-route/{id}"]["get"]
+                operation["operationId"] = "generatedShipmentRoute"
+                operation["parameters"] = [
+                    {"in": "path", "name": "id", "required": True, "schema": {"type": "string", "x-faker": "id.uuid"}},
+                    {"in": "query", "name": "region", "required": True, "schema": {"type": "string", "enum": ["west"]}}]
+                page.get_by_label("Generate OpenAPI path and query values").check()
+                with page.expect_response(lambda r: r.request.method == "POST" and "generateParameters=true" in r.url) as routes:
+                    page.get_by_text("Import OpenAPI", exact=True).locator("input").set_input_files({
+                        "name": "routes.json", "mimeType": "application/json", "buffer": json.dumps(shipment).encode()})
+                self.assertTrue(routes.value.ok, routes.value.text())
+                saved_stubs = page.request.get(f"{api}/api/v1/projects/{project_id}/stub", headers=auth).json()
+                saved_route, = [stub for stub in saved_stubs if stub["name"] == "generatedShipmentRoute"]
+                self.assertEqual(uuid.UUID(saved_route["path"].rsplit("/", 1)[1]).version, 4)
+                self.assertEqual(json.loads(saved_route["query_params"]), {"region": "west"})
+                self.assertEqual(page.request.put(contract_url + "?scope=requests-and-responses", data=shipment, headers=auth).status, 204)
+                response_url = f"{api}/projects/{project_id}" + saved_route["path"]
+                self.assertEqual(page.request.get(response_url, params={"region": "west"}).status, 201)
             finally:
                 browser.close()
 

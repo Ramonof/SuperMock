@@ -40,6 +40,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [showScenarios, setShowScenarios] = useState(false);
 	const [showSources, setShowSources] = useState(false);
 	const [showContract, setShowContract] = useState(false);
+	const [generateParameters, setGenerateParameters] = useState(false);
 	const [matchFilter, setMatchFilter] = useState("");
 	const [methodFilter, setMethodFilter] = useState("");
 	const [pathFilter, setPathFilter] = useState("");
@@ -92,7 +93,9 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 		const file = event.target.files?.[0]; if (!file) return;
 		try {
 			const contents = await file.text();
-			await apiClient({ url: BASE_URL + `/projects/${ProjectId}/${format}`, method: "POST", headers: { "Content-Type": format === "openapi" ? "application/yaml" : "application/json" }, data: contents });
+			await apiClient({ url: BASE_URL + `/projects/${ProjectId}/${format}`, method: "POST",
+				params: format === "openapi" && generateParameters ? { generateParameters: true } : undefined,
+				headers: { "Content-Type": format === "openapi" ? "application/yaml" : "application/json" }, data: contents });
 			setRestStubs((await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub`, method: "GET" })).data || []);
 			await queryClient.invalidateQueries({ queryKey: ["restScenarios", ProjectId] });
 		} catch { alert(`${format.toUpperCase()} import failed. Check the file for unsupported or conflicting routes.`); }
@@ -128,6 +131,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 				<HStack className="stub-toolbar__actions" gap={2} flexWrap="wrap">
 					<Button onClick={() => exportMappings("openapi")}>Export OpenAPI</Button>
 					<Button as="label">Import OpenAPI<input hidden type="file" accept="application/json,application/yaml,.json,.yaml,.yml" onChange={importArchive("openapi")} /></Button>
+					<label><input type="checkbox" checked={generateParameters} onChange={e => setGenerateParameters(e.target.checked)} /> Generate OpenAPI path and query values</label>
 					<Button as="label">Import HAR<input hidden type="file" accept=".har" onChange={importArchive("har")} /></Button>
 					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
 					<Button as="label">Import WireMock<input hidden type="file" accept=".json" onChange={importArchive("wiremock")} /></Button>

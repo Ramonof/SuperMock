@@ -13,6 +13,7 @@ import (
 )
 
 type importComponents struct {
+	generateParameters bool
 	document           []byte
 	schemaDocument     *openapi3.T
 	Responses          map[string]json.RawMessage `json:"responses"`
@@ -123,7 +124,7 @@ func (c *importComponents) responseExamples(raw json.RawMessage, path, method st
 		if err != nil {
 			return "", nil, err
 		}
-		if len(example.ParameterValues) == 0 && fallback {
+		if len(example.ParameterValues) == 0 && fallback && !c.generateParameters {
 			continue
 		}
 		if example.Value == nil {

@@ -560,6 +560,13 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "an OpenAPI 3 document with paths is required", http.StatusBadRequest)
 		return
 	}
+	if values, supplied := r.URL.Query()["generateParameters"]; supplied {
+		if len(values) != 1 || (values[0] != "false" && values[0] != "true") {
+			http.Error(w, "generateParameters must be true or false", http.StatusBadRequest)
+			return
+		}
+		doc.Components.generateParameters = values[0] == "true"
+	}
 	doc.Components.document = specBytes
 	paths := make([]string, 0, len(doc.Paths))
 	for path := range doc.Paths {

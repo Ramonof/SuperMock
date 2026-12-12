@@ -39,10 +39,14 @@ components:
 `
 
 func importExampleDocument(t *testing.T, source string) (*testStore, int) {
+	return importExampleDocumentWithQuery(t, source, "")
+}
+
+func importExampleDocumentWithQuery(t *testing.T, source, query string) (*testStore, int) {
 	t.Helper()
 	store := &testStore{}
 	w := httptest.NewRecorder()
-	r := mux.SetURLVars(httptest.NewRequest("POST", "/", strings.NewReader(source)), map[string]string{"project_id": "1"})
+	r := mux.SetURLVars(httptest.NewRequest("POST", "/"+query, strings.NewReader(source)), map[string]string{"project_id": "1"})
 	newTestService(store).ImportOpenAPI(w, r)
 	return store, w.Code
 }

@@ -1,19 +1,25 @@
 package rest
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
 	"SuperStub/internal/domain/models"
+	"github.com/getkin/kin-openapi/openapi3"
 )
 
 type importParameter struct {
-	Name     string `json:"name"`
-	In       string `json:"in"`
-	Required bool   `json:"required"`
+	Name     string                     `json:"name"`
+	In       string                     `json:"in"`
+	Required bool                       `json:"required"`
+	Example  json.RawMessage            `json:"example"`
+	Examples map[string]json.RawMessage `json:"examples"`
 }
 
 type importOperation struct {
@@ -47,34 +53,110 @@ func (c *importComponents) routeParameters(pathParameters json.RawMessage, opera
 	return result, nil
 }
 
-func exampleRoute(path string, values map[string]json.RawMessage, parameters map[string]map[string]*importParameter) (string, string, error) {
+func (c *importComponents) parameterSample(path, method string, param *importParameter) (json.RawMessage, error) {
+	literal := param.Example
+	if len(param.Examples) > 0 {
+		if literal != nil {
+			return nil, errors.New("provide either example or examples for a parameter")
+		}
+		names := make([]string, 0, len(param.Examples))
+		for name := range param.Examples {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		example, err := readImportComponent(param.Examples[names[0]], "examples", c.Examples, &c.resolvedExamples)
+		if err != nil {
+			return nil, err
+		}
+		literal = example.Value
+		if literal == nil {
+			return nil, errors.New("parameter example requires an inline value")
+		}
+	}
+	item, err := c.schemaPath(path)
+	if err != nil {
+		return nil, err
+	}
+	op := item.GetOperation(method)
+	if op == nil {
+		return nil, errors.New("parameter operation missing from schema document")
+	}
+	def := op.Parameters.GetByInAndName(param.In, param.Name)
+	if def == nil {
+		def = item.Parameters.GetByInAndName(param.In, param.Name)
+	}
+	if def == nil || def.Schema == nil || def.Schema.Value == nil {
+		if literal != nil {
+			return literal, nil
+		}
+		return nil, fmt.Errorf("parameter %q needs a schema or example", param.Name)
+	}
+	if literal != nil {
+		dec := json.NewDecoder(bytes.NewReader(literal))
+		dec.UseNumber()
+		var value any
+		if err := dec.Decode(&value); err != nil {
+			return nil, err
+		}
+		remaining := maxSampleNodes
+		if err := checkSampleSchema(def.Schema.Value, map[*openapi3.Schema]bool{}, &remaining); err != nil {
+			return nil, err
+		}
+		if err := def.Schema.Value.Validate(context.Background()); err != nil {
+			return nil, err
+		}
+		if err := def.Schema.Value.VisitJSON(value); err != nil {
+			return nil, fmt.Errorf("example does not satisfy the schema for %q", param.Name)
+		}
+		return literal, nil
+	}
+	return generateSchemaExample(def.Schema.Value)
+}
+
+func (c *importComponents) exampleRoute(path, method string, values map[string]json.RawMessage, parameters map[string]map[string]*importParameter) (string, string, error) {
 	query := map[string]string{}
 	var replacements []string
 	expandedSize := int64(len(path))
-	for key, raw := range values {
-		p := parameters[key]
-		if p["path"] == nil && p["query"] == nil {
+	for key := range values {
+		if p := parameters[key]; p["path"] == nil && p["query"] == nil {
 			return "", "", fmt.Errorf("unknown path or query parameter %q", key)
 		}
-		value := string(raw)
-		switch raw[0] {
-		case '"':
-			if err := json.Unmarshal(raw, &value); err != nil {
-				return "", "", err
+	}
+	for key, locations := range parameters {
+		for _, p := range locations {
+			if p.In != "path" && (p.In != "query" || !p.Required) {
+				continue
 			}
-		case 'n', '[', '{':
-			return "", "", fmt.Errorf("parameter %q requires a scalar string, number or boolean", key)
-		}
-		if p["path"] != nil {
-			token := "{" + key + "}"
-			if !strings.Contains(path, token) || value == "" || strings.ContainsAny(value, "/{}") || value == "." || value == ".." {
-				return "", "", fmt.Errorf("invalid path substitution for %q", key)
+			raw := values[key]
+			if raw == nil {
+				if !c.generateParameters {
+					continue
+				}
+				var err error
+				raw, err = c.parameterSample(path, method, p)
+				if err != nil {
+					return "", "", fmt.Errorf("generate %s parameter %q: %w", p.In, key, err)
+				}
 			}
-			expandedSize += int64(strings.Count(path, token)) * int64(len(value)-len(token))
-			replacements = append(replacements, token, value)
-		}
-		if q := p["query"]; q != nil && q.Required {
-			query[key] = value
+			value := string(raw)
+			switch raw[0] {
+			case '"':
+				if err := json.Unmarshal(raw, &value); err != nil {
+					return "", "", err
+				}
+			case 'n', '[', '{':
+				return "", "", fmt.Errorf("parameter %q requires a scalar string, number or boolean", key)
+			}
+			if p.In == "path" {
+				token := "{" + key + "}"
+				if !strings.Contains(path, token) || value == "" || strings.ContainsAny(value, "/{}") || value == "." || value == ".." {
+					return "", "", fmt.Errorf("invalid path substitution for %q", key)
+				}
+				expandedSize += int64(strings.Count(path, token)) * int64(len(value)-len(token))
+				replacements = append(replacements, token, value)
+			} else {
+				query[key] = value
+			}
 		}
 	}
 	if len(replacements) > 0 {
@@ -82,6 +164,9 @@ func exampleRoute(path string, values map[string]json.RawMessage, parameters map
 			return "", "", errors.New("expanded example path exceeds 64 KiB")
 		}
 		path = strings.NewReplacer(replacements...).Replace(path)
+	}
+	if c.generateParameters && strings.ContainsAny(path, "{}") {
+		return "", "", errors.New("generated route contains an undeclared path parameter")
 	}
 	encoded, _ := json.Marshal(query)
 	return path, string(encoded), nil
@@ -117,9 +202,10 @@ func (c *importComponents) operationStubs(project int, method, path string, inhe
 	base := models.RestStub{Name: name, ProjectId: project, Method: method, Path: path, QueryParams: "{}", ResponseHeaders: string(headers), ResponseStatus: status, Type: "json", ResponseBody: "{}", ResponseSequence: "[]"}
 	var parameters map[string]map[string]*importParameter
 	result := make([]models.RestStub, 0, len(examples))
+	generatedRoutes := map[string]bool{}
 	for _, example := range examples {
 		stub := base
-		if len(example.ParameterValues) > 0 {
+		if len(example.ParameterValues) > 0 || c.generateParameters {
 			var err error
 			if parameters == nil {
 				parameters, err = c.routeParameters(inherited, op.Parameters)
@@ -127,9 +213,22 @@ func (c *importComponents) operationStubs(project int, method, path string, inhe
 					return nil, err
 				}
 			}
-			stub.Path, stub.QueryParams, err = exampleRoute(path, example.ParameterValues, parameters)
-			if err != nil {
-				return nil, fmt.Errorf("example %q: %w", example.name, err)
+			for attempt := 0; ; attempt++ {
+				stub.Path, stub.QueryParams, err = c.exampleRoute(path, method, example.ParameterValues, parameters)
+				if err != nil {
+					return nil, fmt.Errorf("example %q: %w", example.name, err)
+				}
+				if !c.generateParameters {
+					break
+				}
+				key := importRouteKey(stub)
+				if !generatedRoutes[key] {
+					generatedRoutes[key] = true
+					break
+				}
+				if attempt == 15 {
+					return nil, fmt.Errorf("examples of %s %s require distinct path or query values", method, path)
+				}
 			}
 			if len(examples) > 1 {
 				stub.Name += "_" + example.name
