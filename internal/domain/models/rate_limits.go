@@ -17,6 +17,11 @@ type RateLimits struct {
 	Default string               `json:"default,omitempty"`
 }
 
+type NamedRateLimit struct {
+	ID string `json:"id"`
+	RateLimit
+}
+
 func ValidRateLimitName(name string) bool {
 	return strings.TrimSpace(name) == name && name != "" && len(name) <= 200 && !strings.ContainsRune(name, 0)
 }
@@ -29,16 +34,23 @@ func (s RateLimits) Validate() error {
 		return errors.New("default must name a configured rate limit")
 	}
 	for name, limit := range s.Limits {
-		if !ValidRateLimitName(name) || limit.Rate < 1 || limit.Burst < 0 {
-			return fmt.Errorf("invalid name, rate or burst for rate limit %q", name)
-		}
-		switch limit.Unit {
-		case "nanoseconds", "microseconds", "milliseconds", "seconds", "minutes", "hours", "days":
-		default:
-			return fmt.Errorf("unsupported rate limit unit %q", limit.Unit)
+		if err := (NamedRateLimit{name, limit}).Validate(); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func (l NamedRateLimit) Validate() error {
+	if !ValidRateLimitName(l.ID) || l.Rate < 1 || l.Burst < 0 {
+		return fmt.Errorf("invalid name, rate or burst for rate limit %q", l.ID)
+	}
+	switch l.Unit {
+	case "nanoseconds", "microseconds", "milliseconds", "seconds", "minutes", "hours", "days":
+		return nil
+	default:
+		return fmt.Errorf("unsupported rate limit unit %q", l.Unit)
+	}
 }
 
 type RateLimitExceeded struct{ RetryAfter int }

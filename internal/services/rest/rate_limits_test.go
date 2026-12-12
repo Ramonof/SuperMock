@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"SuperStub/internal/domain/models"
+	"github.com/gorilla/mux"
 )
 
 func TestRateLimitMappingRoundTrip(t *testing.T) {
@@ -66,6 +68,38 @@ func TestRateLimitSettingsValidation(t *testing.T) {
 		var settings models.RateLimits
 		if err := json.Unmarshal([]byte(raw), &settings); err != nil || settings.Validate() == nil {
 			t.Fatal(raw, err)
+		}
+	}
+}
+
+// The embedded nil store makes any database call fail the test.
+type unusedRateLimitStore struct {
+	*testStore
+	rateLimitStore
+}
+
+func TestInvalidItemRequestsCannotReplaceCollection(t *testing.T) {
+	store := &unusedRateLimitStore{testStore: &testStore{}}
+	service := New(nil, store, store, store, store)
+	for _, tc := range []struct{ method, pathName, query, body string }{
+		{"PUT", "", "?id=", `{"rateLimits":{}}`},
+		{"PUT", "", "?id=one&id=two", `{"rateLimits":{}}`},
+		{"PUT", "", "?id=%zz", `{"rateLimits":{}}`},
+		{"DELETE", "one", "?id=two", ""},
+		{"PUT", "one", "", `{"rateLimit":{"id":"two","rate":1,"unit":"days"}}`},
+		{"PUT", "one", "", `{"rateLimit":{"rate":1,"unit":"days","extra":true}}`},
+		{"POST", "", "", `{"rateLimit":null}`},
+		{"POST", "", "", `{"rateLimit":{"rate":1,"unit":"days"}}`},
+	} {
+		w := httptest.NewRecorder()
+		vars := map[string]string{"project_id": "1"}
+		if tc.pathName != "" {
+			vars["name"] = tc.pathName
+		}
+		r := mux.SetURLVars(httptest.NewRequest(tc.method, "/limits"+tc.query, strings.NewReader(tc.body)), vars)
+		service.ManageRateLimits(w, r)
+		if w.Code != 400 {
+			t.Fatalf("%+v: %d", tc, w.Code)
 		}
 	}
 }

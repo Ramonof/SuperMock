@@ -45,14 +45,37 @@ class RestWorkflow(unittest.TestCase):
             statuses = list(clients.map(call, range(12)))
         self.assertEqual(statuses.count(429), 9, statuses)
         self.assertEqual(sum(s in (200, 201) for s in statuses), 3, statuses)
+        self.assertTrue(page.request.put(limits, headers=auth, data=settings).ok)
+        self.assertEqual(page.request.get(root + "/latency").status, 429)
         scenarios = f"{api}/api/v1/projects/{project}/scenarios"
         self.assertTrue(page.request.put(scenarios, headers=auth, data={"name": "Cart", "state": "Started"}).ok)
         self.assertEqual(page.request.post(root + "/cart/add", data="item").status, 429)
         cart = next(s for s in page.request.get(scenarios, headers=auth).json() if s["name"] == "Cart")
         self.assertEqual(cart["state"], "Started")
         self.assertEqual(page.request.get(f"{api}/projects/{other_project}/cart").status, 200)
-        settings["rateLimits"]["independent"] = {"rate": 1, "unit": "hours"}
-        self.assertTrue(page.request.put(limits, headers=auth, data=settings).ok)
+        def create_named(name):
+            body = json.dumps({"rateLimit": {"id": name, "rate": 1, "unit": "hours"}}).encode()
+            req = Request(limits, data=body, headers={**auth, "Content-Type": "application/json"})
+            try:
+                with urlopen(req, timeout=10) as response:
+                    return response.status
+            except HTTPError as exc:
+                with exc:
+                    return exc.code
+
+        alias = "reports/daily"
+        with ThreadPoolExecutor(max_workers=4) as clients:
+            statuses = list(clients.map(create_named, ["independent", "independent", alias, alias]))
+        self.assertEqual(sorted(statuses), [201, 201, 409, 409])
+        alias_url = api + page.request.get(limits, params={"id": alias}, headers=auth).json()["links"]["self"]
+        self.assertEqual(page.request.get(alias_url, headers=auth).json()["rateLimit"]["id"], alias)
+        self.assertEqual(page.request.delete(alias_url, headers=auth).status, 204)
+        self.assertEqual(page.request.delete(alias_url, headers=auth).status, 404)
+        item_url = limits + "/independent"
+        self.assertEqual(page.request.get(item_url).status, 401)
+        self.assertEqual(page.request.get(item_url.replace(f"/{project}/", f"/{other_project}/"), headers=auth).status, 404)
+        self.assertEqual(page.request.put(item_url, headers=auth, data={"rateLimit": {"id": "renamed", "rate": 1, "unit": "hours"}}).status, 400)
+        self.assertEqual(page.request.get(item_url, headers=auth).json()["rateLimit"]["rate"], 1)
         self.assertEqual(page.request.get(root + "/latency").status, 429)
         page.get_by_role("link", name=re.compile("Variable latency")).click()
         page.reload()
@@ -63,7 +86,16 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(root + "/latency").status, 200)
         self.assertEqual(page.request.get(root + "/latency").status, 429)
         self.assertEqual(page.request.get(root + "/rate-limit-catch-all").status, 429)
-        self.assertTrue(page.request.put(limits, headers=auth, data={"rateLimits": {}}).ok)
+        def update_independent(rate):
+            return page.request.put(item_url, headers=auth, data={"rateLimit": {"rate": rate, "unit": "hours"}})
+        self.assertTrue(update_independent(1).ok)
+        self.assertEqual(page.request.get(root + "/latency").status, 429)
+        self.assertEqual(update_independent(2).json()["rateLimit"]["rate"], 2)
+        self.assertEqual(page.request.get(root + "/latency").status, 200)
+        self.assertEqual(page.request.delete(item_url, headers=auth).status, 204)
+        self.assertEqual(page.request.get(root + "/latency").status, 429)
+        self.assertEqual(page.request.delete(limits + "/shared", headers=auth).status, 204)
+        self.assertEqual(page.request.get(limits, headers=auth).json(), {"rateLimits": {}})
         self.assertEqual(page.request.get(root + "/latency").status, 200)
         page.reload()
         expect(page.get_by_label("Stub rate limit")).to_have_value("")
