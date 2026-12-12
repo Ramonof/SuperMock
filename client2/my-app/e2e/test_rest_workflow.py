@@ -483,6 +483,15 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.get(f"{api}/projects/{project_id}/latency").text(), "ready")
                 page.reload()
                 expect(page.get_by_label("Number of chunks")).to_have_value("3")
+                body_echo = {"name": "Template status", "method": "POST", "path": "/template-status", "type": "template",
+                             "response_body": "{{request.body}}", "response_status": 201}
+                created = page.request.post(f"{api}/api/v1/projects/{project_id}/stub", headers=auth, data=body_echo)
+                self.assertTrue(created.ok, created.text())
+                target = f"{api}/projects/{project_id}/template-status"
+                self.assertEqual(page.request.post(target, data="ok").status, 201)
+                self.assertEqual(page.request.post(target, data="x" * (2**20 + 1)).status, 413)
+                recorded = page.request.get(journal, params={"path": "/template-status", "matched": "true"}, headers=auth)
+                self.assertEqual([item["status"] for item in recorded.json()], [413, 201])
             finally:
                 browser.close()
 

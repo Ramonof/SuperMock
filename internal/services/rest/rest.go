@@ -424,14 +424,11 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			case <-timer.C:
 			}
 		}
-		status := stub.ResponseStatus
-		if status == 0 {
-			status = http.StatusOK
-		}
+		response := &responseStatusWriter{ResponseWriter: w}
 		if stub.Type == "template" {
-			service.serveRequestTemplate(w, r, stub, path, dataRows[stub.ID])
+			service.serveRequestTemplate(response, r, stub, path, dataRows[stub.ID])
 		} else if stub.Type == "json" {
-			service.handleJsonResponse(w, r, stub)
+			service.handleJsonResponse(response, r, stub)
 		} else if stub.Type == "text" || stub.Type == "base64" {
 			body := []byte(stub.ResponseBody)
 			contentType := "text/plain; charset=utf-8"
@@ -439,12 +436,12 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 				body, _ = base64.StdEncoding.DecodeString(stub.ResponseBody)
 				contentType = "application/octet-stream"
 			}
-			service.writeStubResponse(w, r, stub, body, contentType)
+			service.writeStubResponse(response, r, stub, body, contentType)
 		} else {
-			service.handleGoroovyResponse(w, r, stub)
+			service.handleGoroovyResponse(response, r, stub)
 		}
 		if logger, ok := service.stubProvider.(requestLogger); ok {
-			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: status, Matched: true})
+			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: response.finalStatus(), Matched: true})
 		}
 		return
 	}
