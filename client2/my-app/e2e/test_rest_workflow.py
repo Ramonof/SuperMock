@@ -124,8 +124,6 @@ class RestWorkflow(unittest.TestCase):
             self.assertGreaterEqual(len(external), 1)
         reset = page.request.put(settings_url, headers=auth, data={"recordBodies":False,"headerNames":[]})
         self.assertTrue(reset.ok, reset.text())
-        clear = page.request.post(journal_url + "/remove?protocol=grpc", headers=auth)
-        self.assertTrue(clear.ok, clear.text())
         saved, = page.request.get(url + "/stub", headers=auth).json()
         self.assertEqual((saved.get("status_code", 0), saved.get("status_reason", ""), saved["response_body"]), (0, "", '{"text":"reply"}'))
         self.assertEqual(saved["request_matcher"], {"matchesJsonPath":"$.text"})
@@ -138,6 +136,32 @@ class RestWorkflow(unittest.TestCase):
         expect(page.get_by_text("gRPC stub deleted.")).to_be_visible()
         expect(page.get_by_role("button", name="Missing item")).to_have_count(0)
         self.assertEqual(page.request.delete(f"{url}/stub/{saved['id']}", headers=auth).status, 404)
+
+        page.get_by_label("Stub name").fill("Echo template")
+        page.get_by_label("Protobuf method").fill("demo.Items.Get")
+        page.get_by_label("Template response from request").check()
+        source = """{"text":"echo: {{jsonPath request.body '$.text'}}"}"""
+        page.get_by_label("Response JSON").fill(source)
+        page.get_by_role("button", name="Save gRPC stub").click()
+        expect(page.get_by_text("gRPC stub saved.")).to_be_visible()
+        for value in ['first', 'line1\n"quoted" & {{request.method}}']:
+            page.get_by_label("Request JSON", exact=True).fill(json.dumps({"text":value}))
+            with page.expect_response(lambda res: res.url.endswith("/grpc/request")) as call:
+                page.get_by_role("button", name="Send gRPC request").click()
+            self.assertEqual(call.value.json()["body"], {"text":"echo: " + value})
+        saved, = page.request.get(url + "/stub", headers=auth).json()
+        detail = page.request.get(f"{url}/stub/{saved['id']}", headers=auth).json()
+        self.assertTrue(detail["response_template"])
+        self.assertEqual(detail["response_body"], source)
+        page.get_by_role("button", name="Echo template").click()
+        page.get_by_label("Template response from request").uncheck()
+        page.get_by_role("button", name="Save gRPC stub").click()
+        expect(page.get_by_text("gRPC stub saved.")).to_be_visible()
+        with page.expect_response(lambda res: res.url.endswith("/grpc/request")) as call:
+            page.get_by_role("button", name="Send gRPC request").click()
+        self.assertEqual(call.value.json()["body"], json.loads(source))
+        clear = page.request.post(journal_url + "/remove?protocol=grpc", headers=auth)
+        self.assertTrue(clear.ok, clear.text())
 
     def check_grpcurl(self, page, project):
         body = json.dumps({"text":"O'Brien — заказ"}, ensure_ascii=False)

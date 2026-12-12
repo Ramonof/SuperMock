@@ -12,6 +12,7 @@ import (
 )
 
 type templateRenderer struct {
+	jsonOutput        *jsonStringState
 	request           requestMetadata
 	rows              models.CSVTable
 	contract          *errorTemplate
@@ -70,6 +71,9 @@ func (r *templateRenderer) write(out *strings.Builder, parts []templatePart, sco
 			return errors.New("rendered template exceeds size limit")
 		}
 		out.WriteString(p.literal)
+		if r.jsonOutput != nil {
+			r.jsonOutput.literal(p.literal)
+		}
 		if p.branches != nil {
 			if err := r.writeConditional(out, p.branches, scope, limit); err != nil {
 				return err
@@ -85,14 +89,20 @@ func (r *templateRenderer) write(out *strings.Builder, parts []templatePart, sco
 		if p.field == "" {
 			continue
 		}
-		value, err := r.value(p, scope, limit-out.Len())
+		var value string
+		var err error
+		if r.jsonOutput != nil {
+			value, err = r.jsonSubstitution(p, scope, limit-out.Len())
+		} else {
+			value, err = r.value(p, scope, limit-out.Len())
+		}
 		if err != nil {
 			return err
 		}
 		if len(value) > limit-out.Len() {
 			return errors.New("rendered template exceeds size limit")
 		}
-		if !p.raw && (r.contract == nil || !r.contract.json) {
+		if r.jsonOutput == nil && !p.raw && (r.contract == nil || !r.contract.json) {
 			value = html.EscapeString(value)
 			if len(value) > limit-out.Len() {
 				return errors.New("rendered template exceeds size limit")

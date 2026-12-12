@@ -79,3 +79,23 @@ func TestGrpcStatusValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestGrpcResponseTemplateValidation(t *testing.T) {
+	svc := Grpc{protoSaver: testProjectProto{}}
+	for _, tc := range []struct {
+		body  string
+		code  int
+		valid bool
+	}{
+		{`{"text":{{jsonPath request.body '$.text'}}}`, 0, true},
+		{`{"text":{{#if request.body}}}`, 0, false},
+		{`{"missing":1}`, 0, false},
+		{`{}`, 5, false},
+	} {
+		w := httptest.NewRecorder()
+		stub := models.GrpcStub{ProjectId: 7, Name: "example", Path: "demo.v1.API.Echo", ResponseTemplate: true, ResponseBody: tc.body, StatusCode: tc.code}
+		if ok := svc.validateStub(w, httptest.NewRequest("POST", "/", nil), stub); ok != tc.valid {
+			t.Fatalf("%s: %d %s", tc.body, w.Code, w.Body)
+		}
+	}
+}

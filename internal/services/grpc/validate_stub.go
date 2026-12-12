@@ -8,6 +8,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/grpcschema"
+	"SuperStub/internal/services/rest"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
@@ -52,6 +53,10 @@ func (service *Grpc) validateStub(w http.ResponseWriter, r *http.Request, stub m
 		return false
 	}
 	if stub.StatusCode != 0 {
+		if stub.ResponseTemplate {
+			http.Error(w, "response_template requires an OK gRPC status", http.StatusBadRequest)
+			return false
+		}
 		if strings.TrimSpace(stub.StatusReason) == "" || strings.ContainsRune(stub.StatusReason, 0) {
 			http.Error(w, "a non-OK status requires a status_reason without null characters", http.StatusBadRequest)
 			return false
@@ -63,6 +68,13 @@ func (service *Grpc) validateStub(w http.ResponseWriter, r *http.Request, stub m
 		return false
 	}
 	output := dynamicpb.NewMessage(rpc.Output())
+	if stub.ResponseTemplate && strings.Contains(stub.ResponseBody, "{{") {
+		if err := rest.ValidateMessageTemplate(stub.ResponseBody); err != nil {
+			http.Error(w, "invalid response template: "+err.Error(), http.StatusBadRequest)
+			return false
+		}
+		return true
+	}
 	if err := (protojson.UnmarshalOptions{Resolver: compiled.Types}).Unmarshal([]byte(stub.ResponseBody), output); err != nil {
 		http.Error(w, "response_body does not match the protobuf output: "+err.Error(), http.StatusBadRequest)
 		return false

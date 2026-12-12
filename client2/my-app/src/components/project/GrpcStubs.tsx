@@ -10,7 +10,7 @@ import apiClient from '@/utils/request'
 const codes = ['OK', 'CANCELLED', 'UNKNOWN', 'INVALID_ARGUMENT', 'DEADLINE_EXCEEDED', 'NOT_FOUND',
     'ALREADY_EXISTS', 'PERMISSION_DENIED', 'RESOURCE_EXHAUSTED', 'FAILED_PRECONDITION', 'ABORTED',
     'OUT_OF_RANGE', 'UNIMPLEMENTED', 'INTERNAL', 'UNAVAILABLE', 'DATA_LOSS', 'UNAUTHENTICATED']
-type Stub = { id?: number; name: string; path: string; response_body: string; status_code?: number; status_reason?: string; request_matcher?: object }
+type Stub = { id?: number; name: string; path: string; response_body: string; status_code?: number; status_reason?: string; response_template?: boolean; request_matcher?: object }
 const blank: Stub = { name: '', path: '', response_body: '{}', status_code: 0, status_reason: '' }
 
 export default function GrpcStubs({ project }: { project: string }) {
@@ -33,6 +33,7 @@ export default function GrpcStubs({ project }: { project: string }) {
     const save = useMutation({
         mutationFn: async (s: Stub) => {
             const fields = JSON.stringify({ name: s.name, path: s.path, status_code: s.status_code ?? 0,
+                response_template: !s.status_code && Boolean(s.response_template),
                 status_reason: s.status_code ? s.status_reason : '', response_body: s.status_code ? '' : s.response_body })
             const rule = matcher.trim() || 'null'
             JSON.parse(rule)
@@ -98,6 +99,9 @@ export default function GrpcStubs({ project }: { project: string }) {
                 <label>gRPC status <select value={stub.status_code ?? 0} onChange={e => setStub({ ...stub, status_code: Number(e.target.value) })}>
                     {codes.map((c, i) => <option key={i} value={i}>{i} {c}</option>)}
                 </select></label>
+                {!stub.status_code && <label><input type="checkbox" checked={Boolean(stub.response_template)}
+                    onChange={e => setStub({ ...stub, response_template: e.target.checked })} /> Template response from request</label>}
+                {!stub.status_code && stub.response_template && <small>Use a JSONPath expression such as <code>{"{{jsonPath request.body '$.text'}}"}</code> for a protobuf JSON value.</small>}
                 {stub.status_code ? <label>Status reason <textarea required value={stub.status_reason ?? ''} onChange={e => setStub({ ...stub, status_reason: e.target.value })} /></label> :
                     <label>Response JSON <textarea required value={responseBody} onChange={e => { setAutoResponse(false); setStub({ ...stub, response_body: e.target.value }) }} /></label>}
                 {!stub.status_code && <button type="button" disabled={!examples.data} onClick={() => setAutoResponse(true)}>Use example response</button>}

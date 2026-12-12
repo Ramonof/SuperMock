@@ -153,14 +153,8 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 		if stub.StatusCode != 0 {
 			return status.Error(codes.Code(stub.StatusCode), stub.StatusReason)
 		}
-		jsonData := []byte(stub.ResponseBody)
-
-		unmarshaler := protojson.UnmarshalOptions{
-			DiscardUnknown: true,
-			Resolver:       schema.Types,
-		}
-		if err := unmarshaler.Unmarshal(jsonData, messageRs); err != nil {
-			log.Error("Failed to unmarshal JSON", "error", err)
+		if err := populateGrpcResponse(stream.Context(), entry.path, stub, messageRq, messageRs, schema.Types); err != nil {
+			log.Error("failed to produce gRPC response", "error", err)
 			return err
 		}
 
