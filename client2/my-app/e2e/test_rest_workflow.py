@@ -680,6 +680,25 @@ class RestWorkflow(unittest.TestCase):
                 restore_previous_state("Rate limit · inventory")
                 self.assertEqual(page.request.get(stock_at_a).status, 200)
                 self.assertEqual(page.request.get(stock_at_a).status, 429)
+
+                original = versions[-1]["id"]
+                page.get_by_label("Version", exact=True).select_option(original)
+                page.get_by_label("Compare with latest").check()
+                rollback = page.get_by_role("button", name="Restore all changes")
+                before = page.request.get(versions_url, headers=headers).json()["versions"]
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                rollback.click()
+                self.assertEqual(page.request.get(versions_url, headers=headers).json()["versions"], before)
+                page.once("dialog", lambda dialog: dialog.accept())
+                with page.expect_response(lambda r: r.url.endswith("/restore") and r.request.method == "POST") as done:
+                    rollback.click()
+                self.assertTrue(done.value.ok, done.value.text())
+                expect(page.get_by_text("No differences.", exact=True)).to_be_visible()
+                self.assertEqual(page.request.get(stock).text(), "ready")
+                self.assertEqual(page.request.get(schema, headers=headers).status, 204)
+                self.assertEqual(page.request.get(rate_limits, headers=headers).json()["rateLimits"], {})
+                self.assertEqual(page.request.get(source, headers=headers).text(), "item\nprivate-sample\n")
+                self.assertEqual(len(page.request.get(versions_url, headers=headers).json()["versions"]), len(before) + 1)
             finally:
                 browser.close()
 

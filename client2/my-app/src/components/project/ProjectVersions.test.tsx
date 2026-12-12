@@ -77,3 +77,27 @@ it('asks before deleting a stub and reports a stale restore without hiding the c
         data: { head: '15', side: 'before', key: '7', asset: 'rest_stub' } })
     expect(screen.getByRole('table')).toBeDefined()
 })
+
+it('restores the whole project only after confirming a comparison with latest', async () => {
+    const confirm = vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const changes = [{asset:'graphql',key:'project',name:'',action:'deleted'}, {asset:'rest_stub',key:'1',name:'Stock',action:'updated'}]
+    request.mockImplementation(async config => {
+        if (config.method === 'POST') throw {isAxiosError:true,response:{status:409}}
+        if (config.url.endsWith('/versions')) return {data:{versions:[{id:'13',created_at:'2026-01-01',change_count:2}]}}
+        return {data:{head:'19',changes}}
+    })
+    const client = new QueryClient({defaultOptions:{queries:{retry:false,gcTime:0}}})
+    render(<QueryClientProvider client={client}><ProjectVersions project="2" /></QueryClientProvider>)
+    fireEvent.click(screen.getByText('API versions'))
+    fireEvent.change(await screen.findByLabelText('Version'),{target:{value:'13'}})
+    await screen.findByRole('list',{name:'Version changes'})
+    expect(screen.queryByRole('button',{name:'Restore all changes'})).toBeNull()
+    fireEvent.click(screen.getByLabelText('Compare with latest'))
+    const all = await screen.findByRole('button',{name:'Restore all changes'})
+    fireEvent.click(all)
+    expect(confirm).toHaveBeenCalledWith('Restore all 2 changed assets to version #13?')
+    expect(request.mock.calls.some(([config])=>config.method==='POST')).toBe(false)
+    fireEvent.click(all)
+    expect((await screen.findByRole('alert')).textContent).toContain('Refresh versions')
+    expect(request.mock.calls.at(-1)?.[0]).toMatchObject({method:'POST',url:'/api/v1/projects/2/versions/13/restore',data:{scope:'project',head:'19'}})
+})

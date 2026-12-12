@@ -16,7 +16,7 @@ const settingsQueries: Record<string, string> = { chaos: 'projectChaos', delay: 
 
 function restoreQueryKeys(item: Change, project: string): string[][] {
     switch (item.asset) {
-        case 'rest_stub': return [['getRestStubs', project], ['getStubById', project, item.key], ['restScenarios', project]]
+        case 'rest_stub': return [['getRestStubs', project], ['getStubById', project], ['restScenarios', project]]
         case 'openapi': return [['openapiContract', project]]
         case 'grpc_stub': return [['grpcStubs', project]]
         case 'grpc_proto':
@@ -46,6 +46,27 @@ function ChangedFields({ change, latest }: { change: Change; latest: boolean }) 
                 <th scope="row">{key}</th><td><pre>{display(change.before?.[key])}</pre></td><td><pre>{display(change.after?.[key])}</pre></td>
             </tr>)}</tbody>
         </table>
+    </div>
+}
+
+function RestoreError({ error }: { error: unknown }) {
+    return <p role="alert">{isAxiosError(error) && error.response?.status === 409
+        ? 'Restore conflicted with the current project. Refresh versions and review the differences.'
+        : 'Could not restore the selected state.'}</p>
+}
+
+function RestoreAll({ url, version, diff, onRestored }: { url: string; version: string; diff: Diff; onRestored: (head: string) => void }) {
+    const restore = useMutation({
+        mutationFn: async () => (await apiClient<{ head: string }>({ url: url + '/' + version + '/restore',
+            method: 'POST', data: { scope: 'project', head: diff.head } })).data,
+        onSuccess: result => onRestored(result.head),
+    })
+    return <div>
+        <button type="button" disabled={restore.isPending} onClick={() => {
+            const count = diff.changes.length
+            if (window.confirm(`Restore all ${count} changed ${count === 1 ? 'asset' : 'assets'} to version #${version}?`)) restore.mutate()
+        }}>Restore all changes</button>
+        {restore.isError && <RestoreError error={restore.error} />}
     </div>
 }
 
@@ -82,9 +103,7 @@ function RestoreControls({ change, latest, url, head, onRestored }: {
     return <div>
         {button('before', latest ? 'Selected' : 'Before')}
         {!latest && button('after', 'After')}
-        {restore.isError && <p role="alert">{isAxiosError(restore.error) && restore.error.response?.status === 409
-            ? 'Restore conflicted with the current project. Refresh versions and review the differences.'
-            : 'Could not restore the selected state.'}</p>}
+        {restore.isError && <RestoreError error={restore.error} />}
     </div>
 }
 
@@ -114,6 +133,15 @@ function VersionBrowser({ project, account }: { project: string; account: string
     })
     const versions = history.data?.pages.flatMap(page => page.versions)
     const affected = item ? restoreQueryKeys(item, project) : []
+    function restored(head: string, changes: Change[]) {
+        setRestoredHead(head)
+        setItem(null)
+        const types = new Map(changes.map(change => [change.asset, change]))
+        const keys = [...types.values()].flatMap(change => restoreQueryKeys(change, project))
+        for (const key of [queryKey, ['projectAudit', account, project], ...keys]) {
+            void client.invalidateQueries({ queryKey: key })
+        }
+    }
     return <>
         <button type="button" onClick={() => client.invalidateQueries({ queryKey })}>Refresh versions</button>
         {history.isPending && <p role="status">Loading versions…</p>}
@@ -130,6 +158,8 @@ function VersionBrowser({ project, account }: { project: string; account: string
             {diff.isPending && <p role="status">Loading changes…</p>}
             {diff.isError && <p role="alert">Could not load version changes.</p>}
             {diff.data?.changes.length === 0 && <p>No differences.</p>}
+            {latest && diff.data && diff.data.changes.length > 0 && <RestoreAll key={JSON.stringify([selected,diff.data.head])}
+                url={url} version={selected} diff={diff.data} onRestored={head => restored(head, diff.data.changes)} />}
             {!!diff.data?.changes.length && <ul aria-label="Version changes">{diff.data.changes.map(c =>
                 <li key={JSON.stringify([c.asset, c.key])}><button type="button" onClick={() => setItem(c)}>
                     {labels[c.asset] ?? c.asset}{c.name ? ' · ' + c.name : c.key === 'project' ? '' : ' #' + c.key} · {c.action}
@@ -140,13 +170,7 @@ function VersionBrowser({ project, account }: { project: string; account: string
                 <ChangedFields change={detail.data.changes[0]} latest={latest} />
                 {affected.length > 0 && <RestoreControls key={JSON.stringify([selected, latest, item.asset, item.key, detail.data.head])}
                     change={detail.data.changes[0]} latest={latest} url={url + '/' + selected} head={detail.data.head}
-                    onRestored={head => {
-                        setRestoredHead(head)
-                        setItem(null)
-                        for (const key of [queryKey, ['projectAudit', account, project], ...affected]) {
-                            void client.invalidateQueries({ queryKey: key })
-                        }
-                    }} />}
+                    onRestored={head => restored(head, [item])} />}
             </>}
         </>}
         {restoredHead && <p role="status">Restore completed at version #{restoredHead}.</p>}
