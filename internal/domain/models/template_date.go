@@ -162,3 +162,47 @@ func dateTextField(t time.Time, field byte, width int) (string, error) {
 	}
 	return fmt.Sprintf("%0*d", width, n), nil
 }
+
+// TemplateDateParser's zero value reads an ISO date or timestamp.
+type TemplateDateParser struct {
+	format  string
+	pattern *datePattern
+}
+
+func NewTemplateDateParser(format string) (TemplateDateParser, error) {
+	p := TemplateDateParser{format: format}
+	switch format {
+	case "", "epoch", "unix":
+		return p, nil
+	}
+	pattern, err := compilePattern(format, true)
+	p.pattern = pattern
+	return p, err
+}
+
+func (p TemplateDateParser) Parse(input string) (time.Time, error) {
+	switch p.format {
+	case "":
+		t, _, err := parseDate(input)
+		return t, err
+	case "epoch", "unix":
+		n, err := strconv.ParseInt(input, 10, 64)
+		if err != nil {
+			return time.Time{}, errors.New("timestamp requires a signed integer")
+		}
+		var t time.Time
+		if p.format == "unix" {
+			t = time.Unix(n, 0)
+		} else {
+			t = time.UnixMilli(n)
+		}
+		t = t.UTC()
+		if t.Year() < 1 || t.Year() > 9999 {
+			return time.Time{}, errors.New("timestamp outside calendar range")
+		}
+		return t, nil
+	default:
+		t, _, err := p.pattern.parse(input)
+		return t, err
+	}
+}

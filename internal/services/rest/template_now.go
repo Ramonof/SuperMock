@@ -11,20 +11,23 @@ import (
 	"SuperStub/internal/domain/models"
 )
 
-type nowConfig struct {
+type calendarConfig struct {
 	zone   *time.Location
 	offset models.DateAdjustment
 	format string
+	parser models.TemplateDateParser
 }
-type nowTemplate struct {
-	base    nowConfig
+type calendarTemplate struct {
+	name    string
+	input   templatePart
+	base    calendarConfig
 	dynamic map[string]templatePart
 }
 
-func (c *nowConfig) set(key string, value any) error {
+func (c *calendarConfig) set(name, key string, value any) error {
 	text, ok := value.(string)
 	if !ok || text == "" {
-		return fmt.Errorf("now %s requires a non-empty string", key)
+		return fmt.Errorf("%s %s requires a non-empty string", name, key)
 	}
 	switch key {
 	case "timezone":
@@ -43,6 +46,11 @@ func (c *nowConfig) set(key string, value any) error {
 		}
 		c.offset = offset
 	case "format":
+		if name == "parseDate" {
+			parser, err := models.NewTemplateDateParser(text)
+			c.parser = parser
+			return err
+		}
 		if text != "epoch" && text != "unix" {
 			if _, err := models.FormatTemplateDate(time.Time{}, text); err != nil {
 				return err
@@ -53,31 +61,44 @@ func (c *nowConfig) set(key string, value any) error {
 	return nil
 }
 
-func nowStart(source, close string) (string, bool) {
-	rest, ok := strings.CutPrefix(strings.TrimLeft(source, " \t\r\n"), "now")
-	if !ok {
-		return "", false
+func calendarStart(source string) (string, string) {
+	source = strings.TrimLeft(source, " \t\r\n")
+	end := strings.IndexAny(source, " \t\r\n)}")
+	if end < 0 {
+		return "", ""
 	}
-	if strings.HasPrefix(rest, close) {
-		return rest, true
+	name := source[:end]
+	switch name {
+	case "now", "parseDate":
+		return name, strings.TrimLeft(source[end:], " \t\r\n")
 	}
-	args := strings.TrimLeft(rest, " \t\r\n")
-	return args, args != rest
+	return "", ""
 }
 
-func (p *templateParser) parseNow(args, close string, depth int) (*nowTemplate, string, error) {
-	call := &nowTemplate{base: nowConfig{zone: time.UTC}}
+func (p *templateParser) parseCalendar(name, args, close string, depth int) (*calendarTemplate, string, error) {
+	call := &calendarTemplate{name: name, base: calendarConfig{zone: time.UTC}}
+	if name != "now" {
+		part, tail, err := p.operand(args, depth+1)
+		if err != nil {
+			return nil, "", err
+		}
+		call.input = part
+		args = strings.TrimLeft(tail, " \t\r\n")
+		if args == tail && !strings.HasPrefix(args, close) {
+			return nil, "", errors.New("expected space after date argument")
+		}
+	}
 	seen := map[string]bool{}
 	for {
 		if tail, ok := strings.CutPrefix(args, close); ok {
 			return call, tail, nil
 		}
 		key, arg, ok := strings.Cut(args, "=")
-		if !ok || key != "format" && key != "offset" && key != "timezone" {
-			return nil, "", errors.New("invalid now option")
+		if !ok || key != "format" && (name == "parseDate" || key != "offset" && key != "timezone") {
+			return nil, "", fmt.Errorf("invalid %s option", name)
 		}
 		if seen[key] {
-			return nil, "", fmt.Errorf("duplicate now option %s", key)
+			return nil, "", fmt.Errorf("duplicate %s option %s", name, key)
 		}
 		seen[key] = true
 		p.count++
@@ -89,7 +110,7 @@ func (p *templateParser) parseNow(args, close string, depth int) (*nowTemplate, 
 			return nil, "", err
 		}
 		if part.field == "constant" {
-			if err := call.base.set(key, part.constant); err != nil {
+			if err := call.base.set(name, key, part.constant); err != nil {
 				return nil, "", err
 			}
 		} else {
@@ -100,24 +121,31 @@ func (p *templateParser) parseNow(args, close string, depth int) (*nowTemplate, 
 		}
 		args = strings.TrimLeft(rest, " \t\r\n")
 		if args == rest && !strings.HasPrefix(args, close) {
-			return nil, "", errors.New("expected a space between now options")
+			return nil, "", errors.New("expected a space between date options")
 		}
 	}
 }
 
-func (r *templateRenderer) currentDate(call *nowTemplate, scope []loopItem) (any, error) {
-	if r.instant.IsZero() {
-		r.instant = time.Now().UTC()
-	}
+func (r *templateRenderer) calendarValue(call *calendarTemplate, scope []loopItem) (any, error) {
 	c := call.base
 	for key, part := range call.dynamic {
 		v, err := r.operandValue(part, scope)
 		if err != nil {
 			return nil, err
 		}
-		if err := c.set(key, v); err != nil {
+		if err := c.set(call.name, key, v); err != nil {
 			return nil, err
 		}
+	}
+	if call.name == "parseDate" {
+		t, err := r.dateArgument(call.input, scope, c.parser)
+		if err != nil {
+			return nil, err
+		}
+		return t.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano), nil
+	}
+	if r.instant.IsZero() {
+		r.instant = time.Now().UTC()
 	}
 	t := c.offset.Apply(r.instant.In(c.zone))
 	switch c.format {
@@ -130,4 +158,24 @@ func (r *templateRenderer) currentDate(call *nowTemplate, scope []loopItem) (any
 	default:
 		return models.FormatTemplateDate(t, c.format)
 	}
+}
+
+func (r *templateRenderer) dateArgument(part templatePart, scope []loopItem, parser models.TemplateDateParser) (time.Time, error) {
+	v, err := r.operandValue(part, scope)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if values, ok := v.([]any); ok && len(values) == 1 {
+		v = values[0]
+	}
+	var input string
+	switch value := v.(type) {
+	case string:
+		input = value
+	case json.Number:
+		input = value.String()
+	default:
+		return time.Time{}, errors.New("date argument requires a single date or timestamp")
+	}
+	return parser.Parse(input)
 }

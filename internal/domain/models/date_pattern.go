@@ -13,6 +13,7 @@ import (
 // Keep literals out of Go's reference-time layout: quoted Java text such as
 // 'Jan 2006' must match verbatim, even though it has special meaning to Go.
 type datePattern struct {
+	template    bool
 	match       *regexp.Regexp
 	fields      []string
 	legacy      string
@@ -20,13 +21,17 @@ type datePattern struct {
 }
 
 func compileDatePattern(pattern string) (*datePattern, error) {
+	return compilePattern(pattern, false)
+}
+
+func compilePattern(pattern string, template bool) (*datePattern, error) {
 	if len(pattern) > 4096 {
 		return nil, errors.New("date pattern too long")
 	}
-	if layout, ok := actualDateLayouts[pattern]; ok {
+	if layout, ok := actualDateLayouts[pattern]; ok && !template {
 		return &datePattern{legacy: layout, legacyZoned: strings.HasSuffix(pattern, "XXX")}, nil
 	}
-	p := new(datePattern)
+	p := &datePattern{template: template}
 	var expr strings.Builder
 	expr.WriteString("^")
 	quoted := false
@@ -42,14 +47,14 @@ func compileDatePattern(pattern string) (*datePattern, error) {
 			} else {
 				quoted = !quoted
 			}
-		case !quoted && c == '[':
+		case !template && !quoted && c == '[':
 			depth++
 			if depth > 16 {
 				return nil, errors.New("too many nested date sections")
 			}
 			expr.WriteString("(?:")
 			i++
-		case !quoted && c == ']':
+		case !template && !quoted && c == ']':
 			if depth == 0 {
 				return nil, errors.New("unexpected end of optional date section")
 			}
@@ -63,6 +68,14 @@ func compileDatePattern(pattern string) (*datePattern, error) {
 			}
 			token := pattern[i:end]
 			field := dateFieldExpression(token)
+			if template {
+				switch c {
+				case 'S':
+					field = "[0-9]{1,3}"
+				case 'u', 'x', 'V':
+					field = ""
+				}
+			}
 			if field == "" {
 				return nil, fmt.Errorf("unsupported date field %q", token)
 			}
@@ -70,7 +83,7 @@ func compileDatePattern(pattern string) (*datePattern, error) {
 			expr.WriteString("(" + field + ")")
 			i = end
 		default:
-			if !quoted && strings.ContainsRune("{}#", rune(c)) {
+			if !template && !quoted && strings.ContainsRune("{}#", rune(c)) {
 				return nil, fmt.Errorf("reserved date pattern character %q", c)
 			}
 			end := i + 1
@@ -217,6 +230,9 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			ampm = true
 			period = v
 		case 'S':
+			if p.template {
+				v = strings.Repeat("0", 3-len(v)) + v
+			}
 			field = "." + strings.Repeat("0", len(v))
 			v = "." + v
 		case 'E':

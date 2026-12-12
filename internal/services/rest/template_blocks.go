@@ -71,12 +71,12 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			if err := p.parseLoop(args, &part); err != nil {
 				return nil, "", err
 			}
-		} else if args, ok := nowStart(tail, close); ok {
-			call, rest, err := p.parseNow(args, close, 0)
+		} else if name, args := calendarStart(tail); name != "" {
+			call, rest, err := p.parseCalendar(name, args, close, 0)
 			if err != nil {
 				return nil, "", err
 			}
-			part.field, part.now, p.source = "now", call, rest
+			part.field, part.calendar, p.source = name, call, rest
 		} else if name, args := randomHelperStart(tail); name != "" {
 			call, rest, err := p.parseRandomHelper(name, args, close, 0)
 			if err != nil {

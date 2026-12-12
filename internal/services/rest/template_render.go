@@ -209,8 +209,8 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 }
 
 func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (string, error) {
-	if p.now != nil {
-		v, err := r.currentDate(p.now, scope)
+	if p.calendar != nil {
+		v, err := r.calendarValue(p.calendar, scope)
 		if err != nil {
 			return "", err
 		}
