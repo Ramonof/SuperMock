@@ -20,7 +20,7 @@ func conditionalStart(tail, prefix string) (string, string) {
 	}
 	tail = strings.TrimLeft(tail, " \t\r\n")
 	if rest, ok := strings.CutPrefix(tail, prefix); ok {
-		return comparisonStart(rest)
+		return predicateStart(rest)
 	}
 	return "", ""
 }
@@ -36,8 +36,8 @@ func (p *templateParser) parseConditional(kind, args string, part *templatePart)
 		var test *templatePart
 		var rest string
 		var err error
-		if isComparison(branchKind) {
-			test, rest, err = p.comparison(branchKind, args, "}}", 0)
+		if isPredicateHelper(branchKind) {
+			test, rest, err = p.parsePredicate(branchKind, args, "}}", 0)
 		} else {
 			test, rest, err = p.conditionArgument(args)
 		}
@@ -129,7 +129,7 @@ func (r *templateRenderer) conditionValue(test *templatePart, scope []loopItem) 
 
 func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error) {
 	if p.operands != nil {
-		return r.compare(p, scope)
+		return r.evaluatePredicate(p, scope)
 	}
 	switch p.field {
 	case "constant":

@@ -71,8 +71,8 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			if err := p.parseLoop(args, &part); err != nil {
 				return nil, "", err
 			}
-		} else if op, args := comparisonStart(tail); op != "" {
-			expr, rest, err := p.comparison(op, args, close, 0)
+		} else if op, args := predicateStart(tail); op != "" {
+			expr, rest, err := p.parsePredicate(op, args, close, 0)
 			if err != nil {
 				return nil, "", err
 			}

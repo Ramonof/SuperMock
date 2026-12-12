@@ -549,7 +549,7 @@ class RestWorkflow(unittest.TestCase):
                 packing = {"name": "Packing list", "request": {"method": "POST", "urlPath": "/packing"},
                            "response": {"transformers": ["response-template"],
                                         "headers": {"X-Bins": "{{#each (jsonPath request.body '$.bins') as |v k|}}{{k}}{{#unless @last}},{{/unless}}{{/each}}",
-                                                    "X-Priority": "{{#gte (jsonPath request.body '$.priority') 10}}high{{else eq (jsonPath request.body '$.priority') 5}}medium{{else}}low{{/gte}}"},
+                                                    "X-Priority": "{{#and (gte (jsonPath request.body '$.priority') 10) (not request.query.preview)}}high{{else eq (jsonPath request.body '$.priority') 5}}medium{{else}}low{{/and}}"},
                                         "body": "{{#each (jsonPath request.body '$.lines') as |line|}}{{line.id}}={{line.qty}};{{else}}empty{{/each}}"}}
                 with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as imported:
                     upload.set_input_files({"name": "packing.json", "mimeType": "application/json", "buffer": json.dumps(packing).encode()})
@@ -562,6 +562,8 @@ class RestWorkflow(unittest.TestCase):
                 for priority, expected in [(5, "medium"), (0, "low")]:
                     response = page.request.post(packing_url, data={"lines": [], "priority": priority})
                     self.assertEqual((response.text(), response.headers.get("x-priority")), ("empty", expected))
+                preview = page.request.post(packing_url + "?preview=1", data={"lines": [], "priority": 11})
+                self.assertEqual((preview.status, preview.headers.get("x-priority")), (200, "low"))
                 page.get_by_role("button", name="Show CSV sources").click()
                 page.get_by_label("Source name", exact=True).fill("catalog")
                 csv_file = {"name": "catalog.csv", "mimeType": "text/csv", "buffer": b"SKU,Title\n001,Tea\n002,Coffee\n"}

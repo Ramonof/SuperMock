@@ -11,18 +11,18 @@ import (
 	"SuperStub/internal/domain/models"
 )
 
-func isComparison(op string) bool {
+func isPredicateHelper(op string) bool {
 	switch op {
-	case "eq", "neq", "lt", "lte", "gt", "gte":
+	case "eq", "neq", "lt", "lte", "gt", "gte", "and", "or", "not":
 		return true
 	}
 	return false
 }
 
-func comparisonStart(source string) (string, string) {
+func predicateStart(source string) (string, string) {
 	source = strings.TrimLeft(source, " \t\r\n")
 	i := strings.IndexAny(source, " \t\r\n(){}")
-	if i > 0 && isComparison(source[:i]) {
+	if i > 0 && isPredicateHelper(source[:i]) {
 		if rest, ok := cutTemplateWord(source, source[:i]); ok {
 			return source[:i], rest
 		}
@@ -30,28 +30,38 @@ func comparisonStart(source string) (string, string) {
 	return "", ""
 }
 
-func (p *templateParser) comparison(op, args, close string, depth int) (*templatePart, string, error) {
-	p.count += 2
-	if p.count > 4096 {
-		return nil, "", errors.New("too many template expressions")
+func (p *templateParser) parsePredicate(op, args, close string, depth int) (*templatePart, string, error) {
+	var operands []templatePart
+	for {
+		p.count++
+		if p.count > 4096 {
+			return nil, "", errors.New("too many template expressions")
+		}
+		operand, tail, err := p.operand(args, depth+1)
+		if err != nil {
+			return nil, "", err
+		}
+		operands = append(operands, operand)
+		next := strings.TrimLeft(tail, " \t\r\n")
+		if rest, ok := strings.CutPrefix(next, close); ok {
+			switch op {
+			case "not":
+				if len(operands) != 1 {
+					return nil, "", errors.New("not requires one argument")
+				}
+			case "and", "or":
+			default:
+				if len(operands) != 2 {
+					return nil, "", errors.New("comparison requires two arguments")
+				}
+			}
+			return &templatePart{field: op, operands: operands}, rest, nil
+		}
+		if next == tail {
+			return nil, "", errors.New("expected whitespace between helper arguments")
+		}
+		args = next
 	}
-	left, tail, err := p.operand(args, depth+1)
-	if err != nil {
-		return nil, "", err
-	}
-	next := strings.TrimLeft(tail, " \t\r\n")
-	if next == tail {
-		return nil, "", errors.New("comparison requires two arguments")
-	}
-	right, tail, err := p.operand(next, depth+1)
-	if err != nil {
-		return nil, "", err
-	}
-	rest, ok := strings.CutPrefix(strings.TrimLeft(tail, " \t\r\n"), close)
-	if !ok {
-		return nil, "", errors.New("unexpected comparison arguments")
-	}
-	return &templatePart{field: op, operands: []templatePart{left, right}}, rest, nil
 }
 
 // Parse one argument and leave the next delimiter to its enclosing expression.
@@ -66,8 +76,8 @@ func (p *templateParser) operand(args string, depth int) (templatePart, string, 
 		return part, rest, err
 	}
 	if sub, ok := strings.CutPrefix(args, "("); ok {
-		if op, values := comparisonStart(sub); op != "" {
-			comparison, rest, err := p.comparison(op, values, ")", depth)
+		if op, values := predicateStart(sub); op != "" {
+			comparison, rest, err := p.parsePredicate(op, values, ")", depth)
 			if err != nil {
 				return part, "", err
 			}
@@ -111,11 +121,32 @@ func (p *templateParser) operand(args string, depth int) (templatePart, string, 
 	return part, args[end:], nil
 }
 
-func (r *templateRenderer) compare(p templatePart, scope []loopItem) (bool, error) {
+func (r *templateRenderer) evaluatePredicate(p templatePart, scope []loopItem) (bool, error) {
 	if len(scope) > 0 {
 		if err := r.loopStep(); err != nil {
 			return false, err
 		}
+	}
+	switch p.field {
+	case "not":
+		v, err := r.conditionValue(&p.operands[0], scope)
+		return !v, err
+	case "and", "or":
+		for i := range p.operands {
+			if len(scope) > 0 {
+				if err := r.loopStep(); err != nil {
+					return false, err
+				}
+			}
+			v, err := r.conditionValue(&p.operands[i], scope)
+			if err != nil {
+				return false, err
+			}
+			if (p.field == "or" && v) || (p.field == "and" && !v) {
+				return v, nil
+			}
+		}
+		return p.field == "and", nil
 	}
 	left, err := r.operandValue(p.operands[0], scope)
 	if err != nil {
@@ -150,7 +181,7 @@ func (r *templateRenderer) compare(p templatePart, scope []loopItem) (bool, erro
 
 func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, error) {
 	if p.operands != nil {
-		return r.compare(p, scope)
+		return r.evaluatePredicate(p, scope)
 	}
 	switch p.field {
 	case "constant":
