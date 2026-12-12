@@ -54,17 +54,17 @@ func (p *templateParser) parseTextBlock(name, args string, part *templatePart) e
 	return nil
 }
 
-func encodingFlag(v any) (bool, error) {
+func booleanValue(v any) (bool, error) {
 	switch v {
 	case true, "true":
 		return true, nil
 	case false, "false":
 		return false, nil
 	}
-	return false, errors.New("encoding flag must be true or false")
+	return false, errors.New("option must be true or false")
 }
 
-func (r *templateRenderer) encodingOption(call *templateHelperCall, key string, scope []loopItem, fallback bool) (bool, error) {
+func (r *templateRenderer) booleanOption(call *templateHelperCall, key string, scope []loopItem, fallback bool) (bool, error) {
 	part, ok := call.options[key]
 	if !ok {
 		return fallback, nil
@@ -73,10 +73,10 @@ func (r *templateRenderer) encodingOption(call *templateHelperCall, key string, 
 	if err != nil {
 		return false, err
 	}
-	return encodingFlag(v)
+	return booleanValue(v)
 }
 
-func (r *templateRenderer) encodingInput(call *templateHelperCall, scope []loopItem) (string, error) {
+func (r *templateRenderer) helperText(call *templateHelperCall, scope []loopItem) (string, error) {
 	if len(call.args) > 0 {
 		arg := call.args[0]
 		if arg.collection {
@@ -103,11 +103,11 @@ func (r *templateRenderer) renderBlockText(body []templatePart, scope []loopItem
 }
 
 func (r *templateRenderer) encodingValue(call *templateHelperCall, scope []loopItem, limit int) (string, error) {
-	input, err := r.encodingInput(call, scope)
+	input, err := r.helperText(call, scope)
 	if err != nil {
 		return "", err
 	}
-	decode, err := r.encodingOption(call, "decode", scope, false)
+	decode, err := r.booleanOption(call, "decode", scope, false)
 	if err != nil {
 		return "", err
 	}
@@ -121,7 +121,7 @@ func (r *templateRenderer) encodingValue(call *templateHelperCall, scope []loopI
 		}
 		return templateURL(input, charset, decode, limit)
 	}
-	padding, err := r.encodingOption(call, "padding", scope, true)
+	padding, err := r.booleanOption(call, "padding", scope, true)
 	if err != nil {
 		return "", err
 	}

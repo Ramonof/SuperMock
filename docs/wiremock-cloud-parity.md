@@ -19,6 +19,8 @@
 
 ## Воспроизводимые проверки
 
+`{{capitalize request.query.search}}` превращает `mock my API` в `Mock My API`. Параметр `fully=true` приводит остальные буквы к нижнему регистру и даёт `Mock My Api`. [Преобразование строк в WireMock Cloud](https://docs.wiremock.io/response-templating/string-helpers#capitalisation)
+
 `{{#with (jsonPath request.body '$.customer')}}{{name}}{{else}}гость{{/with}}` выводит имя клиента из вложенного объекта. Внутри блока доступны `this`, ссылка на родительский контекст через `../` и именованный параметр `as |customer|`. [Блок with в WireMock Cloud](https://docs.wiremock.io/response-templating/misc-helpers#with)
 
 `{{val (jsonPath request.body '$.total') default=0 assign='total'}}{{#lt total 20}}small{{/lt}}` сохраняет число для последующего сравнения. `val` поддерживает объекты, массивы и их вложенные свойства. Параметры `default` и `or` заменяют отсутствующее значение или `null`. Пустая строка, ноль и `false` сохраняются. [Функция val в WireMock Cloud](https://docs.wiremock.io/response-templating/misc-helpers#val-helper)

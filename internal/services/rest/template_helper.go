@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -47,7 +47,7 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	if err == nil && name == "formData" {
 		err = p.formDeclaration(call)
 	}
-	if err == nil && isEncodingHelper(name) && len(call.args) != 1 {
+	if err == nil && (isEncodingHelper(name) || name == "capitalize") && len(call.args) != 1 {
 		return nil, "", fmt.Errorf("%s requires one input", name)
 	}
 	return call, tail, err
@@ -130,8 +130,8 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 				return nil, "", err
 			}
 		}
-		if (key == "padding" || key == "decode" || key == "urlDecode") && part.field == "constant" {
-			if _, err := encodingFlag(part.constant); err != nil {
+		if (key == "padding" || key == "decode" || key == "urlDecode" || key == "fully") && part.field == "constant" {
+			if _, err := booleanValue(part.constant); err != nil {
 				return nil, "", err
 			}
 		}
@@ -149,6 +149,8 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 
 func validHelperOption(name, key string) bool {
 	switch name {
+	case "capitalize":
+		return key == "" || key == "fully"
 	case "val":
 		return key == "" || key == "or" || key == "default" || key == "assign"
 	case "formData":
@@ -177,6 +179,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "capitalize":
+		return r.capitalize(call, scope, limit)
 	case "val":
 		return r.templateVal(call, scope)
 	case "assign":

@@ -19,7 +19,7 @@ func (p *templateParser) formDeclaration(call *templateHelperCall) error {
 }
 
 func (r *templateRenderer) formData(call *templateHelperCall, scope []loopItem) (any, error) {
-	input, err := r.encodingInput(call, scope)
+	input, err := r.helperText(call, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +27,7 @@ func (r *templateRenderer) formData(call *templateHelperCall, scope []loopItem) 
 		return nil, errors.New("template form data exceeds size limit")
 	}
 	r.formBytes += len(input)
-	decode, err := r.encodingOption(call, "urlDecode", scope, false)
+	decode, err := r.booleanOption(call, "urlDecode", scope, false)
 	if err != nil {
 		return nil, err
 	}
