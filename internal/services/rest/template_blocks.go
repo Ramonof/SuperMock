@@ -77,12 +77,12 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 				return nil, "", err
 			}
 			part.field, part.calendar, p.source = name, call, rest
-		} else if name, args := randomHelperStart(tail); name != "" {
-			call, rest, err := p.parseRandomHelper(name, args, close, 0)
+		} else if name, args := templateHelperStart(tail); name != "" {
+			call, rest, err := p.parseTemplateHelper(name, args, close, 0)
 			if err != nil {
 				return nil, "", err
 			}
-			part.field, part.random, p.source = name, call, rest
+			part.field, part.helper, p.source = name, call, rest
 		} else if op, args := predicateStart(tail); op != "" {
 			expr, rest, err := p.parsePredicate(op, args, close, 0)
 			if err != nil {
@@ -141,7 +141,7 @@ func (p *templateParser) parseLoop(args string, part *templatePart) error {
 		}
 		switch source.field {
 		case "jsonPath", "xPath", "soapXPath", "pickRandom":
-			part.field, part.path, part.xmlPath, part.random = source.field, source.path, source.xmlPath, source.random
+			part.field, part.path, part.xmlPath, part.helper = source.field, source.path, source.xmlPath, source.helper
 		default:
 			return errors.New("each requires a collection")
 		}

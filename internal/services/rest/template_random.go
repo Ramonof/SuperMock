@@ -3,101 +3,12 @@ package rest
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math/rand/v2"
 	"strconv"
 	"strings"
 
 	"github.com/brianvoe/gofakeit/v7"
 )
-
-type randomTemplateCall struct {
-	name    string
-	options map[string]templatePart
-	choices []templatePart
-}
-
-func randomHelperStart(source string) (string, string) {
-	source = strings.TrimLeft(source, " \t\r\n")
-	i := strings.IndexAny(source, " \t\r\n)}")
-	if i < 0 {
-		return "", ""
-	}
-	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random":
-		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
-	}
-	return "", ""
-}
-
-func (p *templateParser) parseRandomHelper(name, args, close string, depth int) (*randomTemplateCall, string, error) {
-	if name == "random" {
-		return p.parseFaker(args, close, depth)
-	}
-	call := &randomTemplateCall{name: name, options: map[string]templatePart{}}
-	for {
-		if tail, ok := strings.CutPrefix(args, close); ok {
-			if name == "pickRandom" && len(call.choices) == 0 {
-				return nil, "", errors.New("pickRandom requires at least one value")
-			}
-			if name == "randomInt" || name == "randomDecimal" {
-				if _, _, err := call.numberBounds(nil, nil); err != nil {
-					return nil, "", err
-				}
-			}
-			return call, tail, nil
-		}
-		key, value := "", args
-		if i := strings.IndexAny(args, "= \t\r\n(){}[]'\""); i > 0 && args[i] == '=' {
-			key, value = args[:i], args[i+1:]
-		}
-		if !validRandomOption(name, key) {
-			return nil, "", fmt.Errorf("invalid %s option", name)
-		}
-		if _, exists := call.options[key]; exists {
-			return nil, "", fmt.Errorf("duplicate %s option %s", name, key)
-		}
-		p.count++
-		if p.count > 4096 {
-			return nil, "", errors.New("too many template expressions")
-		}
-		part, rest, err := p.operand(value, depth+1)
-		if err != nil {
-			return nil, "", err
-		}
-		if name == "randomValue" && part.field == "constant" {
-			cfg := defaultRandomString()
-			if err := cfg.set(key, part.constant); err != nil {
-				return nil, "", err
-			}
-		}
-		if key == "count" && part.field == "constant" {
-			if _, err := sampleCount(part.constant); err != nil {
-				return nil, "", err
-			}
-		}
-		if key == "" {
-			call.choices = append(call.choices, part)
-		} else {
-			call.options[key] = part
-		}
-		args = strings.TrimLeft(rest, " \t\r\n")
-		if args == rest && !strings.HasPrefix(rest, close) {
-			return nil, "", errors.New("expected whitespace between random helper options")
-		}
-	}
-}
-
-func validRandomOption(name, key string) bool {
-	switch name {
-	case "randomValue":
-		return key == "type" || key == "length" || key == "uppercase"
-	case "pickRandom":
-		return key == "" || key == "count"
-	default:
-		return key == "lower" || key == "upper"
-	}
-}
 
 type randomStringSettings struct {
 	kind      string
@@ -146,9 +57,9 @@ func (s *randomStringSettings) set(key string, value any) error {
 	return nil
 }
 
-func (r *templateRenderer) randomValue(call *randomTemplateCall, scope []loopItem, limit int) (any, error) {
+func (r *templateRenderer) randomValue(call *templateHelperCall, scope []loopItem, limit int) (any, error) {
 	if call.name == "random" {
-		return r.fakerValue(call.choices[0], scope, limit)
+		return r.fakerValue(call.args[0], scope, limit)
 	}
 	if call.name == "pickRandom" {
 		return r.pickRandom(call, scope)

@@ -1,0 +1,109 @@
+package rest
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+type templateHelperCall struct {
+	name    string
+	options map[string]templatePart
+	args    []templatePart
+}
+
+func templateHelperStart(source string) (string, string) {
+	source = strings.TrimLeft(source, " \t\r\n")
+	i := strings.IndexAny(source, " \t\r\n)}")
+	if i < 0 {
+		return "", ""
+	}
+	switch source[:i] {
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join":
+		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
+	}
+	return "", ""
+}
+
+func (p *templateParser) parseTemplateHelper(name, args, close string, depth int) (*templateHelperCall, string, error) {
+	if name == "random" {
+		return p.parseFaker(args, close, depth)
+	}
+	call := &templateHelperCall{name: name, options: map[string]templatePart{}}
+	for {
+		if tail, ok := strings.CutPrefix(args, close); ok {
+			if name == "join" && len(call.args) < 2 {
+				return nil, "", errors.New("join requires values and a separator")
+			}
+			if name == "pickRandom" && len(call.args) == 0 {
+				return nil, "", errors.New("pickRandom requires at least one value")
+			}
+			if name == "randomInt" || name == "randomDecimal" {
+				if _, _, err := call.numberBounds(nil, nil); err != nil {
+					return nil, "", err
+				}
+			}
+			return call, tail, nil
+		}
+		key, value := "", args
+		if i := strings.IndexAny(args, "= \t\r\n(){}[]'\""); i > 0 && args[i] == '=' {
+			key, value = args[:i], args[i+1:]
+		}
+		if !validHelperOption(name, key) {
+			return nil, "", fmt.Errorf("invalid %s option", name)
+		}
+		if _, exists := call.options[key]; exists {
+			return nil, "", fmt.Errorf("duplicate %s option %s", name, key)
+		}
+		p.count++
+		if p.count > 4096 {
+			return nil, "", errors.New("too many template expressions")
+		}
+		part, rest, err := p.operand(value, depth+1)
+		if err != nil {
+			return nil, "", err
+		}
+		if name == "randomValue" && part.field == "constant" {
+			cfg := defaultRandomString()
+			if err := cfg.set(key, part.constant); err != nil {
+				return nil, "", err
+			}
+		}
+		if key == "count" && part.field == "constant" {
+			if _, err := sampleCount(part.constant); err != nil {
+				return nil, "", err
+			}
+		}
+		if key == "" {
+			call.args = append(call.args, part)
+		} else {
+			call.options[key] = part
+		}
+		args = strings.TrimLeft(rest, " \t\r\n")
+		if args == rest && !strings.HasPrefix(rest, close) {
+			return nil, "", errors.New("expected whitespace between helper arguments")
+		}
+	}
+}
+
+func validHelperOption(name, key string) bool {
+	switch name {
+	case "randomValue":
+		return key == "type" || key == "length" || key == "uppercase"
+	case "join":
+		return key == "" || key == "prefix" || key == "suffix"
+	case "pickRandom":
+		return key == "" || key == "count"
+	default:
+		return key == "lower" || key == "upper"
+	}
+}
+
+func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopItem, limit int) (any, error) {
+	switch call.name {
+	case "join":
+		return r.join(call, scope, limit)
+	default:
+		return r.randomValue(call, scope, limit)
+	}
+}

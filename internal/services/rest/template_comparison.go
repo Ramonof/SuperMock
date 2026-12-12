@@ -81,9 +81,9 @@ func (p *templateParser) operand(args string, depth int) (templatePart, string, 
 			part.field, part.calendar = name, call
 			return part, rest, err
 		}
-		if name, values := randomHelperStart(sub); name != "" {
-			call, rest, err := p.parseRandomHelper(name, values, ")", depth)
-			part.field, part.random = name, call
+		if name, values := templateHelperStart(sub); name != "" {
+			call, rest, err := p.parseTemplateHelper(name, values, ")", depth)
+			part.field, part.helper = name, call
 			return part, rest, err
 		}
 		if op, values := predicateStart(sub); op != "" {
@@ -193,8 +193,8 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 	if p.calendar != nil {
 		return r.calendarValue(p.calendar, scope)
 	}
-	if p.random != nil {
-		return r.randomValue(p.random, scope, maxTemplateOutput)
+	if p.helper != nil {
+		return r.helperValue(p.helper, scope, maxTemplateOutput)
 	}
 	if p.operands != nil {
 		return r.evaluatePredicate(p, scope)

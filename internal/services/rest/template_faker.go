@@ -35,7 +35,7 @@ func templateFaker(value any) (func() string, error) {
 	return generate, nil
 }
 
-func (p *templateParser) parseFaker(args, close string, depth int) (*randomTemplateCall, string, error) {
+func (p *templateParser) parseFaker(args, close string, depth int) (*templateHelperCall, string, error) {
 	p.count++
 	if p.count > 4096 {
 		return nil, "", errors.New("too many template expressions")
@@ -53,7 +53,7 @@ func (p *templateParser) parseFaker(args, close string, depth int) (*randomTempl
 			return nil, "", err
 		}
 	}
-	return &randomTemplateCall{name: "random", choices: []templatePart{part}}, rest, nil
+	return &templateHelperCall{name: "random", args: []templatePart{part}}, rest, nil
 }
 
 func (r *templateRenderer) fakerValue(key templatePart, scope []loopItem, limit int) (any, error) {

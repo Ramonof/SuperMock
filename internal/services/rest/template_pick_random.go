@@ -22,8 +22,8 @@ func sampleCount(value any) (int, error) {
 	return int(n), nil
 }
 
-func (r *templateRenderer) pickRandom(call *randomTemplateCall, scope []loopItem) (any, error) {
-	first, err := r.operandValue(call.choices[0], scope)
+func (r *templateRenderer) pickRandom(call *templateHelperCall, scope []loopItem) (any, error) {
+	first, err := r.operandValue(call.args[0], scope)
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +31,7 @@ func (r *templateRenderer) pickRandom(call *randomTemplateCall, scope []loopItem
 		return nil, errors.New("pickRandom requires a value")
 	}
 	collection, isList := first.([]any)
-	length := len(call.choices)
+	length := len(call.args)
 	if isList {
 		length = len(collection)
 	}
@@ -42,7 +42,7 @@ func (r *templateRenderer) pickRandom(call *randomTemplateCall, scope []loopItem
 		if i == 0 {
 			return first, nil
 		}
-		return r.operandValue(call.choices[i], scope)
+		return r.operandValue(call.args[i], scope)
 	}
 	var count int
 	if part, ok := call.options["count"]; ok {

@@ -10,7 +10,7 @@ import (
 )
 
 // During compilation, resolve literals and defer request-dependent bounds.
-func (call *randomTemplateCall) numberBounds(r *templateRenderer, scope []loopItem) (float64, float64, error) {
+func (call *templateHelperCall) numberBounds(r *templateRenderer, scope []loopItem) (float64, float64, error) {
 	lower, upper := float64(math.MinInt32), float64(math.MaxInt32)
 	if call.name == "randomDecimal" {
 		lower, upper = math.SmallestNonzeroFloat64, math.MaxFloat64
@@ -60,7 +60,7 @@ func (call *randomTemplateCall) numberBounds(r *templateRenderer, scope []loopIt
 	return lower, upper, nil
 }
 
-func (r *templateRenderer) randomNumber(call *randomTemplateCall, scope []loopItem) (json.Number, error) {
+func (r *templateRenderer) randomNumber(call *templateHelperCall, scope []loopItem) (json.Number, error) {
 	lower, upper, err := call.numberBounds(r, scope)
 	if err != nil {
 		return "", err

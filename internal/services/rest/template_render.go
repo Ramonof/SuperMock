@@ -148,7 +148,7 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 	remaining := 4096 - r.iterations
 	switch p.field {
 	case "pickRandom":
-		v, err := r.pickRandom(p.random, scope)
+		v, err := r.pickRandom(p.helper, scope)
 		if err != nil {
 			return nil, err
 		}
@@ -216,8 +216,8 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		}
 		return jsonTemplateText(v)
 	}
-	if p.random != nil {
-		v, err := r.randomValue(p.random, scope, limit)
+	if p.helper != nil {
+		v, err := r.helperValue(p.helper, scope, limit)
 		if err != nil {
 			return "", err
 		}
