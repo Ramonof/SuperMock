@@ -20,7 +20,7 @@ func validateRenderedResponse(ctx context.Context, input *openapi3filter.Request
 		definition = responses.Default()
 	}
 	if definition == nil {
-		return fmt.Errorf("response status %d is not declared in the contract", status)
+		return fmt.Errorf("%w: %d", errUndeclaredResponse, status)
 	}
 
 	hasBody := input.Request.Method != http.MethodHead && status >= 200 && status != 204 && status != 304

@@ -531,6 +531,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertIn("201", bad_response.json()["errors"][0]["detail"])
                 recorded = page.request.get(journal, params={"path": "/template-status", "status": "500", "matched": "true"}, headers=auth)
                 self.assertEqual(len(recorded.json()), 1)
+                self.assertEqual(recorded.json()[0]["validation_issues"], [{"httpMessage": "response", "within": "status", "rule": "undeclared"}])
                 page.reload()
                 page.get_by_role("button", name="OpenAPI validation", exact=True).click()
                 expect(page.get_by_label("Also validate stub responses")).to_be_checked()
@@ -562,6 +563,11 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.get(delivery + "?view=full").json(), {"count": 2, "unit": "kg"})
                 # Other stubs in this project include a catch-all. Check it cannot serve either example.
                 self.assertNotIn('"count"', page.request.get(delivery + "?view=other").text())
+                page.get_by_role("button", name="Show request log").click()
+                page.get_by_label("Log path").fill("/template-status")
+                page.get_by_label("Log status").fill("500")
+                page.get_by_text("OpenAPI validation issues", exact=True).first.click()
+                expect(page.get_by_text("Response · status · undeclared", exact=True)).to_be_visible()
             finally:
                 browser.close()
 

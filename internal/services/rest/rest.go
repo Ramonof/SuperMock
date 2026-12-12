@@ -446,7 +446,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			service.handleGoroovyResponse(response, r, stub)
 		}
 		if logger, ok := service.stubProvider.(requestLogger); ok {
-			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: response.finalStatus(), Matched: true})
+			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: response.finalStatus(), Matched: true, ValidationIssues: response.issues})
 		}
 		return
 	}
@@ -679,6 +679,7 @@ func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, s
 	}
 	if validate {
 		if err := validateRenderedResponse(r.Context(), tracked.contract, status, targetHeaders, body); err != nil {
+			tracked.issues = append(tracked.issues, contractIssue("response", err))
 			writeContractError(w, http.StatusInternalServerError, err)
 			return
 		}

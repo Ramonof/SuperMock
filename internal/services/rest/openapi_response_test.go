@@ -58,6 +58,19 @@ func TestRenderedOpenAPIResponse(t *testing.T) {
 			}
 			if last := store.logs[len(store.logs)-1]; last.Status != tc.want || !last.Matched {
 				t.Fatal(last)
+			} else if tc.name == "schema" {
+				want := models.ValidationIssue{HTTPMessage: "response", Within: "body", Rule: "type", Field: "/stock"}
+				if len(last.ValidationIssues) != 1 || last.ValidationIssues[0] != want {
+					t.Fatal(last.ValidationIssues)
+				}
+			} else if tc.name == "unknown status" {
+				if len(last.ValidationIssues) != 1 || last.ValidationIssues[0].Within != "status" {
+					t.Fatal(last.ValidationIssues)
+				}
+			} else if tc.name == "wrong media type" {
+				if len(last.ValidationIssues) != 1 || last.ValidationIssues[0].Field != "Content-Type" {
+					t.Fatal(last.ValidationIssues)
+				}
 			}
 		})
 	}

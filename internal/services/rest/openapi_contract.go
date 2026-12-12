@@ -192,7 +192,7 @@ func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, pro
 		if route.Operation.RequestBody != nil && r.Body != nil {
 			data, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 			if readErr != nil {
-				s.logContractRejection(r, project, path, contractReadError(w, readErr))
+				s.logContractRejection(r, project, path, contractReadError(w, readErr), readErr)
 				return nil, false
 			}
 			req.Body = io.NopCloser(bytes.NewReader(data))
@@ -217,7 +217,7 @@ func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, pro
 		}
 	}
 	writeContractError(w, http.StatusBadRequest, err)
-	s.logContractRejection(r, project, path, http.StatusBadRequest)
+	s.logContractRejection(r, project, path, http.StatusBadRequest, err)
 	return nil, false
 }
 
@@ -227,8 +227,8 @@ func writeContractError(w http.ResponseWriter, status int, err error) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]any{"code": 103, "title": "OpenAPI schema validation error", "detail": err.Error()}}})
 }
 
-func (s *Rest) logContractRejection(r *http.Request, project int, path string, status int) {
+func (s *Rest) logContractRejection(r *http.Request, project int, path string, status int, err error) {
 	if logger, ok := s.stubProvider.(requestLogger); ok {
-		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, Status: status})
+		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: path, Status: status, ValidationIssues: models.ValidationIssues{contractIssue("request", err)}})
 	}
 }

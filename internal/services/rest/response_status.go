@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"SuperStub/internal/domain/models"
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"net/http"
 )
@@ -11,6 +12,7 @@ type responseStatusWriter struct {
 	http.ResponseWriter
 	statusCode int
 	contract   *openapi3filter.RequestValidationInput
+	issues     models.ValidationIssues
 }
 
 func (w *responseStatusWriter) finalStatus() int {

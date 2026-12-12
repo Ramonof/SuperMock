@@ -153,6 +153,6 @@ func (storage *Storage) DeleteStub(ctx context.Context, projectId string, stubId
 }
 
 func (storage *Storage) RecordRestRequest(ctx context.Context, entry models.RestRequestLog) error {
-	_, err := storage.db.ExecContext(ctx, `INSERT INTO rest_request_logs (project_id, stub_id, method, path, status, matched, near_misses) VALUES ($1,$2,$3,$4,$5,$6,$7)`, entry.ProjectID, entry.StubID, entry.Method, entry.Path, entry.Status, entry.Matched, entry.NearMisses)
+	_, err := storage.db.ExecContext(ctx, `INSERT INTO rest_request_logs (project_id, stub_id, method, path, status, matched, near_misses, validation_issues) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, entry.ProjectID, entry.StubID, entry.Method, entry.Path, entry.Status, entry.Matched, entry.NearMisses, entry.ValidationIssues)
 	return err
 }

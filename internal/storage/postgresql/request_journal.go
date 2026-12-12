@@ -59,7 +59,7 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 }
 
 func (storage *Storage) FindRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter, limit int) ([]models.RestRequestLog, error) {
-	query, args, err := journalQuery(projectID, filter, "id", "project_id", "stub_id", "method", "path", "status", "matched", "near_misses", "created_at::text").
+	query, args, err := journalQuery(projectID, filter, "id", "project_id", "stub_id", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text").
 		OrderBy("created_at DESC", "id DESC").Limit(uint64(limit)).ToSql()
 	if err != nil {
 		return nil, err

@@ -94,6 +94,18 @@ func TestProjectRequestContract(t *testing.T) {
 			w := httptest.NewRecorder()
 			service.ServeStub(w, r)
 			last := store.logs[len(store.logs)-1]
+			if tc.status >= 400 && (len(last.ValidationIssues) != 1 || last.ValidationIssues[0].HTTPMessage != "request") {
+				t.Fatal("missing contract issue", last)
+			}
+			if tc.label == "required header" {
+				want := models.ValidationIssue{HTTPMessage: "request", Within: "header", Rule: "required", Field: "X-Client"}
+				if last.ValidationIssues[0] != want {
+					t.Fatal(last.ValidationIssues)
+				}
+			}
+			if tc.status == 201 && len(last.ValidationIssues) != 0 {
+				t.Fatal(last.ValidationIssues)
+			}
 			if w.Code != tc.status || last.Status != tc.status || last.Matched != (tc.status == 201) {
 				t.Fatalf("response %d %s, journal %+v", w.Code, w.Body.String(), last)
 			}
