@@ -38,13 +38,13 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 			link.href = url; link.download = `project-${ProjectId}-openapi.json`; link.click(); URL.revokeObjectURL(url);
 		} catch { alert("OpenAPI export failed."); }
 	};
-	const importOpenAPI = async (event: React.ChangeEvent<HTMLInputElement>) => {
+	const importArchive = (format: "openapi" | "har") => async (event: React.ChangeEvent<HTMLInputElement>) => {
 		const file = event.target.files?.[0]; if (!file) return;
 		try {
 			const contents = await file.text();
-			await apiClient({ url: BASE_URL + `/projects/${ProjectId}/openapi`, method: "POST", headers: { "Content-Type": "application/yaml" }, data: contents });
+			await apiClient({ url: BASE_URL + `/projects/${ProjectId}/${format}`, method: "POST", headers: { "Content-Type": format === "har" ? "application/json" : "application/yaml" }, data: contents });
 			setRestStubs((await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub`, method: "GET" })).data || []);
-		} catch { alert("OpenAPI import failed. Check that the file is valid JSON/YAML and that its operations are valid."); }
+		} catch { alert(`${format.toUpperCase()} import failed. Check the file for unsupported or conflicting routes.`); }
 		event.target.value = "";
 	};
 	const { isLoading } = useQuery<RestStub[]>({
@@ -76,7 +76,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 				<Text className="section-copy">{restStubs.length} {restStubs.length === 1 ? 'endpoint' : 'endpoints'}</Text>
 				<HStack className="stub-toolbar__actions" gap={2}>
 					<Button onClick={exportOpenAPI}>Export OpenAPI</Button>
-					<Button as="label">Import OpenAPI<input hidden type="file" accept="application/json,application/yaml,.json,.yaml,.yml" onChange={importOpenAPI} /></Button>
+					<Button as="label">Import OpenAPI<input hidden type="file" accept="application/json,application/yaml,.json,.yaml,.yml" onChange={importArchive("openapi")} /></Button>
+					<Button as="label">Import HAR<input hidden type="file" accept=".har" onChange={importArchive("har")} /></Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
 				</HStack>
 			</div>
