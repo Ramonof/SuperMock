@@ -140,13 +140,13 @@ func (p *templateParser) parseLoop(args string, part *templatePart) error {
 	if part.field == "" {
 		if options == "errors" && p.contract {
 			part.field = "errors"
-		} else if err := p.field(options, part); err != nil || part.field != "jsonItem" {
+		} else if err := p.field(options, part); err != nil || (part.field != "jsonItem" && !part.collection) {
 			return errors.New("each requires a collection")
 		}
 	} else if options != "" {
 		return errors.New("invalid each block parameter")
 	}
-	binding.json = part.field == "jsonPath" || part.field == "jsonItem"
+	binding.json = part.field == "jsonPath" || part.field == "jsonItem" || part.collection
 	if binding.key != "" && (!binding.json || binding.key == binding.value) {
 		return errors.New("invalid each key parameter")
 	}

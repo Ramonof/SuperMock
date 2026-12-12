@@ -134,6 +134,16 @@ func (r *templateRenderer) each(out *strings.Builder, p templatePart, scope []lo
 func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopItem, error) {
 	remaining := 4096 - r.iterations
 	switch p.field {
+	case "query", "headers", "cookies":
+		values := r.request.values(p)
+		if len(values) > remaining {
+			return nil, errors.New("too many template loop iterations")
+		}
+		items := make([]loopItem, len(values))
+		for i, value := range values {
+			items[i].jsonValue = value
+		}
+		return items, nil
 	case "errors":
 		if len(r.contract.details) > remaining {
 			return nil, errors.New("too many template loop iterations")

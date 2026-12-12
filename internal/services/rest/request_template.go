@@ -139,7 +139,6 @@ func newRequestMetadata(r *http.Request, path string) requestMetadata {
 }
 
 func (m requestMetadata) lookup(part templatePart) (string, bool) {
-	var values []string
 	switch part.field {
 	case "scheme", "host", "port", "baseUrl":
 		scheme, standardPort := "http", "80"
@@ -174,18 +173,24 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 		return m.path, true
 	case "path":
 		return m.path, true
-	case "segment":
-		values = m.segments
-	case "query":
-		values = m.query[part.key]
-	case "headers":
-		values = m.request.Header.Values(part.key)
-	case "cookies":
-		values = m.cookies[part.key]
-	default:
-		return "", false
 	}
+	values := m.values(part)
 	return templateValueAt(values, part.index), len(values) > 0 && part.index < len(values)
+}
+
+func (m requestMetadata) values(part templatePart) []string {
+	switch part.field {
+	case "segment":
+		return m.segments
+	case "query":
+		return m.query[part.key]
+	case "headers":
+		return m.request.Header.Values(part.key)
+	case "cookies":
+		return m.cookies[part.key]
+	default:
+		return nil
+	}
 }
 
 func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request, stub models.RestStub, path string, rows models.CSVTable) {
