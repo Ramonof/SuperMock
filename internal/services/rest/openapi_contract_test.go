@@ -1,0 +1,118 @@
+package rest
+
+import (
+	"context"
+	"database/sql"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/domain/models"
+)
+
+const widgetContract = `openapi: 3.0.3
+info: {title: Inventory, version: "1"}
+servers: [{url: "https://catalog.example.test/api"}]
+paths:
+  /widgets/{id}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: integer}}
+    post:
+      parameters:
+        - {in: query, name: limit, required: true, schema: {type: integer, minimum: 1}}
+        - {in: header, name: X-Client, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Widget'}
+      responses:
+        '201': {description: Created}
+components:
+  schemas:
+    Widget:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+`
+
+type widgetStore struct {
+	testStore
+	revision  int64
+	doc       string
+	fullReads int
+}
+
+func (s *widgetStore) OpenAPIContract(_ context.Context, project int, known int64) (int64, string, error) {
+	if project != 1 || s.doc == "" {
+		return 0, "", sql.ErrNoRows
+	}
+	if known == s.revision {
+		return known, "", nil
+	}
+	s.fullReads++
+	return s.revision, s.doc, nil
+}
+func (s *widgetStore) PutOpenAPIContract(_ context.Context, _ int, doc string) error {
+	s.doc = doc
+	s.revision++
+	return nil
+}
+func (s *widgetStore) DeleteOpenAPIContract(context.Context, int) error { s.doc = ""; return nil }
+
+func TestProjectRequestContract(t *testing.T) {
+	store := &widgetStore{doc: widgetContract, revision: 1}
+	store.stubs = []models.RestStub{{ID: 1, Path: "/widgets/{id}", Method: "POST", Type: "template", ResponseStatus: 201, ResponseBody: "{{{request.body}}}"}}
+	service := New(nil, store, store, store, store)
+	const valid = `{"name":"M5"}`
+	for _, tc := range []struct {
+		label, method, target, body, header string
+		status                              int
+	}{
+		{"valid", "POST", "1/widgets/7?limit=1", valid, "client", 201},
+		{"path type", "POST", "1/widgets/abc?limit=1", valid, "client", 400},
+		{"query minimum", "POST", "1/widgets/7?limit=0", valid, "client", 400},
+		{"required header", "POST", "1/widgets/7?limit=1", valid, "", 400},
+		{"required body", "POST", "1/widgets/7?limit=1", "", "client", 400},
+		{"local schema reference", "POST", "1/widgets/7?limit=1", "{}", "client", 400},
+		{"invalid JSON", "POST", "1/widgets/7?limit=1", valid + " {}", "client", 400},
+		{"body limit", "POST", "1/widgets/7?limit=1", strings.Repeat("x", 1<<20+1), "client", 413},
+		{"method", "GET", "1/widgets/7?limit=1", valid, "client", 400},
+		{"unknown path", "POST", "1/missing?limit=1", valid, "client", 400},
+		{"independent project", "POST", "17/widgets/abc", "{}", "", 201},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			r := httptest.NewRequest(tc.method, "/projects/"+tc.target, strings.NewReader(tc.body))
+			r.Header.Set("Content-Type", "application/json")
+			if tc.header != "" {
+				r.Header.Set("X-Client", tc.header)
+			}
+			w := httptest.NewRecorder()
+			service.ServeStub(w, r)
+			last := store.logs[len(store.logs)-1]
+			if w.Code != tc.status || last.Status != tc.status || last.Matched != (tc.status == 201) {
+				t.Fatalf("response %d %s, journal %+v", w.Code, w.Body.String(), last)
+			}
+			if tc.status == 201 && w.Body.String() != tc.body {
+				t.Fatal("template lost original body", w.Body.String())
+			}
+			if tc.status == 400 && !strings.Contains(w.Body.String(), `"code":103`) {
+				t.Fatal(w.Body.String())
+			}
+		})
+	}
+	if store.fullReads != 1 {
+		t.Fatal("document fetched", store.fullReads, "times")
+	}
+}
+
+func TestProjectContractRejectsUnsupportedDocuments(t *testing.T) {
+	for _, document := range []string{"{}", strings.Replace(widgetContract, "3.0.3", "3.1.0", 1),
+		strings.Replace(widgetContract, "#/components/schemas/Widget", "./widget.yaml", 1),
+		strings.Replace(widgetContract, "#/components/schemas/Widget", "#/components/schemas/Missing", 1)} {
+		if _, err := compileContract(context.Background(), document); err == nil {
+			t.Fatal("unexpectedly accepted", document)
+		}
+	}
+}

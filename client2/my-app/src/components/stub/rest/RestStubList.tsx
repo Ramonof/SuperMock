@@ -6,6 +6,7 @@ import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
 import ScenarioPanel from "./ScenarioPanel";
 import CSVSourcePanel from "./CSVSourcePanel";
+import OpenAPIContractPanel from "./OpenAPIContractPanel";
 import apiClient from "@/utils/request";
 import { useState } from "react";
 
@@ -37,6 +38,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [showLogs, setShowLogs] = useState(false);
 	const [showScenarios, setShowScenarios] = useState(false);
 	const [showSources, setShowSources] = useState(false);
+	const [showContract, setShowContract] = useState(false);
 	const [matchFilter, setMatchFilter] = useState("");
 	const [methodFilter, setMethodFilter] = useState("");
 	const [pathFilter, setPathFilter] = useState("");
@@ -132,10 +134,12 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
 					<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
 					<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
+					<Button aria-expanded={showContract} onClick={() => setShowContract(!showContract)}>OpenAPI validation</Button>
 				</HStack>
 			</div>
 			{showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
 			{showSources && <CSVSourcePanel key={ProjectId} project={ProjectId} />}
+			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} />}
 			{showLogs && <Box className="request-log">
 					<label>Show requests <select value={matchFilter} onChange={(event) => setMatchFilter(event.target.value)}>
 						<option value="">All</option>

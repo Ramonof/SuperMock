@@ -492,6 +492,35 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.post(target, data="x" * (2**20 + 1)).status, 413)
                 recorded = page.request.get(journal, params={"path": "/template-status", "matched": "true"}, headers=auth)
                 self.assertEqual([item["status"] for item in recorded.json()], [413, 201])
+                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.get_by_role("button", name="OpenAPI validation", exact=True).click()
+                expect(page.get_by_text("Request validation is off.")).to_be_visible()
+                contract = {"openapi": "3.0.3", "info": {"title": "Echo", "version": "1"}, "paths": {
+                    "/template-status": {"post": {
+                        "requestBody": {"required": True, "content": {"application/json": {"schema": {
+                            "type": "object", "required": ["count"], "properties": {"count": {"type": "integer"}}}}}},
+                        "responses": {"201": {"description": "Created"}}}}}}
+                source = json.dumps(contract).encode()
+                page.get_by_label("OpenAPI 3.0 contract").set_input_files({"name": "echo.json", "mimeType": "application/json", "buffer": source})
+                page.get_by_role("button", name="Apply contract").click()
+                expect(page.get_by_text("Requests must match the project contract.")).to_be_visible()
+                contract_url = f"{api}/api/v1/projects/{project_id}/openapi-contract"
+                self.assertEqual(page.request.get(contract_url, headers=auth).body(), source)
+                accepted = page.request.post(target, data={"count": 1})
+                self.assertEqual(accepted.status, 201)
+                self.assertIn("count", accepted.text())
+                rejected = page.request.post(target, data={"count": "one"})
+                self.assertEqual(rejected.status, 400)
+                self.assertEqual(rejected.json()["errors"][0]["code"], 103)
+                self.assertEqual(page.request.put(contract_url, data={}, headers=auth).status, 400)
+                self.assertEqual(page.request.post(target, data={}).status, 400)
+                self.assertEqual(page.request.get(contract_url.replace(f"/{project_id}/", f"/{other_id}/"), headers=auth).status, 204)
+                contract["paths"]["/template-status"]["post"]["requestBody"]["content"]["application/json"]["schema"]["properties"]["count"]["type"] = "string"
+                self.assertEqual(page.request.put(contract_url, data=contract, headers=auth).status, 204)
+                self.assertEqual(page.request.post(target, data={"count": "one"}).status, 201)
+                page.get_by_role("button", name="Disable request validation").click()
+                expect(page.get_by_text("Request validation is off.")).to_be_visible()
+                self.assertEqual(page.request.post(target, data={}).status, 201)
             finally:
                 browser.close()
 

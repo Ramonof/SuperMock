@@ -65,6 +65,7 @@ type Rest struct {
 	stubProvider StubProvider
 	stubUpdater  StubUpdater
 	stubDeleter  StubDeleter
+	contracts    contractCache
 }
 
 type requestLogger interface {
@@ -76,7 +77,7 @@ type responseSequencer interface {
 }
 
 func New(log *slog.Logger, stubSaver StubSaver, stubProvider StubProvider, updater StubUpdater, deleter StubDeleter) *Rest {
-	return &Rest{log, stubSaver, stubProvider, updater, deleter}
+	return &Rest{log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter}
 }
 
 func (service *Rest) GetAllRestStubs(w http.ResponseWriter, r *http.Request) {
@@ -367,6 +368,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	var stubs []models.RestStub
 	method := r.Method
 	path := "/" + relativePath
+	target := projectRequestTarget(r.URL, projectId)
+	if !service.acceptContractRequest(w, r, projectNumber, path, target.path) {
+		return
+	}
 
 	stubs, err := service.stubProvider.Stubs(context.TODO(), projectId)
 	if err != nil {
@@ -374,7 +379,6 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := projectRequestTarget(r.URL, projectId)
 	matching := make([]models.RestStub, 0)
 	for _, stub := range stubs {
 		if matchesStubURL(stub, path, target) && matchesQuery(stub.QueryParams, r.URL.Query()) && (stub.Method == "ANY" || stub.Method == method) && stub.RequestConditions.MatchesHeadersAndCookies(r) {
