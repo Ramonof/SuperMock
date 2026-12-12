@@ -1,3 +1,4 @@
+import { UrlMatchMode, writeUrlMatch, type UrlMode } from "./UrlMatchMode";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import { Input, Button, Spinner, Stack, Text, Select, Textarea } from "@chakra-ui/react";
@@ -7,6 +8,7 @@ import { useState } from "react";
 import { IoMdAdd } from "react-icons/io";
 
 const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
+	const [urlMode, setUrlMode] = useState<UrlMode>("path");
 	const [conditions, setConditions] = useState("{}");
 	const [priority, setPriority] = useState(5);
 	const [newRestStubName, setNewRestStubName] = useState("");
@@ -28,7 +30,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ request_conditions: JSON.parse(conditions), priority, name: newRestStubName, path: newRestStubPath, method, type: "json", response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: delayMs }),
+					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: "json", response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: delayMs }),
 				});
 
 				setNewRestStubName("");
@@ -67,8 +69,9 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 					// ref={(input) => input && input.focus()}
 				/>
 				<Text>
-					Request path (* for any URL)
+					Request path
 				</Text>
+				<UrlMatchMode mode={urlMode} onChange={setUrlMode} />
 				<Select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="HTTP method">
 					{["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"].map((value) => <option key={value} value={value}>{value}</option>)}
 				</Select>

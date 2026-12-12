@@ -35,6 +35,7 @@ type wireRequest struct {
 	Headers      map[string]models.StringMatcher `json:"headers,omitempty"`
 	Cookies      map[string]models.StringMatcher `json:"cookies,omitempty"`
 	Method       string                          `json:"method"`
+	URL          wireURL                         `json:"url,omitempty"`
 	Path         wireURL                         `json:"urlPath,omitempty"`
 	Template     wireURL                         `json:"urlPathTemplate,omitempty"`
 	Pattern      wireURL                         `json:"urlPattern,omitempty"`
@@ -82,7 +83,11 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	}
 	if s.Path == anyURL {
 		req.Path = ""
-		req.Pattern = ".*"
+		if rule := s.URLCondition(); rule != nil {
+			req.URL = wireURL(rule.EqualTo)
+		} else {
+			req.Pattern = ".*"
+		}
 	}
 	for _, segment := range strings.Split(s.Path, "/") {
 		if strings.HasPrefix(segment, "{") && strings.HasSuffix(segment, "}") {
@@ -149,6 +154,17 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		return models.RestStub{}, errors.New("expected request and response objects")
 	}
 	path := anyURL
+	var urlRule *models.URLCondition
+	if req.URL != "" {
+		if req.Path != "" || req.Template != "" || req.Pattern != "" {
+			return models.RestStub{}, errors.New("expected only one URL matcher")
+		}
+		var err error
+		urlRule, err = models.NewExactURL(string(req.URL))
+		if err != nil {
+			return models.RestStub{}, err
+		}
+	}
 	for _, matcher := range []wireURL{req.Path, req.Template} {
 		if matcher == "" {
 			continue
@@ -165,12 +181,13 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		req.Method = "ANY"
 	}
 	s := models.RestStub{Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, ResponseSequence: "[]"}
-	if len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	if urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
 		}
 		s.RequestConditions = &conditions
+		conditions.URL = urlRule
 		if m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 			conditions.Scenario = &models.ScenarioRule{Name: m.ScenarioName, Required: m.RequiredState, Next: m.NewState}
 			if err := conditions.Scenario.Validate(); err != nil {

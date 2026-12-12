@@ -296,6 +296,28 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(reset.value.status, 204)
                 expect(state).to_have_value("Started")
                 self.assertEqual(page.request.get(other_cart).text(), "filled")
+                page.get_by_role("link", name="Add stub").click()
+                page.get_by_label("Stub name").fill("Exact search")
+                page.get_by_label("URL match").select_option("equalTo")
+                page.get_by_label("Request path", exact=True).fill("/search?tag=a&tag=b")
+                page.get_by_label("Response body", exact=True).fill('{"exact":true}')
+                page.locator('form.stub-form button[type="submit"]').click()
+                save = page.get_by_role("button", name="Save", exact=True)
+                expect(save).to_be_visible()
+                expect(page.get_by_label("URL match")).to_have_value("equalTo")
+                path_field = page.get_by_label("Request path", exact=True)
+                expect(path_field).to_have_value("/search?tag=a&tag=b")
+                search = f"{api}/projects/{project_id}/search"
+                self.assertEqual(page.request.get(search + "?tag=a&tag=b").json(), {"exact": True})
+                self.assertEqual(page.request.get(search + "?tag=b&tag=a").json(), {"fallback": True})
+                path_field.fill("/search?q=updated")
+                with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as edited:
+                    save.click()
+                self.assertTrue(edited.value.ok)
+                self.assertEqual(page.request.get(search + "?q=updated").json(), {"exact": True})
+                exported = page.request.get(f"{api}/api/v1/projects/{project_id}/wiremock", headers=auth).json()["mappings"]
+                exact = next(mapping for mapping in exported if mapping.get("name") == "Exact search")
+                self.assertEqual(exact["request"], {"method": "GET", "url": "/search?q=updated"})
             finally:
                 browser.close()
 

@@ -193,6 +193,9 @@ func writeStorageError(w http.ResponseWriter, err error) {
 }
 
 func validateRestStub(stub models.RestStub) error {
+	if stub.URLCondition() != nil && stub.Path != anyURL {
+		return errors.New("URL conditions require path *")
+	}
 	if stub.EffectivePriority() < 1 {
 		return errors.New("priority must be a positive integer")
 	}
@@ -357,9 +360,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	target := projectRequestTarget(r.URL, projectId)
 	matching := make([]models.RestStub, 0)
 	for _, stub := range stubs {
-		if matchesPath(stub.Path, path) && matchesQuery(stub.QueryParams, r.URL.Query()) && (stub.Method == "ANY" || stub.Method == method) && stub.RequestConditions.MatchesHeadersAndCookies(r) {
+		if matchesStubURL(stub, path, target) && matchesQuery(stub.QueryParams, r.URL.Query()) && (stub.Method == "ANY" || stub.Method == method) && stub.RequestConditions.MatchesHeadersAndCookies(r) {
 			matching = append(matching, stub)
 		}
 	}
@@ -367,7 +371,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		if a, b := matching[i].EffectivePriority(), matching[j].EffectivePriority(); a != b {
 			return a < b
 		}
-		if a, b := pathSpecificity(matching[i].Path), pathSpecificity(matching[j].Path); a != b {
+		if a, b := stubPathSpecificity(matching[i]), stubPathSpecificity(matching[j]); a != b {
 			return a > b
 		}
 		if (matching[i].Method == method) != (matching[j].Method == method) {

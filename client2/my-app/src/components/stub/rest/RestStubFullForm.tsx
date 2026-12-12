@@ -1,3 +1,4 @@
+import { UrlMatchMode, readUrlMatch, writeUrlMatch, type UrlMode } from "./UrlMatchMode";
 import { BASE_URL } from "@/main";
 import { Input, Button, Spinner, Stack, Text, HStack, Select, Radio, RadioGroup, useColorModeValue, useColorMode, Textarea } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,6 +19,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     const color = useColorModeValue("gray.800", "yellow.100")
     const { colorMode } = useColorMode();
     
+    const [urlMode, setUrlMode] = useState<UrlMode>("path");
     const [conditions, setConditions] = useState("{}");
     const [priority, setPriority] = useState(5);
     const [newRestStubName, setNewRestStubName] = useState("");
@@ -75,13 +77,15 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         if (!stub || initializedStub.current === key) return;
         initializedStub.current = key;
         setNewRestStubName(stub.name);
-        setNewRestStubPath(stub.path);
+        const url = readUrlMatch(stub);
+        setNewRestStubPath(url.value);
+        setUrlMode(url.mode);
         setNewRestStubMethod(stub.method);
         setNewRestStubResponseBody(stub.response_body);
         setResponseStatus(stub.response_status || 200);
         setResponseHeaders(stub.response_headers || "{}");
         setResponseSequence(stub.response_sequence || "[]");
-        setConditions(JSON.stringify(stub.request_conditions ?? {}, null, 2));
+        setConditions(JSON.stringify(url.conditions, null, 2));
         setQueryParams(stub.query_params || "{}");
         setPriority(stub.priority ?? 5);
         setResponseDelayMs(stub.response_delay_ms || 0);
@@ -99,7 +103,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     headers: {
                         "Content-Type": "application/json",
                     },
-                    data: JSON.stringify({ request_conditions: JSON.parse(conditions), priority, name: newRestStubName, path: newRestStubPath, method: newRestStubMethod, type: newRestStubType, response_body: newRestStubResponseBody, response_status: responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: responseDelayMs }),
+                    data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method: newRestStubMethod, type: newRestStubType, response_body: newRestStubResponseBody, response_status: responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: responseDelayMs }),
 				});
 
                 setRestStubs(restStubs.map(item => (item.id == res.data.id ? res.data : item)));
@@ -135,8 +139,9 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     textFillColor={getColor()}
                 />
                 <Text color={getColor()}>
-                    Request path (* for any URL)
+                    Request path
                 </Text>
+                <UrlMatchMode mode={urlMode} onChange={setUrlMode} />
                 <HStack>
                     <Select value={newRestStubMethod} onChange={(e) => setNewRestStubMethod(e.target.value)} color={getColor()} width={'fit-content'}>
                         <option value='ANY'>ANY</option>
@@ -150,6 +155,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     </Select>
                     <Input
                         type='text'
+                        aria-label="Request path"
                         value={newRestStubPath}
                         onChange={(e) => setNewRestStubPath(e.target.value)}
                         // ref={(input) => input && input.focus()}

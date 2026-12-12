@@ -90,6 +90,7 @@ func (m StringMatcher) accepts(values []string) bool {
 }
 
 type RequestConditions struct {
+	URL          *URLCondition            `json:"url,omitempty"`
 	Scenario     *ScenarioRule            `json:"scenario,omitempty"`
 	BodyPatterns []BodyMatcher            `json:"bodyPatterns,omitempty"`
 	Headers      map[string]StringMatcher `json:"headers,omitempty"`
@@ -112,6 +113,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	normalized.Scenario = parsed.Scenario
+	normalized.URL = parsed.URL
 	*c = normalized
 	return nil
 }
@@ -144,6 +146,9 @@ func (c *RequestConditions) Count() int {
 		return 0
 	}
 	count := len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns)
+	if c.URL != nil {
+		count++
+	}
 	if c.Scenario != nil && c.Scenario.Required != "" {
 		count++
 	}

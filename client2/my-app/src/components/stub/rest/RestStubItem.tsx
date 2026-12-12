@@ -1,3 +1,4 @@
+import { readUrlMatch } from "./UrlMatchMode"
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
 import { Spinner } from '@chakra-ui/react'
@@ -23,7 +24,7 @@ const RestStubItem = ({ Project: stub }: { Project: RestStub }) => {
 			<span className="method-pill">{stub.method}</span>
 			<Link className="stub-row__link" to="/project/$projectId/rest/stubs/$stubId" params={{ projectId: String(stub.project_id), stubId: String(stub.id) }}>
 				<span className="stub-row__name">{stub.name}</span>
-				<span className="stub-row__request">{stub.path}</span>
+				<span className="stub-row__request">{readUrlMatch(stub).value}</span>
 			</Link>
 			<button className="stub-delete" type="button" onClick={() => deleteStub()} aria-label={`Delete ${stub.name}`}>
 				{isPending ? <Spinner size="xs" /> : <MdDelete size={18} />}
