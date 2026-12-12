@@ -375,7 +375,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		if (matching[i].Method == method) != (matching[j].Method == method) {
 			return matching[i].Method == method
 		}
-		return querySpecificity(matching[i].QueryParams) > querySpecificity(matching[j].QueryParams)
+		if a, b := querySpecificity(matching[i].QueryParams), querySpecificity(matching[j].QueryParams); a != b {
+			return a > b
+		}
+		return matching[i].ID < matching[j].ID
 	})
 	for _, stub := range matching {
 		if sequencer, ok := service.stubProvider.(responseSequencer); ok && stub.ResponseSequence != "" && stub.ResponseSequence != "[]" {
