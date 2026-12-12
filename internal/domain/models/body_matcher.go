@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 type BodyMatcher struct {
@@ -20,22 +21,24 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 	}
 	if raw, ok := fields["equalToJson"]; ok {
 		delete(fields, "equalToJson")
-		var ignoreExtra bool
-		if flag, ok := fields["ignoreExtraElements"]; ok {
-			if string(flag) != "true" && string(flag) != "false" {
-				return errors.New("ignoreExtraElements requires a boolean")
-			}
-			ignoreExtra = string(flag) == "true"
-			delete(fields, "ignoreExtraElements")
-		}
-		if len(fields) > 0 {
-			return errors.New("unsupported equalToJson options")
-		}
 		pattern, err := newJSONBodyPattern(raw)
 		if err != nil {
 			return err
 		}
-		pattern.ignoreExtra = ignoreExtra
+		for name, flag := range fields {
+			if string(flag) != "true" && string(flag) != "false" {
+				return fmt.Errorf("%s requires a boolean", name)
+			}
+			on := string(flag) == "true"
+			switch name {
+			case "ignoreExtraElements":
+				pattern.ignoreExtra = on
+			case "ignoreArrayOrder":
+				pattern.ignoreOrder = on
+			default:
+				return fmt.Errorf("unsupported equalToJson option %q", name)
+			}
+		}
 		*m = BodyMatcher{jsonBody: pattern}
 		return nil
 	}
@@ -64,6 +67,9 @@ func (m BodyMatcher) MarshalJSON() ([]byte, error) {
 		fields := map[string]any{"equalToJson": m.jsonBody.source}
 		if m.jsonBody.ignoreExtra {
 			fields["ignoreExtraElements"] = true
+		}
+		if m.jsonBody.ignoreOrder {
+			fields["ignoreArrayOrder"] = true
 		}
 		return json.Marshal(fields)
 	}

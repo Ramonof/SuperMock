@@ -14,6 +14,7 @@ type jsonBodyPattern struct {
 	source      string
 	expected    any
 	ignoreExtra bool
+	ignoreOrder bool
 }
 
 func newJSONBodyPattern(raw json.RawMessage) (*jsonBodyPattern, error) {
@@ -111,6 +112,9 @@ func (p *jsonBodyPattern) matchesValue(expected, actual any) bool {
 		items, ok := actual.([]any)
 		if !ok || len(items) < len(v) || (!p.ignoreExtra && len(items) != len(v)) {
 			return false
+		}
+		if p.ignoreOrder {
+			return p.matchesUnordered(v, items)
 		}
 		for i, item := range v {
 			if !p.matchesValue(item, items[i]) {

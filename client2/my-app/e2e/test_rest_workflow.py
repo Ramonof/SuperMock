@@ -209,7 +209,7 @@ class RestWorkflow(unittest.TestCase):
 
                 semantic = {"name": "Match order", "request": {"method": "POST", "urlPath": "/order",
                             "bodyPatterns": [{"equalToJson": '{"id":9007199254740993,"items":[1,2],"sku":"${json-unit.regex}SKU-[0-9]+"}',
-                                              "ignoreExtraElements": True}]},
+                                              "ignoreExtraElements": True, "ignoreArrayOrder": True}]},
                             "response": {"status": 201, "body": "accepted"}}
                 with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as written:
                     upload.set_input_files({"name": "order.json", "mimeType": "application/json", "buffer": json.dumps(semantic).encode()})
@@ -217,6 +217,8 @@ class RestWorkflow(unittest.TestCase):
                 target = f"{api}/projects/{project_id}/order"
                 self.assertEqual(page.request.post(target, data='{"items":[1.0,2],"id":9007199254740993,"sku":"SKU-42"}').status, 201)
                 self.assertEqual(page.request.post(target, data='{"items":[1,2,3],"id":9007199254740993,"sku":"SKU-8","rev":2}').status, 201)
+                self.assertEqual(page.request.post(target, data='{"items":[2,3,1],"id":9007199254740993,"sku":"SKU-8"}').status, 201)
+                self.assertEqual(page.request.post(target, data='{"items":[2,3,2],"id":9007199254740993,"sku":"SKU-8"}').json(), {"fallback": True})
                 self.assertEqual(page.request.post(target, data='{"items":[1,2],"id":9007199254740992,"sku":"SKU-42"}').json(), {"fallback": True})
                 self.assertEqual(page.request.post(target, data='{"items":[1,2],"id":9007199254740993,"sku":"SKU-X"}').json(), {"fallback": True})
             finally:

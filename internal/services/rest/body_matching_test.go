@@ -79,6 +79,13 @@ func TestBodyPatternsSurviveMappingAndVariantRoundTrip(t *testing.T) {
 		{`{"equalToJson":[1,2],"ignoreExtraElements":true}`, []byte(`[1,3,2]`), false},
 		{`{"equalToJson":[1,2],"ignoreExtraElements":true}`, []byte(`[1]`), false},
 		{`{"equalToJson":[],"ignoreExtraElements":false}`, []byte(`[1]`), false},
+		{`{"equalToJson":[{"a":[1,1,2]},null],"ignoreArrayOrder":true}`, []byte(`[null,{"a":[2.0,1,1]}]`), true},
+		{`{"equalToJson":[1,1,2],"ignoreArrayOrder":true}`, []byte(`[2,2,1]`), false},
+		{`{"equalToJson":[1,2],"ignoreArrayOrder":false}`, []byte(`[2,1]`), false},
+		{`{"equalToJson":[1,2],"ignoreArrayOrder":true}`, []byte(`[2,0,1]`), false},
+		{`{"equalToJson":[{},{"a":1}],"ignoreArrayOrder":true,"ignoreExtraElements":true}`, []byte(`[{"a":1},{"b":2}]`), true},
+		{`{"equalToJson":[{"a":1},{"a":1}],"ignoreArrayOrder":true,"ignoreExtraElements":true}`, []byte(`[{"a":1,"b":2},{"b":1}]`), false},
+		{`{"equalToJson":["${json-unit.ignore}","${json-unit.any-number}",2],"ignoreArrayOrder":true}`, []byte(`[1,2,"str"]`), true},
 		{`{"equalToJson":"null"}`, []byte(`null`), true},
 		{`{"equalToJson":"null"}`, nil, false},
 		{`{"equalToJson":"false"}`, []byte("false true"), false},
@@ -144,6 +151,8 @@ func TestInvalidJSONBodyPatterns(t *testing.T) {
 		`{"equalToJson":{},"equalTo":"{}"}`,
 		`{"equalToJson":{},"ignoreExtraElements":"true"}`,
 		`{"equalToJson":{},"ignoreExtraElements":null}`,
+		`{"equalToJson":[],"ignoreArrayOrder":"true"}`,
+		`{"equalToJson":[],"ignoreArrayOrder":null}`,
 		`{"equalToJson":"1e` + strings.Repeat("9", 1025) + `"}`,
 	} {
 		var condition models.BodyMatcher
