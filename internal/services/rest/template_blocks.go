@@ -97,6 +97,9 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 				return nil, "", err
 			}
 			part.field, part.helper, p.source = name, call, rest
+			if name == "formatJson" {
+				part.raw = true
+			}
 		} else if op, args := predicateStart(tail); op != "" {
 			expr, rest, err := p.parsePredicate(op, args, close, 0)
 			if err != nil {

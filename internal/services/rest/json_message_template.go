@@ -61,6 +61,9 @@ func (r *templateRenderer) jsonSubstitution(p templatePart, scope []loopItem, li
 		}
 		return string(data[1 : len(data)-1]), nil
 	}
+	if p.field == "formatJson" {
+		return r.formatJSON(p.helper, scope, limit)
+	}
 	if p.field == "body" {
 		return r.body, nil
 	}

@@ -10,11 +10,9 @@ func (r *templateRenderer) parseJSONValue(call *templateHelperCall, scope []loop
 	if err != nil {
 		return nil, err
 	}
-	work := len(input)/1024 + 1
-	if len(input) > maxTemplateOutput || work > 65536-r.steps {
-		return nil, errors.New("template JSON input exceeds processing limit")
+	if err := r.checkJSONInput(input); err != nil {
+		return nil, err
 	}
-	r.steps += work
 	input = strings.TrimSpace(input)
 	var value any
 	if input == "" {
@@ -35,4 +33,13 @@ func (r *templateRenderer) parseJSONValue(call *templateHelperCall, scope []loop
 		return nil, r.bindVariable(call.assign, value, false)
 	}
 	return value, nil
+}
+
+func (r *templateRenderer) checkJSONInput(input string) error {
+	work := len(input)/1024 + 1
+	if len(input) > maxTemplateOutput || work > 65536-r.steps {
+		return errors.New("template JSON input exceeds processing limit")
+	}
+	r.steps += work
+	return nil
 }

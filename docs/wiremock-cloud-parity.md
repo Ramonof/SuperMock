@@ -19,6 +19,8 @@
 
 ## Воспроизводимые проверки
 
+`{{formatJson request.body}}` выводит JSON с отступами. Для компактной записи используйте `format='compact'`. В обоих режимах сохраняются порядок полей и точность целых чисел. Блок `{{#formatJson}}…{{/formatJson}}` принимает JSON с подстановками. [Форматирование JSON в WireMock Cloud](https://docs.wiremock.io/response-templating/json#formatting-json)
+
 `{{parseJson request.headers.Payload 'payload'}}{{payload.id}}` читает поле объекта JSON из заголовка. В блочной форме JSON можно собрать внутри `{{#parseJson 'payload'}}…{{/parseJson}}`. Без имени переменной функция возвращает объект или массив, пригодный для `each`, `with` и шаблонов gRPC. [Разбор JSON в WireMock Cloud](https://docs.wiremock.io/response-templating/json)
 
 `{{capitalize request.query.search}}` превращает `mock my API` в `Mock My API`. Параметр `fully=true` приводит остальные буквы к нижнему регистру и даёт `Mock My Api`. [Преобразование строк в WireMock Cloud](https://docs.wiremock.io/response-templating/string-helpers#capitalisation)
