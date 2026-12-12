@@ -1,11 +1,9 @@
 package rest
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -32,6 +30,8 @@ type templatePart struct {
 	raw     bool
 	path    jp.Expr
 	xmlPath *xpath.Expr
+	loop    *templateLoop
+	depth   int // lexical distance to a loop variable
 }
 
 func parseBodyPath(tail, close string, part *templatePart) (rest string, found bool, err error) {
@@ -56,47 +56,6 @@ func parseBodyPath(tail, close string, part *templatePart) (rest string, found b
 		return rest, true, err
 	}
 	return "", false, nil
-}
-
-func parseRequestTemplate(source string) ([]templatePart, error) {
-	if len(source) > maxTemplateOutput {
-		return nil, errors.New("response template exceeds 4 MiB")
-	}
-	var parts []templatePart
-	for source != "" {
-		literal, tail, found := strings.Cut(source, "{{")
-		if !found {
-			parts = append(parts, templatePart{literal: literal})
-			break
-		}
-		raw := strings.HasPrefix(tail, "{")
-		close := "}}"
-		if raw {
-			tail = tail[1:]
-			close = "}}}"
-		}
-		part := templatePart{literal: literal, raw: raw}
-		if rest, ok, err := parseBodyPath(tail, close, &part); ok {
-			if err != nil {
-				return nil, err
-			}
-			source = rest
-		} else {
-			expr, rest, closed := strings.Cut(tail, close)
-			if !closed {
-				return nil, errors.New("unclosed template expression")
-			}
-			if err := part.parseTemplateField(expr); err != nil {
-				return nil, err
-			}
-			source = rest
-		}
-		parts = append(parts, part)
-		if len(parts) > 4096 {
-			return nil, errors.New("too many template substitutions")
-		}
-	}
-	return parts, nil
 }
 
 var csvItemField = regexp.MustCompile(`^data\.items\.([0-9]+)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))$`)
@@ -226,65 +185,9 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 }
 
 func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request, stub models.RestStub, path string, rows models.CSVTable) {
-	meta := newRequestMetadata(r, path)
-	var body, encoded string
-	var bodyRead bool
-	var document templateJSONDocument
-	var xmlDoc models.XMLTemplateDocument
-	render := func(source string, limit int) (string, error) {
-		parts, err := parseRequestTemplate(source)
-		if err != nil {
-			return "", err
-		}
-		var out strings.Builder
-		for _, part := range parts {
-			var value string
-			switch part.field {
-			case "csvRows", "csvCell":
-				value, err = csvTemplateValue(rows, part, limit-out.Len()-len(part.literal))
-				if err != nil {
-					return "", err
-				}
-			case "body", "bodyAsBase64", "jsonPath", "xPath", "soapXPath":
-				if !bodyRead {
-					data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-					if err != nil {
-						return "", err
-					}
-					body = string(data)
-					bodyRead = true
-				}
-				value = body
-				switch part.field {
-				case "xPath", "soapXPath":
-					value, err = xmlDoc.Select(body, part.xmlPath, part.field == "soapXPath", limit-out.Len()-len(part.literal))
-					if err != nil {
-						return "", err
-					}
-				case "jsonPath":
-					value, err = document.selectValue(body, part.path, limit-out.Len()-len(part.literal))
-					if err != nil {
-						return "", err
-					}
-				case "bodyAsBase64":
-					if encoded == "" {
-						encoded = base64.StdEncoding.EncodeToString([]byte(body))
-					}
-					value = encoded
-				}
-			default:
-				value, _ = meta.lookup(part)
-			}
-			if !part.raw {
-				value = html.EscapeString(value)
-			}
-			if out.Len()+len(part.literal)+len(value) > limit {
-				return "", errors.New("rendered template exceeds size limit")
-			}
-			out.WriteString(part.literal)
-			out.WriteString(value)
-		}
-		return out.String(), nil
+	renderer := templateRenderer{
+		request: newRequestMetadata(r, path), rows: rows,
+		readBody: func() ([]byte, error) { return io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20)) },
 	}
 	var headers map[string]string
 	if stub.ResponseHeaders != "" {
@@ -295,7 +198,7 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 	}
 	remaining := 64 << 10
 	for name, source := range headers {
-		value, err := render(source, remaining-len(name))
+		value, err := renderer.render(source, remaining-len(name))
 		if err != nil {
 			writeTemplateError(w, err)
 			return
@@ -311,7 +214,7 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 		}
 		headers[name] = value
 	}
-	rendered, err := render(stub.ResponseBody, maxTemplateOutput)
+	rendered, err := renderer.render(stub.ResponseBody, maxTemplateOutput)
 	if err != nil {
 		writeTemplateError(w, err)
 		return

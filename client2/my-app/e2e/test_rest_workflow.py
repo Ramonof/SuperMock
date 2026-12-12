@@ -507,15 +507,19 @@ class RestWorkflow(unittest.TestCase):
                                           "xPathNamespaces": {"s": soap_ns, "m": "urn:orders"}}]},
                         "response": {"transformers": ["response-template"], "headers": {"Content-Type": "text/xml",
                                      "X-Order": "{{xPath request.body '//@ref'}}"},
-                                     "body": "<reply>{{soapXPath request.body '/order/id/text()'}}</reply>"}}
+                                     "body": ("<reply>{{soapXPath request.body '/order/id/text()'}}"
+                                              "{{#each (soapXPath request.body '/order/line') as |line|}}"
+                                              "<item ref='{{line.attributes.ref}}'>{{line.text}}</item>{{/each}}</reply>")}}
                 with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as imported:
                     upload.set_input_files({"name": "soap.json", "mimeType": "application/json", "buffer": json.dumps(soap).encode()})
                 self.assertTrue(imported.value.ok, imported.value.text())
                 target = f"{api}/projects/{project_id}/orders-soap"
                 envelope = (f'<e:Envelope xmlns:e="{soap_ns}" xmlns:o="urn:orders"><e:Header><o:id>other</o:id></e:Header>'
-                            '<e:Body><o:order ref="42"><o:id>A&amp;B</o:id></o:order></e:Body></e:Envelope>')
+                            '<e:Body><o:order ref="42"><o:id>A&amp;B</o:id><o:line ref="A">Tea</o:line>'
+                            '<o:line ref="B">Coffee</o:line></o:order></e:Body></e:Envelope>')
                 reply = page.request.post(target, data=envelope, headers={"Content-Type": "text/xml", "SOAPAction": '"lookup"'})
-                self.assertEqual((reply.status, reply.headers.get("x-order"), reply.text()), (200, "42", "<reply>A&amp;B</reply>"))
+                self.assertEqual((reply.status, reply.headers.get("x-order"), reply.text()), (200, "42",
+                                 "<reply>A&amp;B<item ref='A'>Tea</item><item ref='B'>Coffee</item></reply>"))
                 self.assertEqual(page.request.post(target, data=envelope, headers={"SOAPAction": '"cancel"'}).json(), {"fallback": True})
                 page.get_by_role("button", name="Show CSV sources").click()
                 page.get_by_label("Source name", exact=True).fill("catalog")

@@ -1,10 +1,8 @@
 package rest
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"html"
 	"io"
 	"maps"
 	"mime"
@@ -13,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"SuperStub/internal/domain/models"
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
@@ -89,10 +86,25 @@ func contractErrorBody(req *http.Request, media string, status int, cause error,
 	for _, e := range contractFailures(cause) {
 		details = append(details, e.Error())
 	}
-	render := errorTemplate{request: newRequestMetadata(req, req.URL.Path), message: message,
+	render := errorTemplate{message: message,
 		status: status, details: details, remaining: maxGeneratedBytes}
 	name, _, _ := mime.ParseMediaType(media)
 	render.json = name == "application/json" || strings.HasSuffix(name, "+json")
+	render.renderer = templateRenderer{request: newRequestMetadata(req, req.URL.Path), contract: &render, readBody: func() ([]byte, error) {
+		if req.GetBody == nil {
+			return nil, errors.New("request body unavailable")
+		}
+		body, err := req.GetBody()
+		if err != nil {
+			return nil, err
+		}
+		defer body.Close()
+		data, err := io.ReadAll(io.LimitReader(body, maxGeneratedBytes+1))
+		if len(data) > maxGeneratedBytes {
+			return nil, errSampleLimit
+		}
+		return data, err
+	}}
 	value, err := render.value(example)
 	if err != nil {
 		return nil, err
@@ -116,15 +128,12 @@ func encodeContractBody(media string, value any) ([]byte, error) {
 }
 
 type errorTemplate struct {
-	request   requestMetadata
+	renderer  templateRenderer
 	message   string
 	status    int
 	details   []string
 	remaining int
 	json      bool
-	body      *string
-	document  templateJSONDocument
-	xmlDoc    models.XMLTemplateDocument
 }
 
 func (t *errorTemplate) value(value any) (any, error) {
@@ -139,11 +148,12 @@ func (t *errorTemplate) value(value any) (any, error) {
 			}
 			return t.details, nil
 		}
-		var out strings.Builder
-		if err := t.render(&out, v, nil); err != nil {
+		out, err := t.renderer.render(v, t.remaining)
+		if err != nil {
 			return nil, err
 		}
-		return out.String(), nil
+		t.remaining -= len(out)
+		return out, nil
 	case []any:
 		items := make([]any, 0, len(v))
 		for _, item := range v {
@@ -167,127 +177,4 @@ func (t *errorTemplate) value(value any) (any, error) {
 	default:
 		return v, nil
 	}
-}
-
-func (t *errorTemplate) append(out *strings.Builder, text string) error {
-	t.remaining -= len(text)
-	if t.remaining < 0 {
-		return errSampleLimit
-	}
-	out.WriteString(text)
-	return nil
-}
-
-func (t *errorTemplate) render(out *strings.Builder, source string, current *string) error {
-	for source != "" {
-		literal, tail, found := strings.Cut(source, "{{")
-		if err := t.append(out, literal); err != nil {
-			return err
-		}
-		if !found {
-			break
-		}
-		close := "}}"
-		raw := strings.HasPrefix(tail, "{")
-		if raw {
-			tail, close = tail[1:], "}}}"
-		}
-		part := templatePart{}
-		rest, isPath, err := parseBodyPath(tail, close, &part)
-		if err != nil {
-			return err
-		}
-		var expr string
-		ok := true
-		if !isPath {
-			expr, rest, ok = strings.Cut(tail, close)
-		}
-		if !ok {
-			return errors.New("unclosed error template expression")
-		}
-		source = rest
-		var value string
-		switch expr = strings.TrimSpace(expr); expr {
-		case "#each errors":
-			block, rest, ok := strings.Cut(source, "{{/each}}")
-			if current != nil || !ok {
-				return errors.New("invalid error loop")
-			}
-			for _, detail := range t.details {
-				if err := t.render(out, block, &detail); err != nil {
-					return err
-				}
-			}
-			source = rest
-			continue
-		case "this":
-			if current == nil {
-				return errors.New("this requires an error loop")
-			}
-			value = *current
-		case "message":
-			value = t.message
-		case "errors":
-			b, err := json.Marshal(t.details)
-			if err != nil {
-				return err
-			}
-			value = string(b)
-		case "response.status":
-			value = strconv.Itoa(t.status)
-		default:
-			if !isPath {
-				if err := part.parseTemplateField(expr); err != nil {
-					return err
-				}
-			}
-			switch part.field {
-			case "body", "bodyAsBase64", "jsonPath", "xPath", "soapXPath":
-				if t.body == nil {
-					req := t.request.request
-					if req.GetBody == nil {
-						return errors.New("request body unavailable")
-					}
-					body, err := req.GetBody()
-					if err != nil {
-						return err
-					}
-					data, err := io.ReadAll(io.LimitReader(body, maxGeneratedBytes+1))
-					body.Close()
-					if err != nil || len(data) > maxGeneratedBytes {
-						return errSampleLimit
-					}
-					text := string(data)
-					t.body = &text
-				}
-				value = *t.body
-				if part.field == "bodyAsBase64" {
-					value = base64.StdEncoding.EncodeToString([]byte(value))
-				}
-				if part.field == "jsonPath" {
-					value, err = t.document.selectValue(value, part.path, t.remaining)
-					if err != nil {
-						return err
-					}
-				}
-				if part.xmlPath != nil {
-					value, err = t.xmlDoc.Select(value, part.xmlPath, part.field == "soapXPath", t.remaining)
-					if err != nil {
-						return err
-					}
-				}
-			case "csvCell", "csvRows":
-				return errors.New("no data source on validation errors")
-			default:
-				value, _ = t.request.lookup(part)
-			}
-		}
-		if !raw && !t.json {
-			value = html.EscapeString(value)
-		}
-		if err := t.append(out, value); err != nil {
-			return err
-		}
-	}
-	return nil
 }
