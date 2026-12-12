@@ -22,15 +22,15 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
 }
 
 func (p *templateParser) parseTemplateHelper(name, args, close string, depth int) (*templateHelperCall, string, error) {
-	if name == "assign" {
-		return nil, "", errors.New("assign requires a block")
+	if name == "assign" || name == "stateContext" {
+		return nil, "", fmt.Errorf("%s requires a block", name)
 	}
 	if name == "random" {
 		return p.parseFaker(args, close, depth)
@@ -169,7 +169,7 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 
 func validHelperOption(name, key string) bool {
 	switch name {
-	case "listState":
+	case "listState", "stateContext":
 		return key == ""
 	case "state":
 		return key == "" || key == "context"

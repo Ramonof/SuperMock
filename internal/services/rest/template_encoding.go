@@ -14,7 +14,7 @@ func isJSONEditBlock(name string) bool { return name == "jsonMerge" || name == "
 func textBlockStart(source string) (string, string) {
 	rest, ok := strings.CutPrefix(strings.TrimLeft(source, " \t\r\n"), "#")
 	if ok {
-		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "assign" || name == "parseJson" || name == "formatJson" || isJSONEditBlock(name) {
+		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "stateContext" || name == "assign" || name == "parseJson" || name == "formatJson" || isJSONEditBlock(name) {
 			return name, args
 		}
 	}
@@ -29,7 +29,11 @@ func (p *templateParser) parseTextBlock(name, args string, part *templatePart) e
 	if err != nil {
 		return err
 	}
-	if name == "assign" {
+	if name == "stateContext" {
+		if len(call.args) != 1 {
+			return errors.New("stateContext requires one context")
+		}
+	} else if name == "assign" {
 		if len(call.args) != 1 {
 			return errors.New("assign requires a variable name")
 		}
@@ -59,7 +63,7 @@ func (p *templateParser) parseTextBlock(name, args string, part *templatePart) e
 			return err
 		}
 	}
-	if !isJSONEditBlock(name) {
+	if !isJSONEditBlock(name) && name != "stateContext" {
 		call.args = nil
 	}
 	call.body = body

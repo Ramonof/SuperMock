@@ -68,7 +68,7 @@ class RestWorkflow(unittest.TestCase):
         url = f"{api}/api/v1/projects/{project}/stub"
         route = "/state-test/{key}"
         context = "{{request.headers.X-Session}}"
-        state = "{{{state request.path.key context=request.headers.X-Session}}}"
+        state = "{{#stateContext request.headers.X-Session}}{{{state request.path.key}}}{{/stateContext}}"
         def save(method, operations):
             stub = {"name":"State test " + method,"method":method,"path":route,"type":"template",
                     "response_status":200,"response_headers":"{}","response_sequence":"[]","query_params":"{}",

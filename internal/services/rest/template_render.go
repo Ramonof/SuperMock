@@ -13,6 +13,7 @@ import (
 )
 
 type templateRenderer struct {
+	scopedState         *string
 	defaultStateContext func() (string, error)
 	stateList           func(string, int) ([]string, error)
 	stateLookup         func(string, string) (*string, error)
@@ -86,6 +87,12 @@ func (r *templateRenderer) write(out *strings.Builder, parts []templatePart, sco
 		out.WriteString(p.literal)
 		if r.jsonOutput != nil {
 			r.jsonOutput.literal(p.literal)
+		}
+		if p.field == "stateContext" {
+			if err := r.writeStateContext(out, p.helper, scope, limit); err != nil {
+				return err
+			}
+			continue
 		}
 		if p.branches != nil {
 			if err := r.writeConditional(out, p.branches, scope, limit); err != nil {

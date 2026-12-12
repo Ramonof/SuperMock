@@ -249,3 +249,20 @@ func TestListStateFromMatchedRoute(t *testing.T) {
 		}
 	}
 }
+
+func TestStateContextBlockNestingAndScope(t *testing.T) {
+	values := stateTable{{"global", "item"}: "default", {"a", "item"}: "<A>", {"b", "item"}: "B"}
+	r := templateRenderer{stateLookup: values.Get, defaultStateContext: func() (string, error) { return "global", nil }}
+	source := `{{#each (array 'a' 'b') as |name|}}{{#stateContext name}}{{state 'item'}}({{#stateContext 'b'}}{{state 'item'}}{{/stateContext}}/{{state 'item' context='global'}}/{{state 'item'}}){{/stateContext}}{{/each}}:{{state 'item'}}`
+	if got, err := r.render(source, 512); err != nil || got != "&lt;A&gt;(B/default/&lt;A&gt;)B(B/default/B):default" {
+		t.Fatal(got, err)
+	}
+	for _, bad := range []string{`{{stateContext 'a'}}`, `{{#stateContext}}{{/stateContext}}`, `{{#stateContext 'a' 'b'}}{{/stateContext}}`, `{{#stateContext 'a'}}`} {
+		if ValidateMessageTemplate(bad) == nil {
+			t.Fatal("accepted invalid block", bad)
+		}
+	}
+	if _, err := r.render(source, 3); err == nil || r.scopedState != nil {
+		t.Fatal("error leaked block context", err)
+	}
+}

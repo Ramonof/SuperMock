@@ -76,8 +76,12 @@ func (r *templateRenderer) readStateHelper(call *templateHelperCall, scope []loo
 		if contextName == "" {
 			return nil, nil
 		}
-	}
-	if _, explicit := call.options["context"]; !explicit && r.defaultStateContext != nil {
+	} else if r.scopedState != nil {
+		contextName = *r.scopedState
+		if contextName == "" {
+			return nil, nil
+		}
+	} else if r.defaultStateContext != nil {
 		contextName, err = r.defaultStateContext()
 		if err != nil {
 			return nil, err
@@ -255,4 +259,18 @@ func (r *templateRenderer) listStateHelper(call *templateHelperCall, scope []loo
 		result[i] = v
 	}
 	return result, nil
+}
+
+func (r *templateRenderer) writeStateContext(out *strings.Builder, call *templateHelperCall, scope []loopItem, limit int) error {
+	name, err := r.helperText(call, scope)
+	if err != nil {
+		return err
+	}
+	if !validStateText(name) || len(name) > 1024 {
+		return errors.New("invalid state context")
+	}
+	outer := r.scopedState
+	r.scopedState = &name
+	defer func() { r.scopedState = outer }()
+	return r.write(out, call.body, scope, limit)
 }
