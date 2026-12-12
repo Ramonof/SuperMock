@@ -34,6 +34,7 @@ type cachedContract struct {
 	router            routers.Router
 	validateResponses bool
 	soft              bool
+	errorMedia        contractMediaIndex
 }
 
 type contractCache [16]atomic.Pointer[cachedContract]
@@ -116,7 +117,7 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 		if mode == "" {
 			mode = "hard"
 		}
-		if mode != "hard" && mode != "soft" {
+		if mode != "hard" && mode != "soft" && mode != "hard-spec" {
 			http.Error(w, "unknown validation mode", 400)
 			return
 		}
@@ -175,6 +176,9 @@ func (s *Rest) projectContract(ctx context.Context, project int) (*cachedContrac
 		return nil, err
 	}
 	cached = &cachedContract{project: project, revision: contract.Revision, router: router, validateResponses: contract.ValidateResponses, soft: contract.Mode == "soft"}
+	if contract.Mode == "hard-spec" {
+		cached.errorMedia = indexContractMedia(contract.Document)
+	}
 	slot.Store(cached)
 	return cached, nil
 }
@@ -190,9 +194,11 @@ func contractReadError(w http.ResponseWriter, err error) int {
 }
 
 type contractCheck struct {
-	response *openapi3filter.RequestValidationInput
-	soft     bool
-	issues   models.ValidationIssues
+	response   *openapi3filter.RequestValidationInput
+	errorInput *openapi3filter.RequestValidationInput
+	errorMedia contractMediaIndex
+	soft       bool
+	issues     models.ValidationIssues
 }
 
 // Keep the complete stream available to request matching and templates even when
@@ -212,7 +218,7 @@ func prepareContractBody(r, req *http.Request) error {
 		return &http.MaxBytesError{Limit: limit}
 	}
 	req.Body = io.NopCloser(bytes.NewReader(data))
-	req.GetBody = nil
+	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
 	media, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type"))
 	if len(data) > 0 && (media == "application/json" || strings.HasSuffix(media, "+json")) && !json.Valid(data) {
 		return errors.New("request body is not a complete JSON value")
@@ -231,6 +237,7 @@ func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, pro
 		return check, true
 	}
 	check.soft = contract.soft
+	check.errorMedia = contract.errorMedia
 	req := r.Clone(r.Context())
 	req.URL.Path, req.URL.RawPath = path, escapedPath
 	route, params, err := contract.router.FindRoute(req)
@@ -238,6 +245,10 @@ func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, pro
 		options := &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc, SkipSettingDefaults: true}
 		options.WithCustomSchemaErrorFunc(func(e *openapi3.SchemaError) string { return e.Reason })
 		input := &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route, Options: options}
+		if check.errorMedia != nil {
+			check.errorInput = input
+			options.MultiError = true
+		}
 		if contract.validateResponses {
 			check.response = input
 		}
@@ -251,13 +262,18 @@ func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, pro
 	if err == nil {
 		return check, true
 	}
-	check.issues = append(check.issues, contractIssue("request", err))
+	check.addIssues("request", err)
 	if check.soft {
 		return check, true
 	}
 	status := http.StatusBadRequest
 	var size *http.MaxBytesError
-	if errors.As(err, &size) {
+	if check.errorMedia != nil {
+		if errors.As(err, &size) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		status = check.writeError(w, status, err)
+	} else if errors.As(err, &size) {
 		status = contractReadError(w, err)
 	} else {
 		writeContractError(w, status, err)
@@ -269,7 +285,24 @@ func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, pro
 func writeContractError(w http.ResponseWriter, status int, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"errors": []any{map[string]any{"code": 103, "title": "OpenAPI schema validation error", "detail": err.Error()}}})
+	var entries []map[string]any
+	for _, failure := range contractFailures(err) {
+		entries = append(entries, map[string]any{"code": 103, "title": "OpenAPI schema validation error", "detail": failure.Error()})
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"errors": entries})
+}
+
+func contractFailures(err error) []error {
+	if multiple, ok := err.(openapi3.MultiError); ok {
+		return multiple
+	}
+	return []error{err}
+}
+
+func (check *contractCheck) addIssues(direction string, err error) {
+	for _, failure := range contractFailures(err) {
+		check.issues = append(check.issues, contractIssue(direction, failure))
+	}
 }
 
 func (s *Rest) logUnservedContractIssues(r *http.Request, project int, path string, status int, issues models.ValidationIssues) {

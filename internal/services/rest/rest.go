@@ -692,9 +692,9 @@ func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, s
 	}
 	if validate {
 		if err := validateRenderedResponse(r.Context(), tracked.validation.response, status, targetHeaders, body); err != nil {
-			tracked.validation.issues = append(tracked.validation.issues, contractIssue("response", err))
+			tracked.validation.addIssues("response", err)
 			if !tracked.validation.soft {
-				writeContractError(w, http.StatusInternalServerError, err)
+				tracked.validation.writeError(w, http.StatusInternalServerError, err)
 				return
 			}
 		}

@@ -604,6 +604,26 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual([issue["httpMessage"] for issue in warnings["validation_issues"]], ["request", "response"])
                 self.assertEqual(page.request.get(contract_url, headers=auth, params={"view": "settings"}).json()["mode"], "soft")
                 self.assertEqual(page.request.put(contract_url + "?mode=unknown", headers=auth, data=contract).status, 400)
+                responses = contract["paths"]["/template-status"]["post"]["responses"]
+                responses["422"] = {"description": "Invalid request", "content": {
+                    "text/plain": {"example": "{{request.method}} {{message}} ({{response.status}})"},
+                    "application/problem+json": {"example": {"issues": "{{errors}}"}}}}
+                responses["5XX"] = {"description": "Invalid stub response", "content": {
+                    "application/json": {"schema": {"type": "string", "enum": ["invalid reply"]}}}}
+                page.get_by_label("OpenAPI 3.0 contract").set_input_files({"name": "errors.json", "mimeType": "application/json", "buffer": json.dumps(contract).encode()})
+                page.get_by_label("Validation mode").select_option("hard-spec")
+                page.get_by_role("button", name="Apply contract").click()
+                expect(page.get_by_text("Contract violations return errors defined in the OpenAPI document.")).to_be_visible()
+                page.reload()
+                page.get_by_role("button", name="OpenAPI validation", exact=True).click()
+                expect(page.get_by_label("Validation mode")).to_have_value("hard-spec")
+                failed = page.request.post(target, data={})
+                self.assertEqual((failed.status, failed.text()), (422, "POST Request failed OpenAPI validation (422)"))
+                failed = page.request.post(target, data={}, headers={"Accept": "application/problem+json"})
+                self.assertEqual((failed.status, failed.headers["content-type"]), (422, "application/problem+json"))
+                self.assertGreater(len(failed.json()["issues"]), 0)
+                failed = page.request.post(target, data={"count": "one"})
+                self.assertEqual((failed.status, failed.json()), (500, "invalid reply"))
                 shape = {"type": "object", "required": ["id", "pieces"], "properties": {
                     "id": {"type": "string", "format": "uuid"},
                     "recipient": {"type": "string", "x-faker": "name.first_name"},
