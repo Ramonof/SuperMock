@@ -42,3 +42,21 @@ it('can refresh after a failed request and distinguishes an empty history', asyn
     await screen.findByText('No changes recorded.')
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
 })
+
+it('requests the whole export, allows retry, and cancels when the history closes', async () => {
+    request.mockResolvedValueOnce({ data: { events: [] } })
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockImplementationOnce(() => new Promise(() => {}))
+    show()
+    await screen.findByText('No changes recorded.')
+    fireEvent.click(screen.getByRole('button', { name: 'Download history (NDJSON)' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not download')
+    fireEvent.click(screen.getByRole('button', { name: 'Download history (NDJSON)' }))
+    expect((screen.getByRole('button', { name: 'Downloading history…' }) as HTMLButtonElement).disabled).toBe(true)
+    const config = request.mock.calls[2][0]
+    expect(config.params).toEqual({ scope: 'project', format: 'ndjson' })
+    expect(config.url).toBe('/api/v1/projects/7/audit-events')
+    expect(config.responseType).toBe('blob')
+    fireEvent.click(screen.getByText('Project change history'))
+    await waitFor(() => expect(config.signal.aborted).toBe(true))
+})

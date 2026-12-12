@@ -453,6 +453,18 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_role("button", name="Refresh history").click()
                 expect(rows).to_have_count(7)
                 expect(rows.first).to_contain_text(f"GraphQL · API contract · created by {username}")
+                with page.expect_download() as pending:
+                    page.get_by_role("button", name="Download history (NDJSON)").click()
+                download = pending.value
+                self.assertEqual(download.suggested_filename, f"project-{project}-audit.ndjson")
+                content = download.path().read_text(encoding="utf-8")
+                events = [json.loads(line) for line in content.splitlines()]
+                self.assertEqual([e["action"] for e in events],
+                                 ["CREATE", "UPDATE", "DELETE", "CREATE", "CREATE", "UPDATE", "CREATE"])
+                self.assertEqual(len({uuid.UUID(e["eventId"]) for e in events}), 7)
+                self.assertEqual({e["parentEntity"]["id"] for e in events}, {project})
+                self.assertEqual({e["principal"]["name"] for e in events}, {username})
+                self.assertNotIn("private-sample", content)
             finally:
                 browser.close()
 

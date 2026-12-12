@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAuth } from '@/context/auth'
 import { BASE_URL } from '@/main'
@@ -19,6 +19,42 @@ type AuditEvent = {
 
 const resourceLabels = { data_source: 'CSV data source', setting: 'Project setting', rate_limit: 'Rate limit', contract: 'API contract' }
 type AuditPage = { events: AuditEvent[]; next_before?: string }
+
+function AuditDownload({ project }: { project: string }) {
+    const active = useRef<AbortController | null>(null)
+    const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
+    useEffect(() => () => active.current?.abort(), [])
+
+    async function download() {
+        if (active.current) return
+        const controller = new AbortController()
+        active.current = controller
+        setState('loading')
+        try {
+            const { data } = await apiClient<Blob>({
+                url: BASE_URL + `/projects/${project}/audit-events`,
+                params: { scope: 'project', format: 'ndjson' }, responseType: 'blob', signal: controller.signal,
+            })
+            if (controller.signal.aborted) return
+            const link = document.createElement('a')
+            link.download = `project-${project}-audit.ndjson`
+            link.href = URL.createObjectURL(data)
+            try { link.click() }
+            finally { setTimeout(() => URL.revokeObjectURL(link.href), 1000) }
+            setState('idle')
+        } catch {
+            if (!controller.signal.aborted) setState('error')
+        } finally {
+            active.current = null
+        }
+    }
+    return <>
+        <button type="button" disabled={state === 'loading'} onClick={download}>
+            {state === 'loading' ? 'Downloading history…' : 'Download history (NDJSON)'}
+        </button>
+        {state === 'error' && <p role="alert">Could not download change history. Please try again.</p>}
+    </>
+}
 
 export default function StubAuditHistory({ project }: { project: string }) {
     const [open, setOpen] = useState(false)
@@ -42,6 +78,7 @@ export default function StubAuditHistory({ project }: { project: string }) {
         <summary>Project change history</summary>
         {open && <>
             <button type="button" disabled={history.isFetching} onClick={() => history.refetch()}>Refresh history</button>
+            {user && <AuditDownload key={JSON.stringify([project, user.user])} project={project} />}
             {history.isPending && <p role="status">Loading changes…</p>}
             {history.isError && <p role="alert">Could not load change history.</p>}
             {events?.length === 0 && <p>No changes recorded.</p>}
