@@ -149,6 +149,9 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 			log.Error("Failed to get grpc stub", "error", err)
 			return err
 		}
+		if stub.StatusCode != 0 {
+			return status.Error(codes.Code(stub.StatusCode), stub.StatusReason)
+		}
 		jsonData := []byte(stub.ResponseBody)
 
 		unmarshaler := protojson.UnmarshalOptions{
@@ -293,8 +296,8 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger) *mux.Router {
 
 	subRouter.HandleFunc("/projects/{project_id}/grpc/upload-proto", grpcService.UploadProto).Methods("POST")
 
-	subRouter.HandleFunc("/projects/{project_id}/grpc/stub", grpcService.GetAllGrpcStubs).Methods("GET")
-	subRouter.HandleFunc("/projects/{project_id}/grpc/stub/{id}", grpcService.GetGrpcStubById).Methods("GET")
+	subRouter.HandleFunc("/projects/{project_id}/grpc/stub", grpcService.GetAllGrpcStubs).Methods("GET", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/grpc/stub/{id}", grpcService.GetGrpcStubById).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/grpc/stub", grpcService.CreateGrpcStub).Methods("POST")
 	subRouter.HandleFunc("/projects/{project_id}/grpc/stub/{id}", grpcService.UpdateGrpcStub).Methods("PUT")
 	subRouter.HandleFunc("/projects/{project_id}/grpc/stub/{id}", grpcService.DeleteGrpcStub).Methods("DELETE")

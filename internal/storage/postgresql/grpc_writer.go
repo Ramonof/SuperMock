@@ -29,9 +29,9 @@ func (s *Storage) writeGrpcStub(ctx context.Context, stub models.GrpcStub, updat
 		return stub, storage.ErrConflict
 	}
 	if update {
-		err = tx.QueryRowContext(ctx, "UPDATE grpc_stubs SET name=$1,path=$2,response_body=$3 WHERE id=$4 AND project_id=$5 RETURNING created_at", stub.Name, stub.Path, stub.ResponseBody, stub.ID, stub.ProjectId).Scan(&stub.CreatedAt)
+		err = tx.QueryRowContext(ctx, "UPDATE grpc_stubs SET name=$1,path=$2,response_body=$3,status_code=$4,status_reason=$5 WHERE id=$6 AND project_id=$7 RETURNING created_at", stub.Name, stub.Path, stub.ResponseBody, stub.StatusCode, stub.StatusReason, stub.ID, stub.ProjectId).Scan(&stub.CreatedAt)
 	} else {
-		err = tx.QueryRowContext(ctx, "INSERT INTO grpc_stubs (name,project_id,created_at,path,response_body) VALUES ($1,$2,CURRENT_TIMESTAMP,$3,$4) RETURNING id,created_at", stub.Name, stub.ProjectId, stub.Path, stub.ResponseBody).Scan(&stub.ID, &stub.CreatedAt)
+		err = tx.QueryRowContext(ctx, "INSERT INTO grpc_stubs (name,project_id,created_at,path,response_body,status_code,status_reason) VALUES ($1,$2,CURRENT_TIMESTAMP,$3,$4,$5,$6) RETURNING id,created_at", stub.Name, stub.ProjectId, stub.Path, stub.ResponseBody, stub.StatusCode, stub.StatusReason).Scan(&stub.ID, &stub.CreatedAt)
 	}
 	if err != nil {
 		var pe *pq.Error

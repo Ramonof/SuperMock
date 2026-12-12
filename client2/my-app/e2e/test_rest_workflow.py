@@ -19,6 +19,35 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
+    def check_grpc_status_editor(self, page, api):
+        project = re.search(r"/project/(\d+)", page.url).group(1)
+        token = page.evaluate("localStorage.getItem('auth-token')")
+        auth = {"Authorization": f"Bearer {token}"}
+        url = f"{api}/api/v1/projects/{project}/grpc"
+        proto = b'syntax="proto3"; package demo; message Msg {} service Items {rpc Get(Msg) returns (Msg);}'
+        upload = page.request.post(url + "/upload-proto", headers=auth, multipart={
+            "proto": {"name": "items.proto", "mimeType": "text/plain", "buffer": proto}})
+        self.assertTrue(upload.ok, upload.text())
+        page.get_by_role("button", name="gRPC stubs").click()
+        page.get_by_label("Stub name").fill("Missing item")
+        page.get_by_label("Protobuf method").fill("demo.Items.Get")
+        page.get_by_label("gRPC status").select_option("5")
+        page.get_by_label("Status reason").fill("Item unavailable")
+        with page.expect_response(lambda res: res.url.endswith("/grpc/stub") and res.request.method == "POST") as create:
+            page.get_by_role("button", name="Save gRPC stub").click()
+        self.assertTrue(create.value.ok, f"{create.value.status} {create.value.text()}")
+        expect(page.get_by_text("gRPC stub saved.")).to_be_visible()
+        page.reload()
+        page.get_by_role("button", name="gRPC stubs").click()
+        page.get_by_role("button", name="Missing item").click()
+        expect(page.get_by_label("Status reason")).to_have_value("Item unavailable")
+        page.get_by_label("gRPC status").select_option("0")
+        page.get_by_label("Response JSON").fill("{}")
+        page.get_by_role("button", name="Save gRPC stub").click()
+        expect(page.get_by_text("gRPC stub saved.")).to_be_visible()
+        saved, = page.request.get(url + "/stub", headers=auth).json()
+        self.assertEqual((saved.get("status_code", 0), saved.get("status_reason", ""), saved["response_body"]), (0, "", "{}"))
+
     def check_proxy_recording(self, page, api, project, other_project, auth):
         page.get_by_role("button", name="Record traffic").click()
         target = page.get_by_label("Target API base URL")
@@ -227,6 +256,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Project name").fill(project)
                 page.get_by_label("Create project").click()
                 page.get_by_role("link").filter(has_text=project).click()
+                self.check_grpc_status_editor(page, api)
                 page.get_by_role("link").filter(has_text="REST API").click()
                 expect(page.get_by_text("No request stubs yet")).to_be_visible()
                 project_id = re.search(r"/project/(\d+)/", page.url).group(1)

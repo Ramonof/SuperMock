@@ -30,7 +30,7 @@ func TestProjectGrpcWriterSerializesDuplicateMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer admin.Exec("DROP SCHEMA " + schema + " CASCADE")
-	if _, err = admin.Exec("CREATE TABLE " + schema + ".grpc_stubs(id serial primary key,name text,project_id int,created_at timestamptz,path text,response_body text)"); err != nil {
+	if _, err = admin.Exec("CREATE TABLE " + schema + ".grpc_stubs(id serial primary key,name text,project_id int,created_at timestamptz,path text,response_body text,status_code smallint default 0,status_reason text default '')"); err != nil {
 		t.Fatal(err)
 	}
 	// Give both concurrent transactions independent connections to this test schema.

@@ -23,10 +23,12 @@ import (
 	"SuperStub/internal/storage/postgresql"
 	"github.com/gorilla/mux"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	pb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/types/descriptorpb"
@@ -65,7 +67,7 @@ func TestRecordGRPCIntoProjectAndReplayOffline(t *testing.T) {
 	service Health {rpc Check(HealthCheckRequest) returns (HealthCheckResponse);}`
 	for _, q := range []string{
 		"CREATE TABLE " + schema + ".grpc_protos(id serial primary key, service_name text,project_id int,created_at timestamptz default now(),proto_file text)",
-		"CREATE TABLE " + schema + ".grpc_stubs(id serial primary key,name text,project_id int, created_at timestamptz,path text,response_body text)",
+		"CREATE TABLE " + schema + ".grpc_stubs(id serial primary key,name text,project_id int, created_at timestamptz,path text,response_body text,status_code smallint default 0,status_reason text default '')",
 	} {
 		if _, err := admin.Exec(q); err != nil {
 			t.Fatal(err)
@@ -179,5 +181,17 @@ func TestRecordGRPCIntoProjectAndReplayOffline(t *testing.T) {
 	resp, err := client(replay.Addr().String()).Check(metadata.AppendToOutgoingContext(ctx, "x-project-id", "7"), req)
 	if err != nil || resp.GetStatus() != pb.HealthCheckResponse_SERVING {
 		t.Fatal("offline replay", resp, err)
+	}
+	stub, err := store.GetGrpcStubByFullPath(ctx, 7, "grpc.health.v1.Health.Check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub.ProjectId, stub.StatusCode, stub.StatusReason = 7, int(codes.Unavailable), "maintenance"
+	if _, err := store.UpdateGrpcStub(ctx, stub); err != nil {
+		t.Fatal(err)
+	}
+	_, err = client(replay.Addr().String()).Check(metadata.AppendToOutgoingContext(ctx, "x-project-id", "7"), req)
+	if status.Code(err) != codes.Unavailable || status.Convert(err).Message() != "maintenance" {
+		t.Fatal(err)
 	}
 }

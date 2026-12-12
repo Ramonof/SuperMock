@@ -63,3 +63,19 @@ func TestGrpcCreateAndUpdateRejectInvalidOutputBeforeWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestGrpcStatusValidation(t *testing.T) {
+	svc := Grpc{protoSaver: testProjectProto{}}
+	for code := -1; code <= 17; code++ {
+		stub := models.GrpcStub{ProjectId: 7, Name: "status", Path: "demo.v1.API.Echo", StatusCode: code, StatusReason: "item unavailable"}
+		if got := svc.validateStub(httptest.NewRecorder(), httptest.NewRequest("POST", "/", nil), stub); got != (code >= 1 && code <= 16) {
+			t.Fatalf("code %d accepted=%t", code, got)
+		}
+	}
+	for _, reason := range []string{"", "  ", "bad\x00reason"} {
+		stub := models.GrpcStub{ProjectId: 7, Name: "status", Path: "demo.v1.API.Echo", StatusCode: 5, StatusReason: reason}
+		if svc.validateStub(httptest.NewRecorder(), httptest.NewRequest("POST", "/", nil), stub) {
+			t.Fatal(reason)
+		}
+	}
+}

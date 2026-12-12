@@ -1,6 +1,8 @@
 package models
 
 type GrpcStub struct {
+	StatusCode   int    `json:"status_code,omitempty" db:"status_code"`
+	StatusReason string `json:"status_reason,omitempty" db:"status_reason"`
 	ID           int    `json:"id" db:"id"`
 	Name         string `json:"name" db:"name"`
 	ProjectId    int    `json:"project_id" db:"project_id"`

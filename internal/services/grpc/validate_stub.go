@@ -52,6 +52,21 @@ func (service *Grpc) validateStub(w http.ResponseWriter, r *http.Request, stub m
 		http.Error(w, "only unary RPCs are supported", http.StatusBadRequest)
 		return false
 	}
+	if stub.StatusCode < 0 || stub.StatusCode > 16 {
+		http.Error(w, "status_code must be a gRPC code between 0 and 16", http.StatusBadRequest)
+		return false
+	}
+	if stub.StatusCode != 0 {
+		if strings.TrimSpace(stub.StatusReason) == "" || strings.ContainsRune(stub.StatusReason, 0) {
+			http.Error(w, "a non-OK status requires a status_reason without null characters", http.StatusBadRequest)
+			return false
+		}
+		return true
+	}
+	if stub.StatusReason != "" {
+		http.Error(w, "status_reason requires a non-OK gRPC status", http.StatusBadRequest)
+		return false
+	}
 	output := dynamicpb.NewMessage(rpc.GetOutputType().UnwrapMessage())
 	if err := protojson.Unmarshal([]byte(stub.ResponseBody), output); err != nil {
 		http.Error(w, "response_body does not match the protobuf output: "+err.Error(), http.StatusBadRequest)

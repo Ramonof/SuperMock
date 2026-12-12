@@ -107,6 +107,12 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 .gradient-text { color: var(--primary); background: linear-gradient(100deg, var(--primary), var(--teal)); background-clip: text; -webkit-text-fill-color: transparent; }
 .surface-card { border: 1px solid var(--line); border-radius: 22px; background: var(--panel); box-shadow: var(--shadow); backdrop-filter: blur(12px); }
 .surface-card--flat { box-shadow: none; }
+.grpc-editor { margin-block: 1rem; padding: clamp(1rem, 3vw, 2rem); }
+.grpc-editor fieldset, .grpc-editor label { display: grid; gap: .5rem; }
+.grpc-editor fieldset { max-width: 40rem; gap: 1rem; }
+.grpc-editor legend, .grpc-editor li { margin-block: .5rem; }
+.grpc-editor input, .grpc-editor select, .grpc-editor textarea { width: 100%; padding: .6rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--panel-solid); color: inherit; }
+.grpc-editor button { justify-self: start; padding: .4rem .8rem; border: 1px solid var(--line); border-radius: .5rem; }
 .section-title { margin: 0 0 8px; font-size: 19px; font-weight: 750; letter-spacing: -.025em; }
 .section-copy { margin: 0; color: var(--muted); line-height: 1.65; }
 .primary-link, .primary-action {

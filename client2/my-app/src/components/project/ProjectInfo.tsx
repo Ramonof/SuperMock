@@ -1,6 +1,10 @@
 import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
+import GrpcStubs from './GrpcStubs'
 
-const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => (
+const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => {
+	const [showGrpc, setShowGrpc] = useState(false)
+	return (
 	<>
 		<div className="project-heading">
 			<div>
@@ -14,21 +18,22 @@ const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => (
 				<h2>REST API</h2>
 				<p>Build request matchers and configure complete HTTP responses.</p>
 			</Link>
-			<div className="module-card" aria-disabled="true">
-				<div className="module-card__top"><span className="module-card__icon">RPC</span><span className="module-card__arrow">···</span></div>
-				<h2>gRPC</h2>
-				<p>Protocol workspace is not available yet.</p>
-			</div>
+			<button type="button" className="module-card" aria-label="gRPC stubs" aria-expanded={showGrpc} onClick={() => setShowGrpc(!showGrpc)}>
+				<span className="module-card__icon">gRPC</span>
+				<span>Configure method responses and status codes.</span>
+			</button>
 			<div className="module-card" aria-disabled="true">
 				<div className="module-card__top"><span className="module-card__icon">MQ</span><span className="module-card__arrow">···</span></div>
 				<h2>Event streams</h2>
 				<p>Kafka and asynchronous API mocks are coming later.</p>
 			</div>
 		</div>
+		{showGrpc && <GrpcStubs key={ProjectId} project={ProjectId} />}
 		<div className="surface-card surface-card--flat project-meta-card">
 			<p>Project ID <strong>#{ProjectId}</strong> <span>·</span> Manage REST endpoints and response behavior from this workspace.</p>
 		</div>
 	</>
 )
+}
 
 export default ProjectInfo
