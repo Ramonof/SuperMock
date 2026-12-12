@@ -200,6 +200,11 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 		return r.evaluatePredicate(p, scope)
 	}
 	switch p.field {
+	case "previousValue":
+		if r.previousValue == nil {
+			return nil, nil
+		}
+		return *r.previousValue, nil
 	case "variable":
 		return r.variableValue(p), nil
 	case "constant":

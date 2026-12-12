@@ -13,6 +13,9 @@ import (
 )
 
 type templateRenderer struct {
+	stateLookup       func(string, string) (*string, error)
+	previousValue     *string
+	plainText         bool
 	instant           time.Time
 	jsonOutput        *jsonStringState
 	request           requestMetadata
@@ -116,7 +119,7 @@ func (r *templateRenderer) write(out *strings.Builder, parts []templatePart, sco
 		if len(value) > limit-out.Len() {
 			return errors.New("rendered template exceeds size limit")
 		}
-		if r.jsonOutput == nil && !p.raw && (r.contract == nil || !r.contract.json) {
+		if !r.plainText && r.jsonOutput == nil && !p.raw && (r.contract == nil || !r.contract.json) {
 			value = html.EscapeString(value)
 			if len(value) > limit-out.Len() {
 				return errors.New("rendered template exceeds size limit")
@@ -314,6 +317,11 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		return strconv.FormatBool(matched), err
 	}
 	switch p.field {
+	case "previousValue":
+		if r.previousValue == nil {
+			return "", nil
+		}
+		return *r.previousValue, nil
 	case "variable":
 		v := r.variableValue(p)
 		if values, ok := v.([]any); ok && r.variables[p.key].form && len(values) > 0 {

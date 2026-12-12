@@ -191,6 +191,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
+	StateOperations       []StateOperation         `json:"stateOperations,omitempty"`
 	GraphQLQuery          *graphql.Matcher         `json:"graphqlQuery,omitempty"`
 	DataSource            *CSVBinding              `json:"dataSource,omitempty"`
 	URL                   *URLCondition            `json:"url,omitempty"`
@@ -220,6 +221,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	if err := parsed.Scenario.Validate(); err != nil {
 		return err
 	}
+	normalized.StateOperations = parsed.StateOperations
 	normalized.Scenario = parsed.Scenario
 	normalized.GraphQLQuery = parsed.GraphQLQuery
 	normalized.DataSource = parsed.DataSource

@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -59,7 +59,7 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	if err == nil && name == "formData" {
 		err = p.formDeclaration(call)
 	}
-	if err == nil && (isEncodingHelper(name) || name == "capitalize" || name == "capitalizeFirst" || name == "lower" || name == "upper" || name == "formatJson" || name == "toJson") && len(call.args) != 1 {
+	if err == nil && (name == "state" || isEncodingHelper(name) || name == "capitalize" || name == "capitalizeFirst" || name == "lower" || name == "upper" || name == "formatJson" || name == "toJson") && len(call.args) != 1 {
 		return nil, "", fmt.Errorf("%s requires one input", name)
 	}
 	return call, tail, err
@@ -169,6 +169,8 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 
 func validHelperOption(name, key string) bool {
 	switch name {
+	case "state":
+		return key == "" || key == "context"
 	case "capitalize":
 		return key == "" || key == "fully"
 	case "jsonSort":
@@ -207,6 +209,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "state":
+		return r.readStateHelper(call, scope)
 	case "jsonRemove":
 		return r.removeJSON(call, scope, limit)
 	case "jsonArrayAdd":

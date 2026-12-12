@@ -214,8 +214,15 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		res.Headers["Content-Type"] = defaultType
 	}
 	m := wireMapping{Name: s.Name, Priority: s.Priority, Request: &req, Response: &res}
+	metadata := map[string]any{}
 	if binding := s.CSVBinding(); binding != nil {
-		m.Metadata, err = json.Marshal(map[string]*models.CSVBinding{"supermockDataSource": binding})
+		metadata["supermockDataSource"] = binding
+	}
+	if ops := s.StateOperations(); len(ops) > 0 {
+		metadata["supermockStateOperations"] = ops
+	}
+	if len(metadata) > 0 {
+		m.Metadata, err = json.Marshal(metadata)
 		if err != nil {
 			return wireMapping{}, err
 		}
@@ -245,12 +252,20 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	var metadata map[string]json.RawMessage
 	_ = json.Unmarshal(m.Metadata, &metadata)
 	rawBinding := metadata["supermockDataSource"]
-	if rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	rawOps := metadata["supermockStateOperations"]
+	if rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
 		}
 		s.RequestConditions = &conditions
+		if rawOps != nil {
+			dec := json.NewDecoder(bytes.NewReader(rawOps))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&conditions.StateOperations); err != nil {
+				return s, err
+			}
+		}
 		conditions.FormParameters = req.FormParameters
 		conditions.MultipartPatterns = req.MultipartPatterns
 		if rawBinding != nil {

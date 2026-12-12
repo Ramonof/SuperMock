@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -85,6 +84,10 @@ var csvItemField = regexp.MustCompile(`^data\.items\.([0-9]+)\.(?:\[([^\[\]]+)\]
 
 func (part *templatePart) parseTemplateField(expr string) error {
 	expr = strings.TrimSpace(expr)
+	if expr == "previousValue" {
+		part.field = expr
+		return nil
+	}
 	if expr == "data.items" {
 		part.field = "csvRows"
 		return nil
@@ -248,49 +251,47 @@ func (m requestMetadata) values(part templatePart) []string {
 	}
 }
 
-func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request, stub models.RestStub, path, escapedPath string, rows models.CSVTable) {
-	renderer := templateRenderer{
-		request: newRequestMetadata(r, path).withStubPath(stub, escapedPath), rows: rows,
-		readBody: func() ([]byte, error) { return io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20)) },
-	}
+var errInvalidRenderedHeader = errors.New("template produced an invalid HTTP header")
+
+func renderTemplateResponse(stub *models.RestStub, renderer *templateRenderer) error {
 	var headers map[string]string
 	if stub.ResponseHeaders != "" {
 		if err := json.Unmarshal([]byte(stub.ResponseHeaders), &headers); err != nil {
-			http.Error(w, "invalid configured headers", 500)
-			return
+			return errors.New("invalid configured headers")
 		}
 	}
 	remaining := 64 << 10
 	for name, source := range headers {
 		value, err := renderer.render(source, remaining-len(name))
 		if err != nil {
-			writeTemplateError(w, err)
-			return
+			return err
 		}
 		if !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
-			http.Error(w, "template produced an invalid HTTP header", 400)
-			return
+			return errInvalidRenderedHeader
 		}
 		remaining -= len(name) + len(value)
 		if remaining < 0 {
-			http.Error(w, "rendered headers exceed size limit", 500)
-			return
+			return errors.New("rendered headers exceed size limit")
 		}
 		headers[name] = value
 	}
 	rendered, err := renderer.render(stub.ResponseBody, maxTemplateOutput)
 	if err != nil {
-		writeTemplateError(w, err)
-		return
+		return err
 	}
 	if headers != nil {
 		data, _ := json.Marshal(headers)
 		stub.ResponseHeaders = string(data)
 	}
-	service.writeStubResponse(w, r, stub, []byte(rendered), "text/plain; charset=utf-8")
+	stub.ResponseBody, stub.Type = rendered, "text"
+	return nil
 }
 
 func writeTemplateError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errInvalidRenderedHeader) {
+		http.Error(w, err.Error(), 400)
+		return
+	}
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		http.Error(w, "request body exceeds 1 MiB", 413)

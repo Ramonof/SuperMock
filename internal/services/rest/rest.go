@@ -201,6 +201,9 @@ func writeStorageError(w http.ResponseWriter, err error) {
 }
 
 func validateRestStub(stub models.RestStub) error {
+	if err := validateStateOperations(stub.StateOperations()); err != nil {
+		return err
+	}
 	if stub.RateLimitName != nil && !models.ValidRateLimitName(*stub.RateLimitName) {
 		return errors.New("invalid rate_limit_name")
 	}
@@ -483,10 +486,11 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	if found {
 		response := &responseStatusWriter{ResponseWriter: w, validation: validation}
 		abortStream := false
-		if stub.Fault != "" {
+		err := service.prepareStubResponse(response, r, projectNumber, &stub, path, target.path, dataRows[stub.ID])
+		if err != nil {
+			writeTemplateError(response, err)
+		} else if stub.Fault != "" {
 			abortStream = sendResponseFault(response, stub.Fault)
-		} else if stub.Type == "template" {
-			service.serveRequestTemplate(response, r, stub, path, target.path, dataRows[stub.ID])
 		} else if stub.Type == "json" {
 			service.handleJsonResponse(response, r, stub)
 		} else if stub.Type == "text" || stub.Type == "base64" {

@@ -1,0 +1,182 @@
+package rest
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"SuperStub/internal/domain/models"
+)
+
+type dynamicStateStorage interface {
+	ReadDynamicState(context.Context, int, string, string) (*string, error)
+	WithDynamicState(context.Context, int, func(models.DynamicState) error) error
+}
+
+func validateStateOperations(ops []models.StateOperation) error {
+	if len(ops) > 100 {
+		return errors.New("at most 100 state operations per stub")
+	}
+	for _, op := range ops {
+		switch op.Operation {
+		case "SET":
+			if op.Key == "" || op.Value == nil {
+				return errors.New("SET requires a key and a value")
+			}
+		case "DELETE":
+			if op.Key == "" || op.Value != nil {
+				return errors.New("DELETE requires only a key")
+			}
+		case "DELETE_CONTEXT":
+			if op.Key != "" || op.Value != nil {
+				return errors.New("DELETE_CONTEXT accepts only a context")
+			}
+		default:
+			return fmt.Errorf("unknown state operation %q", op.Operation)
+		}
+		for _, source := range []string{op.Key, op.Context} {
+			if err := ValidateMessageTemplate(source); err != nil {
+				return err
+			}
+		}
+		if op.Value != nil {
+			if err := ValidateMessageTemplate(*op.Value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validStateText(value string) bool {
+	return utf8.ValidString(value) && !strings.ContainsRune(value, 0)
+}
+
+func (r *templateRenderer) readStateHelper(call *templateHelperCall, scope []loopItem) (any, error) {
+	if r.stateLookup == nil {
+		return nil, errors.New("state requires an HTTP mock project")
+	}
+	key, err := r.helperText(call, scope)
+	if err != nil {
+		return nil, err
+	}
+	contextName := ""
+	if option, ok := call.options["context"]; ok {
+		contextName, err = r.textArgument(option, scope)
+		if err != nil {
+			return nil, err
+		}
+		if contextName == "" {
+			return nil, nil
+		}
+	}
+	if key == "" || len(key) > 1024 || len(contextName) > 1024 || !validStateText(key) || !validStateText(contextName) {
+		return nil, nil
+	}
+	value, err := r.stateLookup(contextName, key)
+	if err != nil || value == nil {
+		return nil, err
+	}
+	return *value, nil
+}
+
+func (r *templateRenderer) applyState(tx models.DynamicState, ops []models.StateOperation) error {
+	r.plainText = true
+	defer func() { r.plainText = false; r.previousValue = nil }()
+	for _, op := range ops {
+		r.previousValue = nil
+		name, err := r.render(op.Context, 1024)
+		if err != nil {
+			return err
+		}
+		if !validStateText(name) || op.Context != "" && name == "" {
+			return errors.New("empty or invalid explicit state context")
+		}
+		if op.Operation == "DELETE_CONTEXT" {
+			if err = tx.DeleteContext(name); err != nil {
+				return err
+			}
+			continue
+		}
+		key, err := r.render(op.Key, 1024)
+		if err != nil {
+			return err
+		}
+		if key == "" || !validStateText(key) {
+			return errors.New("empty or invalid state key")
+		}
+		switch op.Operation {
+		case "SET":
+			r.previousValue, err = tx.Get(name, key)
+			if err != nil {
+				return err
+			}
+			value, err := r.render(*op.Value, 1<<20)
+			if err != nil {
+				return err
+			}
+			if !validStateText(value) {
+				return errors.New("invalid state text")
+			}
+			if err = tx.Set(name, key, value); err != nil {
+				return err
+			}
+		case "DELETE":
+			if err = tx.Delete(name, key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, project int, stub *models.RestStub, path, escapedPath string, rows models.CSVTable) error {
+	ops := stub.StateOperations()
+	renderResponse := stub.Type == "template" && stub.Fault == ""
+	if !renderResponse && len(ops) == 0 {
+		return nil
+	}
+	r := templateRenderer{request: newRequestMetadata(req, path).withStubPath(*stub, escapedPath), rows: rows,
+		readBody: func() ([]byte, error) { return io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20)) }}
+	store, ok := s.stubProvider.(dynamicStateStorage)
+	if len(ops) == 0 {
+		if ok {
+			r.stateLookup = func(name, key string) (*string, error) {
+				return store.ReadDynamicState(req.Context(), project, name, key)
+			}
+		}
+		return renderTemplateResponse(stub, &r)
+	}
+	if !ok {
+		return errors.New("dynamic state unavailable")
+	}
+	// Resolve any request body before taking the writer lock. Non-templated
+	// responses may also consume it after the operations run.
+	needsBody := renderResponse && (strings.Contains(stub.ResponseBody, "request.body") || strings.Contains(stub.ResponseHeaders, "request.body"))
+	for _, op := range ops {
+		needsBody = needsBody || strings.Contains(op.Context, "request.body") || strings.Contains(op.Key, "request.body") || op.Value != nil && strings.Contains(*op.Value, "request.body")
+	}
+	if needsBody {
+		data, err := r.readBody()
+		if err != nil {
+			return err
+		}
+		req.Body = io.NopCloser(bytes.NewReader(data))
+		r.body, r.bodyRead = string(data), true
+	}
+	return store.WithDynamicState(req.Context(), project, func(tx models.DynamicState) error {
+		r.stateLookup = tx.Get
+		if err := r.applyState(tx, ops); err != nil {
+			return err
+		}
+		if renderResponse {
+			return renderTemplateResponse(stub, &r)
+		}
+		return nil
+	})
+}

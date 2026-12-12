@@ -1,0 +1,63 @@
+package postgresql
+
+import (
+	"SuperStub/internal/domain/models"
+	"context"
+	"database/sql"
+	"errors"
+	"github.com/jmoiron/sqlx"
+)
+
+// Serialize state writers per project, including first inserts and context deletion.
+func (s *Storage) WithDynamicState(ctx context.Context, project int, apply func(models.DynamicState) error) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(1735290732,$1)", project); err != nil {
+		return err
+	}
+	if err = apply(projectStateTx{ctx: ctx, project: project, tx: tx}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type projectStateTx struct {
+	ctx     context.Context
+	project int
+	tx      *sqlx.Tx
+}
+
+func readState(ctx context.Context, q sqlx.QueryerContext, project int, contextName, key string) (*string, error) {
+	var value string
+	err := sqlx.GetContext(ctx, q, &value, "SELECT value FROM dynamic_state_values WHERE project_id=$1 AND context_name=$2 AND state_key=$3", project, contextName, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
+func (s *Storage) ReadDynamicState(ctx context.Context, project int, contextName, key string) (*string, error) {
+	return readState(ctx, s.db, project, contextName, key)
+}
+func (s projectStateTx) Get(contextName, key string) (*string, error) {
+	return readState(s.ctx, s.tx, s.project, contextName, key)
+}
+func (s projectStateTx) Set(contextName, key, value string) error {
+	_, err := s.tx.ExecContext(s.ctx, `INSERT INTO dynamic_state_values(project_id,context_name,state_key,value) VALUES($1,$2,$3,$4)
+        ON CONFLICT(project_id,context_name,state_key) DO UPDATE SET value=excluded.value`, s.project, contextName, key, value)
+	return err
+}
+func (s projectStateTx) Delete(contextName, key string) error {
+	_, err := s.tx.ExecContext(s.ctx, "DELETE FROM dynamic_state_values WHERE project_id=$1 AND context_name=$2 AND state_key=$3", s.project, contextName, key)
+	return err
+}
+func (s projectStateTx) DeleteContext(contextName string) error {
+	_, err := s.tx.ExecContext(s.ctx, "DELETE FROM dynamic_state_values WHERE project_id=$1 AND context_name=$2", s.project, contextName)
+	return err
+}

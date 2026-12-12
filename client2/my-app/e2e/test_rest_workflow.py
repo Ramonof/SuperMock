@@ -64,6 +64,33 @@ class RestWorkflow(unittest.TestCase):
         self.assertTrue(changed.ok, changed.text())
         self.assertEqual(page.request.get(endpoint).json(), [{"sku": 3, "qty": None, "active": False}])
 
+    def check_dynamic_state(self, page, api, project, auth):
+        url = f"{api}/api/v1/projects/{project}/stub"
+        route = "/state-test/{key}"
+        context = "{{request.headers.X-Session}}"
+        state = "{{{state request.path.key context=request.headers.X-Session}}}"
+        def save(method, operations):
+            stub = {"name":"State test " + method,"method":method,"path":route,"type":"template",
+                    "response_status":200,"response_headers":"{}","response_sequence":"[]","query_params":"{}",
+                    "response_body":state,"request_conditions":{"stateOperations":operations}}
+            saved = page.request.post(url, headers=auth, data=stub)
+            self.assertTrue(saved.ok, saved.text())
+            return saved.json()["id"]
+        ops = [{"operation":"SET","context":context,"key":"{{request.path.key}}","value":"{{previousValue}}{{request.body}}"}]
+        writer = save("POST", ops)
+        save("GET", [])
+        save("DELETE", [{"operation":"DELETE_CONTEXT","context":context}])
+        target = f"{api}/projects/{project}/state-test/item"
+        a, b = {"X-Session":"a"}, {"X-Session":"b"}
+        self.assertEqual(page.request.post(target,headers=a,data="tea&").text(), "tea&")
+        self.assertEqual(page.request.post(target,headers=a,data="milk").text(), "tea&milk")
+        self.assertEqual(page.request.post(target,headers=b,data="juice").text(), "juice")
+        self.assertEqual(page.request.get(target,headers=a).text(), "tea&milk")
+        self.assertEqual(page.request.delete(target,headers=a).text(), "")
+        self.assertEqual(page.request.get(target,headers=b).text(), "juice")
+        page.goto(page.url.split("/rest/stubs")[0] + f"/rest/stubs/{writer}")
+        expect(page.get_by_label(re.compile(r"^Request conditions"))).to_have_value(re.compile("previousValue"))
+
     def check_grpc_source_restore(self, page, root, auth):
         schema = b'syntax="proto3"; package archive; message Item{} service Catalog {rpc Read(Item) returns(Item);}'
         saved = page.request.post(root + "/grpc/upload-proto", headers=auth, multipart={
@@ -1096,6 +1123,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertTrue(saved_template.value.ok)
                 self.assertEqual(page.request.get(f"{api}/projects/{project_id}/greet/Ada").status, 404)
                 self.assertEqual(page.request.get(f"{api}/projects/{project_id}/greet/Zoe").text(), "Hello Zoe!")
+                self.check_dynamic_state(page, api, project_id, auth)
                 page.goto(f"{ui}/project/{project_id}/rest/stubs")
 
                 page.get_by_role("link", name="Add stub").click()

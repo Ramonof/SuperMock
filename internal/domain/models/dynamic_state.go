@@ -1,0 +1,23 @@
+package models
+
+type StateOperation struct {
+	Operation string  `json:"operation"`
+	Context   string  `json:"context,omitempty"`
+	Key       string  `json:"key,omitempty"`
+	Value     *string `json:"value,omitempty"`
+}
+
+func (s RestStub) StateOperations() []StateOperation {
+	if s.RequestConditions == nil {
+		return nil
+	}
+	return s.RequestConditions.StateOperations
+}
+
+// DynamicState is scoped to a project and the lifetime of one transaction.
+type DynamicState interface {
+	Get(contextName, key string) (*string, error)
+	Set(contextName, key, value string) error
+	Delete(contextName, key string) error
+	DeleteContext(contextName string) error
+}

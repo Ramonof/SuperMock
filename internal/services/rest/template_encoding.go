@@ -90,19 +90,22 @@ func (r *templateRenderer) booleanOption(call *templateHelperCall, key string, s
 }
 
 func (r *templateRenderer) helperText(call *templateHelperCall, scope []loopItem) (string, error) {
-	if len(call.args) > 0 {
-		arg := call.args[0]
-		if arg.collection {
-			s, _ := r.request.lookup(arg)
-			return s, nil
-		}
-		v, err := r.operandValue(arg, scope)
-		if err != nil {
-			return "", err
-		}
-		return jsonTemplateText(v)
+	if len(call.args) == 0 {
+		return r.renderBlockText(call.body, scope)
 	}
-	return r.renderBlockText(call.body, scope)
+	return r.textArgument(call.args[0], scope)
+}
+
+func (r *templateRenderer) textArgument(arg templatePart, scope []loopItem) (string, error) {
+	if arg.collection {
+		s, _ := r.request.lookup(arg)
+		return s, nil
+	}
+	v, err := r.operandValue(arg, scope)
+	if err != nil {
+		return "", err
+	}
+	return jsonTemplateText(v)
 }
 
 func (r *templateRenderer) renderBlockText(body []templatePart, scope []loopItem) (string, error) {
