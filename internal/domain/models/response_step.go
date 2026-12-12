@@ -1,0 +1,52 @@
+package models
+
+import (
+	"encoding/json"
+	"errors"
+)
+
+// A missing field inherits from the base response. Pointers preserve explicit
+// empty bodies and zero delays, both of which are meaningful overrides.
+type ResponseStep struct {
+	Body    *string `json:"response_body"`
+	Delay   *int    `json:"response_delay_ms"`
+	Type    string  `json:"type"`
+	Headers string  `json:"response_headers"`
+	Status  int     `json:"response_status"`
+}
+
+func ParseResponseSteps(raw string) ([]*ResponseStep, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var steps []*ResponseStep
+	if err := json.Unmarshal([]byte(raw), &steps); err != nil || steps == nil {
+		return nil, errors.New("response_sequence must be an array of objects")
+	}
+	for _, step := range steps {
+		if step == nil {
+			return nil, errors.New("response_sequence contains a null step")
+		}
+	}
+	return steps, nil
+}
+
+func (step ResponseStep) Apply(base RestStub) RestStub {
+	base.ResponseSequence = ""
+	if step.Body != nil {
+		base.ResponseBody = *step.Body
+	}
+	if step.Delay != nil {
+		base.ResponseDelayMs = *step.Delay
+	}
+	if step.Type != "" {
+		base.Type = step.Type
+	}
+	if step.Status != 0 {
+		base.ResponseStatus = step.Status
+	}
+	if step.Headers != "" {
+		base.ResponseHeaders = step.Headers
+	}
+	return base
+}

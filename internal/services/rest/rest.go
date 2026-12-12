@@ -250,27 +250,7 @@ func validateRestStub(stub models.RestStub) error {
 			return errors.New("response_headers contains an invalid header")
 		}
 	}
-	if stub.ResponseSequence != "" && stub.ResponseSequence != "[]" {
-		var responses []models.RestStub
-		if err := json.Unmarshal([]byte(stub.ResponseSequence), &responses); err != nil || len(responses) == 0 {
-			return errors.New("response_sequence must be a JSON array of response objects")
-		}
-		for _, response := range responses {
-			if response.ResponseDelayMs < 0 || response.ResponseDelayMs > 60000 {
-				return errors.New("response_sequence contains an invalid delay")
-			}
-			if response.ResponseStatus != 0 && (response.ResponseStatus < 100 || response.ResponseStatus > 599) {
-				return errors.New("response_sequence contains an invalid status")
-			}
-			if response.ResponseHeaders != "" {
-				var h map[string]string
-				if err := json.Unmarshal([]byte(response.ResponseHeaders), &h); err != nil {
-					return errors.New("response_sequence contains invalid headers")
-				}
-			}
-		}
-	}
-	return nil
+	return validateResponseSteps(stub)
 }
 
 func (service *Rest) DeleteRestStub(w http.ResponseWriter, r *http.Request) {

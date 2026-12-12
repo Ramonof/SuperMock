@@ -4,7 +4,6 @@ import (
 	"SuperStub/internal/domain/models"
 	storageerrors "SuperStub/internal/storage"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/Masterminds/squirrel"
@@ -146,37 +145,18 @@ func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) 
 }
 
 func (storage *Storage) NextRestResponse(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
-	var variant models.RestStub
-	var index int64
-	err := storage.db.QueryRowxContext(ctx, `UPDATE reststubs SET response_sequence_index=response_sequence_index+1 WHERE id=$1 RETURNING response_sequence_index-1`, stub.ID).Scan(&index)
+	// Read the sequence and its incremented index from the same row version.
+	var current models.RestStub
+	err := storage.db.GetContext(ctx, &current, "UPDATE reststubs SET response_sequence_index=response_sequence_index+1 WHERE id=$1 AND project_id=$2 RETURNING *", stub.ID, stub.ProjectId)
 	if err != nil {
 		return stub, err
 	}
-	var variants []models.RestStub
-	if err := json.Unmarshal([]byte(stub.ResponseSequence), &variants); err != nil || len(variants) == 0 {
-		return stub, nil
+	steps, err := models.ParseResponseSteps(current.ResponseSequence)
+	if err != nil || len(steps) == 0 {
+		return current, err
 	}
-	variant = variants[int(index%int64(len(variants)))]
-	if variant.ResponseBody == "" {
-		variant.ResponseBody = stub.ResponseBody
-	}
-	if variant.Type == "" {
-		variant.Type = stub.Type
-	}
-	if variant.ResponseStatus == 0 {
-		variant.ResponseStatus = stub.ResponseStatus
-	}
-	if variant.ResponseHeaders == "" {
-		variant.ResponseHeaders = stub.ResponseHeaders
-	}
-	if variant.ResponseDelayMs == 0 {
-		variant.ResponseDelayMs = stub.ResponseDelayMs
-	}
-	variant.ID = stub.ID
-	variant.ProjectId = stub.ProjectId
-	variant.Path = stub.Path
-	variant.Method = stub.Method
-	return variant, nil
+	index := (current.ResponseSequenceIndex - 1) % int64(len(steps))
+	return steps[index].Apply(current), nil
 }
 
 func (storage *Storage) DeleteStub(ctx context.Context, projectId string, stubId string) (int64, error) {
