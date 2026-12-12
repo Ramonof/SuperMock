@@ -34,12 +34,12 @@ func TestPersistPriorityThroughRESTAndImportWriters(t *testing.T) {
 	}
 	ctx := context.Background()
 	store := Storage{db: db}
-	s := models.RestStub{ProjectId: 1, Name: "original", Path: "/items", Method: "GET", Type: "text", QueryParams: "{}"}
+	s := models.RestStub{ProjectId: 7, Name: "original", Path: "/items", Method: "GET", Type: "text", QueryParams: "{}"}
 	created, err := store.SaveStub(ctx, s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err = store.Stub(ctx, "1", "1")
+	s, err = store.Stub(ctx, "7", "1")
 	if err != nil || s.Priority == nil || *s.Priority != 5 || !reflect.DeepEqual(created, s) {
 		t.Fatalf("default priority %+v: %v", s, err)
 	}
@@ -50,7 +50,7 @@ func TestPersistPriorityThroughRESTAndImportWriters(t *testing.T) {
 	if _, err := store.UpdateStub(ctx, other); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("unexpected update result for project without stub: %v", err)
 	}
-	if persisted, err := store.Stub(ctx, "1", "1"); err != nil || !reflect.DeepEqual(persisted, created) {
+	if persisted, err := store.Stub(ctx, "7", "1"); err != nil || !reflect.DeepEqual(persisted, created) {
 		t.Fatalf("original row changed: %+v, %v", persisted, err)
 	}
 	updated, err := store.UpdateStub(ctx, s)
@@ -65,7 +65,7 @@ func TestPersistPriorityThroughRESTAndImportWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, want := range []int32{1, 5} {
-		got, err := store.Stub(ctx, "1", strconv.Itoa(id+1))
+		got, err := store.Stub(ctx, "7", strconv.Itoa(id+1))
 		if err != nil || got.Priority == nil || *got.Priority != want {
 			t.Fatalf("id=%d, got %+v, err=%v", id+1, got, err)
 		}
