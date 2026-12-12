@@ -69,7 +69,7 @@ func calendarStart(source string) (string, string) {
 	}
 	name := source[:end]
 	switch name {
-	case "now", "parseDate":
+	case "now", "parseDate", "date":
 		return name, strings.TrimLeft(source[end:], " \t\r\n")
 	}
 	return "", ""
@@ -126,28 +126,42 @@ func (p *templateParser) parseCalendar(name, args, close string, depth int) (*ca
 	}
 }
 
-func (r *templateRenderer) calendarValue(call *calendarTemplate, scope []loopItem) (any, error) {
+func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem) (time.Time, calendarConfig, error) {
 	c := call.base
 	for key, part := range call.dynamic {
 		v, err := r.operandValue(part, scope)
 		if err != nil {
-			return nil, err
+			return time.Time{}, c, err
 		}
 		if err := c.set(call.name, key, v); err != nil {
-			return nil, err
+			return time.Time{}, c, err
 		}
 	}
-	if call.name == "parseDate" {
-		t, err := r.dateArgument(call.input, scope, c.parser)
+	var t time.Time
+	if call.name == "now" {
+		if r.instant.IsZero() {
+			r.instant = time.Now().UTC()
+		}
+		t = r.instant
+	} else {
+		var err error
+		if call.name != "parseDate" && call.input.calendar != nil {
+			t, _, err = r.calendarTime(call.input.calendar, scope)
+		} else {
+			t, err = r.dateArgument(call.input, scope, c.parser)
+		}
 		if err != nil {
-			return nil, err
+			return time.Time{}, c, err
 		}
-		return t.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano), nil
 	}
-	if r.instant.IsZero() {
-		r.instant = time.Now().UTC()
+	return c.offset.Apply(t.In(c.zone)), c, nil
+}
+
+func (r *templateRenderer) calendarValue(call *calendarTemplate, scope []loopItem) (any, error) {
+	t, c, err := r.calendarTime(call, scope)
+	if err != nil {
+		return nil, err
 	}
-	t := c.offset.Apply(r.instant.In(c.zone))
 	switch c.format {
 	case "":
 		return t.Truncate(time.Millisecond).Format(time.RFC3339Nano), nil

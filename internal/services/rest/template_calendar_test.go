@@ -1,12 +1,39 @@
 package rest
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"SuperStub/internal/domain/models"
 )
+
+func TestDateWithOffsetsAcrossDaylightSavingTime(t *testing.T) {
+	req := httptest.NewRequest("POST", "/appointments?zone=America%2FNew_York", nil)
+	req.Header.Set("MyDate", "2024-03-09T17:00:00Z")
+	body, err := RenderMessageTemplate(`{"day":"{{date (parseDate request.headers.MyDate) offset='1 day' timezone=request.query.zone.first format='yyyy-MM-dd HH:mm Z'}}","hours":"{{date (parseDate request.headers.MyDate) offset='24 hours' timezone=request.query.zone.first format='HH:mm Z'}}","ms":{{date (parseDate -1 format='epoch') format='epoch'}}}`, req, nil)
+	var result struct {
+		Day, Hours string
+		Ms         int
+	}
+	if err != nil || json.Unmarshal(body, &result) != nil || result.Day != "2024-03-10 12:00 -0400" || result.Hours != "13:00 -0400" || result.Ms != -1 {
+		t.Fatal(string(body), err)
+	}
+}
+
+func TestDateNestedCalendarMath(t *testing.T) {
+	r := templateRenderer{}
+	got, err := r.render(`{{date (date '2024-01-31' offset='1 month' format='MMM') offset='-1 day'}}`, 256)
+	if err != nil || got != "2024-02-28T00:00:00Z" {
+		t.Fatal(got, err)
+	}
+	for _, source := range []string{`{{date}}`, `{{date '2024-01-01' timezone='Unknown/City'}}`, `{{date 'unknown'}}`} {
+		if v, err := r.render(source, 256); err == nil {
+			t.Errorf("accepted %s as %q", source, v)
+		}
+	}
+}
 
 func TestParseDateFromImportedResponseTemplate(t *testing.T) {
 	stub := models.RestStub{Name: "calendar", Path: "/calendar", Method: "POST", Type: "template",
