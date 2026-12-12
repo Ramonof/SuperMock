@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/antchfx/xmlquery"
 )
 
 type BodyMatcher struct {
+	xmlPath  *xmlPathPattern
 	xmlBody  *xmlBodyPattern
 	text     StringMatcher
 	binary   []byte
@@ -21,16 +24,20 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	if raw, ok := fields["equalToXml"]; ok {
-		var source string
-		if len(fields) != 1 || json.Unmarshal(raw, &source) != nil {
-			return errors.New("equalToXml requires an XML document")
-		}
-		doc, err := parseXMLDocument([]byte(source))
+	if _, ok := fields["matchesXPath"]; ok {
+		p, err := newXMLPathPattern(fields)
 		if err != nil {
 			return err
 		}
-		*m = BodyMatcher{xmlBody: &xmlBodyPattern{source, normalizeXML(doc)}}
+		*m = BodyMatcher{xmlPath: p}
+		return nil
+	}
+	if _, ok := fields["equalToXml"]; ok {
+		p, err := newXMLBodyPattern(fields)
+		if err != nil {
+			return err
+		}
+		*m = BodyMatcher{xmlBody: p}
 		return nil
 	}
 	if raw, ok := fields["matchesJsonPath"]; ok {
@@ -88,6 +95,13 @@ func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
 }
 
 func (m BodyMatcher) MarshalJSON() ([]byte, error) {
+	if m.xmlPath != nil {
+		fields := map[string]any{"matchesXPath": m.xmlPath.source}
+		if len(m.xmlPath.namespaces) > 0 {
+			fields["xPathNamespaces"] = m.xmlPath.namespaces
+		}
+		return json.Marshal(fields)
+	}
 	if m.xmlBody != nil {
 		return json.Marshal(map[string]string{"equalToXml": m.xmlBody.source})
 	}
@@ -116,15 +130,23 @@ func (c *RequestConditions) MatchesBody(body []byte) bool {
 	var pathDocument any
 	var pathParsed bool
 	var xmlBody *xmlValue
+	var xmlDoc *xmlquery.Node
 	for _, matcher := range c.BodyPatterns {
+		if (matcher.xmlBody != nil || matcher.xmlPath != nil) && xmlDoc == nil {
+			var err error
+			xmlDoc, err = parseXMLDocument(body)
+			if err != nil {
+				return false
+			}
+		}
 		switch {
+		case matcher.xmlPath != nil:
+			if !matcher.xmlPath.matches(xmlDoc) {
+				return false
+			}
 		case matcher.xmlBody != nil:
 			if xmlBody == nil {
-				doc, err := parseXMLDocument(body)
-				if err != nil {
-					return false
-				}
-				value := normalizeXML(doc)
+				value := normalizeXML(xmlDoc)
 				xmlBody = &value
 			}
 			if !matcher.xmlBody.matches(*xmlBody) {

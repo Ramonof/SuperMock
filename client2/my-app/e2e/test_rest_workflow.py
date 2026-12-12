@@ -346,6 +346,18 @@ class RestWorkflow(unittest.TestCase):
                 payload = '<b:invoice xmlns:b="urn:billing">\n<b:paid/><b:id>42</b:id></b:invoice>'
                 self.assertEqual(page.request.post(target, data=payload, headers={"Content-Type": "application/xml"}).status, 201)
                 self.assertEqual(page.request.post(target, data=payload.replace(">42<", ">24<")).json(), {"fallback": True})
+                dispatch = {"name": "Dispatch XML parcel", "request": {"method": "POST", "urlPath": "/dispatch",
+                            "bodyPatterns": [{"matchesXPath": {"expression": "//p:line[@ready='yes']/@code", "matches": "X[0-9]+"},
+                                              "xPathNamespaces": {"p": "urn:parcels"}}]},
+                            "response": {"status": 202, "body": "queued"}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as imported:
+                    upload.set_input_files({"name": "parcel.json", "mimeType": "application/json", "buffer": json.dumps(dispatch).encode()})
+                self.assertTrue(imported.value.ok, imported.value.text())
+                target = f"{api}/projects/{project_id}/dispatch"
+                parcel = '<parcel xmlns="urn:parcels"><line ready="yes" code="X42"/></parcel>'
+                self.assertEqual(page.request.post(target, data=parcel).status, 202)
+                self.assertEqual(page.request.post(target, data=parcel.replace("X42", "42")).json(), {"fallback": True})
+                self.assertEqual(page.request.post(target, data=parcel.replace("yes", "no")).json(), {"fallback": True})
             finally:
                 browser.close()
 

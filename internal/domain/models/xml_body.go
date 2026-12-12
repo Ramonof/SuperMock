@@ -1,7 +1,9 @@
 package models
 
 import (
+	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,6 +14,18 @@ import (
 type xmlBodyPattern struct {
 	source   string
 	expected xmlValue
+}
+
+func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, error) {
+	var source string
+	if len(fields) != 1 || json.Unmarshal(fields["equalToXml"], &source) != nil {
+		return nil, errors.New("equalToXml requires an XML document")
+	}
+	doc, err := parseXMLDocument([]byte(source))
+	if err != nil {
+		return nil, err
+	}
+	return &xmlBodyPattern{source, normalizeXML(doc)}, nil
 }
 
 type xmlValue struct {
