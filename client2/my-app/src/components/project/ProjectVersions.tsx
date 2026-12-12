@@ -14,6 +14,18 @@ const labels: Record<string, string> = { rest_stub: 'REST stub', grpc_stub: 'gRP
     chaos: 'Chaos settings', delay: 'Response delay', journal_settings: 'Journal settings' }
 const settingsQueries: Record<string, string> = { chaos: 'projectChaos', delay: 'projectDelay', journal_settings: 'journalSettings' }
 
+function restoreQueryKeys(item: Change, project: string): string[][] {
+    switch (item.asset) {
+        case 'rest_stub': return [['getRestStubs', project], ['getStubById', project, item.key], ['restScenarios', project]]
+        case 'openapi': return [['openapiContract', project]]
+        case 'graphql': {
+            const url = BASE_URL + `/projects/${project}/graphql-schema`
+            return [['graphqlSchema', project], ['graphqlRecording', url], ['graphqlGeneration', url], ['graphqlValidation', url]]
+        }
+        default: return settingsQueries[item.asset] ? [[settingsQueries[item.asset], project]] : []
+    }
+}
+
 function display(value: unknown) {
     if (value === undefined) return '—'
     return typeof value === 'string' && value.length ? value : JSON.stringify(value, null, 2)
@@ -45,10 +57,15 @@ function RestoreControls({ change, latest, url, head, onRestored }: {
     })
     function button(side: 'before' | 'after', label: string) {
         const isStub = change.asset === 'rest_stub'
-        const name = isStub ? `REST stub “${change.name || '#' + change.key}”` : labels[change.asset].toLowerCase()
+        const isContract = change.asset === 'graphql' || change.asset === 'openapi'
+        let name = labels[change.asset]
+        if (isStub) name = `REST stub “${change.name || '#' + change.key}”`
+        else if (!isContract) name = name.toLowerCase()
         let action = `Apply the displayed ${label.toLowerCase()} state to ${name}?`
         if (!change[side]) {
-            action = isStub ? `Delete ${name} to match the displayed ${label.toLowerCase()} state?` : `Reset ${name} to project defaults?`
+            if (isStub) action = `Delete ${name} to match the displayed ${label.toLowerCase()} state?`
+            else if (isContract) action = `Remove the ${name} from this project?`
+            else action = `Reset ${name} to project defaults?`
         }
         return <button type="button" disabled={restore.isPending} onClick={() => {
             if (window.confirm(action)) restore.mutate(side)
@@ -88,6 +105,7 @@ function VersionBrowser({ project, account }: { project: string; account: string
             params: { ...params, asset: item?.asset, key: item?.key }, signal })).data,
     })
     const versions = history.data?.pages.flatMap(page => page.versions)
+    const affected = item ? restoreQueryKeys(item, project) : []
     return <>
         <button type="button" onClick={() => client.invalidateQueries({ queryKey })}>Refresh versions</button>
         {history.isPending && <p role="status">Loading versions…</p>}
@@ -112,14 +130,11 @@ function VersionBrowser({ project, account }: { project: string; account: string
             {item && detail.isError && <p role="alert">Could not load version fields.</p>}
             {item && detail.data?.changes[0] && <>
                 <ChangedFields change={detail.data.changes[0]} latest={latest} />
-                {(item.asset === 'rest_stub' || settingsQueries[item.asset]) && <RestoreControls key={JSON.stringify([selected, latest, item.asset, item.key, detail.data.head])}
+                {affected.length > 0 && <RestoreControls key={JSON.stringify([selected, latest, item.asset, item.key, detail.data.head])}
                     change={detail.data.changes[0]} latest={latest} url={url + '/' + selected} head={detail.data.head}
                     onRestored={head => {
                         setRestoredHead(head)
                         setItem(null)
-                        const affected = item.asset === 'rest_stub'
-                            ? [['getRestStubs', project], ['getStubById', project, item.key], ['restScenarios', project]]
-                            : [[settingsQueries[item.asset], project]]
                         for (const key of [queryKey, ['projectAudit', account, project], ...affected]) {
                             void client.invalidateQueries({ queryKey: key })
                         }

@@ -585,6 +585,37 @@ class RestWorkflow(unittest.TestCase):
                 self.assertTrue(restored.value.ok)
                 self.assertTrue(page.request.get(journal, headers=headers).json()["recordUrl"])
                 expect(rows.first).to_contain_text("Request journal · Project setting · updated")
+
+                def restore_previous_contract(label):
+                    head = page.request.get(versions_url, headers=headers).json()["versions"][0]["id"]
+                    page.get_by_role("button", name="Refresh versions").click()
+                    page.get_by_label("Version", exact=True).select_option(head)
+                    page.get_by_role("button", name=label + " · updated").click()
+                    page.once("dialog", lambda dialog: dialog.accept())
+                    with page.expect_response(lambda r: r.url.endswith("/restore") and r.request.method == "POST") as result:
+                        page.get_by_role("button", name="Restore before state").click()
+                    self.assertTrue(result.value.ok)
+
+                graphql = f"{api}/projects/{project}/graphql"
+                self.assertTrue(page.request.put(schema, headers=headers, data="type Query { stock: Int! }").ok)
+                query = page.request.post(graphql, data={"query": "{stock}"})
+                self.assertIn("stock", query.json()["data"])
+                restore_previous_contract("GraphQL schema")
+                query = page.request.post(graphql, data={"query": "{hello}"})
+                self.assertIn("hello", query.json()["data"])
+
+                contract = f"{api}/api/v1/projects/{project}/openapi-contract"
+                operation = {"responses": {"200": {"description": "Stock level"}}, "parameters": [
+                    {"name": "location", "in": "query", "required": True, "schema": {"type": "string"}}]}
+                spec = {"openapi": "3.0.3", "info": {"title": "Inventory", "version": "1"}, "paths": {"/stock": {"get": operation}}}
+                stock = f"{api}/projects/{project}/stock"
+                self.assertTrue(page.request.put(contract, headers=headers, data=spec).ok)
+                self.assertEqual(page.request.get(stock).status, 400)
+                self.assertTrue(page.request.put(contract, headers=headers, params={"mode": "soft"}, data=spec).ok)
+                self.assertEqual(page.request.get(stock).status, 200)
+                restore_previous_contract("OpenAPI contract")
+                self.assertEqual(page.request.get(stock).status, 400)
+                self.assertEqual(page.request.get(stock, params={"location": "A"}).text(), "unavailable")
             finally:
                 browser.close()
 

@@ -52,7 +52,7 @@ func TestRestoreVersionHTTP(t *testing.T) {
 		}
 	}
 	store.err = nil
-	for _, asset := range []string{"chaos", "delay", "journal_settings"} {
+	for _, asset := range []string{"chaos", "delay", "journal_settings", "graphql", "openapi"} {
 		body := strings.Replace(valid, "rest_stub", asset, 1)
 		if w := call(body); w.Code != 400 {
 			t.Fatal(asset, w)

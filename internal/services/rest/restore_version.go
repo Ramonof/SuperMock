@@ -20,7 +20,7 @@ type versionRestorer interface {
 
 func validRestoreKey(asset, key string) bool {
 	switch asset {
-	case "chaos", "delay", "journal_settings":
+	case "chaos", "delay", "journal_settings", "graphql", "openapi":
 		return key == "project"
 	case "rest_stub":
 		id, err := strconv.ParseInt(key, 10, 32)

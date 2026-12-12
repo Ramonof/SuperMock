@@ -31,6 +31,8 @@ var versionSettings = map[string]struct{ table, columns string }{
 	"chaos":            {"project_chaos", "settings"},
 	"delay":            {"project_response_delays", "distribution"},
 	"journal_settings": {"project_journal_capture", "record_bodies,header_names,query_names,cookie_names,record_url,record_origin,include_binary_bodies"},
+	"graphql":          {"project_graphql_schemas", "document,generation,validation_mode,record_calls,federated"},
+	"openapi":          {"project_openapi_contracts", "document,validate_responses,mode"},
 }
 
 func applyVersionSnapshot(ctx context.Context, tx *sqlx.Tx, project int, asset, key string, snapshot []byte) error {
@@ -45,6 +47,11 @@ func applyVersionSnapshot(ctx context.Context, tx *sqlx.Tx, project int, asset, 
 		query := "WITH snapshot AS (SELECT * FROM jsonb_populate_record(NULL::" + setting.table + ",$2::jsonb)) " +
 			"INSERT INTO " + setting.table + " (project_id," + setting.columns + ") SELECT $1," + setting.columns + " FROM snapshot " +
 			"ON CONFLICT (project_id) DO UPDATE SET (" + setting.columns + ")=(SELECT " + setting.columns + " FROM snapshot)"
+		if asset == "graphql" || asset == "openapi" {
+			// Compiled validators key their cache by revision. Replacing the
+			// contract must allocate a fresh revision even for an old document.
+			query += ",revision=EXCLUDED.revision WHERE (to_jsonb(" + setting.table + ")-'project_id'-'revision') IS DISTINCT FROM ($2::jsonb-'revision')"
+		}
 		_, err := tx.ExecContext(ctx, query, project, string(snapshot))
 		return err
 	}

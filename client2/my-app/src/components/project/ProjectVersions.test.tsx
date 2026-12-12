@@ -9,8 +9,13 @@ vi.mock('@/main', () => ({ BASE_URL: '/api/v1' }))
 vi.mock('@/context/auth', () => ({ useAuth: () => ({ user: { user: 'alice' } }) }))
 afterEach(() => { cleanup(); request.mockReset(); vi.restoreAllMocks() })
 
-it.each([['chaos', 'Chaos settings'], ['delay', 'Response delay'], ['journal_settings', 'Journal settings']])(
-    'offers to reset %s to defaults when the selected side is empty', async (asset, label) => {
+it.each([
+    ['chaos', 'Chaos settings', 'Reset chaos settings to project defaults?'],
+    ['delay', 'Response delay', 'Reset response delay to project defaults?'],
+    ['journal_settings', 'Journal settings', 'Reset journal settings to project defaults?'],
+    ['graphql', 'GraphQL schema', 'Remove the GraphQL schema from this project?'],
+    ['openapi', 'OpenAPI contract', 'Remove the OpenAPI contract from this project?'],
+])('explains the effect of restoring an empty %s state', async (asset, label, prompt) => {
         const change = { asset, key: 'project', name: '', action: 'created', after: { value: true } }
         const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
         request.mockResolvedValueOnce({data: { versions: [{ id: '7', created_at: '2026-01-03', change_count: 1 }] }})
@@ -21,7 +26,7 @@ it.each([['chaos', 'Chaos settings'], ['delay', 'Response delay'], ['journal_set
         fireEvent.change(await screen.findByLabelText('Version'), {target: {value: '7'}})
         fireEvent.click(await screen.findByRole('button', {name: label + ' · created'}))
         fireEvent.click(await screen.findByRole('button', {name: 'Restore before state'}))
-        expect(confirm).toHaveBeenCalledWith(`Reset ${label.toLowerCase()} to project defaults?`)
+        expect(confirm).toHaveBeenCalledWith(prompt)
         expect(request).toHaveBeenCalledTimes(3)
     })
 
