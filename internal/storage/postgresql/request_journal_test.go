@@ -22,7 +22,7 @@ func TestJournalFiltersBeforeLimitAndScopesCountToProject(t *testing.T) {
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`CREATE TEMP TABLE rest_request_logs(
 		id serial, project_id int, stub_id int, method text, path text, status int,
-		matched boolean, created_at timestamptz default now());
+		matched boolean, near_misses jsonb, created_at timestamptz default now());
 		INSERT INTO rest_request_logs(project_id,method,path,status,matched) VALUES
 		(1,'GET','/same',404,false),(1,'GET','/same',404,false),(2,'GET','/same',404,false),
 		(1,'POST','/same',404,false),(1,'GET','/other',404,false),(1,'GET','/same',200,true)`)

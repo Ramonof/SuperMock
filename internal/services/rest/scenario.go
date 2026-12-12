@@ -35,21 +35,26 @@ func (s *Rest) chooseCandidate(ctx context.Context, project int, candidates []mo
 	return first, true, nil
 }
 
-func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project int, candidates []models.RestStub) (models.RestStub, bool, error) {
+func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project int, candidates []models.RestStub) (models.RestStub, bool, map[int]bool, error) {
 	selected, found, err := s.chooseCandidate(r.Context(), project, candidates, false)
 	if err != nil || !found || !selected.HasBodyPatterns() {
-		return selected, found, err
+		return selected, found, nil, err
 	}
 	// Read outside the database transaction. Another request may advance a
 	// scenario meanwhile, so select again against the current states.
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
-		return selected, false, errors.Join(errReadingBody, err)
+		return selected, false, nil, errors.Join(errReadingBody, err)
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
+	var rejectedBodies map[int]bool
 	eligible := candidates[:0]
 	for _, stub := range candidates {
 		if stub.HasBodyPatterns() && !stub.RequestConditions.MatchesBody(body) {
+			if rejectedBodies == nil {
+				rejectedBodies = make(map[int]bool)
+			}
+			rejectedBodies[stub.ID] = true
 			continue
 		}
 		eligible = append(eligible, stub)
@@ -57,7 +62,8 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 			break
 		}
 	}
-	return s.chooseCandidate(r.Context(), project, eligible, true)
+	selected, found, err = s.chooseCandidate(r.Context(), project, eligible, true)
+	return selected, found, rejectedBodies, err
 }
 
 var errReadingBody = errors.New("cannot read request body")

@@ -170,6 +170,17 @@ func (c *RequestConditions) Count() int {
 }
 
 func (c *RequestConditions) MatchesHeadersAndCookies(r *http.Request) bool {
+	return c.checkRequestFields(r, nil)
+}
+
+// MismatchedRequestFields reports field names without retaining request values.
+func (c *RequestConditions) MismatchedRequestFields(r *http.Request) []string {
+	var differences []string
+	c.checkRequestFields(r, &differences)
+	return differences
+}
+
+func (c *RequestConditions) checkRequestFields(r *http.Request, differences *[]string) bool {
 	if c == nil {
 		return true
 	}
@@ -179,7 +190,10 @@ func (c *RequestConditions) MatchesHeadersAndCookies(r *http.Request) bool {
 			values = []string{r.Host}
 		}
 		if !matcher.accepts(values) {
-			return false
+			if differences == nil {
+				return false
+			}
+			*differences = append(*differences, "header "+name)
 		}
 	}
 	if len(c.Cookies) > 0 {
@@ -189,11 +203,14 @@ func (c *RequestConditions) MatchesHeadersAndCookies(r *http.Request) bool {
 		}
 		for name, matcher := range c.Cookies {
 			if !matcher.accepts(values[name]) {
-				return false
+				if differences == nil {
+					return false
+				}
+				*differences = append(*differences, "cookie "+name)
 			}
 		}
 	}
-	return true
+	return differences == nil || len(*differences) == 0
 }
 
 func (c RequestConditions) Value() (driver.Value, error) {

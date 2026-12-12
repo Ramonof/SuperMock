@@ -382,7 +382,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		return matching[i].ID < matching[j].ID
 	})
-	stub, found, err := service.selectResponse(w, r, projectNumber, matching)
+	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, matching)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		switch {
@@ -431,7 +431,8 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if logger, ok := service.stubProvider.(requestLogger); ok {
-		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, Method: method, Path: path, Status: http.StatusNotFound, Matched: false})
+		misses := nearestStubs(r, path, target, stubs, rejectedBodies)
+		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, Method: method, Path: path, Status: http.StatusNotFound, Matched: false, NearMisses: misses})
 	}
 	http.Error(w, "No such stub", http.StatusNotFound)
 }

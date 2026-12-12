@@ -70,6 +70,8 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(missing.status, 404)
                 page.get_by_label("Show requests").select_option("false")
                 expect(page.locator(".request-log p")).to_contain_text("GET /missing")
+                page.get_by_text("Closest stubs", exact=True).click()
+                expect(page.locator(".request-log li")).to_contain_text("Hello · GET /hello · Mismatch: path")
                 page.get_by_label("Show requests").select_option("true")
                 expect(page.locator(".request-log p")).to_contain_text("GET /hello")
                 journal = f"{api}/api/v1/projects/{project_id}/stub-requests"

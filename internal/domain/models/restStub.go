@@ -20,12 +20,13 @@ type RestStub struct {
 }
 
 type RestRequestLog struct {
-	ID        int64  `json:"id" db:"id"`
-	ProjectID int    `json:"project_id" db:"project_id"`
-	StubID    *int   `json:"stub_id" db:"stub_id"`
-	Method    string `json:"method" db:"method"`
-	Path      string `json:"path" db:"path"`
-	Status    int    `json:"status" db:"status"`
-	Matched   bool   `json:"matched" db:"matched"`
-	CreatedAt string `json:"created_at" db:"created_at"`
+	NearMisses NearMisses `json:"near_misses,omitempty" db:"near_misses"`
+	ID         int64      `json:"id" db:"id"`
+	ProjectID  int        `json:"project_id" db:"project_id"`
+	StubID     *int       `json:"stub_id" db:"stub_id"`
+	Method     string     `json:"method" db:"method"`
+	Path       string     `json:"path" db:"path"`
+	Status     int        `json:"status" db:"status"`
+	Matched    bool       `json:"matched" db:"matched"`
+	CreatedAt  string     `json:"created_at" db:"created_at"`
 }
