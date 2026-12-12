@@ -19,7 +19,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -435,6 +434,16 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		service.logUnservedContractIssues(r, projectNumber, path, http.StatusInternalServerError, validation.issues)
 		return
 	}
+	graphFallback := (path == "/" || path == "/graphql") && graph != nil
+	var projectDelay *models.DelayDistribution
+	if store, ok := service.stubProvider.(projectDelayStore); ok && (len(matching) > 0 || graphFallback) {
+		d, err := store.ProjectDelay(r.Context(), projectNumber)
+		if err != nil {
+			http.Error(w, "cannot read project response delay", http.StatusInternalServerError)
+			return
+		}
+		projectDelay = &d
+	}
 	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, matching)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -454,16 +463,12 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if found {
-		if delay := stub.ResponseDelayMilliseconds(); delay > 0 {
-			timer := time.NewTimer(time.Duration(delay) * time.Millisecond)
-			select {
-			case <-r.Context().Done():
-				timer.Stop()
-				return
-			case <-timer.C:
-			}
+	if found || graphFallback {
+		if !waitForResponseDelay(r.Context(), stub.EffectiveDelayMilliseconds(projectDelay)) {
+			return
 		}
+	}
+	if found {
 		response := &responseStatusWriter{ResponseWriter: w, validation: validation}
 		abortStream := false
 		if stub.Fault != "" {
@@ -492,7 +497,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if (path == "/" || path == "/graphql") && graph != nil {
+	if graphFallback {
 		service.serveGraphQLDefault(w, r, projectNumber, path, validation, graph)
 		return
 	}

@@ -13,19 +13,30 @@ import (
 const MaxResponseDelayMS = 60000
 
 type DelayDistribution struct {
-	Type     string   `json:"type"`
-	Lower    *int     `json:"lower,omitempty"`
-	Upper    *int     `json:"upper,omitempty"`
-	Median   *float64 `json:"median,omitempty"`
-	Sigma    *float64 `json:"sigma,omitempty"`
-	MaxValue *int     `json:"maxValue,omitempty"`
+	Milliseconds *int     `json:"milliseconds,omitempty"`
+	Type         string   `json:"type"`
+	Lower        *int     `json:"lower,omitempty"`
+	Upper        *int     `json:"upper,omitempty"`
+	Median       *float64 `json:"median,omitempty"`
+	Sigma        *float64 `json:"sigma,omitempty"`
+	MaxValue     *int     `json:"maxValue,omitempty"`
 }
 
 func (d *DelayDistribution) Validate() error {
 	if d == nil {
 		return nil
 	}
+	if d.Type != "fixed" && d.Milliseconds != nil {
+		return errors.New("milliseconds is only valid for a fixed delay")
+	}
 	switch d.Type {
+	case "fixed", "none":
+		if d.Lower != nil || d.Upper != nil || d.Median != nil || d.Sigma != nil || d.MaxValue != nil {
+			return errors.New("unexpected random distribution parameters")
+		}
+		if d.Type == "fixed" && (d.Milliseconds == nil || *d.Milliseconds < 0 || *d.Milliseconds > MaxResponseDelayMS) {
+			return errors.New("fixed delay requires milliseconds between 0 and 60000")
+		}
 	case "uniform":
 		if d.Lower == nil || d.Upper == nil || *d.Lower < 0 || *d.Lower > *d.Upper || *d.Upper > MaxResponseDelayMS || d.Median != nil || d.Sigma != nil || d.MaxValue != nil {
 			return errors.New("uniform delay requires 0 <= lower <= upper <= 60000 ms")
@@ -76,13 +87,27 @@ func (d *DelayDistribution) Scan(value any) error {
 }
 
 func (s RestStub) ResponseDelayMilliseconds() int {
-	if s.DelayDistribution == nil {
+	return s.EffectiveDelayMilliseconds(nil)
+}
+
+func (s RestStub) EffectiveDelayMilliseconds(project *DelayDistribution) int {
+	distribution := s.DelayDistribution
+	if distribution == nil {
+		distribution = project
+	}
+	if distribution == nil {
 		return s.ResponseDelayMs
 	}
-	return s.DelayDistribution.sample(rand.IntN, rand.NormFloat64)
+	return s.ResponseDelayMs + distribution.sample(rand.IntN, rand.NormFloat64)
 }
 
 func (d *DelayDistribution) sample(intN func(int) int, normal func() float64) int {
+	if d.Type == "none" {
+		return 0
+	}
+	if d.Type == "fixed" {
+		return *d.Milliseconds
+	}
 	if d.Type == "uniform" {
 		return *d.Lower + intN(*d.Upper-*d.Lower+1)
 	}

@@ -6,6 +6,7 @@ import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
 import ScenarioPanel from "./ScenarioPanel";
 import RateLimitsPanel from "./RateLimitsPanel";
+import ProjectDelayPanel from "./ProjectDelayPanel";
 import ChaosPanel from "./ChaosPanel";
 import CSVSourcePanel from "./CSVSourcePanel";
 import OpenAPIContractPanel from "./OpenAPIContractPanel";
@@ -44,6 +45,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const [showLogs, setShowLogs] = useState(false);
 	const [showScenarios, setShowScenarios] = useState(false);
 	const [showLimits, setShowLimits] = useState(false);
+	const [showDelay, setShowDelay] = useState(false);
 	const [showChaos, setShowChaos] = useState(false);
 	const [showSources, setShowSources] = useState(false);
 	const [showContract, setShowContract] = useState(false);
@@ -169,12 +171,14 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
 					<Button aria-expanded={showContract} onClick={() => setShowContract(!showContract)}>OpenAPI validation</Button>
 					<Button aria-expanded={showLimits} onClick={() => setShowLimits(!showLimits)}>Rate limits</Button>
+					<Button aria-expanded={showDelay} onClick={() => setShowDelay(!showDelay)}>Project delay</Button>
 					<Button aria-expanded={showChaos} onClick={() => setShowChaos(!showChaos)}>Project chaos</Button>
 					<Button aria-expanded={showGraphQL} onClick={() => setShowGraphQL(!showGraphQL)}>GraphQL schema</Button>
 				</HStack>
 			</div>
 			{showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
 			{showLimits && <RateLimitsPanel key={ProjectId} project={ProjectId} />}
+			{showDelay && <ProjectDelayPanel key={ProjectId} project={ProjectId} />}
 			{showChaos && <ChaosPanel key={ProjectId} project={ProjectId} />}
 			{showSources && <CSVSourcePanel key={ProjectId} project={ProjectId} />}
 			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} />}

@@ -17,6 +17,27 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
+    def check_project_delay(self, page, api, project, other_project):
+        page.get_by_role("button", name="Project delay", exact=True).click()
+        mode = page.get_by_label("Project delay mode")
+        expect(mode).to_have_value("none")
+        mode.select_option("fixed")
+        page.get_by_label("Fixed distribution delay (ms)").fill("80")
+        page.get_by_role("button", name="Save project delay").click()
+        expect(page.get_by_text("Project delay saved.")).to_be_visible()
+        page.reload()
+        page.get_by_role("button", name="Project delay", exact=True).click()
+        expect(mode).to_have_value("fixed")
+        expect(page.get_by_label("Fixed distribution delay (ms)")).to_have_value("80")
+        started = time.monotonic()
+        response = page.request.post(f"{api}/projects/{project}/template-status", data="delayed")
+        self.assertEqual((response.status, response.text()), (201, "delayed"))
+        self.assertGreaterEqual(time.monotonic() - started, 0.080)
+        self.assertEqual(page.request.get(f"{api}/projects/{other_project}/cart").status, 200)
+        mode.select_option("none")
+        page.get_by_role("button", name="Save project delay").click()
+        expect(page.get_by_text("Project delay saved.")).to_be_visible()
+
     def check_rate_limits(self, page, ui, api, project, other_project, auth):
         limits = f"{api}/api/v1/projects/{project}/rate-limits"
         root = f"{api}/projects/{project}"
@@ -776,6 +797,7 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_text("Chaos settings saved.")).to_be_visible()
                 self.assertEqual(page.request.post(target, data="ok").status, 201)
                 self.check_rate_limits(page, ui, api, project_id, other_id, auth)
+                self.check_project_delay(page, api, project_id, other_id)
                 page.get_by_role("button", name="OpenAPI validation", exact=True).click()
                 expect(page.get_by_text("Request validation is off.")).to_be_visible()
                 contract = {"openapi": "3.0.3", "info": {"title": "Echo", "version": "1"}, "paths": {

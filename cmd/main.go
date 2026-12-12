@@ -264,6 +264,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger) *mux.Router {
 	subRouter.HandleFunc("/projects/{project_id}/scenarios", restService.ManageRestScenarios).Methods("GET", "PUT", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/openapi-contract", restService.ManageOpenAPIContract).Methods("GET", "PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/chaos", restService.ManageChaos).Methods("GET", "PUT", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/delay-distribution", restService.ManageProjectDelay).Methods("GET", "PUT", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/rate-limits", restService.ManageRateLimits).Methods("GET", "POST", "PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/rate-limits/{name}", restService.ManageRateLimits).Methods("GET", "PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/graphql-schema", restService.ManageGraphQLSchema).Methods("GET", "PUT", "DELETE", "OPTIONS")
