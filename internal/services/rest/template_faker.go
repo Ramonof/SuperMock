@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -11,6 +12,45 @@ import (
 
 // Cloud's response-template keys use different names from OpenAPI x-faker.
 var templateFakers = map[string]func() string{
+	"Internet.url": gofakeit.URL,
+	"Internet.image": func() string {
+		return fmt.Sprintf("https://picsum.photos/%d/%d", gofakeit.Number(64, 1024), gofakeit.Number(64, 1024))
+	},
+	"Internet.port": func() string { return strconv.Itoa(gofakeit.Number(0, 65535)) },
+	"Internet.domainWord": func() string {
+		name, _, _ := strings.Cut(gofakeit.DomainName(), ".")
+		return name
+	},
+	"Internet.domainName":   gofakeit.DomainName,
+	"Internet.domainSuffix": gofakeit.DomainSuffix,
+	"Internet.httpMethod":   gofakeit.HTTPMethod,
+	"Internet.macAddress":   gofakeit.MacAddress,
+	"Internet.ipV4Cidr":     func() string { return gofakeit.IPv4Address() + "/" + strconv.Itoa(gofakeit.Number(1, 31)) },
+	"Internet.ipV6Cidr":     func() string { return gofakeit.IPv6Address() + "/" + strconv.Itoa(gofakeit.Number(1, 127)) },
+	"Internet.uuid":         gofakeit.UUID,
+	"Internet.uuidv3":       fakerUUIDv3,
+	"Internet.userAgent":    gofakeit.UserAgent,
+	"Internet.slug":         func() string { return gofakeit.LoremIpsumWord() + "_" + gofakeit.LoremIpsumWord() },
+	"Internet.password":     func() string { return gofakeit.Password(true, true, true, false, false, gofakeit.Number(8, 16)) },
+	"Internet.emailAddress": gofakeit.Email,
+	"Internet.safeEmailAddress": func() string {
+		return strings.ToLower(gofakeit.LetterN(10)) + "@" + gofakeit.RandomString([]string{"example.com", "example.org", "example.net"})
+	},
+	"Internet.ipV4Address":           gofakeit.IPv4Address,
+	"Internet.getIpV4Address":        gofakeit.IPv4Address,
+	"Internet.ipV6Address":           gofakeit.IPv6Address,
+	"Internet.getIpV6Address":        gofakeit.IPv6Address,
+	"Internet.publicIpV4Address":     fakerPublicIPv4,
+	"Internet.getPublicIpV4Address":  fakerPublicIPv4,
+	"Internet.privateIpV4Address":    fakerPrivateIPv4,
+	"Internet.getPrivateIpV4Address": fakerPrivateIPv4,
+	"Internet.botUserAgentAny": func() string {
+		return gofakeit.RandomString([]string{
+			"Googlebot/2.1 (+http://www.google.com/bot.html)",
+			"bingbot/2.0 (+http://www.bing.com/bingbot.htm)",
+			"DuckDuckBot/1.1; (+http://duckduckgo.com/duckduckbot.html)",
+		})
+	},
 	"Address.state":               gofakeit.State,
 	"Address.country":             gofakeit.Country,
 	"Address.stateAbbr":           gofakeit.StateAbr,
@@ -120,5 +160,8 @@ func (r *templateRenderer) fakerValue(key templatePart, scope []loopItem, limit 
 		return nil, errors.New("generated template values exceed size limit")
 	}
 	r.randomBytes += len(result)
+	if value == "Internet.port" {
+		return json.Number(result), nil
+	}
 	return result, nil
 }
