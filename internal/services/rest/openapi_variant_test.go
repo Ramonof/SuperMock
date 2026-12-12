@@ -19,7 +19,9 @@ func TestOpenAPIVariantRoundTrip(t *testing.T) {
 	special.Priority = &priority
 	fallback := base
 	fallback.ID, fallback.Method, fallback.Name = 52, "ANY", "fallback"
-	input := &testStore{stubs: []models.RestStub{special, fallback, base}}
+	global := fallback
+	global.ID, global.Path, global.Name = 53, "*", "project fallback"
+	input := &testStore{stubs: []models.RestStub{special, fallback, base, global}}
 	exported := httptest.NewRecorder()
 	newTestService(input).ExportOpenAPI(exported, mux.SetURLVars(httptest.NewRequest("GET", "/", nil), map[string]string{"project_id": "6"}))
 	var spec struct {
@@ -33,10 +35,13 @@ func TestOpenAPIVariantRoundTrip(t *testing.T) {
 	if spec.Paths["/items"]["get"].OperationID != "ordinary" {
 		t.Fatal("generic response missing from standard GET operation")
 	}
+	if _, invalid := spec.Paths["*"]; invalid || spec.Paths["x-supermock-any-url"]["x-supermock-any"].OperationID != global.Name {
+		t.Fatal("missing any-URL extension", exported.Body.String())
+	}
 	store := &testStore{}
 	imported := httptest.NewRecorder()
 	newTestService(store).ImportOpenAPI(imported, mux.SetURLVars(httptest.NewRequest("POST", "/", bytes.NewReader(exported.Body.Bytes())), map[string]string{"project_id": "7"}))
-	if imported.Code != 200 || store.batchCalls != 1 || len(store.saved) != 3 {
+	if imported.Code != 200 || store.batchCalls != 1 || len(store.saved) != 4 {
 		t.Fatal(imported.Code, imported.Body.String(), store.saved)
 	}
 	want := map[string]models.RestStub{}

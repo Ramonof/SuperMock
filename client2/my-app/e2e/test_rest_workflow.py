@@ -143,6 +143,18 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(response.status, 200)
                 self.assertEqual(response.text(), "Hello Ada!")
                 self.assertEqual(response.header_value("x-greeting"), "Ada")
+
+                page.get_by_role("link", name="Add stub").click()
+                page.get_by_label("Stub name").fill("Project fallback")
+                page.get_by_label("Request path", exact=True).fill("*")
+                page.get_by_label("HTTP method").select_option("ANY")
+                page.get_by_label("Priority (1 is highest)").fill("10")
+                page.get_by_label("Response body", exact=True).fill('{"fallback":true}')
+                page.locator('form.stub-form button[type="submit"]').click()
+                expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
+                self.assertEqual(page.request.post(f"{api}/projects/{project_id}/new/deep?x=1").json(), {"fallback": True})
+                self.assertEqual(page.request.get(f"{api}/projects/{project_id}/hello").json(), {"hello": "world"})
+                self.assertEqual(page.request.get(f"{api}/projects/{other_id}/new/deep").status, 404)
             finally:
                 browser.close()
 

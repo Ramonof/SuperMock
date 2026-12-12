@@ -127,7 +127,7 @@ func (service *Rest) CreateRestStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !strings.HasPrefix(stub.Path, "/") {
+	if stub.Path != anyURL && !strings.HasPrefix(stub.Path, "/") {
 		stub.Path = "/" + stub.Path
 	}
 	if err := validateRestStub(stub); err != nil {
@@ -168,7 +168,7 @@ func (service *Rest) UpdateRestStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !strings.HasPrefix(stub.Path, "/") {
+	if stub.Path != anyURL && !strings.HasPrefix(stub.Path, "/") {
 		stub.Path = "/" + stub.Path
 	}
 	if err := validateRestStub(stub); err != nil {
@@ -200,8 +200,8 @@ func validateRestStub(stub models.RestStub) error {
 	if strings.TrimSpace(stub.Name) == "" {
 		return errors.New("name is required")
 	}
-	if stub.Path == "/" || !strings.HasPrefix(stub.Path, "/") {
-		return errors.New("path must be a non-root absolute path")
+	if stub.Path != anyURL && (stub.Path == "/" || !strings.HasPrefix(stub.Path, "/")) {
+		return errors.New("path must be a non-root absolute path or * for any URL")
 	}
 	if !utf8.ValidString(stub.ResponseBody) {
 		return errors.New("response body must be valid UTF-8")
@@ -280,7 +280,12 @@ func (service *Rest) DeleteRestStub(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+const anyURL = "*"
+
 func matchesPath(pattern, actual string) bool {
+	if pattern == anyURL {
+		return true
+	}
 	patternParts, actualParts := strings.Split(strings.Trim(pattern, "/"), "/"), strings.Split(strings.Trim(actual, "/"), "/")
 	if len(patternParts) != len(actualParts) {
 		return false
@@ -300,6 +305,9 @@ func matchesPath(pattern, actual string) bool {
 }
 
 func pathSpecificity(pattern string) int {
+	if pattern == anyURL {
+		return -1
+	}
 	score := 0
 	for _, segment := range strings.Split(strings.Trim(pattern, "/"), "/") {
 		if !(len(segment) >= 2 && segment[0] == '{' && segment[len(segment)-1] == '}') {
@@ -335,16 +343,16 @@ func matchesQuery(config string, actual map[string][]string) bool {
 }
 
 func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
-	pathVars := strings.SplitN(r.URL.Path, "/", 4)
-	if len(pathVars) != 4 || pathVars[1] != "projects" {
-		http.Error(w, "404 page not found", http.StatusNotFound)
+	projectPath, ok := strings.CutPrefix(r.URL.Path, "/projects/")
+	projectId, relativePath, _ := strings.Cut(projectPath, "/")
+	projectNumber, parseErr := strconv.Atoi(projectId)
+	if !ok || parseErr != nil || projectNumber < 1 {
+		http.NotFound(w, r)
 		return
 	}
-
 	var stubs []models.RestStub
 	method := r.Method
-	projectId := pathVars[2]
-	path := "/" + pathVars[3]
+	path := "/" + relativePath
 
 	stubs, err := service.stubProvider.Stubs(context.TODO(), projectId)
 	if err != nil {
@@ -411,14 +419,12 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			service.handleGoroovyResponse(w, r, stub)
 		}
 		if logger, ok := service.stubProvider.(requestLogger); ok {
-			projectNumber, _ := strconv.Atoi(projectId)
 			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: status, Matched: true})
 		}
 		return
 	}
 
 	if logger, ok := service.stubProvider.(requestLogger); ok {
-		projectNumber, _ := strconv.Atoi(projectId)
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, Method: method, Path: path, Status: http.StatusNotFound, Matched: false})
 	}
 	http.Error(w, "No such stub", http.StatusNotFound)
@@ -440,10 +446,14 @@ func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		return stubs[i].ID < stubs[j].ID
 	})
 	for _, stub := range stubs {
-		pathItem, _ := paths[stub.Path].(map[string]interface{})
+		pathKey := stub.Path
+		if pathKey == anyURL {
+			pathKey = "x-supermock-any-url"
+		}
+		pathItem, _ := paths[pathKey].(map[string]interface{})
 		if pathItem == nil {
 			pathItem = map[string]interface{}{}
-			paths[stub.Path] = pathItem
+			paths[pathKey] = pathItem
 		}
 		method := strings.ToLower(stub.Method)
 		if method == "any" {
@@ -525,6 +535,12 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 	seenNames, seenRoutes := map[string]bool{}, map[string]bool{}
 	for _, path := range paths {
 		operations := doc.Paths[path]
+		if path == "x-supermock-any-url" {
+			path = anyURL
+		} else if path == anyURL {
+			http.Error(w, "use x-supermock-any-url for an any-URL route", http.StatusBadRequest)
+			return
+		}
 		methods := make([]string, 0, len(operations))
 		for method := range operations {
 			methods = append(methods, method)

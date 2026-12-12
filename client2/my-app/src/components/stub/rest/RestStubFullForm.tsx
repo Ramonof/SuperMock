@@ -133,7 +133,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     textFillColor={getColor()}
                 />
                 <Text color={getColor()}>
-                    Path
+                    Request path (* for any URL)
                 </Text>
                 <HStack>
                     <Select value={newRestStubMethod} onChange={(e) => setNewRestStubMethod(e.target.value)} color={getColor()} width={'fit-content'}>

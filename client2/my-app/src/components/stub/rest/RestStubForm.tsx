@@ -66,14 +66,14 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 					// ref={(input) => input && input.focus()}
 				/>
 				<Text>
-					Path
+					Request path (* for any URL)
 				</Text>
 				<Select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="HTTP method">
 					{["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"].map((value) => <option key={value} value={value}>{value}</option>)}
 				</Select>
 				<Input
 					type='text'
-					placeholder="/api/v1/customers/:id"
+					placeholder="/api/v1/customers/{id}"
 					aria-label="Request path"
 					value={newRestStubPath}
 					onChange={(e) => setNewRestStubPath(e.target.value)}

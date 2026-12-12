@@ -18,10 +18,22 @@ import (
 type wireQuery struct {
 	EqualTo *string `json:"equalTo"`
 }
+type wireURL string
+
+func (u *wireURL) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil || value == "" {
+		return errors.New("URL matcher must be a nonempty string")
+	}
+	*u = wireURL(value)
+	return nil
+}
+
 type wireRequest struct {
 	Method   string               `json:"method"`
-	Path     string               `json:"urlPath,omitempty"`
-	Template string               `json:"urlPathTemplate,omitempty"`
+	Path     wireURL              `json:"urlPath,omitempty"`
+	Template wireURL              `json:"urlPathTemplate,omitempty"`
+	Pattern  wireURL              `json:"urlPattern,omitempty"`
 	Query    map[string]wireQuery `json:"queryParameters,omitempty"`
 }
 type wireResponse struct {
@@ -40,7 +52,7 @@ type wireMapping struct {
 	UUID       string          `json:"uuid,omitempty"`
 	Metadata   json.RawMessage `json:"metadata,omitempty"`
 	Persistent bool            `json:"persistent,omitempty"`
-	Request    wireRequest     `json:"request"`
+	Request    *wireRequest    `json:"request"`
 	Response   *wireResponse   `json:"response"`
 }
 type wireBundle struct {
@@ -55,11 +67,15 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if err != nil || len(steps) > 0 {
 		return wireMapping{}, errors.New("response sequences cannot be exported as a static mapping")
 	}
-	req := wireRequest{Method: s.Method, Path: s.Path}
+	req := wireRequest{Method: s.Method, Path: wireURL(s.Path)}
+	if s.Path == anyURL {
+		req.Path = ""
+		req.Pattern = ".*"
+	}
 	for _, segment := range strings.Split(s.Path, "/") {
 		if strings.HasPrefix(segment, "{") && strings.HasSuffix(segment, "}") {
 			req.Path = ""
-			req.Template = s.Path
+			req.Template = wireURL(s.Path)
 			break
 		}
 	}
@@ -108,17 +124,26 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if !hasType {
 		res.Headers["Content-Type"] = defaultType
 	}
-	return wireMapping{Name: s.Name, Priority: s.Priority, Request: req, Response: &res}, nil
+	return wireMapping{Name: s.Name, Priority: s.Priority, Request: &req, Response: &res}, nil
 }
 
 func (m wireMapping) stub(project int) (models.RestStub, error) {
 	req, res := m.Request, m.Response
-	if res == nil || (req.Path == "") == (req.Template == "") {
-		return models.RestStub{}, errors.New("expected response and exactly one of urlPath or urlPathTemplate")
+	if res == nil || req == nil {
+		return models.RestStub{}, errors.New("expected request and response objects")
 	}
-	path := req.Path
-	if req.Template != "" {
-		path = req.Template
+	path := anyURL
+	for _, matcher := range []wireURL{req.Path, req.Template} {
+		if matcher == "" {
+			continue
+		}
+		if path != anyURL || req.Pattern != "" || !strings.HasPrefix(string(matcher), "/") {
+			return models.RestStub{}, errors.New("expected one absolute path matcher")
+		}
+		path = string(matcher)
+	}
+	if req.Pattern != "" && req.Pattern != ".*" {
+		return models.RestStub{}, errors.New("supported urlPattern for any URL is .*")
 	}
 	if req.Method == "" {
 		req.Method = "ANY"
