@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"SuperStub/internal/domain/models"
+	"github.com/antchfx/xpath"
 	"github.com/ohler55/ojg/jp"
 	"golang.org/x/net/http/httpguts"
 )
@@ -30,6 +31,31 @@ type templatePart struct {
 	index   int // -1 selects the last value
 	raw     bool
 	path    jp.Expr
+	xmlPath *xpath.Expr
+}
+
+func parseBodyPath(tail, close string, part *templatePart) (rest string, found bool, err error) {
+	for _, name := range []string{"jsonPath", "xPath", "soapXPath"} {
+		args, ok := cutTemplateWord(tail, name)
+		if !ok {
+			continue
+		}
+		expr, rest, err := parseBodyPathArgument(args, close)
+		if err != nil {
+			return "", true, err
+		}
+		part.field = name
+		if name == "jsonPath" {
+			if !strings.HasPrefix(expr, "$") {
+				return "", true, errors.New("JSONPath must start with $")
+			}
+			part.path, err = jp.ParseString(expr)
+		} else {
+			part.xmlPath, err = xpath.Compile(expr)
+		}
+		return rest, true, err
+	}
+	return "", false, nil
 }
 
 func parseRequestTemplate(source string) ([]templatePart, error) {
@@ -50,13 +76,11 @@ func parseRequestTemplate(source string) ([]templatePart, error) {
 			close = "}}}"
 		}
 		part := templatePart{literal: literal, raw: raw}
-		if helper, ok := cutTemplateWord(tail, "jsonPath"); ok {
-			var err error
-			part.field = "jsonPath"
-			part.path, source, err = parseTemplateJSONPath(helper, close)
+		if rest, ok, err := parseBodyPath(tail, close, &part); ok {
 			if err != nil {
 				return nil, err
 			}
+			source = rest
 		} else {
 			expr, rest, closed := strings.Cut(tail, close)
 			if !closed {
@@ -182,6 +206,7 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 	var body, encoded string
 	var bodyRead bool
 	var document templateJSONDocument
+	var xmlDoc models.XMLTemplateDocument
 	render := func(source string, limit int) (string, error) {
 		parts, err := parseRequestTemplate(source)
 		if err != nil {
@@ -196,7 +221,7 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 				if err != nil {
 					return "", err
 				}
-			case "body", "bodyAsBase64", "jsonPath":
+			case "body", "bodyAsBase64", "jsonPath", "xPath", "soapXPath":
 				if !bodyRead {
 					data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 					if err != nil {
@@ -207,6 +232,11 @@ func (service *Rest) serveRequestTemplate(w http.ResponseWriter, r *http.Request
 				}
 				value = body
 				switch part.field {
+				case "xPath", "soapXPath":
+					value, err = xmlDoc.Select(body, part.xmlPath, part.field == "soapXPath", limit-out.Len()-len(part.literal))
+					if err != nil {
+						return "", err
+					}
 				case "jsonPath":
 					value, err = document.selectValue(body, part.path, limit-out.Len()-len(part.literal))
 					if err != nil {

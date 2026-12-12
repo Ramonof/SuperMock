@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"SuperStub/internal/domain/models"
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
@@ -123,6 +124,7 @@ type errorTemplate struct {
 	json      bool
 	body      *string
 	document  templateJSONDocument
+	xmlDoc    models.XMLTemplateDocument
 }
 
 func (t *errorTemplate) value(value any) (any, error) {
@@ -190,7 +192,16 @@ func (t *errorTemplate) render(out *strings.Builder, source string, current *str
 		if raw {
 			tail, close = tail[1:], "}}}"
 		}
-		expr, rest, ok := strings.Cut(tail, close)
+		part := templatePart{}
+		rest, isPath, err := parseBodyPath(tail, close, &part)
+		if err != nil {
+			return err
+		}
+		var expr string
+		ok := true
+		if !isPath {
+			expr, rest, ok = strings.Cut(tail, close)
+		}
 		if !ok {
 			return errors.New("unclosed error template expression")
 		}
@@ -225,13 +236,13 @@ func (t *errorTemplate) render(out *strings.Builder, source string, current *str
 		case "response.status":
 			value = strconv.Itoa(t.status)
 		default:
-			parts, err := parseRequestTemplate("{{" + expr + "}}")
-			if err != nil || len(parts) != 1 {
-				return errors.New("invalid request expression")
+			if !isPath {
+				if err := part.parseTemplateField(expr); err != nil {
+					return err
+				}
 			}
-			part := parts[0]
 			switch part.field {
-			case "body", "bodyAsBase64", "jsonPath":
+			case "body", "bodyAsBase64", "jsonPath", "xPath", "soapXPath":
 				if t.body == nil {
 					req := t.request.request
 					if req.GetBody == nil {
@@ -255,6 +266,12 @@ func (t *errorTemplate) render(out *strings.Builder, source string, current *str
 				}
 				if part.field == "jsonPath" {
 					value, err = t.document.selectValue(value, part.path, t.remaining)
+					if err != nil {
+						return err
+					}
+				}
+				if part.xmlPath != nil {
+					value, err = t.xmlDoc.Select(value, part.xmlPath, part.field == "soapXPath", t.remaining)
 					if err != nil {
 						return err
 					}

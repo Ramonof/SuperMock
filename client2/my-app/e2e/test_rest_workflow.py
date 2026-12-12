@@ -500,6 +500,23 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.post(target, data=parcel).status, 202)
                 self.assertEqual(page.request.post(target, data=parcel.replace("X42", "42")).json(), {"fallback": True})
                 self.assertEqual(page.request.post(target, data=parcel.replace("yes", "no")).json(), {"fallback": True})
+                soap_ns = "http://schemas.xmlsoap.org/soap/envelope/"
+                soap = {"name": "SOAP order", "request": {"method": "POST", "urlPath": "/orders-soap",
+                        "headers": {"SOAPAction": {"equalTo": '"lookup"'}},
+                        "bodyPatterns": [{"matchesXPath": "/s:Envelope/s:Body/m:order",
+                                          "xPathNamespaces": {"s": soap_ns, "m": "urn:orders"}}]},
+                        "response": {"transformers": ["response-template"], "headers": {"Content-Type": "text/xml",
+                                     "X-Order": "{{xPath request.body '//@ref'}}"},
+                                     "body": "<reply>{{soapXPath request.body '/order/id/text()'}}</reply>"}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as imported:
+                    upload.set_input_files({"name": "soap.json", "mimeType": "application/json", "buffer": json.dumps(soap).encode()})
+                self.assertTrue(imported.value.ok, imported.value.text())
+                target = f"{api}/projects/{project_id}/orders-soap"
+                envelope = (f'<e:Envelope xmlns:e="{soap_ns}" xmlns:o="urn:orders"><e:Header><o:id>other</o:id></e:Header>'
+                            '<e:Body><o:order ref="42"><o:id>A&amp;B</o:id></o:order></e:Body></e:Envelope>')
+                reply = page.request.post(target, data=envelope, headers={"Content-Type": "text/xml", "SOAPAction": '"lookup"'})
+                self.assertEqual((reply.status, reply.headers.get("x-order"), reply.text()), (200, "42", "<reply>A&amp;B</reply>"))
+                self.assertEqual(page.request.post(target, data=envelope, headers={"SOAPAction": '"cancel"'}).json(), {"fallback": True})
                 page.get_by_role("button", name="Show CSV sources").click()
                 page.get_by_label("Source name", exact=True).fill("catalog")
                 csv_file = {"name": "catalog.csv", "mimeType": "text/csv", "buffer": b"SKU,Title\n001,Tea\n002,Coffee\n"}

@@ -14,6 +14,8 @@
 | `{{request.cookies.sid}}` | Значение cookie |
 | `{{request.body}}`, `{{request.bodyAsBase64}}` | Тело входящего запроса в виде текста или Base64 |
 | `{{jsonPath request.body '$.order.id'}}` | Значение поля JSON из тела запроса |
+| `{{xPath request.body '/order/@ref'}}` | Атрибут корневого XML-элемента |
+| `{{soapXPath request.body '/order/id/text()'}}` | Текст элемента внутри SOAP Body |
 | `{{data.items.0.title}}`, `{{data.items.1.[first name]}}` | Ячейка из выборки прикреплённой CSV-таблицы. Индекс строки начинается с нуля. Отсутствующая ячейка даёт пустую строку |
 | `{{{data.items}}}` | Выбранные строки CSV как массив объектов JSON. Значения ячеек остаются строками |
 

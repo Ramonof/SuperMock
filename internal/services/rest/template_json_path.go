@@ -19,10 +19,10 @@ func cutTemplateWord(s, word string) (string, bool) {
 	return strings.TrimLeft(rest, " \t\r\n"), true
 }
 
-func parseTemplateJSONPath(args, close string) (jp.Expr, string, error) {
+func parseBodyPathArgument(args, close string) (string, string, error) {
 	arg, ok := cutTemplateWord(args, "request.body")
 	if !ok || len(arg) < 2 || (arg[0] != '\'' && arg[0] != '"') {
-		return nil, "", errors.New("jsonPath requires request.body and a quoted JSONPath")
+		return "", "", errors.New("path helper requires request.body and a quoted expression")
 	}
 	quote := arg[0]
 	var expression strings.Builder
@@ -30,17 +30,16 @@ func parseTemplateJSONPath(args, close string) (jp.Expr, string, error) {
 		switch {
 		case arg[i] == quote:
 			rest, closed := strings.CutPrefix(strings.TrimLeft(arg[i+1:], " \t\r\n"), close)
-			if !closed || !strings.HasPrefix(expression.String(), "$") {
-				return nil, "", errors.New("invalid jsonPath template arguments")
+			if !closed {
+				return "", "", errors.New("invalid path template arguments")
 			}
-			path, err := jp.ParseString(expression.String())
-			return path, rest, err
+			return expression.String(), rest, nil
 		case arg[i] == '\\' && i+1 < len(arg) && (arg[i+1] == quote || arg[i+1] == '\\'):
 			i++
 		}
 		expression.WriteByte(arg[i])
 	}
-	return nil, "", errors.New("unclosed jsonPath template argument")
+	return "", "", errors.New("unclosed path template argument")
 }
 
 type templateJSONDocument struct {
