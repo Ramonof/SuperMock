@@ -111,15 +111,15 @@ func (s *Rest) captureJournalData(r *http.Request, project int, target requestTa
 		data.fields.URL = target.full
 	}
 	if settings.RecordBodies && r.Body != nil && r.Body != http.NoBody && r.ContentLength <= maxJournalBody {
-		data.body = captureBody(r)
+		data.captureBody(r, settings.IncludeBinaryBodies)
 	}
-	if data.body == nil && data.fields == nil {
+	if data.body == nil && data.binaryBody == nil && data.fields == nil {
 		return r
 	}
 	return r.WithContext(context.WithValue(r.Context(), journalCaptureKey{}, data))
 }
 
-func captureBody(r *http.Request) *string {
+func (c *journalCapture) captureBody(r *http.Request, includeBinary bool) {
 	data, err := io.ReadAll(io.LimitReader(r.Body, maxJournalBody+1))
 	readers := []io.Reader{bytes.NewReader(data)}
 	if err != nil {
@@ -129,16 +129,23 @@ func captureBody(r *http.Request) *string {
 		readers = append(readers, r.Body)
 	}
 	r.Body = replayBody{io.MultiReader(readers...), r.Body}
-	if err != nil || len(data) == 0 || len(data) > maxJournalBody || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return nil
+	if err != nil || len(data) == 0 || len(data) > maxJournalBody {
+		return
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		if includeBinary {
+			c.binaryBody = &data
+		}
+		return
 	}
 	body := string(data)
-	return &body
+	c.body = &body
 }
 
 type journalCapture struct {
-	body   *string
-	fields *models.JournalFields
+	binaryBody *[]byte
+	body       *string
+	fields     *models.JournalFields
 }
 
 type capturedJournalLogger struct {
@@ -147,6 +154,7 @@ type capturedJournalLogger struct {
 }
 
 func (l capturedJournalLogger) RecordRestRequest(ctx context.Context, entry models.RestRequestLog) error {
+	entry.BinaryBody = l.binaryBody
 	entry.RequestBody, entry.RequestFields = l.body, l.fields
 	return l.requestLogger.RecordRestRequest(ctx, entry)
 }

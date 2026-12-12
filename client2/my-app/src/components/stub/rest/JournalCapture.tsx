@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-type Settings = { recordBodies: boolean; recordUrl?: boolean; recordOrigin?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
+type Settings = { recordBodies: boolean; includeBinaryBodies?: boolean; recordUrl?: boolean; recordOrigin?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
 
 export function JournalCaptureSettings({project}: {project: string}) {
     const client = useQueryClient();
@@ -32,6 +32,11 @@ export function JournalCaptureSettings({project}: {project: string}) {
                 save.mutate({recordBodies: e.target.checked});
             }} />
             Record text request bodies (up to 1 MiB)</label>
+        <label><input type="checkbox" checked={pending?.includeBinaryBodies ?? settings.data?.includeBinaryBodies ?? false}
+            disabled={!settings.data?.recordBodies || save.isPending || pending !== undefined} onChange={e => {
+                setPending({includeBinaryBodies: e.target.checked});
+                save.mutate({includeBinaryBodies: e.target.checked});
+            }} />Include binary request bodies</label>
         <label><input type="checkbox" checked={pending?.recordUrl ?? settings.data?.recordUrl ?? false}
             disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
                 setPending({recordUrl: e.target.checked});
@@ -61,7 +66,7 @@ export function JournalCaptureSettings({project}: {project: string}) {
 
 export function RecordedRequestData({project, id, hasFields}: {project: string; id: string; hasFields?: boolean}) {
     const [open, setOpen] = useState(false);
-    const query = useQuery<{request_body?: string; request_fields?: {url?: string; scheme?: string; host?: string; port?: number; headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>; cookies?: Record<string,string[]>}}>({
+    const query = useQuery<{request_body?: string; request_body_base64?: string; request_fields?: {url?: string; scheme?: string; host?: string; port?: number; headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>; cookies?: Record<string,string[]>}}>({
         queryKey: ["restRequestLogs", project, "entry", id],
         enabled: open,
         queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/stub-requests/${id}`})).data,
@@ -71,6 +76,7 @@ export function RecordedRequestData({project, id, hasFields}: {project: string; 
         {open && (query.isPending ? "Loading request…" : query.isError ? <span role="alert">Could not load request data.</span> :
             <div style={{overflowWrap: "anywhere"}}>
                 {query.data.request_fields && <pre style={{whiteSpace: "pre-wrap"}}>{JSON.stringify(query.data.request_fields, null, 2)}</pre>}
+                {query.data.request_body_base64 !== undefined && <div>Binary body (Base64)<pre style={{whiteSpace: "pre-wrap"}}>{query.data.request_body_base64}</pre></div>}
                 {query.data.request_body !== undefined && <pre style={{whiteSpace: "pre-wrap"}}>{query.data.request_body}</pre>}
             </div>)}
     </details>;

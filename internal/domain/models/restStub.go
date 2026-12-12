@@ -27,6 +27,7 @@ type RestStub struct {
 type RestRequestLog struct {
 	RequestFields    *JournalFields   `json:"request_fields,omitempty" db:"request_fields"`
 	HasRequestFields bool             `json:"has_request_fields,omitempty" db:"has_request_fields"`
+	BinaryBody       *[]byte          `json:"request_body_base64,omitempty" db:"binary_body"`
 	RequestBody      *string          `json:"request_body,omitempty" db:"request_body"`
 	HasRequestBody   bool             `json:"has_request_body,omitempty" db:"has_request_body"`
 	GraphQLCapture   *GraphQLCapture  `json:"-" db:"-"`

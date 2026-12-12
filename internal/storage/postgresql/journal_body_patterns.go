@@ -13,7 +13,7 @@ import (
 func recordedFieldsQuery(selection squirrel.SelectBuilder, rules *models.RequestConditions) (string, []any, error) {
 	needsContentType := len(rules.FormParameters)+len(rules.MultipartPatterns) > 0
 	if needsContentType || len(rules.BodyPatterns) > 0 {
-		selection = selection.Column("request_body").Where("request_body IS NOT NULL")
+		selection = selection.Columns("request_body", "binary_body").Where("(request_body IS NOT NULL OR binary_body IS NOT NULL)")
 	}
 	if needsContentType || rules.URL != nil || len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0 {
 		selection = selection.Column("request_fields").Where("request_fields IS NOT NULL")
@@ -51,16 +51,22 @@ func visitMatchingRecords(ctx context.Context, rows *sqlx.Rows, rules *models.Re
 		if entry.RequestFields != nil && !entry.RequestFields.Matches(rules) {
 			continue
 		}
-		if entry.RequestBody != nil {
+		var body []byte
+		if entry.BinaryBody != nil {
+			body = *entry.BinaryBody
+		} else if entry.RequestBody != nil {
+			body = []byte(*entry.RequestBody)
+		}
+		if body != nil {
 			var contentType string
 			if entry.RequestFields != nil {
 				contentType = http.Header(entry.RequestFields.Headers).Get("Content-Type")
 			}
-			if !models.NewRequestBody([]byte(*entry.RequestBody), contentType).Matches(rules) {
+			if !models.NewRequestBody(body, contentType).Matches(rules) {
 				continue
 			}
 		}
-		entry.RequestBody, entry.RequestFields = nil, nil
+		entry.RequestBody, entry.BinaryBody, entry.RequestFields = nil, nil, nil
 		if !visit(entry) {
 			break
 		}

@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -12,6 +13,39 @@ import (
 	"github.com/gorilla/mux"
 )
 
+func TestBinaryJournalCaptureKeepsOriginalStream(t *testing.T) {
+	store := &recordingJournalStore{testStore: &testStore{}}
+	service := New(nil, store, store, store, store)
+	for _, tc := range []struct {
+		record, includeBinary bool
+		size                  int
+		want                  bool
+	}{
+		{false, true, 2, false}, {true, false, 2, false},
+		{true, true, 2, true}, {true, true, maxJournalBody, true},
+		{true, true, maxJournalBody + 1, false},
+	} {
+		store.settings = models.JournalSettings{RecordBodies: tc.record, IncludeBinaryBodies: tc.includeBinary}
+		data := bytes.Repeat([]byte{0xff}, tc.size)
+		data[0] = 0
+		for _, chunked := range []bool{false, true} {
+			req := httptest.NewRequest("POST", "/", bytes.NewReader(data))
+			if chunked {
+				req.ContentLength = -1
+			}
+			req = service.captureJournalData(req, 1, requestTarget{full: "/"})
+			capture, ok := req.Context().Value(journalCaptureKey{}).(journalCapture)
+			if ok != tc.want || ok && (capture.body != nil || capture.binaryBody == nil || !bytes.Equal(*capture.binaryBody, data)) {
+				t.Fatal(tc, chunked)
+			}
+			actual, err := io.ReadAll(req.Body)
+			if err != nil || !bytes.Equal(actual, data) {
+				t.Fatal("request stream changed", tc, chunked, err)
+			}
+		}
+	}
+}
+
 type recordingJournalStore struct {
 	*testStore
 	settings models.JournalSettings
@@ -21,6 +55,9 @@ func (s *recordingJournalStore) JournalSettings(context.Context, int) (models.Jo
 	return s.settings, nil
 }
 func (s *recordingJournalStore) UpdateJournalSettings(_ context.Context, _ int, u models.JournalSettingsUpdate) (models.JournalSettings, error) {
+	if u.IncludeBinaryBodies != nil {
+		s.settings.IncludeBinaryBodies = *u.IncludeBinaryBodies
+	}
 	if u.RecordOrigin != nil {
 		s.settings.RecordOrigin = *u.RecordOrigin
 	}

@@ -14,27 +14,29 @@ import (
 )
 
 type JournalSettings struct {
-	RecordOrigin bool     `json:"recordOrigin,omitempty"`
-	RecordURL    bool     `json:"recordUrl,omitempty"`
-	RecordBodies bool     `json:"recordBodies"`
-	HeaderNames  []string `json:"headerNames,omitempty"`
-	QueryNames   []string `json:"queryNames,omitempty"`
-	CookieNames  []string `json:"cookieNames,omitempty"`
+	IncludeBinaryBodies bool     `json:"includeBinaryBodies,omitempty"`
+	RecordOrigin        bool     `json:"recordOrigin,omitempty"`
+	RecordURL           bool     `json:"recordUrl,omitempty"`
+	RecordBodies        bool     `json:"recordBodies"`
+	HeaderNames         []string `json:"headerNames,omitempty"`
+	QueryNames          []string `json:"queryNames,omitempty"`
+	CookieNames         []string `json:"cookieNames,omitempty"`
 }
 
 // Omitted fields retain their stored settings. An empty list disables
 // capture for that field type.
 type JournalSettingsUpdate struct {
-	RecordOrigin *bool    `json:"recordOrigin"`
-	RecordURL    *bool    `json:"recordUrl"`
-	RecordBodies *bool    `json:"recordBodies"`
-	HeaderNames  []string `json:"headerNames"`
-	QueryNames   []string `json:"queryNames"`
-	CookieNames  []string `json:"cookieNames"`
+	IncludeBinaryBodies *bool    `json:"includeBinaryBodies"`
+	RecordOrigin        *bool    `json:"recordOrigin"`
+	RecordURL           *bool    `json:"recordUrl"`
+	RecordBodies        *bool    `json:"recordBodies"`
+	HeaderNames         []string `json:"headerNames"`
+	QueryNames          []string `json:"queryNames"`
+	CookieNames         []string `json:"cookieNames"`
 }
 
 func (u *JournalSettingsUpdate) Validate() error {
-	if u.RecordBodies == nil && u.RecordURL == nil && u.RecordOrigin == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
+	if u.IncludeBinaryBodies == nil && u.RecordBodies == nil && u.RecordURL == nil && u.RecordOrigin == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
 		return errors.New("provide a journal capture setting")
 	}
 	for i, name := range u.HeaderNames {

@@ -1,4 +1,5 @@
 """Run against a disposable SuperMock stack with the indicated E2E settings."""
+import base64
 import json
 import os
 import re
@@ -18,6 +19,41 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
+    def check_binary_journal(self, page, target, journal, auth):
+        toggle = page.get_by_label("Include binary request bodies")
+        def include_binary(enabled):
+            with page.expect_response(lambda res: res.url.endswith("/journal-settings") and res.request.method == "PUT") as change:
+                toggle.set_checked(enabled)
+            self.assertEqual(change.value.json().get("includeBinaryBodies", False), enabled)
+
+        payload = bytes([0, 255, 128, 65])
+        encoded = base64.b64encode(payload).decode("ascii")
+        upload = {"file":{"name":"data.bin","mimeType":"application/octet-stream","buffer":payload}}
+        expect(toggle).not_to_be_checked()
+        self.assertEqual(page.request.post(target, multipart=upload).status, 404)
+        include_binary(True)
+        self.assertEqual(page.request.post(target, multipart=upload).status, 404)
+        self.assertEqual(page.request.post(target, data=payload).status, 404)
+        include_binary(False)
+
+        part_rule = json.dumps([{"name":"file","bodyPatterns":[{"binaryEqualTo":encoded}]}])
+        rows = page.request.get(journal, params={"multipartPatterns":part_rule}, headers=auth).json()
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["has_request_body"])
+        self.assertNotIn("request_body_base64", rows[0])
+        self.assertEqual(page.request.post(journal + "/remove", params={"multipartPatterns":part_rule}, headers=auth).json(), {"deleted":1})
+
+        raw_rule = json.dumps([{"binaryEqualTo":encoded}])
+        body_filter = page.get_by_label("Recorded body patterns")
+        body_filter.fill(raw_rule)
+        expect(page.locator(".request-log p")).to_contain_text("POST /binary-upload")
+        page.get_by_text("Recorded request data", exact=True).click()
+        expect(page.get_by_text(encoded, exact=True)).to_be_visible()
+        self.assertEqual(page.request.get(journal, params={"view":"count","bodyPatterns":raw_rule}, headers=auth).json(), {"count":1})
+        self.assertEqual(page.request.post(journal + "/remove", params={"bodyPatterns":raw_rule}, headers=auth).json(), {"deleted":1})
+        body_filter.fill("")
+        self.assertEqual(page.request.post(journal + "/remove", params={"path":"/binary-upload"}, headers=auth).json(), {"deleted":1})
+
     def check_project_delay(self, page, api, project, other_project):
         page.get_by_role("button", name="Project delay", exact=True).click()
         mode = page.get_by_label("Project delay mode")
@@ -369,6 +405,7 @@ class RestWorkflow(unittest.TestCase):
                 set_recording(True)
                 header_names.fill("Content-Type")
                 save_fields()
+                self.check_binary_journal(page, f"{api}/projects/{project_id}/binary-upload", journal, auth)
                 upload_url = f"{api}/projects/{project_id}/upload-log"
                 self.assertEqual(page.request.post(upload_url, multipart={"receipt":"tea", "memo":"coffee"}).status, 404)
                 self.assertEqual(page.request.post(upload_url, multipart={"receipt":"coffee", "memo":"tea"}).status, 404)
