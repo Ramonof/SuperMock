@@ -537,6 +537,16 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_role("button", name="Disable request validation").click()
                 expect(page.get_by_text("Request validation is off.")).to_be_visible()
                 self.assertEqual(page.request.post(target, data={}).status, 201)
+                shared = {"openapi": "3.0.3", "paths": {"/shared-example": {"get": {"responses": {
+                    "200": {"$ref": "#/components/responses/Job"}}}}}, "components": {
+                    "responses": {"Job": {"content": {"application/json": {"examples": {
+                        "queued": {"$ref": "#/components/examples/Queued"}}}}}},
+                    "examples": {"Queued": {"value": {"state": "queued", "id": "001"}}}}}
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/openapi")) as loaded:
+                    page.get_by_text("Import OpenAPI", exact=True).locator("input").set_input_files({
+                        "name": "shared.json", "mimeType": "application/json", "buffer": json.dumps(shared).encode()})
+                self.assertTrue(loaded.value.ok, loaded.value.text())
+                self.assertEqual(page.request.get(f"{api}/projects/{project_id}/shared-example").json(), {"state": "queued", "id": "001"})
             finally:
                 browser.close()
 

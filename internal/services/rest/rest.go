@@ -543,6 +543,7 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var doc struct {
+		Components importComponents `json:"components"`
 		OpenAPI string                                `json:"openapi"`
 		Paths   map[string]map[string]json.RawMessage `json:"paths"`
 	}
@@ -560,6 +561,7 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(paths)
 	stubs := make([]models.RestStub, 0)
+	exampleBytes := 0
 	seenNames, seenRoutes := map[string]bool{}, map[string]bool{}
 	for _, path := range paths {
 		operations := doc.Paths[path]
@@ -585,12 +587,7 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 			var operation struct {
 				Variants    []openAPIVariant `json:"x-supermock-variants"`
 				OperationID string           `json:"operationId"`
-				Responses   map[string]struct {
-					Description string `json:"description"`
-					Content     map[string]struct {
-						Example json.RawMessage `json:"example"`
-					} `json:"content"`
-				} `json:"responses"`
+				Responses   map[string]json.RawMessage `json:"responses"`
 			}
 			if err := json.Unmarshal(rawOperation, &operation); err != nil {
 				http.Error(w, "invalid operation in OpenAPI document", http.StatusBadRequest)
@@ -627,24 +624,28 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 			sort.Ints(codes)
 			if len(codes) > 0 {
 				status = codes[0]
-				candidate := operation.Responses[strconv.Itoa(status)]
-				contentTypes := make([]string, 0, len(candidate.Content))
-				for media := range candidate.Content {
-					contentTypes = append(contentTypes, media)
+				var example json.RawMessage
+				contentType, example, err = doc.Components.responseExample(operation.Responses[strconv.Itoa(status)])
+				if err != nil {
+					http.Error(w, method+" "+path+": "+err.Error(), 400)
+					return
 				}
-				sort.Strings(contentTypes)
-				if len(contentTypes) > 0 {
-					contentType = contentTypes[0]
-					example := candidate.Content[contentType].Example
-					if len(example) > 0 {
-						if contentType == "application/json" || strings.HasSuffix(contentType, "+json") {
-							response = string(example)
-						} else {
-							responseType = "text"
-							if contentType == "application/octet-stream" {
-								responseType = "base64"
-							}
-							_ = json.Unmarshal(example, &response)
+				exampleBytes += len(example)
+				if exampleBytes > 32<<20 {
+					http.Error(w, "expanded OpenAPI examples exceed 32 MiB", 413)
+					return
+				}
+				if len(example) > 0 {
+					if contentType == "application/json" || strings.HasSuffix(contentType, "+json") {
+						response = string(example)
+					} else {
+						responseType = "text"
+						if contentType == "application/octet-stream" {
+							responseType = "base64"
+						}
+						if example[0] != '"' || json.Unmarshal(example, &response) != nil {
+							http.Error(w, "expected a string example for "+contentType, 400)
+							return
 						}
 					}
 				}
