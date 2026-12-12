@@ -20,7 +20,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd":
+	case "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -48,6 +48,9 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 			}
 		}
 		if tail, ok := strings.CutPrefix(args, close); ok {
+			if name == "arrayRemove" && len(call.args) != 1 {
+				return nil, "", errors.New("arrayRemove requires exactly one array")
+			}
 			if name == "arrayAdd" && len(call.args) != 2 {
 				return nil, "", errors.New("arrayAdd requires an array and a value")
 			}
@@ -115,7 +118,7 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 
 func validHelperOption(name, key string) bool {
 	switch name {
-	case "arrayAdd":
+	case "arrayAdd", "arrayRemove":
 		return key == "" || key == "position"
 	case "split", "array":
 		return key == ""
@@ -132,8 +135,8 @@ func validHelperOption(name, key string) bool {
 
 func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopItem, limit int) (any, error) {
 	switch call.name {
-	case "arrayAdd":
-		return r.arrayAdd(call, scope)
+	case "arrayAdd", "arrayRemove":
+		return r.editArray(call, scope)
 	case "array":
 		return r.templateArray(call.args, scope)
 	case "split":

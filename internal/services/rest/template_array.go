@@ -65,37 +65,48 @@ func (r *templateRenderer) arrayEditPosition(call *templateHelperCall, scope []l
 	return arrayPosition(value, last)
 }
 
-func (r *templateRenderer) arrayAdd(call *templateHelperCall, scope []loopItem) ([]any, error) {
+func (r *templateRenderer) editArray(call *templateHelperCall, scope []loopItem) ([]any, error) {
 	source, err := r.operandValue(call.args[0], scope)
 	if err != nil {
 		return nil, err
 	}
-	if source == nil {
+	if source == nil && call.name == "arrayAdd" {
 		return []any{}, nil
 	}
 	items, ok := source.([]any)
 	if !ok {
-		return nil, errors.New("arrayAdd requires an array")
+		return nil, errors.New(call.name + " requires an array")
 	}
-	i, err := r.arrayEditPosition(call, scope, len(items))
+	last := len(items)
+	resultLen := len(items) + 1
+	removing := call.name == "arrayRemove"
+	if removing {
+		last--
+		resultLen = len(items) - 1
+	}
+	i, err := r.arrayEditPosition(call, scope, last)
 	if err != nil {
 		return nil, err
 	}
-	value, err := r.operandValue(call.args[1], scope)
-	if err != nil {
-		return nil, err
-	}
-	if len(items)+1 > 65536-r.steps {
+	if resultLen > 65536-r.steps {
 		return nil, errors.New("too many template array elements")
 	}
-	r.steps += len(items) + 1
-	remaining := maxTemplateOutput - 1
-	if !sampleFits(items, &remaining) || !sampleFits(value, &remaining) {
+	r.steps += resultLen
+	result := make([]any, resultLen)
+	copy(result, items[:i])
+	if removing {
+		copy(result[i:], items[i+1:])
+	} else {
+		value, err := r.operandValue(call.args[1], scope)
+		if err != nil {
+			return nil, err
+		}
+		result[i] = value
+		copy(result[i+1:], items[i:])
+	}
+	remaining := maxTemplateOutput
+	if !sampleFits(result, &remaining) {
 		return nil, errors.New("generated array exceeds size limit")
 	}
-	result := make([]any, len(items)+1)
-	copy(result, items[:i])
-	result[i] = value
-	copy(result[i+1:], items[i:])
 	return result, nil
 }

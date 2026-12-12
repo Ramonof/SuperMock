@@ -199,7 +199,7 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 			values = append(values, v)
 		}
 		return jsonLoopItems(values, remaining)
-	case "pickRandom", "split", "array", "arrayAdd":
+	case "pickRandom", "split", "array", "arrayAdd", "arrayRemove":
 		v, err := r.helperValue(p.helper, scope, maxTemplateOutput)
 		if err != nil {
 			return nil, err
