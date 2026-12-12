@@ -8,6 +8,7 @@ import (
 
 type templateLoop struct {
 	body, fallback []templatePart
+	context        *templatePart
 }
 
 type templateParser struct {
@@ -72,6 +73,10 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			if err := p.parseLoop("each", args, &part); err != nil {
 				return nil, "", err
 			}
+		} else if args, ok := cutTemplateWord(tail, "#with"); ok && !raw {
+			if err := p.parseLoop("with", args, &part); err != nil {
+				return nil, "", err
+			}
 		} else if args, ok := cutTemplateWord(tail, "#arrayJoin"); ok && !raw {
 			if err := p.parseLoop("arrayJoin", args, &part); err != nil {
 				return nil, "", err
@@ -129,6 +134,7 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 type loopBinding struct {
 	value, key string
 	json       bool
+	with       bool
 }
 
 var loopAlias = regexp.MustCompile(`(?:^|[[:space:]]+)as[[:space:]]+\|([A-Za-z_][A-Za-z0-9_-]*)(?:[[:space:]]+([A-Za-z_][A-Za-z0-9_-]*))?\|$`)
@@ -140,6 +146,26 @@ func (p *templateParser) parseLoop(kind, args string, part *templatePart) error 
 	p.nesting++
 	defer func() { p.nesting-- }()
 	part.loop = &templateLoop{}
+	if kind == "with" {
+		context, tail, err := p.operand(args, 0)
+		if err != nil {
+			return err
+		}
+		before, rest, ok := strings.Cut(tail, "}}")
+		if !ok {
+			return errors.New("unclosed with expression")
+		}
+		binding := loopBinding{json: true, with: true}
+		if alias := strings.TrimSpace(before); alias != "" {
+			m := loopAlias.FindStringSubmatch(alias)
+			if m == nil || m[0] != alias || m[2] != "" {
+				return errors.New("with accepts one block alias")
+			}
+			binding.value = m[1]
+		}
+		part.loop.context = &context
+		return p.loopBody(part.loop, kind, rest, binding)
+	}
 	if kind == "arrayJoin" {
 		binding := loopBinding{json: true}
 		call, rest, err := p.parseHelperArguments(kind, args, "}}", 0, &binding)
@@ -215,14 +241,36 @@ func (p *templateParser) loopBody(loop *templateLoop, kind, rest string, binding
 }
 
 func (p *templateParser) field(expr string, part *templatePart) error {
+	if strings.HasPrefix(expr, "../") {
+		scopes := p.scopes
+		defer func() { p.scopes = scopes }()
+		for strings.HasPrefix(expr, "../") {
+			if len(p.scopes) == 0 {
+				return errors.New("parent context outside template scope")
+			}
+			p.scopes = p.scopes[:len(p.scopes)-1]
+			expr = strings.TrimPrefix(expr, "../")
+		}
+		err := p.field(expr, part)
+		part.depth += len(scopes) - len(p.scopes)
+		return err
+	}
 	if expr == "" {
 		return errors.New("empty template expression")
 	}
 	if len(p.scopes) > 0 {
+		if expr == "." {
+			expr = "this"
+		}
 		switch expr {
 		case "@index", "@first", "@last", "@key":
-			part.field = expr
-			return nil
+			for i := len(p.scopes) - 1; i >= 0; i-- {
+				if !p.scopes[i].with {
+					part.field, part.depth = expr, len(p.scopes)-1-i
+					return nil
+				}
+			}
+			return errors.New("iteration metadata requires an enclosing loop")
 		}
 		head, prop, _ := strings.Cut(expr, ".")
 		depth := -1

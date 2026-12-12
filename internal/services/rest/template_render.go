@@ -136,6 +136,16 @@ func (r *templateRenderer) loopStep() error {
 }
 
 func (r *templateRenderer) each(out *strings.Builder, p templatePart, scope []loopItem, limit int) error {
+	if p.loop.context != nil {
+		selected, err := r.operandValue(*p.loop.context, scope)
+		if err != nil {
+			return err
+		}
+		if _, number := selected.(json.Number); !number && !jsonTruthy(selected) {
+			return r.write(out, p.loop.fallback, scope, limit)
+		}
+		return r.write(out, p.loop.body, append(scope, loopItem{jsonValue: selected}), limit)
+	}
 	items, err := r.iterable(p, scope)
 	if err != nil {
 		return err

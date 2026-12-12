@@ -147,12 +147,12 @@ func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error)
 	case "jsonItem":
 		return jsonTruthy(scopedJSONValue(p, scope)), nil
 	case "@first":
-		return scope[len(scope)-1].index == 0, nil
+		return scope[len(scope)-1-p.depth].index == 0, nil
 	case "@last":
-		item := scope[len(scope)-1]
+		item := scope[len(scope)-1-p.depth]
 		return item.index+1 == item.count, nil
 	case "@index":
-		return scope[len(scope)-1].index != 0, nil
+		return scope[len(scope)-1-p.depth].index != 0, nil
 	case "item":
 		item := scope[len(scope)-1-p.depth]
 		return item.detail == nil || *item.detail != "", nil

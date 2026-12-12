@@ -209,7 +209,7 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 	case "@first", "@last":
 		return r.truth(p, scope)
 	case "@index":
-		return json.Number(strconv.Itoa(scope[len(scope)-1].index)), nil
+		return json.Number(strconv.Itoa(scope[len(scope)-1-p.depth].index)), nil
 	case "loopKey":
 		item := scope[len(scope)-1-p.depth]
 		if item.key == nil {
