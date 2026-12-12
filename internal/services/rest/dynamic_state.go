@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
@@ -75,6 +76,12 @@ func (r *templateRenderer) readStateHelper(call *templateHelperCall, scope []loo
 			return nil, nil
 		}
 	}
+	if _, explicit := call.options["context"]; !explicit && r.defaultStateContext != nil {
+		contextName, err = r.defaultStateContext()
+		if err != nil {
+			return nil, err
+		}
+	}
 	if key == "" || len(key) > 1024 || len(contextName) > 1024 || !validStateText(key) || !validStateText(contextName) {
 		return nil, nil
 	}
@@ -90,7 +97,13 @@ func (r *templateRenderer) applyState(tx models.DynamicState, ops []models.State
 	defer func() { r.plainText = false; r.previousValue = nil }()
 	for _, op := range ops {
 		r.previousValue = nil
-		name, err := r.render(op.Context, 1024)
+		var name string
+		var err error
+		if op.Context == "" && r.defaultStateContext != nil {
+			name, err = r.defaultStateContext()
+		} else {
+			name, err = r.render(op.Context, 1024)
+		}
 		if err != nil {
 			return err
 		}
@@ -143,6 +156,29 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 	}
 	r := templateRenderer{request: newRequestMetadata(req, path).withStubPath(*stub, escapedPath), rows: rows,
 		readBody: func() ([]byte, error) { return io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20)) }}
+	readDefault := sync.OnceValues(func() (string, error) {
+		if settings, ok := s.stubProvider.(stateSettingsStore); ok {
+			return settings.DefaultStateContext(req.Context(), project)
+		}
+		return "", nil
+	})
+	r.defaultStateContext = sync.OnceValues(func() (string, error) {
+		source, err := readDefault()
+		if err != nil || source == "" {
+			return "", err
+		}
+		selector := templateRenderer{request: r.request, plainText: true, readBody: func() ([]byte, error) {
+			if err := r.loadBody(); err != nil {
+				return nil, err
+			}
+			return []byte(r.body), nil
+		}}
+		name, err := selector.render(source, 1024)
+		if err == nil && (name == "" || !validStateText(name)) {
+			return "", errors.New("default state context resolved to an empty or invalid value")
+		}
+		return name, err
+	})
 	store, ok := s.stubProvider.(dynamicStateStorage)
 	if len(ops) == 0 {
 		if ok {
@@ -157,7 +193,11 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 	}
 	// Resolve any request body before taking the writer lock. Non-templated
 	// responses may also consume it after the operations run.
-	needsBody := renderResponse && (strings.Contains(stub.ResponseBody, "request.body") || strings.Contains(stub.ResponseHeaders, "request.body"))
+	defaultTemplate, err := readDefault()
+	if err != nil {
+		return err
+	}
+	needsBody := strings.Contains(defaultTemplate, "request.body") || renderResponse && (strings.Contains(stub.ResponseBody, "request.body") || strings.Contains(stub.ResponseHeaders, "request.body"))
 	for _, op := range ops {
 		needsBody = needsBody || strings.Contains(op.Context, "request.body") || strings.Contains(op.Key, "request.body") || op.Value != nil && strings.Contains(*op.Value, "request.body")
 	}

@@ -13,26 +13,27 @@ import (
 )
 
 type templateRenderer struct {
-	stateLookup       func(string, string) (*string, error)
-	previousValue     *string
-	plainText         bool
-	instant           time.Time
-	jsonOutput        *jsonStringState
-	request           requestMetadata
-	rows              models.CSVTable
-	contract          *errorTemplate
-	readBody          func() ([]byte, error)
-	body, encoded     string
-	bodyRead          bool
-	document          templateJSONDocument
-	xmlDoc            models.XMLTemplateDocument
-	iterations, steps int
-	randomBytes       int
-	variables         map[string]boundVariable
-	variableBytes     int
-	formBytes         int
-	loopItems         map[*templateLoop][]loopItem
-	pathConditions    map[*templatePart]bool
+	defaultStateContext func() (string, error)
+	stateLookup         func(string, string) (*string, error)
+	previousValue       *string
+	plainText           bool
+	instant             time.Time
+	jsonOutput          *jsonStringState
+	request             requestMetadata
+	rows                models.CSVTable
+	contract            *errorTemplate
+	readBody            func() ([]byte, error)
+	body, encoded       string
+	bodyRead            bool
+	document            templateJSONDocument
+	xmlDoc              models.XMLTemplateDocument
+	iterations, steps   int
+	randomBytes         int
+	variables           map[string]boundVariable
+	variableBytes       int
+	formBytes           int
+	loopItems           map[*templateLoop][]loopItem
+	pathConditions      map[*templatePart]bool
 }
 
 type loopItem struct {

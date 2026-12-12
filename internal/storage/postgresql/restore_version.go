@@ -30,6 +30,7 @@ const restoreRestSnapshot = `WITH snapshot AS (
 var versionSettings = map[string]struct{ table, columns string }{
 	"chaos":            {"project_chaos", "settings"},
 	"delay":            {"project_response_delays", "distribution"},
+	"state_settings":   {"project_state_settings", "default_context_expression"},
 	"journal_settings": {"project_journal_capture", "record_bodies,header_names,query_names,cookie_names,record_url,record_origin,include_binary_bodies"},
 	"graphql":          {"project_graphql_schemas", "document,generation,validation_mode,record_calls,federated"},
 	"openapi":          {"project_openapi_contracts", "document,validate_responses,mode"},

@@ -11,8 +11,8 @@ type Change = { asset: string; key: string; name: string; action: string; curren
 type Diff = { head: string; changes: Change[] }
 const labels: Record<string, string> = { rest_stub: 'REST stub', grpc_stub: 'gRPC stub', grpc_proto: 'Protobuf definition',
     grpc_descriptor: 'gRPC descriptor', rate_limit: 'Rate limit', graphql: 'GraphQL schema', openapi: 'OpenAPI contract',
-    chaos: 'Chaos settings', delay: 'Response delay', journal_settings: 'Journal settings' }
-const settingsQueries: Record<string, string> = { chaos: 'projectChaos', delay: 'projectDelay', journal_settings: 'journalSettings' }
+    state_settings: 'Dynamic state settings', chaos: 'Chaos settings', delay: 'Response delay', journal_settings: 'Journal settings' }
+const settingsQueries: Record<string, string> = { state_settings: 'stateSettings', chaos: 'projectChaos', delay: 'projectDelay', journal_settings: 'journalSettings' }
 
 function restoreQueryKeys(item: Change, project: string): string[][] {
     switch (item.asset) {

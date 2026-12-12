@@ -1,5 +1,6 @@
 import { Box, Button, Spinner, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import StateSettings from "./StateSettings";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
@@ -21,6 +22,7 @@ export default function ScenarioPanel({ project }: { project: string }) {
         onSuccess: () => client.invalidateQueries({ queryKey: key }),
     });
     return <Box className="request-log" aria-label="Scenario states">
+        <StateSettings key={project} project={project} />
         <Button onClick={() => scenarios.refetch()} disabled={scenarios.isFetching}>Refresh states</Button>
         {scenarios.isLoading && <Spinner aria-label="Loading scenarios" />}
         {scenarios.isError && <Text role="alert">Could not load scenario states.</Text>}

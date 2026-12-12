@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"SuperStub/internal/domain/models"
 	"github.com/gorilla/mux"
@@ -21,6 +22,10 @@ type scenarioManager interface {
 
 func (s *Rest) ManageRestScenarios(w http.ResponseWriter, r *http.Request) {
 	project, err := strconv.Atoi(mux.Vars(r)["project_id"])
+	if err == nil && project > 0 && r.URL.RawQuery == "view=settings" && strings.HasSuffix(r.URL.Path, "/scenarios") {
+		s.manageStateSettings(w, r, project)
+		return
+	}
 	if err != nil || project < 1 || r.URL.RawQuery != "" {
 		http.Error(w, "expected a project ID and no query parameters", 400)
 		return

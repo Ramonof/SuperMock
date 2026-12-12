@@ -96,3 +96,44 @@ func TestDynamicStateTransactions(t *testing.T) {
 	}
 	assertValue(1, "", "item", nil)
 }
+
+func TestStateSettingVersionRestorePreservesRuntimeData(t *testing.T) {
+	ctx := context.Background()
+	s := auditTestStorage(t, 55)
+	head := func() int64 {
+		t.Helper()
+		v, err := s.ProjectVersions(ctx, 1, 0, 1)
+		if err != nil || len(v) != 1 {
+			t.Fatal(v, err)
+		}
+		return v[0].ID
+	}
+	if err := s.PutDefaultStateContext(ctx, 1, "one"); err != nil {
+		t.Fatal(err)
+	}
+	first := head()
+	if err := s.WithDynamicState(ctx, 1, func(tx models.DynamicState) error { return tx.Set("one", "key", "kept") }); err != nil {
+		t.Fatal(err)
+	}
+	if first != head() {
+		t.Fatal("traffic created a project version")
+	}
+	if err := s.PutDefaultStateContext(ctx, 1, "two"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RestoreVersionAsset(ctx, 1, first, models.VersionRestore{Head: head(), Asset: "state_settings", Key: "project", Side: "after"}); err != nil {
+		t.Fatal(err)
+	}
+	if source, err := s.DefaultStateContext(ctx, 1); err != nil || source != "one" {
+		t.Fatal(source, err)
+	}
+	if err := s.PutDefaultStateContext(ctx, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	if source, err := s.DefaultStateContext(ctx, 1); err != nil || source != "" {
+		t.Fatal(source, err)
+	}
+	if value, err := s.ReadDynamicState(ctx, 1, "one", "key"); err != nil || value == nil || *value != "kept" {
+		t.Fatal(value, err)
+	}
+}

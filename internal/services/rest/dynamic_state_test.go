@@ -122,3 +122,40 @@ func TestInvalidStateOperations(t *testing.T) {
 		t.Fatal("read error suppressed")
 	}
 }
+
+func TestDefaultStateContextUsesRequestAndExplicitOverride(t *testing.T) {
+	var stub models.RestStub
+	if err := json.Unmarshal([]byte(`{"name":"set","path":"/set","method":"POST","type":"template","request_conditions":{"stateOperations":[{"operation":"SET","key":"item","value":"{{request.body}}"}]},"response_body":"{{state 'item'}}/{{state 'item' context='two'}}"}`), &stub); err != nil {
+		t.Fatal(err)
+	}
+	store := &stateSettingsTestStore{stateTestStore: &stateTestStore{testStore: &testStore{stubs: []models.RestStub{stub}}}, expression: "{{request.headers.Session}}"}
+	srv := New(nil, store, store, store, store)
+	for _, tc := range []struct {
+		session, value, want string
+		status               int
+	}{{"two", "B", "B/B", 200}, {"one", "A", "A/B", 200}, {"", "missing", "", 500}} {
+		req := httptest.NewRequest("POST", "/projects/1/set", strings.NewReader(tc.value))
+		req.Header.Set("Session", tc.session)
+		w := httptest.NewRecorder()
+		srv.ServeStub(w, req)
+		if w.Code != tc.status || w.Code == 200 && w.Body.String() != tc.want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if len(store.state) != 2 {
+		t.Fatal(store.state)
+	}
+}
+
+type stateSettingsTestStore struct {
+	*stateTestStore
+	expression string
+}
+
+func (s *stateSettingsTestStore) DefaultStateContext(context.Context, int) (string, error) {
+	return s.expression, nil
+}
+func (s *stateSettingsTestStore) PutDefaultStateContext(_ context.Context, _ int, v string) error {
+	s.expression = v
+	return nil
+}

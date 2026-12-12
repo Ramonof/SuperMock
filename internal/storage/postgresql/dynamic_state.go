@@ -61,3 +61,21 @@ func (s projectStateTx) DeleteContext(contextName string) error {
 	_, err := s.tx.ExecContext(s.ctx, "DELETE FROM dynamic_state_values WHERE project_id=$1 AND context_name=$2", s.project, contextName)
 	return err
 }
+
+func (s *Storage) DefaultStateContext(ctx context.Context, project int) (string, error) {
+	var source string
+	err := s.db.GetContext(ctx, &source, "SELECT default_context_expression FROM project_state_settings WHERE project_id=$1", project)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return source, err
+}
+func (s *Storage) PutDefaultStateContext(ctx context.Context, project int, source string) error {
+	if source == "" {
+		_, err := s.execAuditedChange(ctx, "DELETE FROM project_state_settings WHERE project_id=$1", project)
+		return err
+	}
+	_, err := s.execAuditedChange(ctx, `INSERT INTO project_state_settings(project_id,default_context_expression) VALUES($1,$2)
+        ON CONFLICT(project_id) DO UPDATE SET default_context_expression=excluded.default_context_expression`, project, source)
+	return err
+}

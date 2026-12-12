@@ -88,6 +88,27 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(target,headers=a).text(), "tea&milk")
         self.assertEqual(page.request.delete(target,headers=a).text(), "")
         self.assertEqual(page.request.get(target,headers=b).text(), "juice")
+        listing = page.url.split("/rest/stubs")[0] + "/rest/stubs"
+        page.goto(listing)
+        page.get_by_role("button", name="Show scenarios").click()
+        default_context = page.get_by_label("Default state context")
+        default_context.fill("{{request.headers.X-Session}}")
+        page.get_by_role("button", name="Save state context").click()
+        expect(page.get_by_text("Default state context saved.")).to_be_visible()
+        reader = page.request.post(url, headers=auth, data={"name":"Default state reader","method":"GET",
+            "path":"/state-default","type":"template","response_body":"{{state 'item'}}","response_status":200,
+            "response_headers":"{}","query_params":"{}","response_sequence":"[]"})
+        self.assertTrue(reader.ok, reader.text())
+        default_target = f"{api}/projects/{project}/state-default"
+        self.assertEqual(page.request.get(default_target,headers=b).text(), "juice")
+        self.assertEqual(page.request.get(default_target,headers=a).text(), "")
+        settings_url = f"{api}/api/v1/projects/{project}/scenarios?view=settings"
+        self.assertEqual(page.request.put(settings_url,headers=auth,data={"state":{"defaultContextExpression":"{{bad}}"}}).status,400)
+        self.assertEqual(page.request.get(settings_url,headers=auth).json()["state"]["defaultContextExpression"], "{{request.headers.X-Session}}")
+        default_context.fill("")
+        page.get_by_role("button", name="Save state context").click()
+        expect(page.get_by_text("Default state context saved.")).to_be_visible()
+        self.assertEqual(page.request.get(default_target,headers=b).text(), "")
         page.goto(page.url.split("/rest/stubs")[0] + f"/rest/stubs/{writer}")
         expect(page.get_by_label(re.compile(r"^Request conditions"))).to_have_value(re.compile("previousValue"))
 
