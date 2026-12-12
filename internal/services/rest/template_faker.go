@@ -3,6 +3,7 @@ package rest
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/brianvoe/gofakeit/v7"
@@ -10,6 +11,33 @@ import (
 
 // Cloud's response-template keys use different names from OpenAPI x-faker.
 var templateFakers = map[string]func() string{
+	"Address.state":               gofakeit.State,
+	"Address.country":             gofakeit.Country,
+	"Address.stateAbbr":           gofakeit.StateAbr,
+	"Address.countryCode":         gofakeit.CountryAbr,
+	"Address.city":                gofakeit.City,
+	"Address.cityName":            gofakeit.City,
+	"Address.cityPrefix":          gofakeit.StreetPrefix,
+	"Address.citySuffix":          gofakeit.StreetSuffix,
+	"Address.zipCode":             gofakeit.Zip,
+	"Address.postcode":            gofakeit.Zip,
+	"Address.zipCodePlus4":        func() string { return gofakeit.Zip() + "-" + gofakeit.DigitN(4) },
+	"Address.timeZone":            gofakeit.TimeZoneRegion,
+	"Address.mailBox":             func() string { return "PO Box " + gofakeit.DigitN(3) },
+	"Address.streetAddressNumber": fakerHouseNumber,
+	"Address.buildingNumber":      func() string { return gofakeit.DigitN(uint(gofakeit.Number(3, 5))) },
+	"Address.streetPrefix":        gofakeit.StreetPrefix,
+	"Address.streetSuffix":        gofakeit.StreetName,
+	"Address.streetName":          fakerStreetName,
+	"Address.streetAddress":       fakerStreetAddress,
+	"Address.secondaryAddress":    gofakeit.Unit,
+	"Address.fullAddress": func() string {
+		return fakerStreetAddress() + ", " + gofakeit.City() + ", " + gofakeit.StateAbr() + " " + gofakeit.Zip()
+	},
+	"Address.latitude":                fakerLatitude,
+	"Address.longitude":               fakerLongitude,
+	"Address.latLon":                  func() string { return fakerLatitude() + "," + fakerLongitude() },
+	"Address.lonLat":                  func() string { return fakerLongitude() + "," + fakerLatitude() },
 	"Name.name":                       gofakeit.Name,
 	"Name.fullName":                   gofakeit.Name,
 	"Name.firstName":                  gofakeit.FirstName,
@@ -33,6 +61,12 @@ var templateFakers = map[string]func() string{
 }
 
 func fakerSubscriberNumber() string { return gofakeit.DigitN(4) }
+
+func fakerHouseNumber() string   { return strconv.Itoa(gofakeit.Number(1, 1000)) }
+func fakerStreetName() string    { return gofakeit.LastName() + " " + gofakeit.StreetName() }
+func fakerStreetAddress() string { return fakerHouseNumber() + " " + fakerStreetName() }
+func fakerLatitude() string      { return strconv.FormatFloat(gofakeit.Latitude(), 'f', 8, 64) }
+func fakerLongitude() string     { return strconv.FormatFloat(gofakeit.Longitude(), 'f', 8, 64) }
 
 func fakerNationalPhone() string {
 	n := gofakeit.Phone()

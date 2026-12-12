@@ -3,6 +3,7 @@ package rest
 import (
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -38,6 +39,35 @@ func TestTemplateFakerPhoneNumber(t *testing.T) {
 		got := fakerHTTPValue(t, "PhoneNumber."+name)
 		if !regexp.MustCompile(pattern).MatchString(got) {
 			t.Errorf("%s generated %q", name, got)
+		}
+	}
+}
+
+func TestTemplateFakerAddresses(t *testing.T) {
+	for name, pattern := range map[string]string{
+		"state": `\S`, "country": `\S`, "stateAbbr": `^[A-Z]{2}$`, "countryCode": `^[A-Z]{2}$`,
+		"city": `\S`, "cityName": `\S`, "citySuffix": `\S`, "cityPrefix": `\S`,
+		"streetName": `\S+ .+`, "streetPrefix": `\S`, "streetSuffix": `\S`,
+		"zipCode": `^\d{5}$`, "postcode": `^\d{5}$`, "zipCodePlus4": `^\d{5}-\d{4}$`,
+		"mailBox": `^PO Box \d+$`, "buildingNumber": `^\d+$`, "streetAddressNumber": `^([1-9]\d{0,2}|1000)$`,
+		"streetAddress": `^\d+ \S`, "secondaryAddress": `\S+ \d+`, "fullAddress": `^\d+ .+, .+, [A-Z]{2} \d{5}$`,
+		"timeZone": `\S`,
+	} {
+		got := fakerHTTPValue(t, "Address."+name)
+		if !regexp.MustCompile(pattern).MatchString(got) {
+			t.Errorf("%s generated %q", name, got)
+		}
+	}
+	for name, bounds := range map[string][]float64{"latitude": {90}, "longitude": {180}, "latLon": {90, 180}, "lonLat": {180, 90}} {
+		got := strings.Split(fakerHTTPValue(t, "Address."+name), ",")
+		if len(got) != len(bounds) {
+			t.Fatalf("%s generated %q", name, got)
+		}
+		for i, s := range got {
+			v, err := strconv.ParseFloat(s, 64)
+			if err != nil || v < -bounds[i] || v > bounds[i] || !regexp.MustCompile(`^-?\d+\.\d{8}$`).MatchString(s) {
+				t.Errorf("%s coordinate %d = %q", name, i, s)
+			}
 		}
 	}
 }
