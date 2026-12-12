@@ -825,6 +825,41 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_role("button", name="Remove schema").click()
                 expect(page.get_by_text("Schema removed.", exact=True)).to_be_visible()
                 self.assertEqual(page.request.get(schema_url, headers=auth).status, 204)
+                mock_project = page.request.post(f"{api}/api/v1/projects", headers=auth, data={"name": project + "-graphql"})
+                self.assertTrue(mock_project.ok, mock_project.text())
+                mock_id = mock_project.json()["id"]
+                management = f"{api}/api/v1/projects/{mock_id}"
+                endpoint = f"{api}/projects/{mock_id}/graphql"
+                self.assertEqual(page.request.get(endpoint, params={"query": "{__typename}"}).status, 404)
+                schema = sdl + "extend type Query { books: [Book!]! } type Mutation { rename: Book }"
+                self.assertEqual(page.request.put(management + "/graphql-schema", headers=auth, data=schema).status, 204)
+                result = page.request.post(endpoint, data={"query": "{ shelf: books { __typename isbn title } }"})
+                self.assertEqual(result.status, 200, result.text())
+                books = result.json()["data"]["shelf"]
+                self.assertEqual(len(books), 3)
+                self.assertTrue(all(book["__typename"] == "Book" and book["title"] and book["isbn"] for book in books))
+                root = page.request.post(f"{api}/projects/{mock_id}/", data={"query": "mutation { rename { isbn } }"})
+                self.assertEqual(root.status, 200, root.text())
+                self.assertTrue(root.json()["data"]["rename"]["isbn"])
+                wrong_method = page.request.get(endpoint, params={"query": "mutation { rename { isbn } }"})
+                self.assertEqual(wrong_method.status, 405)
+                self.assertEqual(wrong_method.headers["allow"], "POST")
+                self.assertEqual(page.request.post(endpoint, data=b"x" * (1024*1024+1)).status, 413)
+                inspect = page.request.get(endpoint, params={"query": '{__type(name:"Book"){fields{name}}}'})
+                self.assertEqual({f["name"] for f in inspect.json()["data"]["__type"]["fields"]}, {"isbn", "title"})
+                invalid = page.request.post(endpoint, data={"query": "{books{missing}}"})
+                self.assertEqual(invalid.status, 400)
+                self.assertIn("missing", invalid.json()["errors"][0]["message"])
+                log = page.request.get(management + "/stub-requests", headers=auth).json()
+                self.assertEqual([(e["status"], e["matched"]) for e in log[:2]], [(400, False), (200, True)])
+                manual = {"name": "Chosen response", "request": {"urlPath": "/graphql", "method": "POST"},
+                          "response": {"status": 202, "body": "queued"}}
+                self.assertTrue(page.request.post(management + "/wiremock", headers=auth, data=manual).ok)
+                self.assertEqual(page.request.post(endpoint, data={"query": "{books{title}}"}).status, 202)
+                self.assertEqual(page.request.put(management + "/graphql-schema", headers=auth, data="type Query { stock: Int! }").status, 204)
+                self.assertIsInstance(page.request.get(endpoint, params={"query": "{stock}"}).json()["data"]["stock"], int)
+                self.assertEqual(page.request.delete(management + "/graphql-schema", headers=auth).status, 204)
+                self.assertEqual(page.request.get(endpoint, params={"query": "{stock}"}).status, 404)
             finally:
                 browser.close()
 

@@ -55,6 +55,27 @@ type Request struct {
 }
 
 func ReadRequest(r *http.Request, body []byte) *Request {
+	query, name, vars, err := readOperation(r, body)
+	if err != nil {
+		return nil
+	}
+	doc, err := parse(query)
+	if err != nil {
+		return nil
+	}
+	if name == "" && len(doc.OperationDefinitions) == 1 {
+		name = doc.Input.ByteSliceString(doc.OperationDefinitions[0].Name)
+	} else if name == "" {
+		return nil
+	}
+	key, ok := operationKey(doc, name, vars)
+	if !ok {
+		return nil
+	}
+	return &Request{name, key, vars}
+}
+
+func readOperation(r *http.Request, body []byte) (string, string, map[string]any, error) {
 	var envelope struct {
 		Query         string
 		OperationName string
@@ -66,34 +87,20 @@ func ReadRequest(r *http.Request, body []byte) *Request {
 		envelope.OperationName = q.Get("operationName")
 		envelope.Variables = []byte(q.Get("variables"))
 	} else if json.Unmarshal(body, &envelope) != nil {
-		return nil
+		return "", "", nil, errors.New("expected a GraphQL JSON request")
 	}
 	var vars map[string]any
 	if len(envelope.Variables) != 0 {
 		if !json.Valid(envelope.Variables) {
-			return nil
+			return "", "", nil, errors.New("invalid GraphQL variables")
 		}
 		decoder := json.NewDecoder(bytes.NewReader(envelope.Variables))
 		decoder.UseNumber()
 		if decoder.Decode(&vars) != nil {
-			return nil
+			return "", "", nil, errors.New("GraphQL variables must be an object")
 		}
 	}
-	doc, err := parse(envelope.Query)
-	if err != nil {
-		return nil
-	}
-	name := envelope.OperationName
-	if name == "" && len(doc.OperationDefinitions) == 1 {
-		name = doc.Input.ByteSliceString(doc.OperationDefinitions[0].Name)
-	} else if name == "" {
-		return nil
-	}
-	key, ok := operationKey(doc, name, vars)
-	if !ok {
-		return nil
-	}
-	return &Request{name, key, vars}
+	return envelope.Query, envelope.OperationName, vars, nil
 }
 
 func (m *Matcher) Matches(request *Request) bool {

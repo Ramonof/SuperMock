@@ -68,6 +68,7 @@ type Rest struct {
 	stubUpdater  StubUpdater
 	stubDeleter  StubDeleter
 	contracts    contractCache
+	graphSchemas graphSchemaCache
 }
 
 type requestLogger interface {
@@ -465,6 +466,9 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if (path == "/" || path == "/graphql") && service.serveGraphQLDefault(w, r, projectNumber, path, validation) {
+		return
+	}
 	if logger, ok := service.stubProvider.(requestLogger); ok {
 		misses := nearestStubs(r, path, target, stubs, rejectedBodies, dataRows)
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, Method: method, Path: path, Status: http.StatusNotFound, Matched: false, NearMisses: misses, ValidationIssues: validation.issues})

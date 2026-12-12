@@ -40,6 +40,7 @@ export default function GraphQLSchemaPanel({ project }: { project: string }) {
     const value = draft ?? schema.data ?? "";
     const busy = !schema.isSuccess || reading || change.isPending;
     return <Box className="request-log" aria-label="Project GraphQL schema">
+        {schema.data && <Text>GraphQL endpoint <code>/projects/{project}/graphql</code></Text>}
         {schema.isLoading && <Text>Loading schema…</Text>}
         {schema.isError && <Text role="alert">Could not load the project schema.</Text>}
         <label>GraphQL schema file <input type="file" accept=".graphql,.graphqls,.gql,.txt" disabled={busy} onChange={event => {
