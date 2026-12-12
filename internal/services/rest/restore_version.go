@@ -22,7 +22,7 @@ func validRestoreKey(asset, key string) bool {
 	switch asset {
 	case "chaos", "delay", "journal_settings", "graphql", "openapi":
 		return key == "project"
-	case "rest_stub", "grpc_proto", "grpc_descriptor":
+	case "rest_stub", "grpc_stub", "grpc_proto", "grpc_descriptor":
 		id, err := strconv.ParseInt(key, 10, 32)
 		return err == nil && id > 0 && strconv.FormatInt(id, 10) == key
 	case "rate_limit":

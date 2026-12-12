@@ -7,6 +7,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -18,15 +19,8 @@ func (s *Storage) writeGrpcStub(ctx context.Context, stub models.GrpcStub, updat
 		return stub, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1::integer, hashtext($2))", stub.ProjectId, stub.Path); err != nil {
+	if err := lockGrpcMatcher(ctx, tx, stub, update); err != nil {
 		return stub, err
-	}
-	var duplicate bool
-	if err = tx.GetContext(ctx, &duplicate, "SELECT EXISTS (SELECT 1 FROM grpc_stubs WHERE project_id=$1 AND path=$2 AND request_matcher IS NOT DISTINCT FROM $5::jsonb AND (NOT $3::boolean OR id<>$4))", stub.ProjectId, stub.Path, update, stub.ID, stub.RequestMatcher); err != nil {
-		return stub, err
-	}
-	if duplicate {
-		return stub, storage.ErrConflict
 	}
 	if update {
 		err = tx.QueryRowContext(ctx, "UPDATE grpc_stubs SET name=$1,path=$2,response_body=$3,status_code=$4,status_reason=$5,request_matcher=$8,response_template=$9 WHERE id=$6 AND project_id=$7 RETURNING created_at", stub.Name, stub.Path, stub.ResponseBody, stub.StatusCode, stub.StatusReason, stub.ID, stub.ProjectId, stub.RequestMatcher, stub.ResponseTemplate).Scan(&stub.CreatedAt)
@@ -41,4 +35,18 @@ func (s *Storage) writeGrpcStub(ctx context.Context, stub models.GrpcStub, updat
 		return stub, err
 	}
 	return stub, tx.Commit()
+}
+
+func lockGrpcMatcher(ctx context.Context, tx *sqlx.Tx, stub models.GrpcStub, update bool) error {
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1::integer, hashtext($2))", stub.ProjectId, stub.Path); err != nil {
+		return err
+	}
+	var duplicate bool
+	if err := tx.GetContext(ctx, &duplicate, "SELECT EXISTS (SELECT 1 FROM grpc_stubs WHERE project_id=$1 AND path=$2 AND request_matcher IS NOT DISTINCT FROM $5::jsonb AND (NOT $3::boolean OR id<>$4))", stub.ProjectId, stub.Path, update, stub.ID, stub.RequestMatcher); err != nil {
+		return err
+	}
+	if duplicate {
+		return storage.ErrConflict
+	}
+	return nil
 }
