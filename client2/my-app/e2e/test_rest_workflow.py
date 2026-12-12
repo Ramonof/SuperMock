@@ -398,6 +398,44 @@ class RestWorkflow(unittest.TestCase):
         result, row = self.call_with_new_entry(lambda: "response", lambda: next(snapshots))
         self.assertEqual((result, row), ("response", expected))
 
+    def test_stub_audit_history(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        username = os.environ["SUPERMOCK_E2E_USER"]
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(username)
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                name = f"audit-{uuid.uuid4().hex}"
+                page.get_by_label("Project name").fill(name)
+                page.get_by_label("Create project").click()
+                page.get_by_role("link").filter(has_text=name).click()
+                page.get_by_text("Stub change history", exact=True).click()
+                expect(page.get_by_text("No stub changes recorded.")).to_be_visible()
+                project = re.search(r"/project/(\d+)", page.url).group(1)
+                token = page.evaluate("localStorage.getItem('auth-token')")
+                url = f"{api}/api/v1/projects/{project}/stub"
+                headers = {"Authorization": f"Bearer {token}"}
+                stub = {"name": "Stock check", "method": "GET", "type": "text", "path": "/stock", "response_body": "ready"}
+                created = page.request.post(url, headers=headers, data=stub)
+                self.assertTrue(created.ok, created.text())
+                item = url + "/" + str(created.json()["id"])
+                changed = page.request.put(item, headers=headers, data={**stub, "response_body": "unavailable"})
+                self.assertTrue(changed.ok, changed.text())
+                self.assertTrue(page.request.delete(item, headers=headers).ok)
+                page.get_by_role("button", name="Refresh history").click()
+                rows = page.get_by_label("Stub changes").get_by_role("listitem")
+                expect(rows).to_have_count(3)
+                for index, action in enumerate(["deleted", "updated", "created"]):
+                    expect(rows.nth(index)).to_contain_text(f"{action} by {username}")
+                expect(rows.nth(1)).to_contain_text("response_body")
+            finally:
+                browser.close()
+
     def test_first_stub_and_request_log(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
