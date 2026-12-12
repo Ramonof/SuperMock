@@ -2,9 +2,12 @@ package rest
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 
+	"SuperStub/internal/audit"
 	"SuperStub/internal/domain/models"
 	"github.com/gorilla/mux"
 )
@@ -27,6 +30,19 @@ func (s *Rest) GetStubAuditEvents(w http.ResponseWriter, r *http.Request) {
 	scope := q.Get("scope")
 	if scope != "" && scope != "stub" && scope != "project" {
 		http.Error(w, "scope must be stub or project", http.StatusBadRequest)
+		return
+	}
+	switch q.Get("format") {
+	case "ndjson":
+		if q.Has("limit") || q.Has("before") {
+			http.Error(w, "pagination is unavailable for a full export", http.StatusBadRequest)
+			return
+		}
+		s.exportAudit(w, r, project, scope == "project")
+		return
+	case "", "json":
+	default:
+		http.Error(w, "format must be json or ndjson", http.StatusBadRequest)
 		return
 	}
 	limit := 50
@@ -64,4 +80,34 @@ func (s *Rest) GetStubAuditEvents(w http.ResponseWriter, r *http.Request) {
 		page.Next = strconv.FormatInt(events[limit-1].ID, 10)
 	}
 	writeJSON(w, page)
+}
+
+type projectAuditExporter interface {
+	ExportProjectAudit(context.Context, int, bool, func(audit.ExportEvent) error) error
+}
+
+func (s *Rest) exportAudit(w http.ResponseWriter, r *http.Request, project int, includeResources bool) {
+	store, ok := s.stubProvider.(projectAuditExporter)
+	if !ok {
+		http.Error(w, "audit storage unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="project-%d-audit.ndjson"`, project))
+	w.Header().Set("Cache-Control", "no-store")
+	encoder := json.NewEncoder(w)
+	started := false
+	err := store.ExportProjectAudit(r.Context(), project, includeResources, func(event audit.ExportEvent) error {
+		started = true
+		return encoder.Encode(event)
+	})
+	if err != nil {
+		if started {
+			// A truncated download must not be reported as successful.
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Del("Content-Disposition")
+		w.Header().Del("Content-Type")
+		http.Error(w, "could not export audit events", http.StatusInternalServerError)
+	}
 }

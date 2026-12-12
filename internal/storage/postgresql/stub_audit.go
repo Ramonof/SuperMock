@@ -39,9 +39,17 @@ func (s *Storage) execAuditedChange(ctx context.Context, query string, args ...a
 	return result, tx.Commit()
 }
 
+const auditEventSelect = `SELECT id,occurred_at,resource_type,resource_name,COALESCE(protocol,''),COALESCE(stub_id,0),COALESCE(stub_name,''),action,changed_fields,actor
+	FROM project_audit_events WHERE project_id=$1`
+
+func readAuditRow(rows *sql.Rows) (models.ProjectAuditEvent, error) {
+	var e models.ProjectAuditEvent
+	err := rows.Scan(&e.ID, &e.OccurredAt, &e.ResourceType, &e.ResourceName, &e.Protocol, &e.StubID, &e.StubName, &e.Action, pq.Array(&e.ChangedFields), &e.Actor)
+	return e, err
+}
+
 func (s *Storage) ProjectAuditEvents(ctx context.Context, project int, before int64, limit int, includeResources bool) ([]models.ProjectAuditEvent, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,occurred_at,resource_type,resource_name,COALESCE(protocol,''),COALESCE(stub_id,0),COALESCE(stub_name,''),action,changed_fields,actor
-		FROM project_audit_events WHERE project_id=$1 AND ($2::bigint=0 OR id<$2) AND ($4 OR resource_type='stub')
+	rows, err := s.db.QueryContext(ctx, auditEventSelect+` AND ($2::bigint=0 OR id<$2) AND ($4 OR resource_type='stub')
 		ORDER BY id DESC LIMIT $3`, project, before, limit, includeResources)
 	if err != nil {
 		return nil, err
@@ -49,11 +57,44 @@ func (s *Storage) ProjectAuditEvents(ctx context.Context, project int, before in
 	defer rows.Close()
 	events := []models.ProjectAuditEvent{}
 	for rows.Next() {
-		var e models.ProjectAuditEvent
-		if err := rows.Scan(&e.ID, &e.OccurredAt, &e.ResourceType, &e.ResourceName, &e.Protocol, &e.StubID, &e.StubName, &e.Action, pq.Array(&e.ChangedFields), &e.Actor); err != nil {
+		e, err := readAuditRow(rows)
+		if err != nil {
 			return nil, err
 		}
 		events = append(events, e)
 	}
 	return events, rows.Err()
+}
+
+func (s *Storage) ExportProjectAudit(ctx context.Context, project int, includeResources bool, visit func(audit.ExportEvent) error) error {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var namespace []byte
+	var name string
+	err = tx.QueryRowContext(ctx, `SELECT uuid_send(instance_id), COALESCE(p.name, 'Project #' || $1::integer)
+		FROM audit_export_identity LEFT JOIN projects p ON p.id=$1`, project).Scan(&namespace, &name)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, auditEventSelect+` AND ($2 OR resource_type='stub') ORDER BY id`, project, includeResources)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		event, err := readAuditRow(rows)
+		if err != nil {
+			return err
+		}
+		if err := visit(audit.NewExportEvent([16]byte(namespace), project, name, event)); err != nil {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
