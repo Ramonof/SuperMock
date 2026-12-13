@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Box, Button, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
@@ -7,29 +7,48 @@ import apiClient from "@/utils/request";
 
 type ValidationMode = "hard" | "soft" | "hard-spec";
 
+type SavedContract = { enabled: boolean; validateResponses: boolean; mode: "off" | ValidationMode; document: string; revision: string };
+type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; document: string | File };
+
 export default function OpenAPIContractPanel({ project }: { project: string }) {
-    const [file, setFile] = useState<File | null>(null);
-    const [responseChoice, setResponseChoice] = useState<boolean>();
-    const [modeChoice, setModeChoice] = useState<ValidationMode>();
+    const documentId = useId();
+    const [draft, setDraft] = useState<Draft>();
+    const [editingText, setEditingText] = useState(false);
+    const [inputKey, setInputKey] = useState(0);
     const queryClient = useQueryClient();
-    const queryKey = ["openapiContract", project];
+    const queryKey = ["openapiContract", project, "editor"];
     const url = BASE_URL + `/projects/${project}/openapi-contract`;
-    const contract = useQuery<{ enabled: boolean; validateResponses: boolean; mode: "off" | ValidationMode }>({
-        queryKey, queryFn: async () => (await apiClient({ url, params: { view: "settings" } })).data,
+    const contract = useQuery<SavedContract>({
+        queryKey, queryFn: async () => (await apiClient({ url, params: { view: "editor" } })).data,
     });
-    const responses = responseChoice ?? contract.data?.validateResponses ?? false;
-    const mode = modeChoice ?? (contract.data?.mode === "off" ? "hard" : contract.data?.mode ?? "hard");
+    const saved = contract.data;
+    const current: Draft | undefined = draft ?? (saved && {
+        revision: saved.revision, mode: saved.mode === "off" ? "hard" : saved.mode,
+        validateResponses: saved.validateResponses, document: saved.document,
+    });
+    function edit(update: Partial<Draft>) {
+        if (current) setDraft({...current, ...update});
+    }
+    function reset() {
+        setDraft(undefined);
+        setInputKey(key => key + 1);
+    }
     const change = useMutation({
-        mutationFn: async (document: File | null) => {
-            if (document) {
-                await apiClient({ url, method: "PUT", params: { mode, scope: responses ? "requests-and-responses" : "requests" },
-                    headers: { "Content-Type": "application/yaml" }, data: document });
+        mutationFn: async ({value, remove}: {value: Draft; remove?: boolean}) => {
+            const revision = value.revision;
+            if (remove) {
+                await apiClient({ url, method: "DELETE", params: {revision} });
             } else {
-                await apiClient({ url, method: "DELETE" });
+                await apiClient({ url, method: "PUT", params: { revision, mode: value.mode, scope: value.validateResponses ? "requests-and-responses" : "requests" },
+                    headers: { "Content-Type": "application/yaml" }, data: value.document });
             }
         },
-        onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({ queryKey: ["openapiContract", project] });
+            reset();
+        },
     });
+    const conflict = isAxiosError(change.error) && change.error.response?.status === 409;
     return <Box className="request-log" aria-label="OpenAPI request validation">
         {contract.isLoading && <Text>Loading contract…</Text>}
         {contract.isError && <Text role="alert">Could not load the project contract.</Text>}
@@ -37,15 +56,36 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
             ? "Contract violations are logged as warnings." : contract.data.mode === "hard-spec"
             ? "Contract violations return errors defined in the OpenAPI document." : contract.data.validateResponses
             ? "Requests and stub responses must match the project contract." : "Requests must match the project contract."}</Text>}
-        <label>OpenAPI 3.0 contract <input type="file" accept=".json,.yaml,.yml" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
-        <label>Validation mode <select value={mode} onChange={e => setModeChoice(e.target.value as ValidationMode)}>
-            <option value="hard">Reject violations</option>
-            <option value="hard-spec">Reject with contract error response</option>
-            <option value="soft">Log warnings</option>
-        </select></label>
-        <label><input type="checkbox" checked={responses} onChange={e => setResponseChoice(e.target.checked)} /> Also validate stub responses</label>
-        <Button disabled={!file || change.isPending} onClick={() => file && change.mutate(file)}>Apply contract</Button>
-        {contract.data?.enabled && <Button disabled={change.isPending} onClick={() => change.mutate(null)}>Disable request validation</Button>}
+        <fieldset disabled={!current || change.isPending}>
+            {editingText ? <>
+                <label htmlFor={documentId}>OpenAPI document</label>
+                <textarea id={documentId} rows={14} spellCheck={false}
+                    value={typeof current?.document === "string" ? current.document : ""}
+                    onChange={e => edit({document: e.target.value})}/>
+                <Button onClick={() => {reset(); setEditingText(false); change.reset();}}>{draft ? 'Discard draft and close' : 'Close document editor'}</Button>
+            </> : <>
+                <label>OpenAPI 3.0 contract <input key={inputKey} type="file" accept=".json,.yaml,.yml"
+                    onChange={e => edit({document: e.target.files?.[0] ?? saved?.document ?? ""})}/></label>
+                <Button disabled={current?.document instanceof File} onClick={() => {
+                    edit({}); setEditingText(true);
+                }}>Edit saved document</Button>
+            </>}
+            <label>Validation mode <select value={current?.mode ?? "hard"} onChange={e => edit({mode: e.target.value as ValidationMode})}>
+                <option value="hard">Reject violations</option>
+                <option value="hard-spec">Reject with contract error response</option>
+                <option value="soft">Log warnings</option>
+            </select></label>
+            <label><input type="checkbox" checked={current?.validateResponses ?? false}
+                onChange={e => edit({validateResponses: e.target.checked})}/> Also validate stub responses</label>
+            <Button disabled={!draft || !draft.document || conflict} onClick={() => draft && change.mutate({value: draft})}>
+                {editingText ? "Save document" : "Apply contract"}
+            </Button>
+            {saved?.enabled && <Button disabled={conflict} onClick={() => current && change.mutate({value: current, remove: true})}>Disable request validation</Button>}
+        </fieldset>
+        {conflict && <Button disabled={contract.isFetching} onClick={async () => {
+            const updated = await contract.refetch();
+            if (updated.isSuccess) {reset(); change.reset();}
+        }}>Discard draft and reload saved version</Button>}
         {change.isError && <Text role="alert">{isAxiosError(change.error) && typeof change.error.response?.data === "string"
             ? change.error.response.data.trim() : "Could not update the contract."}</Text>}
     </Box>;

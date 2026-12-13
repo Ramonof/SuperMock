@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
 )
 
 const widgetContract = `openapi: 3.0.3
@@ -57,14 +58,23 @@ func (s *widgetStore) OpenAPIContract(_ context.Context, project int, known int6
 	}
 	return contract, nil
 }
-func (s *widgetStore) PutOpenAPIContract(_ context.Context, _ int, doc models.OpenAPIContract) error {
+func (s *widgetStore) PutOpenAPIContract(_ context.Context, _ int, doc models.OpenAPIContract, revision *int64) error {
+	if revision != nil && (*revision == 0 && s.doc != "" || *revision != 0 && (s.doc == "" || *revision != s.revision)) {
+		return storage.ErrConflict
+	}
 	s.doc = doc.Document
 	s.validateResponses = doc.ValidateResponses
 	s.mode = doc.Mode
 	s.revision++
 	return nil
 }
-func (s *widgetStore) DeleteOpenAPIContract(context.Context, int) error { s.doc = ""; return nil }
+func (s *widgetStore) DeleteOpenAPIContract(_ context.Context, _ int, revision *int64) error {
+	if revision != nil && (s.doc == "" || *revision != s.revision) {
+		return storage.ErrConflict
+	}
+	s.doc = ""
+	return nil
+}
 
 func TestProjectRequestContract(t *testing.T) {
 	store := &widgetStore{doc: widgetContract, revision: 1}

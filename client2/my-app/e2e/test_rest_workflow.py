@@ -2177,6 +2177,22 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_text("Requests must match the project contract.")).to_be_visible()
                 contract_url = f"{api}/api/v1/projects/{project_id}/openapi-contract"
                 self.assertEqual(page.request.get(contract_url, headers=auth).body(), source)
+                page.get_by_role("button", name="Edit saved document").click()
+                document = page.get_by_label("OpenAPI document", exact=True)
+                expect(document).to_have_value(source.decode())
+                document.fill("invalid OpenAPI")
+                with page.expect_response(lambda r: r.url.split("?")[0] == contract_url and r.request.method == "PUT") as invalid:
+                    page.get_by_role("button", name="Save document").click()
+                self.assertEqual(invalid.value.status, 400)
+                expect(document).to_have_value("invalid OpenAPI")
+                self.assertEqual(page.request.get(contract_url, headers=auth).body(), source)
+                yaml_comment = "# Draft in the browser\n"
+                document.fill(yaml_comment + source.decode())
+                with page.expect_response(lambda r: r.url.split("?")[0] == contract_url and r.request.method == "PUT") as edited:
+                    page.get_by_role("button", name="Save document").click()
+                self.assertEqual(edited.value.status, 204)
+                self.assertEqual(page.request.get(contract_url, headers=auth).text(), yaml_comment + source.decode())
+                page.get_by_role("button", name="Close document editor", exact=True).click()
                 accepted = page.request.post(target, data={"count": 1})
                 self.assertEqual(accepted.status, 201)
                 self.assertIn("count", accepted.text())
@@ -2187,7 +2203,17 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.post(target, data={}).status, 400)
                 self.assertEqual(page.request.get(contract_url.replace(f"/{project_id}/", f"/{other_id}/"), headers=auth).status, 204)
                 contract["paths"]["/template-status"]["post"]["requestBody"]["content"]["application/json"]["schema"]["properties"]["count"]["type"] = "string"
+                page.get_by_role("button", name="Edit saved document").click()
+                document.fill("# Unpublished draft\n" + source.decode())
                 self.assertEqual(page.request.put(contract_url, data=contract, headers=auth).status, 204)
+                with page.expect_response(lambda r: r.url.split("?")[0] == contract_url and r.request.method == "PUT") as conflict:
+                    page.get_by_role("button", name="Save document").click()
+                self.assertEqual(conflict.value.status, 409)
+                expect(document).to_have_value("# Unpublished draft\n" + source.decode())
+                expect(page.get_by_role("alert")).to_contain_text("saved contract changed")
+                page.get_by_role("button", name="Discard draft and reload saved version").click()
+                expect(document).to_have_value(page.request.get(contract_url, headers=auth).text())
+                page.get_by_role("button", name="Close document editor", exact=True).click()
                 self.assertEqual(page.request.post(target, data={"count": "one"}).status, 201)
                 contract["paths"]["/latency"] = {"get": {"responses": {"2XX": {"description": "Delivery",
                     "content": {"text/plain": {"schema": {"type": "string", "enum": ["ready"]}}}}}}}

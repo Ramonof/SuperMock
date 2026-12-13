@@ -11,6 +11,7 @@ import (
 
 	"SuperStub/internal/audit"
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
 )
 
 func TestSchemaAndContractAudit(t *testing.T) {
@@ -23,12 +24,12 @@ func TestSchemaAndContractAudit(t *testing.T) {
 		}
 	}
 	contract := models.OpenAPIContract{Document: "openapi: 3.0.0", Mode: "hard"}
-	check(s.PutOpenAPIContract(ctx, 1, contract))
-	check(s.PutOpenAPIContract(ctx, 1, contract))
+	check(s.PutOpenAPIContract(ctx, 1, contract, nil))
+	check(s.PutOpenAPIContract(ctx, 1, contract, nil))
 	contract.Mode = "soft"
 	contract.ValidateResponses = true
-	check(s.PutOpenAPIContract(ctx, 1, contract))
-	check(s.DeleteOpenAPIContract(ctx, 1))
+	check(s.PutOpenAPIContract(ctx, 1, contract, nil))
+	check(s.DeleteOpenAPIContract(ctx, 1, nil))
 	const doc = "type Query { message: String }"
 	check(s.PutGraphQLSchema(ctx, 1, doc, false))
 	check(s.PutGraphQLSchema(ctx, 1, doc, false))
@@ -62,9 +63,88 @@ func TestSchemaAndContractAudit(t *testing.T) {
 	check(err)
 	_, err = s.db.Exec(string(down))
 	check(err)
-	check(s.PutOpenAPIContract(ctx, 1, contract))
+	check(s.PutOpenAPIContract(ctx, 1, contract, nil))
 	after, err := s.ProjectAuditEvents(ctx, 1, 0, 100, true)
 	if err != nil || len(after) != len(want) {
 		t.Fatal(after, err)
+	}
+}
+
+func TestOpenAPIContractConditionalWrites(t *testing.T) {
+	s := auditTestStorage(t, 46)
+	ctx := context.Background()
+	doc := models.OpenAPIContract{Document: "original", Mode: "hard"}
+	var absent int64
+	if err := s.PutOpenAPIContract(ctx, 1, doc, &absent); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.OpenAPIContract(ctx, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutOpenAPIContract(ctx, 1, doc, &absent); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal("duplicate create", err)
+	}
+	// Keep both PostgreSQL connections on the same isolated test schema.
+	one, err := s.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema string
+	if err = one.QueryRowContext(ctx, "SELECT current_schema()").Scan(&schema); err != nil {
+		one.Close()
+		t.Fatal(err)
+	}
+	s.db.SetMaxOpenConns(2)
+	s.db.SetMaxIdleConns(2)
+	two, err := s.db.Conn(ctx)
+	if err != nil {
+		one.Close()
+		t.Fatal(err)
+	}
+	_, err = two.ExecContext(ctx, "SELECT set_config('search_path',$1,false)", schema)
+	two.Close()
+	one.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := make(chan error, 2)
+	for _, text := range []string{"first edit", "second edit"} {
+		edit := doc
+		edit.Document = text
+		go func() { writes <- s.PutOpenAPIContract(ctx, 1, edit, &saved.Revision) }()
+	}
+	var successes, conflicts int
+	for i := 0; i < 2; i++ {
+		switch err := <-writes; {
+		case err == nil:
+			successes++
+		case errors.Is(err, storage.ErrConflict):
+			conflicts++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if successes != 1 || conflicts != 1 {
+		t.Fatal(successes, conflicts)
+	}
+	if err = s.DeleteOpenAPIContract(ctx, 1, &saved.Revision); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal("stale deletion", err)
+	}
+	current, err := s.OpenAPIContract(ctx, 1, 0)
+	if err != nil || current.Document == doc.Document || current.Revision == saved.Revision {
+		t.Fatal(current, err)
+	}
+	if err = s.DeleteOpenAPIContract(ctx, 1, &current.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.PutOpenAPIContract(ctx, 1, doc, &current.Revision); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal("recreated deleted document", err)
+	}
+	if err = s.PutOpenAPIContract(ctx, 1, doc, &absent); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DeleteOpenAPIContract(ctx, 1, &current.Revision); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal("deleted new version", err)
 	}
 }

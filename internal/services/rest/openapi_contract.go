@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
@@ -24,8 +25,8 @@ import (
 
 type contractStore interface {
 	OpenAPIContract(context.Context, int, int64) (models.OpenAPIContract, error)
-	PutOpenAPIContract(context.Context, int, models.OpenAPIContract) error
-	DeleteOpenAPIContract(context.Context, int) error
+	PutOpenAPIContract(context.Context, int, models.OpenAPIContract, *int64) error
+	DeleteOpenAPIContract(context.Context, int, *int64) error
 }
 
 type cachedContract struct {
@@ -87,6 +88,17 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	var revision *int64
+	if r.Method == http.MethodPut || r.Method == http.MethodDelete {
+		if raw, exists := r.URL.Query()["revision"]; exists {
+			value, parseErr := strconv.ParseInt(raw[0], 10, 64)
+			if len(raw) != 1 || parseErr != nil || value < 0 || value == 0 && r.Method == http.MethodDelete {
+				http.Error(w, "invalid contract revision", http.StatusBadRequest)
+				return
+			}
+			revision = &value
+		}
+	}
 	switch r.Method {
 	case http.MethodGet:
 		var contract models.OpenAPIContract
@@ -96,12 +108,19 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			known = -1
 		}
 		contract, err = store.OpenAPIContract(ctx, project, known)
-		if settings && (err == nil || errors.Is(err, sql.ErrNoRows)) {
+		editor := r.URL.Query().Get("view") == "editor"
+		if (settings || editor) && (err == nil || errors.Is(err, sql.ErrNoRows)) {
 			mode := contract.Mode
 			if errors.Is(err, sql.ErrNoRows) {
 				mode = "off"
 			}
-			writeJSON(w, map[string]any{"enabled": err == nil, "validateResponses": contract.ValidateResponses, "mode": mode})
+			reply := map[string]any{"enabled": err == nil, "validateResponses": contract.ValidateResponses, "mode": mode}
+			if editor {
+				reply["document"] = contract.Document
+				reply["revision"] = strconv.FormatInt(contract.Revision, 10)
+				w.Header().Set("Cache-Control", "no-store")
+			}
+			writeJSON(w, reply)
 			return
 		}
 		if err == nil {
@@ -136,11 +155,15 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		err = store.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses", Mode: mode})
+		err = store.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses", Mode: mode}, revision)
 	case http.MethodDelete:
-		err = store.DeleteOpenAPIContract(ctx, project)
+		err = store.DeleteOpenAPIContract(ctx, project, revision)
 	default:
 		http.Error(w, "unsupported method", 405)
+		return
+	}
+	if errors.Is(err, storage.ErrConflict) {
+		http.Error(w, "The saved contract changed. Reload the saved version before writing.", http.StatusConflict)
 		return
 	}
 	if err != nil {
