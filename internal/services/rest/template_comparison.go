@@ -202,6 +202,8 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 	switch p.field {
 	case "multipart":
 		return r.multipartBoundary() != "", nil
+	case "csvRows":
+		return r.dataItems()
 	case "parts":
 		return r.partReference(p)
 	case "previousValue":

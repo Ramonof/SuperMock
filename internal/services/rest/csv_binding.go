@@ -288,3 +288,20 @@ func encodeDataRows(table models.CSVTable, limit int) (string, error) {
 	out.WriteByte(']')
 	return out.String(), nil
 }
+
+// Decode the selected rows once per request in the same representation as other template collections.
+func (r *templateRenderer) dataItems() (any, error) {
+	if r.contract != nil {
+		return nil, errors.New("no data source on validation errors")
+	}
+	if !r.rowDocument.parsed {
+		data, err := encodeDataRows(r.rows, maxTemplateOutput)
+		if err != nil {
+			return nil, err
+		}
+		if err := r.rowDocument.parse(data); err != nil {
+			return nil, err
+		}
+	}
+	return r.rowDocument.value, nil
+}

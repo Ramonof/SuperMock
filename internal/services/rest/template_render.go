@@ -27,6 +27,7 @@ type templateRenderer struct {
 	jsonOutput           *jsonStringState
 	request              requestMetadata
 	rows                 models.CSVTable
+	rowDocument          templateJSONDocument
 	contract             *errorTemplate
 	readBody             func() ([]byte, error)
 	body, encoded        string
@@ -222,6 +223,15 @@ func (r *templateRenderer) each(out *strings.Builder, p templatePart, scope []lo
 func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopItem, error) {
 	remaining := 4096 - r.iterations
 	switch p.field {
+	case "csvRows":
+		if len(r.rows.Rows) > remaining {
+			return nil, errors.New("too many template loop iterations")
+		}
+		rows, err := r.dataItems()
+		if err != nil {
+			return nil, err
+		}
+		return jsonLoopItems(rows, remaining)
 	case "arrayJoin":
 		args, _ := p.helper.joinArguments()
 		values := make([]any, 0, len(args))

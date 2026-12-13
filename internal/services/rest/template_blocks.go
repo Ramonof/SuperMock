@@ -233,13 +233,13 @@ func (p *templateParser) parseLoop(kind, args string, part *templatePart) error 
 	if part.field == "" {
 		if options == "errors" && p.contract {
 			part.field = "errors"
-		} else if err := p.field(options, part); err != nil || (part.field != "jsonItem" && part.field != "variable" && part.field != "parts" && !part.collection) {
+		} else if err := p.field(options, part); err != nil || (part.field != "jsonItem" && part.field != "variable" && part.field != "parts" && part.field != "csvRows" && !part.collection) {
 			return errors.New("each requires a collection")
 		}
 	} else if options != "" {
 		return errors.New("invalid each block parameter")
 	}
-	binding.json = part.field == "parts" || part.field == "variable" || part.field == "jsonPath" || part.field == "jsonItem" || part.helper != nil || part.collection
+	binding.json = part.field == "csvRows" || part.field == "parts" || part.field == "variable" || part.field == "jsonPath" || part.field == "jsonItem" || part.helper != nil || part.collection
 	if binding.key != "" && (!binding.json || binding.key == binding.value) {
 		return errors.New("invalid each key parameter")
 	}

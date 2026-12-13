@@ -204,7 +204,8 @@ class RestWorkflow(unittest.TestCase):
         editor.get_by_label("Stub name").fill("External inventory")
         editor.get_by_label("Request path", exact=True).fill("/external-stock")
         editor.get_by_label("Response type", exact=True).select_option("template")
-        editor.get_by_label("Response body", exact=True).fill("{{{data.items}}}")
+        editor.get_by_label("Response body", exact=True).fill(
+            """{{#arrayJoin ',' data.items prefix='[' suffix=']' as |row|}}{"product":"{{row.sku}}","record":{{{toJson row}}}}{{/arrayJoin}}""")
         editor.get_by_label("Attached data source").select_option(label="inventory (PostgreSQL)")
         expect(editor.get_by_text("Relation: public.available_stock")).to_be_visible()
         editor.get_by_label("Data row filter").fill("sku = '{{request.query.sku}}' ORDER BY price")
@@ -212,7 +213,8 @@ class RestWorkflow(unittest.TestCase):
             editor.locator('form.stub-form button[type="submit"]').click()
         self.assertTrue(added.value.ok, added.value.text())
         mock = f"{api}/projects/{project}/external-stock"
-        self.assertEqual(page.request.get(mock, params={"sku": "box"}).json(), [{"sku": "box", "price": 7.25, "note": None}])
+        self.assertEqual(page.request.get(mock, params={"sku": "box"}).json(),
+                         [{"product": "box", "record": {"sku": "box", "price": 7.25, "note": None}}])
         editor.close()
         page.once("dialog", lambda dialog: dialog.accept())
         with page.expect_response(lambda r: r.request.method == "DELETE" and r.url == target) as removed:
