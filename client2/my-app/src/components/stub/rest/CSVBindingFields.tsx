@@ -5,7 +5,7 @@ type Binding = CSVSourceRef & { where?: string; allowEmpty?: boolean };
 export default function CSVBindingFields({ project, conditions, onChange }: {
     project: string; conditions: string; onChange: (value: string) => void;
 }) {
-    const {local, shared, database, available, sourceWarning} = useCSVSourceCatalog(project);
+    const {local, shared, database, sharedDatabase, available, sourceWarning} = useCSVSourceCatalog(project);
     let parsed: Record<string, unknown>;
     try {
         parsed = JSON.parse(conditions || "{}");
@@ -27,12 +27,12 @@ export default function CSVBindingFields({ project, conditions, onChange }: {
             update(source ? {name: source.name, sourceProjectId: source.sourceProjectId, kind: source.kind} : undefined);
         }}>
             <option value="">None</option>
-            {binding?.name && !current && <option value={selected} disabled>{binding.kind === "database" ? binding.name + " (database)" : selected === binding.name ? binding.name : `${binding.name} (project ${binding.sourceProjectId})`}</option>}
+            {binding?.name && !current && <option value={selected} disabled>{binding.kind === "database" ? binding.name + (binding.sourceProjectId ? ` (database, project ${binding.sourceProjectId})` : " (database)") : selected === binding.name ? binding.name : `${binding.name} (project ${binding.sourceProjectId})`}</option>}
             {Array.from(available.values(), s => <option key={sourceKey(s, project)} value={sourceKey(s, project)}>
-                {s.kind === "database" ? s.name + (s.driver === "mysql" ? " (MySQL)" : " (PostgreSQL)") : s.sourceProjectId ? `${s.name} (project ${s.sourceProjectId})` : s.name}
+                {s.kind === "database" ? s.name + ` (${s.driver === "mysql" ? "MySQL" : "PostgreSQL"}${s.sourceProjectId ? ", project " + s.sourceProjectId : ""})` : s.sourceProjectId ? `${s.name} (project ${s.sourceProjectId})` : s.name}
             </option>)}
         </select></label>
-        {(local.isError || shared.isError || database.isError) && <span role="alert">Could not load data sources.</span>}
+        {(local.isError || shared.isError || database.isError || sharedDatabase.isError) && <span role="alert">Could not load data sources.</span>}
         {warning && <span role="alert">{warning} Select another source or choose None.</span>}
         {binding?.name && <>
             <label>Data row filter <input value={binding.where ?? ""} placeholder={"sku = '{{request.query.sku}}'"} onChange={e => update({...binding, where: e.target.value})} /></label>

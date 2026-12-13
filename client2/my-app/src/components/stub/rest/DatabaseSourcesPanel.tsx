@@ -5,13 +5,15 @@ import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import type { DatabaseConnection } from "@/components/project/DatabaseConnections";
-import { databaseSourcesQuery, type DatabaseSource } from "./csvSourceCatalog";
+import { SourceSharing } from "./SourceSharing";
+import { sharedDatabaseSourcesQuery, databaseSourcesQuery, type DatabaseSource } from "./csvSourceCatalog";
 
 const emptySource: DatabaseSource = {name: "", schema: "public", relation: "", connectionId: ""};
 type Change = {method: "POST" | "PUT" | "DELETE"; source: DatabaseSource; originalName?: string};
 
 export default function DatabaseSourcesPanel({project}: {project: string}) {
     const sources = useQuery(databaseSourcesQuery(project));
+    const shared = useQuery(sharedDatabaseSourcesQuery(project));
     const connections = useQuery<DatabaseConnection[]>({
         queryKey: ["databaseConnections"],
         queryFn: async () => (await apiClient.get(BASE_URL + "/database-connections")).data,
@@ -39,8 +41,9 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
         onSuccess: async (_, {method, source, originalName}) => {
             if (preview === source.name || preview === originalName) setPreview("");
             if (originalName && originalName !== source.name) {
-                await client.invalidateQueries({queryKey:["getRestStubs",project]});
+                await client.invalidateQueries({queryKey:["getRestStubs"]});
             }
+            await client.invalidateQueries({queryKey: ["sharedDatabaseSources"]});
             if (method !== "DELETE" || draft.name === source.name) reset();
             await client.invalidateQueries({queryKey: databaseSourcesQuery(project).queryKey});
         },
@@ -57,6 +60,7 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
         {sources.data?.map(source => <div key={source.name}>
             <strong>{source.name}</strong> · {source.schema}.{source.relation}
             {canManage && <>
+                <SourceSharing kind="database" project={project} name={source.name}/>
                 <Button aria-expanded={preview === source.name} onClick={() => setPreview(preview === source.name ? "" : source.name)}>
                     Preview {source.name}
                 </Button>
@@ -77,6 +81,10 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
                 {sample.isError && <Text role="alert">Could not preview this source. Check the connection, schema, table name and read permissions.</Text>}
                 {sample.isSuccess && <pre aria-label="Database row preview">{sample.data}</pre>}
             </div>}
+        </div>)}
+        {shared.isError && <Text role="alert">Could not load shared database sources.</Text>}
+        {shared.data?.map(source => <div key={source.sourceProjectId + ":" + source.name}>
+            <strong>{source.name}</strong> · {source.driver === "mysql" ? "MySQL" : "PostgreSQL"} · shared by project {source.sourceProjectId}
         </div>)}
         {connections.isError && <Text>{isAxiosError(connections.error) && connections.error.response?.status === 403
             ? "Administrator access is required to change database sources." : "Could not load database connections."}</Text>}

@@ -5,7 +5,7 @@ import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import { CSVColumnFields, csvColumns, type CSVColumnTypes } from "./CSVColumnFields";
-import { CSVSourceSharing } from "./CSVSourceSharing";
+import { SourceSharing } from "./SourceSharing";
 import { useCSVSourceCatalog } from "./csvSourceCatalog";
 
 type Change = { name: string; method: "POST" | "PUT"; file: File; schema?: CSVColumnTypes }
@@ -92,7 +92,7 @@ export default function CSVSourcePanel({ project }: { project: string }) {
         {sources.data?.length === 0 && shared.data?.length === 0 && <Text>No CSV sources in this project.</Text>}
         {sources.data?.map(source => <Box key={source.name}>
             <Text><strong>{source.name}</strong> · {source.row_count} {source.row_count === 1 ? "row" : "rows"} · {source.columns.join(", ")}</Text>
-            <CSVSourceSharing project={project} name={source.name} />
+            <SourceSharing kind="csv" project={project} name={source.name} />
             {edit === source.name ? <div>
                 <label>CSV source name <input required maxLength={128} value={newName} onChange={e => setNewName(e.target.value)} /></label>
                 <CSVColumnFields columns={source.columns} schema={draft} onChange={setDraft} />

@@ -230,7 +230,7 @@ class RestWorkflow(unittest.TestCase):
         repair.close()
 
 
-    def check_external_database(self, page, api, project, auth, driver):
+    def check_external_database(self, page, api, project, auth, driver, recipient):
         mysql = driver == "mysql"
         password = os.environ.get("SUPERMOCK_E2E_MYSQL_PASSWORD" if mysql else "SUPERMOCK_E2E_EXTERNAL_PG_PASSWORD")
         schema = "stock" if mysql else "public"
@@ -326,6 +326,47 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(mock, params={"sku": "box"}).json(),
                          [{"product": "box", "record": {"sku": "box", "price": 7.25, "note": None}}])
         editor.close()
+
+        recipient_sources = f"{api}/api/v1/projects/{recipient}/database-sources"
+        local_source = recipient_sources + "/inventory"
+        local = page.request.post(local_source, headers=auth, data={
+            "connectionId": cid, "schema": schema, "relation": "available_stock"})
+        self.assertEqual(local.status, 201, local.text())
+        shares = target + "/shares"
+        incoming = f"{api}/api/v1/projects/{recipient}/shared-database-sources"
+        self.assertEqual(page.request.get(incoming, headers=auth).json(), [])
+        self.assertEqual(page.request.put(shares + f"/{recipient}").status, 401)
+        self.assertEqual(page.request.put(shares + f"/{project}", headers=auth).status, 400)
+        panel.get_by_role("button", name="Share inventory", exact=True).click()
+        panel.get_by_label("Recipient project").select_option(str(recipient))
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url == shares + f"/{recipient}") as grant:
+            panel.get_by_role("button", name="Grant read access").click()
+        self.assertEqual(grant.value.status, 204)
+        self.assertEqual(page.request.get(shares, headers=auth).json(), [int(recipient)])
+        self.assertEqual(page.request.get(incoming, headers=auth).json(), [
+            {"sourceProjectId": int(project), "name": "inventory", "driver": driver}])
+
+        remote = page.context.new_page()
+        remote.goto(f"{origin}/project/{recipient}/rest/stubs/create")
+        remote.get_by_label("Stub name").fill(f"Shared {driver} inventory")
+        route = f"/shared-inventory-{driver}"
+        remote.get_by_label("Request path", exact=True).fill(route)
+        remote.get_by_label("Response type", exact=True).select_option("template")
+        remote.get_by_label("Response body", exact=True).fill("{{{data.items}}}")
+        engine = "MySQL" if mysql else "PostgreSQL"
+        source_picker = remote.get_by_label("Attached data source")
+        source_picker.select_option(label=f"inventory ({engine})")
+        expect(source_picker).to_have_value("database:inventory")
+        source_picker.select_option(label=f"inventory ({engine}, project {project})")
+        expect(source_picker).to_have_value(f"database:{project}:inventory")
+        remote.get_by_label("Data row filter").fill("sku = '{{request.query.sku}}'")
+        with remote.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/stub")) as created_shared:
+            remote.locator('form.stub-form button[type="submit"]').click()
+        self.assertTrue(created_shared.value.ok, created_shared.value.text())
+        saved_id = created_shared.value.json()["id"]
+        shared_mock = f"{api}/projects/{recipient}{route}"
+        expect_rows = [{"sku": "box", "price": 7.25, "note": None}]
+        self.assertEqual(page.request.get(shared_mock, params={"sku": "box"}).json(), expect_rows)
         panel.get_by_role("button", name="Edit source inventory").click()
         panel.get_by_label("Database source name").fill("renamed-inventory")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url == target) as renamed_source:
@@ -335,6 +376,25 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(preview, headers=auth).status, 404)
         self.assertEqual(page.request.get(mock, params={"sku": "box"}).json()[0]["product"], "box")
         target = target.rsplit("/", 1)[0] + "/renamed-inventory"
+        self.assertEqual(page.request.get(shared_mock, params={"sku": "box"}).json(), expect_rows)
+        remote.goto(f"{origin}/project/{recipient}/rest/stubs/{saved_id}")
+        expect(source_picker).to_have_value(f"database:{project}:renamed-inventory")
+        panel.get_by_role("button", name="Share renamed-inventory", exact=True).click()
+        with page.expect_response(lambda r: r.request.method == "DELETE" and r.url.endswith(f"/shares/{recipient}")) as revoke:
+            panel.get_by_role("button", name=re.compile("^Revoke access for ")).click()
+        self.assertEqual(revoke.value.status, 204)
+        self.assertEqual(page.request.get(shared_mock, params={"sku": "box"}).status, 404)
+        self.assertEqual(page.request.get(incoming, headers=auth).json(), [])
+        remote.reload()
+        warning = f"Database source renamed-inventory (project {project}) is unavailable."
+        expect(remote.get_by_role("alert").filter(has_text=warning)).to_be_visible()
+        source_picker.select_option(label=f"inventory ({engine})")
+        with remote.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as repaired:
+            remote.get_by_role("button", name="Save", exact=True).click()
+        self.assertTrue(repaired.value.ok, repaired.value.text())
+        self.assertEqual(page.request.get(shared_mock, params={"sku": "box"}).json(), expect_rows)
+        remote.close()
+        self.assertEqual(page.request.delete(local_source, headers=auth).status, 204)
         page.once("dialog", lambda dialog: dialog.accept())
         with page.expect_response(lambda r: r.request.method == "DELETE" and r.url == target) as removed:
             panel.get_by_role("button", name="Delete source renamed-inventory").click()
@@ -1982,7 +2042,7 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_role("link", name=re.compile("CSV product lookup"))).to_contain_text("CSV source catalog is unavailable.")
                 self.check_typed_csv(page, api, project_id, auth, other_id)
                 for driver in ("postgresql", "mysql"):
-                    self.check_external_database(page, api, project_id, auth, driver)
+                    self.check_external_database(page, api, project_id, auth, driver, other_id)
                 self.assertEqual(page.request.get(csv_url, headers=auth).status, 404)
                 self.assertEqual(page.request.get(product + "?sku=001").json(), [])
                 delay = {"name": "Variable latency", "request": {"method": "GET", "urlPath": "/latency"},

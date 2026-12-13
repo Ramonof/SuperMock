@@ -4,15 +4,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-export function CSVSourceSharing({project, name}: {project: string; name: string}) {
+export function SourceSharing({project, name, kind}: {project: string; name: string; kind: "csv" | "database"}) {
     const [open, setOpen] = useState(false);
     const [recipient, setRecipient] = useState("");
     const client = useQueryClient();
-    const key = ["csvRecipients", project, name];
-    const url = BASE_URL + `/projects/${project}/csv-sources/${encodeURIComponent(name)}/shares`;
+    const key = ["sourceRecipients", kind, project, name];
+    const url = BASE_URL + `/projects/${project}/${kind}-sources/${encodeURIComponent(name)}/shares`;
     const grants = useQuery<number[]>({queryKey: key, enabled: open, retry: false,
         queryFn: async () => (await apiClient({url})).data});
-    const projects = useQuery<{id: number; name: string}[]>({queryKey: ["csvShareProjects", project], enabled: open,
+    const projects = useQuery<{id: number; name: string}[]>({queryKey: ["sourceShareProjects", project], enabled: open,
         queryFn: async () => (await apiClient({url: BASE_URL + "/projects"})).data});
     const recipients = grants.data;
     const update = useMutation({
@@ -21,7 +21,7 @@ export function CSVSourceSharing({project, name}: {project: string; name: string
         onSuccess: async (_, {id}) => {
             setRecipient("");
             await Promise.all([client.invalidateQueries({queryKey: key}),
-                client.invalidateQueries({queryKey: ["sharedCSVSources", String(id)]})]);
+                client.invalidateQueries({queryKey: [kind === "csv" ? "sharedCSVSources" : "sharedDatabaseSources", String(id)]})]);
         },
     });
     return <>
