@@ -659,10 +659,18 @@ class RestWorkflow(unittest.TestCase):
                 mapping = {"name": "File greeting", "request": {"urlPath": "/from-folder"},
                            "response": {"bodyFileName": "hello.txt", "transformers": ["response-template"]}}
                 (root / "mappings" / "one.json").write_text(json.dumps(mapping), encoding="utf-8")
+                price = {"name": "Localized total", "request": {"method": "POST", "urlPath": "/total"},
+                         "response": {"transformers": ["response-template"],
+                                      "body": "{{{numberFormat (jsonPath request.body '$.total') 'currency' request.query.locale.first}}}"}}
+                (root / "mappings" / "price.json").write_text(json.dumps(price), encoding="utf-8")
                 (root / "__files" / "hello.txt").write_bytes(b"hello {{request.method}}\r\n")
                 page.get_by_label("WireMock project folder").set_input_files(root)
                 expect(page.get_by_text("File greeting", exact=True)).to_be_visible()
                 self.assertEqual(page.request.get(f"{api}/projects/{project}/from-folder").body(), b"hello GET\r\n")
+                total = f"{api}/projects/{project}/total"
+                for locale, expected in [("en_GB", "£1,234.56"), ("de_DE", "1.234,56\u00a0€")]:
+                    result = page.request.post(total, params={"locale": locale}, data={"total": 1234.565})
+                    self.assertEqual((result.status, result.text()), (200, expected))
 
                 archive = Path(directory) / "images.zip"
                 binary = bytes([0, 1, 255, 128, 32])

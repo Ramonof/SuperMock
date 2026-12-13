@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -85,6 +85,11 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 			}
 			if name == "range" && len(call.args) != 2 {
 				return nil, "", errors.New("range requires lower and upper bounds")
+			}
+			if name == "numberFormat" {
+				if _, err := call.formatNumber(nil, nil); err != nil {
+					return nil, "", err
+				}
 			}
 			if name == "math" {
 				if len(call.args) != 3 {
@@ -177,6 +182,12 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 
 func validHelperOption(name, key string) bool {
 	switch name {
+	case "numberFormat":
+		switch key {
+		case "", "format", "locale", "roundingMode", "groupingUsed", "parseIntegerOnly", "maximumFractionDigits", "minimumFractionDigits", "maximumIntegerDigits", "minimumIntegerDigits":
+			return true
+		}
+		return false
 	case "math", "listState", "stateContext":
 		return key == ""
 	case "state":
@@ -219,6 +230,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "numberFormat":
+		return call.formatNumber(r, scope)
 	case "math":
 		return r.arithmetic(call, scope)
 	case "listState":

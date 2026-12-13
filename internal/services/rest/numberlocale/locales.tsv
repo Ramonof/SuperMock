@@ -1,0 +1,392 @@
+ar-JO	#,##0.###	#,##0%	#,##0.000 ¤	٠	٫	٬	؜-	٪؜	؉	د.أ.‏	JOD	٫	٬	اس
+ar-BH	#,##0.###	#,##0%	#,##0.000 ¤	٠	٫	٬	؜-	٪؜	؉	د.ب.‏	BHD	٫	٬	اس
+ar-IQ	#,##0.###	#,##0%	#,##0.000 ¤	٠	٫	٬	؜-	٪؜	؉	د.ع.‏	IQD	٫	٬	اس
+ar-KW	#,##0.###	#,##0%	#,##0.000 ¤	٠	٫	٬	؜-	٪؜	؉	د.ك.‏	KWD	٫	٬	اس
+ar-OM	#,##0.###	#,##0%	#,##0.000 ¤	٠	٫	٬	؜-	٪؜	؉	ر.ع.‏	OMR	٫	٬	اس
+sr-CS	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	CSD	CSD	,	.	E
+ln-CD ln-Latn-CD	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	FC	CDF	,	.	E
+sr-Latn-BA	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	KM	BAM	,	.	E
+ln-AO	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	Kz	AOA	,	.	E
+sr-Cyrl-RS sr-Latn-RS sr-RS	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	RSD	RSD	,	.	E
+ast az az-Cyrl az-Latn bs-Cyrl ca is it ln sr sr-Cyrl sr-Latn vi	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	¤	XXX	,	.	E
+el	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	¤	XXX	,	.	e
+bs-Cyrl-BA sr-BA sr-Cyrl-BA	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	КМ	BAM	,	.	E
+ast-ES ast-Latn-ES ca-AD ca-ES ca-ES-VALENCIA ca-FR ca-IT ca-Latn-ES en-BE it-IT it-Latn-IT it-SM it-VA sr-Cyrl-ME sr-Cyrl-XK sr-Latn-ME sr-Latn-XK sr-ME	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	€	EUR	,	.	E
+el-CY el-GR el-Grek-GR en-SI	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	€	EUR	,	.	e
+az-AZ az-Cyrl-AZ az-Latn-AZ	#,##0.###	#,##0%	#,##0.00 ¤	0	,	.	-	%	‰	₼	AZN	,	.	E
+ff-Latn-LR	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	$	LRD	,	 	E
+uz-AF	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	AFN	AFN	,	 	E
+pt-CH	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	CHF	CHF	,	 	E
+ff-Latn-GM	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	D	GMD	,	 	E
+pt-ST	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	Db	STN	,	 	E
+hu-HU hu-Latn-HU	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	Ft	HUF	,	 	E
+ff-Latn-GH	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	GH₵	GHS	,	 	E
+pt-AO	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	Kz	AOA	,	 	E
+sq-AL sq-Latn-AL	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	Lekë	ALL	,	 	E
+tzm-Latn-MA tzm-MA	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	MAD	MAD	,	 	E
+pt-MO	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	MOP$	MOP	,	 	E
+pt-MZ	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	MTn	MZN	,	 	E
+ff-Latn-SL	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	SLE	SLE	,	 	E
+ff-Latn-MR	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	UM	MRU	,	 	E
+pt-TL	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	US$	USD	,	 	E
+sq-MK	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	den	MKD	,	 	E
+uz-Latn-UZ uz-UZ	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	soʻm	UZS	,	 	E
+pl-Latn-PL pl-PL	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	zł	PLN	,	 	E
+dyo ewo ff ff-Latn hu hy ka kea kk ksf ky lv nmg pl sah sq tg tzm uz uz-Cyrl uz-Latn yav	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	¤	XXX	,	 	E
+uk	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	¤	XXX	,	 	Е
+ky-Cyrl-KG ky-KG	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	сом	KGS	,	 	E
+tg-Cyrl-TJ tg-TJ	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	сом.	TJS	,	 	E
+uz-Cyrl-UZ	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	сўм	UZS	,	 	E
+hy-AM hy-Armn-AM	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	֏	AMD	,	 	E
+kea-CV kea-Latn-CV pt-CV	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	​	CVE	,	 	E
+ff-Latn-NG	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	₦	NGN	,	 	E
+lv-LV lv-Latn-LV pt-LU pt-PT sq-XK	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	€	EUR	,	 	E
+uk-Cyrl-UA uk-UA	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	₴	UAH	,	 	Е
+kk-Cyrl-KZ kk-KZ	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	₸	KZT	,	 	E
+sah-Cyrl-RU sah-RU	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	₽	RUB	,	 	E
+ka-GE ka-Geor-GE	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	₾	GEL	,	 	E
+et	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	−	%	‰	¤	XXX	,	 	×10^
+et-EE et-Latn-EE	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	−	%	‰	€	EUR	,	 	×10^
+fr-CH	#,##0.###	#,##0%	#,##0.00 ¤	0	,	 	-	%	‰	CHF	CHF	.	 	E
+asa-Latn-TZ asa-TZ	#,##0.###	#,##0%	#,##0.00 ¤	0	.	,	-	%	‰	TSh	TZS	.	,	E
+asa en-150 xog	#,##0.###	#,##0%	#,##0.00 ¤	0	.	,	-	%	‰	¤	XXX	.	,	E
+ar-ER	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	Nfk	ERN	٫	٬	اس
+sd-Arab-PK sd-PK	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	Rs	PKR	٫	٬	اس
+ar-SO	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	S	SOS	٫	٬	اس
+ar-SS	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	£	SSP	٫	٬	اس
+ar ar-001 sd sd-Arab	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	¤	XXX	٫	٬	اس
+ar-MR	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	أ.م.	MRU	٫	٬	اس
+ar-SD	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	ج.س.	SDG	٫	٬	اس
+ar-Arab-EG ar-EG	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	ج.م.‏	EGP	٫	٬	اس
+ar-AE	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	د.إ.‏	AED	٫	٬	اس
+ar-SA	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	ر.س.‏	SAR	٫	٬	اس
+ar-QA	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	ر.ق.‏	QAR	٫	٬	اس
+ar-YE	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	ر.ي.‏	YER	٫	٬	اس
+ar-SY	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	ل.س.‏	SYP	٫	٬	اس
+ar-LB	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	ل.ل.‏	LBP	٫	٬	اس
+ar-IL ar-PS	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	₪	ILS	٫	٬	اس
+sd-IN	#,##0.###	#,##0%	#,##0.00 ¤	٠	٫	٬	؜-	٪؜	؉	₹	INR	٫	٬	اس
+ps-PK	#,##0.###	#,##0%	#,##0.00 ¤	۰	٫	٬	‎-‎	٪	؉	Rs	PKR	٫	٬	×۱۰^
+ps	#,##0.###	#,##0%	#,##0.00 ¤	۰	٫	٬	‎-‎	٪	؉	¤	XXX	٫	٬	×۱۰^
+ps-AF ps-Arab-AF	#,##0.###	#,##0%	#,##0.00 ¤	۰	٫	٬	‎-‎	٪	؉	؋	AFN	٫	٬	×۱۰^
+my-MM my-Mymr-MM	#,##0.###	#,##0%	#,##0.00 ¤	၀	.	,	-	%	‰	K	MMK	.	,	E
+my	#,##0.###	#,##0%	#,##0.00 ¤	၀	.	,	-	%	‰	¤	XXX	.	,	E
+lu-CD lu-Latn-CD	#,##0.###	#,##0%	#,##0.00¤	0	,	.	-	%	‰	FC	CDF	,	.	E
+seh-Latn-MZ seh-MZ	#,##0.###	#,##0%	#,##0.00¤	0	,	.	-	%	‰	MTn	MZN	,	.	E
+km lu seh	#,##0.###	#,##0%	#,##0.00¤	0	,	.	-	%	‰	¤	XXX	,	.	E
+km-KH km-Khmr-KH	#,##0.###	#,##0%	#,##0.00¤	0	,	.	-	%	‰	៛	KHR	,	.	E
+kab-DZ kab-Latn-DZ	#,##0.###	#,##0%	#,##0.00¤	0	,	 	-	%	‰	DA	DZD	,	 	E
+shi-Latn-MA shi-MA shi-Tfng-MA	#,##0.###	#,##0%	#,##0.00¤	0	,	 	-	%	‰	MAD	MAD	,	 	E
+agq kab shi shi-Latn shi-Tfng	#,##0.###	#,##0%	#,##0.00¤	0	,	 	-	%	‰	¤	XXX	,	 	E
+luo-KE luo-Latn-KE	#,##0.###	#,##0%	#,##0.00¤	0	.	,	-	%	‰	Ksh	KES	.	,	E
+bez-Latn-TZ bez-TZ ksb-Latn-TZ ksb-TZ rwk-Latn-TZ rwk-TZ sbp-Latn-TZ sbp-TZ	#,##0.###	#,##0%	#,##0.00¤	0	.	,	-	%	‰	TSh	TZS	.	,	E
+bez ccp ksb lg luo rwk sbp	#,##0.###	#,##0%	#,##0.00¤	0	.	,	-	%	‰	¤	XXX	.	,	E
+ccp-BD ccp-Cakm-BD	#,##0.###	#,##0%	#,##0.00¤	0	.	,	-	%	‰	৳	BDT	.	,	E
+ccp-IN	#,##0.###	#,##0%	#,##0.00¤	0	.	,	-	%	‰	₹	INR	.	,	E
+dje khq ses twq	#,##0.###	#,##0%	#,##0.00¤	0	.	 	-	%	‰	¤	XXX	.	 	E
+bn	#,##0.###	#,##0%	#,##0.00¤	০	.	,	-	%	‰	¤	XXX	.	,	E
+bn-BD bn-Beng-BD	#,##0.###	#,##0%	#,##0.00¤	০	.	,	-	%	‰	৳	BDT	.	,	E
+bn-IN	#,##0.###	#,##0%	#,##0.00¤	০	.	,	-	%	‰	₹	INR	.	,	E
+ln-CF ln-CG	#,##0.###	#,##0%	#,##0 ¤	0	,	.	-	%	‰	FCFA	XAF	,	.	E
+is-IS is-Latn-IS	#,##0.###	#,##0%	#,##0 ¤	0	,	.	-	%	‰	ISK	ISK	,	.	E
+vi-Latn-VN vi-VN	#,##0.###	#,##0%	#,##0 ¤	0	,	.	-	%	‰	₫	VND	,	.	E
+ewo-CM ewo-Latn-CM ff-Latn-CM ksf-CM ksf-Latn-CM nmg-CM nmg-Latn-CM pt-GQ yav-CM yav-Latn-CM	#,##0.###	#,##0%	#,##0 ¤	0	,	 	-	%	‰	FCFA	XAF	,	 	E
+ff-Latn-GN	#,##0.###	#,##0%	#,##0 ¤	0	,	 	-	%	‰	FG	GNF	,	 	E
+dyo-Latn-SN dyo-SN ff-Latn-BF ff-Latn-GW ff-Latn-NE ff-Latn-SN ff-SN pt-GW	#,##0.###	#,##0%	#,##0 ¤	0	,	 	-	%	‰	F CFA	XOF	,	 	E
+ff-GN	#,##0.###	#,##0%	#,##0 ¤	0	,	 	-	%	‰	GNF	GNF	,	 	E
+xog-Latn-UG xog-UG	#,##0.###	#,##0%	#,##0 ¤	0	.	,	-	%	‰	USh	UGX	.	,	E
+ar-KM	#,##0.###	#,##0%	#,##0 ¤	٠	٫	٬	؜-	٪؜	؉	CF	KMF	٫	٬	اس
+ar-TD	#,##0.###	#,##0%	#,##0 ¤	٠	٫	٬	؜-	٪؜	؉	FCFA	XAF	٫	٬	اس
+ar-DJ	#,##0.###	#,##0%	#,##0 ¤	٠	٫	٬	؜-	٪؜	؉	Fdj	DJF	٫	٬	اس
+agq-CM agq-Latn-CM	#,##0.###	#,##0%	#,##0¤	0	,	 	-	%	‰	FCFA	XAF	,	 	E
+lg-Latn-UG lg-UG	#,##0.###	#,##0%	#,##0¤	0	.	,	-	%	‰	USh	UGX	.	,	E
+dje-Latn-NE dje-NE khq-Latn-ML khq-ML ses-Latn-ML ses-ML twq-Latn-NE twq-NE	#,##0.###	#,##0%	#,##0¤	0	.	 	-	%	‰	F CFA	XOF	.	 	E
+bg	#,##0.###	#,##0%	#0.00 ¤	0	,	 	-	%	‰	¤	XXX	,	 	E
+bg-BG bg-Cyrl-BG	#,##0.###	#,##0%	#0.00 ¤	0	,	 	-	%	‰	лв.	BGN	,	 	E
+mua-CM mua-Latn-CM	#,##0.###	#,##0%	¤#,##0	0	,	.	-	%	‰	FCFA	XAF	,	.	E
+en-BI	#,##0.###	#,##0%	¤#,##0	0	.	,	-	%	‰	FBu	BIF	.	,	E
+en-CM	#,##0.###	#,##0%	¤#,##0	0	.	,	-	%	‰	FCFA	XAF	.	,	E
+so-DJ	#,##0.###	#,##0%	¤#,##0	0	.	,	-	%	‰	Fdj	DJF	.	,	E
+bm-Latn-ML bm-ML ee-TG yo-BJ	#,##0.###	#,##0%	¤#,##0	0	.	,	-	%	‰	F CFA	XOF	.	,	E
+en-RW	#,##0.###	#,##0%	¤#,##0	0	.	,	-	%	‰	RF	RWF	.	,	E
+cgg-Latn-UG cgg-UG en-UG nyn-Latn-UG nyn-UG teo-Latn-UG teo-UG	#,##0.###	#,##0%	¤#,##0	0	.	,	-	%	‰	USh	UGX	.	,	E
+en-VU	#,##0.###	#,##0%	¤#,##0	0	.	,	-	%	‰	VT	VUV	.	,	E
+ko-KR ko-Kore-KR	#,##0.###	#,##0%	¤#,##0	0	.	,	-	%	‰	₩	KRW	.	,	E
+ja-JP ja-JP-u-ca-japanese-x-lvariant-JP ja-Jpan-JP	#,##0.###	#,##0%	¤#,##0	0	.	,	-	%	‰	￥	JPY	.	,	E
+id-ID id-Latn-ID ms-ID su-ID su-Latn-ID	#,##0.###	#,##0%	¤#,##0.00	0	,	.	-	%	‰	Rp	IDR	,	.	E
+id mua su su-Latn	#,##0.###	#,##0%	¤#,##0.00	0	,	.	-	%	‰	¤	XXX	,	.	E
+af-NA	#,##0.###	#,##0%	¤#,##0.00	0	,	 	-	%	‰	$	NAD	,	 	E
+af-Latn-ZA af-ZA en-ZA	#,##0.###	#,##0%	¤#,##0.00	0	,	 	-	%	‰	R	ZAR	,	 	E
+af	#,##0.###	#,##0%	¤#,##0.00	0	,	 	-	%	‰	¤	XXX	,	 	E
+en-CC en-CX en-KI en-NF en-NR en-TV	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	AUD	.	,	E
+en-AU	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	AUD	.	,	e
+en-BB	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	BBD	.	,	E
+en-BM	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	BMD	.	,	E
+en-BS	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	BSD	.	,	E
+en-BZ	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	BZD	.	,	E
+en-CA	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	CAD	.	,	e
+en-FJ	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	FJD	.	,	E
+en-GY	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	GYD	.	,	E
+en-JM	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	JMD	.	,	E
+en-KY	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	KYD	.	,	E
+en-LR vai-LR vai-Latn-LR vai-Vaii-LR	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	LRD	.	,	E
+en-NA naq-Latn-NA naq-NA	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	NAD	.	,	E
+en-CK en-NU en-NZ en-PN en-TK	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	NZD	.	,	E
+en-SB	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	SBD	.	,	E
+en-SG ms-SG zh-Hans-SG zh-SG	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	SGD	.	,	E
+en-TT	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	TTD	.	,	E
+zh-Hant-TW zh-TW	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	TWD	.	,	E
+chr-Cher-US chr-US en-AS en-GU en-Latn-US en-MH en-MP en-PR en-UM en-US en-VI haw-Latn-US haw-US	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	USD	.	,	E
+en-AG en-AI en-DM en-GD en-KN en-LC en-MS en-VC	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	$	XCD	.	,	E
+en-AE	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	AED	AED	.	,	E
+en-MG	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	Ar	MGA	.	,	E
+om-ET om-Latn-ET so-ET ti-ET ti-Ethi-ET	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	Br	ETB	.	,	E
+yue-CN	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	CN¥	CNY	.	,	E
+en-GM	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	D	GMD	.	,	E
+en-SZ	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	E	SZL	.	,	E
+ak-GH ak-Latn-GH ee-GH ee-Latn-GH en-GH	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	GH₵	GHS	.	,	E
+en-HK yue-HK yue-Hant-HK zh-HK zh-Hans-HK zh-Hant-HK	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	HK$	HKD	.	,	E
+en-PG	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	K	PGK	.	,	E
+bem-Latn-ZM bem-ZM en-ZM	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	K	ZMW	.	,	E
+ko-KP	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	KPW	KPW	.	,	E
+dav-KE dav-Latn-KE ebu-KE ebu-Latn-KE en-KE guz-KE guz-Latn-KE kam-KE kam-Latn-KE ki-KE ki-Latn-KE kln-KE kln-Latn-KE mas-KE mas-Latn-KE mer-KE mer-Latn-KE om-KE saq-KE saq-Latn-KE so-KE teo-KE	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	Ksh	KES	.	,	E
+en-LS	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	LSL	LSL	.	,	E
+en-MW	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	MK	MWK	.	,	E
+en-MO zh-Hans-MO zh-Hant-MO zh-MO	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	MOP$	MOP	.	,	E
+en-ER ti-ER	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	Nfk	ERN	.	,	E
+en-BW	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	P	BWP	.	,	E
+zu-Latn-ZA zu-ZA	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	R	ZAR	.	,	E
+en-MY ms-Latn-MY ms-MY	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	RM	MYR	.	,	E
+en-MU	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	Rs	MUR	.	,	E
+en-PK	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	Rs	PKR	.	,	E
+so-Latn-SO so-SO	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	S	SOS	.	,	E
+en-SD	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	SDG	SDG	.	,	E
+en-SL	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	SLE	SLE	.	,	E
+en-SC	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	SR	SCR	.	,	E
+en-TO	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	T$	TOP	.	,	E
+en-TZ jmc-Latn-TZ jmc-TZ kde-Latn-TZ kde-TZ mas-TZ rof-Latn-TZ rof-TZ vun-Latn-TZ vun-TZ	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	TSh	TZS	.	,	E
+en-FM en-IO en-PW en-TC en-VG	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	US$	USD	.	,	E
+en-WS	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	WS$	WST	.	,	E
+en-SX	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	XCG	XCG	.	,	E
+en-ZW nd-Latn-ZW nd-ZW sn-Latn-ZW sn-ZW	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	ZWG	ZWG	.	,	E
+en-FK	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	£	FKP	.	,	E
+cy-GB cy-Latn-GB en-GB en-GG en-IM en-JE ga-GB gd-GB gd-Latn-GB gv-IM gv-Latn-IM kw-GB kw-Latn-GB	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	£	GBP	.	,	E
+en-GI	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	£	GIP	.	,	E
+en-SH	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	£	SHP	.	,	E
+en-SS nus-Latn-SS nus-SS	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	£	SSP	.	,	E
+ak am bem bm ceb cgg chr cy dav doi ebu ee en en-001 en-DG fil ga gd gu guz gv haw hi ig ja jmc kam kde ki kln kn ko kw mas mer ml ms mt naq nd nus nyn om or pcm rof saq si sn so te teo th ti ug vai vai-Latn vai-Vaii vun yo yue yue-Hans yue-Hant zh zh-Hans zh-Hant zu	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	¤	XXX	.	,	E
+zh-CN zh-Hans-CN	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	¥	CNY	.	,	E
+si-LK si-Sinh-LK	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	රු.	LKR	.	,	E
+th-TH th-Thai-TH	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	฿	THB	.	,	E
+am-ET am-Ethi-ET	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	ብር	ETB	.	,	E
+en-NG ig-Latn-NG ig-NG pcm-Latn-NG pcm-NG yo-Latn-NG yo-NG	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	₦	NGN	.	,	E
+en-IL	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	₪	ILS	.	,	E
+en-CY en-IE en-MT ga-IE ga-Latn-IE mt-Latn-MT mt-MT	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	€	EUR	.	,	E
+ceb-Latn-PH ceb-PH en-PH fil-Latn-PH fil-PH	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	₱	PHP	.	,	E
+doi-Deva-IN doi-IN en-IN gu-Gujr-IN gu-IN hi-Deva-IN hi-IN kn-IN kn-Knda-IN ml-IN ml-Mlym-IN or-IN or-Orya-IN te-IN te-Telu-IN	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	₹	INR	.	,	E
+ug-Arab-CN ug-CN yue-Hans-CN	#,##0.###	#,##0%	¤#,##0.00	0	.	,	-	%	‰	￥	CNY	.	,	E
+xh-Latn-ZA xh-ZA	#,##0.###	#,##0%	¤#,##0.00	0	.	 	-	%	‰	R	ZAR	.	 	E
+xh	#,##0.###	#,##0%	¤#,##0.00	0	.	 	-	%	‰	¤	XXX	.	 	E
+mr	#,##0.###	#,##0%	¤#,##0.00	०	.	,	-	%	‰	¤	XXX	.	,	E
+mr-Deva-IN mr-IN	#,##0.###	#,##0%	¤#,##0.00	०	.	,	-	%	‰	₹	INR	.	,	E
+lo sg	#,##0.###	#,##0%	¤#,##0.00;¤-#,##0.00	0	,	.	-	%	‰	¤	XXX	,	.	E
+lo-LA lo-Laoo-LA	#,##0.###	#,##0%	¤#,##0.00;¤-#,##0.00	0	,	.	-	%	‰	₭	LAK	,	.	E
+luy-KE luy-Latn-KE	#,##0.###	#,##0%	¤#,##0.00;¤- #,##0.00	0	.	,	-	%	‰	Ksh	KES	.	,	E
+luy	#,##0.###	#,##0%	¤#,##0.00;¤- #,##0.00	0	.	,	-	%	‰	¤	XXX	.	,	E
+sg-CF sg-Latn-CF	#,##0.###	#,##0%	¤#,##0;¤-#,##0	0	,	.	-	%	‰	FCFA	XAF	,	.	E
+jgo-CM jgo-Latn-CM kkj-CM kkj-Latn-CM nnh-CM nnh-Latn-CM	#,##0.###	#,##0%	¤ #,##0	0	,	.	-	%	‰	FCFA	XAF	,	.	E
+wo-Latn-SN wo-SN	#,##0.###	#,##0%	¤ #,##0	0	,	.	-	%	‰	F CFA	XOF	,	.	E
+rw-Latn-RW rw-RW	#,##0.###	#,##0%	¤ #,##0	0	,	.	-	%	‰	RF	RWF	,	.	E
+mgo-CM mgo-Latn-CM	#,##0.###	#,##0%	¤ #,##0	0	.	,	-	%	‰	FCFA	XAF	.	,	E
+ff-Adlm-GN	#,##0.###	#,##0%	¤ #,##0	0	.	,	-	%	‰	FG	GNF	.	,	E
+ha-NE	#,##0.###	#,##0%	¤ #,##0	0	.	,	-	%	‰	F CFA	XOF	.	,	E
+sw-UG	#,##0.###	#,##0%	¤ #,##0	0	.	,	-	%	‰	USh	UGX	.	,	E
+ff-Adlm-BF ff-Adlm-GW ff-Adlm-NE ff-Adlm-SN	#,##0.###	#,##0%	¤ #,##0	0	.	,	-	%	‰	𞤅𞤊𞤀	XOF	.	,	E
+ff-Adlm-CM	#,##0.###	#,##0%	¤ #,##0	0	.	,	-	%	‰	𞤊𞤅𞤊𞤀	XAF	.	,	E
+ms-BN	#,##0.###	#,##0%	¤ #,##0.00	0	,	.	-	%	‰	$	BND	,	.	E
+sw-CD	#,##0.###	#,##0%	¤ #,##0.00	0	,	.	-	%	‰	FC	CDF	,	.	E
+mgh-Latn-MZ mgh-MZ	#,##0.###	#,##0%	¤ #,##0.00	0	,	.	-	%	‰	MTn	MZN	,	.	E
+pt-BR pt-Latn-BR	#,##0.###	#,##0%	¤ #,##0.00	0	,	.	-	%	‰	R$	BRL	,	.	E
+jv-ID jv-Latn-ID	#,##0.###	#,##0%	¤ #,##0.00	0	,	.	-	%	‰	Rp	IDR	,	.	E
+fur ia ia-001 ia-Latn-001 jgo jv kkj mgh nnh pt rw wo	#,##0.###	#,##0%	¤ #,##0.00	0	,	.	-	%	‰	¤	XXX	,	.	E
+fur-IT fur-Latn-IT	#,##0.###	#,##0%	¤ #,##0.00	0	,	.	-	%	‰	€	EUR	,	.	E
+ar-DZ	#,##0.###	#,##0%	¤ #,##0.00	0	,	.	‎-	‎%‎	‰	د.ج.‏	DZD	,	.	E
+ar-MA	#,##0.###	#,##0%	¤ #,##0.00	0	,	.	‎-	‎%‎	‰	د.م.‏	MAD	,	.	E
+eo eo-001 eo-Latn-001 os	#,##0.###	#,##0%	¤ #,##0.00	0	,	 	-	%	‰	¤	XXX	,	 	E
+os-RU	#,##0.###	#,##0%	¤ #,##0.00	0	,	 	-	%	‰	₽	RUB	,	 	E
+os-Cyrl-GE os-GE	#,##0.###	#,##0%	¤ #,##0.00	0	,	 	-	%	‰	₾	GEL	,	 	E
+wae-CH wae-Latn-CH	#,##0.###	#,##0%	¤ #,##0.00	0	,	’	-	%	‰	CHF	CHF	,	’	E
+wae	#,##0.###	#,##0%	¤ #,##0.00	0	,	’	-	%	‰	¤	XXX	,	’	E
+ff-Adlm-LR	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	$	LRD	.	,	E
+mi-Latn-NZ mi-NZ	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	$	NZD	.	,	E
+ta-SG	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	$	SGD	.	,	E
+lkt-Latn-US lkt-US	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	$	USD	.	,	E
+mg-Latn-MG mg-MG	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	Ar	MGA	.	,	E
+ff-Adlm-GM	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	D	GMD	.	,	E
+ff-Adlm-GH ha-GH	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	GH₵	GHS	.	,	E
+sw-KE	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	Ksh	KES	.	,	E
+pa-PK	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	PKR	PKR	.	,	E
+ta-MY	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	RM	MYR	.	,	E
+ta-LK	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	Rs.	LKR	.	,	E
+ff-Adlm-SL	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	SLE	SLE	.	,	E
+to-Latn-TO to-TO	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	T$	TOP	.	,	E
+lag-Latn-TZ lag-TZ sw-Latn-TZ sw-TZ	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	TSh	TZS	.	,	E
+ff-Adlm-MR	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	UM	MRU	.	,	E
+bo brx ff-Adlm ha ii kok lag lkt mai mg mgo mi mn nds pa pa-Guru sd-Deva sw ta to und yi yi-001 yi-Hebr-001	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	¤	XXX	.	,	E
+bo-CN bo-Tibt-CN ii-CN ii-Yiii-CN	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	¥	CNY	.	,	E
+ff-Adlm-NG ha-Latn-NG ha-NG	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	₦	NGN	.	,	E
+nds-DE nds-Latn-DE nds-NL	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	€	EUR	.	,	E
+mn-Cyrl-MN mn-MN	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	₮	MNT	.	,	E
+bo-IN brx-Deva-IN brx-IN kok-Deva-IN kok-IN mai-Deva-IN mai-IN pa-Guru-IN pa-IN sd-Deva-IN ta-IN ta-Taml-IN	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	-	%	‰	₹	INR	.	,	E
+ur-Arab-PK ur-PK	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	‎-	%	‰	Rs	PKR	.	,	E
+ur	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	‎-	%	‰	¤	XXX	.	,	E
+ar-EH	#,##0.###	#,##0%	¤ #,##0.00	0	.	,	‎-	‎%‎	‰	د.م.‏	MAD	.	,	E
+mfe-Latn-MU mfe-MU	#,##0.###	#,##0%	¤ #,##0.00	0	.	 	-	%	‰	Rs	MUR	.	 	E
+mfe	#,##0.###	#,##0%	¤ #,##0.00	0	.	 	-	%	‰	¤	XXX	.	 	E
+de-LI	#,##0.###	#,##0%	¤ #,##0.00	0	.	’	-	%	‰	CHF	CHF	.	’	E
+ur-IN	#,##0.###	#,##0%	¤ #,##0.00	۰	٫	٬	‎-‎	%	‰	₹	INR	٫	٬	×۱۰^
+lrc-Arab-IR lrc-IR mzn-Arab-IR mzn-IR	#,##0.###	#,##0%	¤ #,##0.00	۰	٫	٬	‎-‎	٪	؉	IRR	IRR	٫	٬	×۱۰^
+ks ks-Arab lrc mzn pa-Arab uz-Arab	#,##0.###	#,##0%	¤ #,##0.00	۰	٫	٬	‎-‎	٪	؉	¤	XXX	٫	٬	×۱۰^
+uz-Arab-AF	#,##0.###	#,##0%	¤ #,##0.00	۰	٫	٬	‎-‎	٪	؉	؋	AFN	٫	٬	×۱۰^
+pa-Arab-PK	#,##0.###	#,##0%	¤ #,##0.00	۰	٫	٬	‎-‎	٪	؉	ر	PKR	٫	٬	×۱۰^
+ks-Arab-IN ks-IN	#,##0.###	#,##0%	¤ #,##0.00	۰	٫	٬	‎-‎	٪	؉	₹	INR	٫	٬	×۱۰^
+fa-AF	#,##0.###	#,##0%	¤ #,##0.00	۰	٫	٬	‎−	٪	؉	؋	AFN	٫	٬	×۱۰^
+ne sa	#,##0.###	#,##0%	¤ #,##0.00	०	.	,	-	%	‰	¤	XXX	.	,	E
+ne-Deva-NP ne-NP	#,##0.###	#,##0%	¤ #,##0.00	०	.	,	-	%	‰	नेरू	NPR	.	,	E
+ne-IN sa-Deva-IN sa-IN	#,##0.###	#,##0%	¤ #,##0.00	०	.	,	-	%	‰	₹	INR	.	,	E
+as mni mni-Beng	#,##0.###	#,##0%	¤ #,##0.00	০	.	,	-	%	‰	¤	XXX	.	,	E
+as-Beng-IN as-IN mni-Beng-IN mni-IN	#,##0.###	#,##0%	¤ #,##0.00	০	.	,	-	%	‰	₹	INR	.	,	E
+th-TH-u-nu-thai-x-lvariant-TH	#,##0.###	#,##0%	¤ #,##0.00	๐	.	,	-	%	‰	฿	THB	.	,	E
+dz-BT dz-Tibt-BT	#,##0.###	#,##0%	¤ #,##0.00	༠	.	,	-	%	‰	Nu.	BTN	.	,	E
+dz	#,##0.###	#,##0%	¤ #,##0.00	༠	.	,	-	%	‰	¤	XXX	.	,	E
+sat sat-Olck	#,##0.###	#,##0%	¤ #,##0.00	᱐	.	,	-	%	‰	¤	XXX	.	,	E
+sat-IN sat-Olck-IN	#,##0.###	#,##0%	¤ #,##0.00	᱐	.	,	-	%	‰	₹	INR	.	,	E
+ar-TN	#,##0.###	#,##0%	¤ #,##0.000	0	,	.	‎-	‎%‎	‰	د.ت.‏	TND	,	.	E
+ar-LY	#,##0.###	#,##0%	¤ #,##0.000	0	,	.	‎-	‎%‎	‰	د.ل.‏	LYD	,	.	E
+lrc-IQ	#,##0.###	#,##0%	¤ #,##0.000	۰	٫	٬	‎-‎	٪	؉	د.ع.‏	IQD	٫	٬	×۱۰^
+de-CH en-CH it-CH	#,##0.###	#,##0%	¤ #,##0.00;¤-#,##0.00	0	.	’	-	%	‰	CHF	CHF	.	’	E
+fy	#,##0.###	#,##0%	¤ #,##0.00;¤ #,##0.00-	0	,	.	-	%	‰	¤	XXX	,	.	E
+fy-Latn-NL fy-NL	#,##0.###	#,##0%	¤ #,##0.00;¤ #,##0.00-	0	,	.	-	%	‰	€	EUR	,	.	E
+nl-SR	#,##0.###	#,##0%	¤ #,##0.00;¤ -#,##0.00	0	,	.	-	%	‰	$	SRD	,	.	E
+nl-BQ	#,##0.###	#,##0%	¤ #,##0.00;¤ -#,##0.00	0	,	.	-	%	‰	$	USD	,	.	E
+nl-AW	#,##0.###	#,##0%	¤ #,##0.00;¤ -#,##0.00	0	,	.	-	%	‰	Afl.	AWG	,	.	E
+nl-CW nl-SX	#,##0.###	#,##0%	¤ #,##0.00;¤ -#,##0.00	0	,	.	-	%	‰	XCG	XCG	,	.	E
+nl	#,##0.###	#,##0%	¤ #,##0.00;¤ -#,##0.00	0	,	.	-	%	‰	¤	XXX	,	.	E
+en-NL nl-BE nl-Latn-NL nl-NL	#,##0.###	#,##0%	¤ #,##0.00;¤ -#,##0.00	0	,	.	-	%	‰	€	EUR	,	.	E
+fa	#,##0.###	#,##0%	‎¤#,##0.00	۰	٫	٬	‎−	٪	؉	¤	XXX	٫	٬	×۱۰^
+fa-Arab-IR fa-IR	#,##0.###	#,##0%	‎¤#,##0.00	۰	٫	٬	‎−	٪	؉	ریال	IRR	٫	٬	×۱۰^
+he	#,##0.###	#,##0%	‏#,##0.00 ¤;‏-#,##0.00 ¤	0	.	,	‎-	%	‰	¤	XXX	.	,	E
+he-Hebr-IL he-IL	#,##0.###	#,##0%	‏#,##0.00 ¤;‏-#,##0.00 ¤	0	.	,	‎-	%	‰	₪	ILS	.	,	E
+fr-TN	#,##0.###	#,##0 %	#,##0.000 ¤	0	,	 	-	%	‰	DT	TND	,	 	E
+ckb-Arab-IQ ckb-IQ	#,##0.###	#,##0 %	#,##0.000 ¤	٠	٫	٬	‏-	٪	؉	د.ع.‏	IQD	٫	٬	اس
+bs-BA bs-Latn-BA	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	-	%	‰	KM	BAM	,	.	E
+ro-MD	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	-	%	‰	L	MDL	,	.	E
+fr-MA	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	-	%	‰	MAD	MAD	,	.	E
+ro-Latn-RO ro-RO	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	-	%	‰	RON	RON	,	.	E
+da-DK da-GL da-Latn-DK en-DK	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	-	%	‰	kr.	DKK	,	.	E
+bs bs-Latn da de dsb es es-EA es-IC gl hsb lb mk ro	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	-	%	‰	¤	XXX	,	.	E
+mk-Cyrl-MK mk-MK	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	-	%	‰	ден.	MKD	,	.	E
+de-BE de-DE de-IT de-LU de-Latn-DE dsb-DE dsb-Latn-DE en-DE es-ES es-Latn-ES fr-LU gl-ES gl-Latn-ES hsb-DE hsb-Latn-DE lb-LU lb-Latn-LU	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	-	%	‰	€	EUR	,	.	E
+es-PH	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	-	%	‰	₱	PHP	,	.	E
+hr-HR hr-Latn-HR	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	−	%	‰	EUR	EUR	,	.	E
+hr-BA	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	−	%	‰	KM	BAM	,	.	E
+fo-FO fo-Latn-FO	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	−	%	‰	kr	DKK	,	.	E
+fo-DK	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	−	%	‰	kr.	DKK	,	.	E
+fo hr	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	−	%	‰	¤	XXX	,	.	E
+sl	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	−	%	‰	¤	XXX	,	.	e
+sl-Latn-SI sl-SI	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	.	−	%	‰	€	EUR	,	.	e
+fr-CA	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	$ CA	CAD	,	 	E
+be-BY be-Cyrl-BY ru-BY	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	Br	BYN	,	 	E
+cs-CZ cs-Latn-CZ	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	Kč	CZK	,	 	E
+ru-MD	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	L	MDL	,	 	E
+tk-Latn-TM tk-TM	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	TMT	TMT	,	 	E
+en-SE	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	kr	SEK	,	 	×10^
+bas be br cs dua ru smn tk tt	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	¤	XXX	,	 	E
+sk	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	¤	XXX	,	 	e
+ru-KG	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	сом	KGS	,	 	E
+br-FR br-Latn-FR en-FI smn-FI smn-Latn-FI	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	€	EUR	,	 	E
+sk-Latn-SK sk-SK	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	€	EUR	,	 	e
+ru-UA	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	₴	UAH	,	 	E
+ru-KZ	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	₸	KZT	,	 	E
+ru-Cyrl-RU ru-RU tt-Cyrl-RU tt-RU	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	₽	RUB	,	 	E
+nn-Latn-NO nn-NO	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	−	%	‰	kr	NOK	,	 	E
+se-Latn-NO se-NO	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	−	%	‰	kr	NOK	,	 	·10^
+se-SE	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	−	%	‰	kr	SEK	,	 	·10^
+sv-Latn-SE sv-SE	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	−	%	‰	kr	SEK	,	 	×10^
+fi nn	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	−	%	‰	¤	XXX	,	 	E
+se	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	−	%	‰	¤	XXX	,	 	·10^
+ksh lt sv	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	−	%	‰	¤	XXX	,	 	×10^
+fi-FI fi-Latn-FI	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	−	%	‰	€	EUR	,	 	E
+se-FI	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	−	%	‰	€	EUR	,	 	·10^
+ksh-DE ksh-Latn-DE lt-LT lt-Latn-LT sv-AX sv-FI	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	−	%	‰	€	EUR	,	 	×10^
+fr-MG	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	Ar	MGA	,	 	E
+fr-DZ	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	DA	DZD	,	 	E
+fr-CD	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	FC	CDF	,	 	E
+fr-HT	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	G	HTG	,	 	E
+fr-SY	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	LS	SYP	,	 	E
+fr-MU	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	Rs	MUR	,	 	E
+fr-SC	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	SR	SCR	,	 	E
+fr-MR	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	UM	MRU	,	 	E
+fr	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	¤	XXX	,	 	E
+fr-BE fr-BL fr-FR fr-GF fr-GP fr-Latn-FR fr-MC fr-MF fr-MQ fr-PM fr-RE fr-YT	#,##0.###	#,##0 %	#,##0.00 ¤	0	,	 	-	%	‰	€	EUR	,	 	E
+ce	#,##0.###	#,##0 %	#,##0.00 ¤	0	.	,	-	%	‰	¤	XXX	.	,	E
+ce-Cyrl-RU ce-RU	#,##0.###	#,##0 %	#,##0.00 ¤	0	.	,	-	%	‰	₽	RUB	.	,	E
+gsw-CH gsw-LI gsw-Latn-CH rm-CH rm-Latn-CH	#,##0.###	#,##0 %	#,##0.00 ¤	0	.	’	−	%	‰	CHF	CHF	.	’	E
+gsw rm	#,##0.###	#,##0 %	#,##0.00 ¤	0	.	’	−	%	‰	¤	XXX	.	’	E
+gsw-FR	#,##0.###	#,##0 %	#,##0.00 ¤	0	.	’	−	%	‰	€	EUR	.	’	E
+ckb-IR	#,##0.###	#,##0 %	#,##0.00 ¤	٠	٫	٬	‏-	٪	؉	IRR	IRR	٫	٬	اس
+ckb	#,##0.###	#,##0 %	#,##0.00 ¤	٠	٫	٬	‏-	٪	؉	¤	XXX	٫	٬	اس
+rn	#,##0.###	#,##0 %	#,##0.00¤	0	,	.	-	%	‰	¤	XXX	,	.	E
+zgh-MA zgh-Tfng-MA	#,##0.###	#,##0 %	#,##0.00¤	0	,	 	-	%	‰	MAD	MAD	,	 	E
+zgh	#,##0.###	#,##0 %	#,##0.00¤	0	,	 	-	%	‰	¤	XXX	,	 	E
+bas-CM bas-Latn-CM dua-CM dua-Latn-CM	#,##0.###	#,##0 %	#,##0 ¤	0	,	 	-	%	‰	FCFA	XAF	,	 	E
+fr-KM	#,##0.###	#,##0 %	#,##0 ¤	0	,	 	-	%	‰	CF	KMF	,	 	E
+fr-BI	#,##0.###	#,##0 %	#,##0 ¤	0	,	 	-	%	‰	FBu	BIF	,	 	E
+fr-CF fr-CG fr-CM fr-GA fr-GQ fr-TD	#,##0.###	#,##0 %	#,##0 ¤	0	,	 	-	%	‰	FCFA	XAF	,	 	E
+fr-NC fr-PF fr-WF	#,##0.###	#,##0 %	#,##0 ¤	0	,	 	-	%	‰	FCFP	XPF	,	 	E
+fr-GN	#,##0.###	#,##0 %	#,##0 ¤	0	,	 	-	%	‰	FG	GNF	,	 	E
+fr-DJ	#,##0.###	#,##0 %	#,##0 ¤	0	,	 	-	%	‰	Fdj	DJF	,	 	E
+fr-BF fr-BJ fr-CI fr-ML fr-NE fr-SN fr-TG	#,##0.###	#,##0 %	#,##0 ¤	0	,	 	-	%	‰	F CFA	XOF	,	 	E
+fr-RW	#,##0.###	#,##0 %	#,##0 ¤	0	,	 	-	%	‰	RF	RWF	,	 	E
+fr-VU	#,##0.###	#,##0 %	#,##0 ¤	0	,	 	-	%	‰	VT	VUV	,	 	E
+rn-BI rn-Latn-BI	#,##0.###	#,##0 %	#,##0¤	0	,	.	-	%	‰	FBu	BIF	,	.	E
+es-GQ	#,##0.###	#,##0 %	¤#,##0	0	,	.	-	%	‰	FCFA	XAF	,	.	E
+es-BO	#,##0.###	#,##0 %	¤#,##0.00	0	,	.	-	%	‰	Bs	BOB	,	.	E
+es-CR	#,##0.###	#,##0 %	¤#,##0.00	0	,	 	-	%	‰	₡	CRC	,	 	E
+es-BZ	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	$	BZD	.	,	E
+es-CU	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	$	CUP	.	,	E
+es-MX	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	$	MXN	.	,	E
+es-PR es-US	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	$	USD	.	,	E
+es-PA	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	B/.	PAB	.	,	E
+es-NI	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	C$	NIO	.	,	E
+es-HN	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	L	HNL	.	,	E
+es-GT	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	Q	GTQ	.	,	E
+es-BR	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	R$	BRL	.	,	E
+es-DO	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	RD$	DOP	.	,	E
+es-SV	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	SVC	SVC	.	,	E
+es-419	#,##0.###	#,##0 %	¤#,##0.00	0	.	,	-	%	‰	¤	XXX	.	,	E
+es-EC	#,##0.###	#,##0 %	¤#,##0.00;¤-#,##0.00	0	,	.	-	%	‰	$	USD	,	.	E
+es-VE	#,##0.###	#,##0 %	¤#,##0.00;¤-#,##0.00	0	,	.	-	%	‰	Bs.S	VES	,	.	E
+kl-GL kl-Latn-GL	#,##0.###	#,##0 %	¤#,##0.00;¤-#,##0.00	0	,	.	-	%	‰	kr.	DKK	,	.	E
+kl	#,##0.###	#,##0 %	¤#,##0.00;¤-#,##0.00	0	,	.	-	%	‰	¤	XXX	,	.	E
+es-CL	#,##0.###	#,##0 %	¤#,##0;¤-#,##0	0	,	.	-	%	‰	$	CLP	,	.	E
+es-AR	#,##0.###	#,##0 %	¤ #,##0.00	0	,	.	-	%	‰	$	ARS	,	.	E
+es-CO	#,##0.###	#,##0 %	¤ #,##0.00	0	,	.	-	%	‰	$	COP	,	.	E
+es-UY	#,##0.###	#,##0 %	¤ #,##0.00	0	,	.	-	%	‰	$	UYU	,	.	E
+qu-BO	#,##0.###	#,##0 %	¤ #,##0.00	0	,	.	-	%	‰	Bs	BOB	,	.	E
+en-AT	#,##0.###	#,##0 %	¤ #,##0.00	0	,	.	-	%	‰	€	EUR	,	.	E
+de-AT	#,##0.###	#,##0 %	¤ #,##0.00	0	,	 	-	%	‰	€	EUR	,	.	E
+nb-Latn-NO nb-NO nb-SJ no-Latn-NO no-NO	#,##0.###	#,##0 %	¤ #,##0.00	0	,	 	−	%	‰	kr	NOK	,	 	E
+nb no	#,##0.###	#,##0 %	¤ #,##0.00	0	,	 	−	%	‰	¤	XXX	,	 	E
+qu-EC	#,##0.###	#,##0 %	¤ #,##0.00	0	.	,	-	%	‰	$	USD	.	,	E
+es-PE qu-Latn-PE qu-PE	#,##0.###	#,##0 %	¤ #,##0.00	0	.	,	-	%	‰	S/	PEN	.	,	E
+qu	#,##0.###	#,##0 %	¤ #,##0.00	0	.	,	-	%	‰	¤	XXX	.	,	E
+es-PY	#,##0.###	#,##0 %	¤ #,##0;¤ -#,##0	0	,	.	-	%	‰	Gs.	PYG	,	.	E
+ku	#,##0.###	%#,##0	#,##0.00 ¤	0	,	.	-	%	‰	¤	XXX	,	.	E
+ku-Latn-TR ku-TR	#,##0.###	%#,##0	#,##0.00 ¤	0	,	.	-	%	‰	₺	TRY	,	.	E
+tr	#,##0.###	%#,##0	¤#,##0.00	0	,	.	-	%	‰	¤	XXX	,	.	E
+tr-CY	#,##0.###	%#,##0	¤#,##0.00	0	,	.	-	%	‰	€	EUR	,	.	E
+tr-Latn-TR tr-TR	#,##0.###	%#,##0	¤#,##0.00	0	,	.	-	%	‰	₺	TRY	,	.	E
+eu	#,##0.###	% #,##0	#,##0.00 ¤	0	,	.	−	%	‰	¤	XXX	,	.	E
+eu-ES eu-Latn-ES	#,##0.###	% #,##0	#,##0.00 ¤	0	,	.	−	%	‰	€	EUR	,	.	E
+en-US-POSIX	#0.######	#0%	¤ #0.00	0	.	,	-	%	0/00	$	USD	.	,	E
