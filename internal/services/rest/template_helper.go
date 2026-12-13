@@ -28,7 +28,7 @@ func templateHelperStart(source string) (string, string) {
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	switch source[:i] {
-	case "hash", "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "hash", "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "formatXml", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -78,7 +78,7 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	if err == nil && name == "formData" {
 		err = p.formDeclaration(call)
 	}
-	if err == nil && (name == "trim" || name == "listState" || name == "state" || isEncodingHelper(name) || name == "base64Inflate" || name == "capitalize" || name == "capitalizeFirst" || name == "lower" || name == "upper" || name == "formatJson" || name == "toJson") && len(call.args) != 1 {
+	if err == nil && (name == "trim" || name == "listState" || name == "state" || isEncodingHelper(name) || name == "base64Inflate" || name == "capitalize" || name == "capitalizeFirst" || name == "lower" || name == "upper" || name == "formatJson" || name == "formatXml" || name == "toJson") && len(call.args) != 1 {
 		return nil, "", fmt.Errorf("%s requires one input", name)
 	}
 	return call, tail, err
@@ -172,8 +172,8 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 				return nil, "", err
 			}
 		}
-		if name == "formatJson" && key == "format" && part.field == "constant" {
-			if _, err := jsonFormatStyle(part.constant); err != nil {
+		if (name == "formatJson" || name == "formatXml") && key == "format" && part.field == "constant" {
+			if _, err := templateFormatStyle(part.constant); err != nil {
 				return nil, "", err
 			}
 		}
@@ -228,7 +228,7 @@ func validHelperOption(name, key string) bool {
 		return key == "" || key == "removeNulls"
 	case "val":
 		return key == "" || key == "or" || key == "default" || key == "assign"
-	case "formatJson":
+	case "formatXml", "formatJson":
 		return key == "" || key == "format"
 	case "formData":
 		return key == "" || key == "urlDecode" || key == "encoding"
@@ -309,6 +309,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 			v = items[0]
 		}
 		return writeTemplateJSON(v, true, limit)
+	case "formatXml":
+		return r.formatXML(call, scope, limit)
 	case "formatJson":
 		return r.formatJSON(call, scope, limit)
 	case "parseJson":

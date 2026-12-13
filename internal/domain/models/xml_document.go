@@ -19,20 +19,30 @@ type namespaceBinding struct{ prefix, previous string }
 // Keep both the original prefix (for serializing a selected subtree) and
 // its in-scope URI (for matching). A nested declaration shadows its parent.
 func parseXMLDocument(data []byte) (*xmlquery.Node, error) {
-	decoder := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})))
+	return readXMLDocument(data, 0)
+}
+
+// Formatting retains CDATA and bounds the tree built from a template expression.
+func readXMLDocument(data []byte, formatTokenLimit int) (*xmlquery.Node, error) {
+	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+	decoder := xml.NewDecoder(bytes.NewReader(data))
 	doc := &xmlquery.Node{Type: xmlquery.DocumentNode}
 	parent := doc
 	bindings := map[string]string{"xml": xmlNamespace}
 	var frames [][]namespaceBinding
 	rootSeen := false
 	first := true
-	for {
+	for tokens := 0; ; tokens++ {
+		start := decoder.InputOffset()
 		token, err := decoder.RawToken()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return nil, err
+		}
+		if formatTokenLimit > 0 && tokens >= formatTokenLimit {
+			return nil, errors.New("XML formatting exceeds token limit")
 		}
 		switch t := token.(type) {
 		case xml.StartElement:
@@ -103,7 +113,11 @@ func parseXMLDocument(data []byte) (*xmlquery.Node, error) {
 					return nil, errors.New("text outside XML root")
 				}
 			} else {
-				xmlquery.AddChild(parent, &xmlquery.Node{Type: xmlquery.TextNode, Data: string(t)})
+				kind := xmlquery.TextNode
+				if formatTokenLimit > 0 && bytes.HasPrefix(data[start:], []byte("<![CDATA[")) {
+					kind = xmlquery.CharDataNode
+				}
+				xmlquery.AddChild(parent, &xmlquery.Node{Type: kind, Data: string(t)})
 			}
 		case xml.Comment:
 			xmlquery.AddChild(parent, &xmlquery.Node{Type: xmlquery.CommentNode, Data: string(t)})

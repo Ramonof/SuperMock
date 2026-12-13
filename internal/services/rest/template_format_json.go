@@ -6,30 +6,34 @@ import (
 	"strings"
 )
 
-func jsonFormatStyle(v any) (bool, error) {
+func templateFormatStyle(v any) (bool, error) {
 	switch v {
 	case "pretty":
 		return true, nil
 	case "compact":
 		return false, nil
 	}
-	return false, errors.New("JSON format must be pretty or compact")
+	return false, errors.New("format must be pretty or compact")
+}
+
+func (r *templateRenderer) prettyFormat(call *templateHelperCall, scope []loopItem) (bool, error) {
+	part, ok := call.options["format"]
+	if !ok {
+		return true, nil
+	}
+	style, err := r.operandValue(part, scope)
+	if err != nil {
+		return false, err
+	}
+	return templateFormatStyle(style)
 }
 
 func (r *templateRenderer) formatJSON(call *templateHelperCall, scope []loopItem, limit int) (string, error) {
-	pretty := true
-	if part, ok := call.options["format"]; ok {
-		style, err := r.operandValue(part, scope)
-		if err != nil {
-			return "", err
-		}
-		pretty, err = jsonFormatStyle(style)
-		if err != nil {
-			return "", err
-		}
+	pretty, err := r.prettyFormat(call, scope)
+	if err != nil {
+		return "", err
 	}
 	var value any
-	var err error
 	if len(call.args) == 0 {
 		value, err = r.renderJSONBlock(call.body, scope)
 	} else if call.args[0].collection {
