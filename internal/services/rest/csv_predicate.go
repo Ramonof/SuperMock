@@ -13,11 +13,14 @@ const csvOperand = `(?:'((?:''|[^'])*)'|(true\b|false\b|[+-]?(?:[0-9]+(?:\.[0-9]
 
 var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s*(==|=|<>|!=|<=|>=|<|>|\b(?:NOT\s+)?BETWEEN\b)\s*` + csvOperand)
 var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*` + csvOperand)
+var csvInStart = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+(NOT\s+)?IN\s*\(`)
+var csvInItem = regexp.MustCompile(`(?i)^(?:` + csvOperand + `|(NULL\b))`)
 var csvNullCheck = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+IS\s+(NOT\s+)?NULL\b`)
 
 type csvPredicate struct {
 	op, column, operand string
 	ref                 *templatePart
+	list                []csvPredicate
 	left, right         *csvPredicate
 }
 
@@ -85,6 +88,10 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 	}
 	m := csvComparison.FindStringSubmatch(p.rest)
 	if m == nil {
+		if start := csvInStart.FindStringSubmatch(p.rest); start != nil {
+			p.advance(len(start[0]))
+			return p.inList(csvColumn(start[1]), start[2] != "")
+		}
 		if check := csvNullCheck.FindStringSubmatch(p.rest); check != nil {
 			p.advance(len(check[0]))
 			op := "IS NULL"
@@ -123,6 +130,44 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 	}
 	node := &csvPredicate{op: "AND", left: lo, right: hi}
 	if strings.HasPrefix(op, "NOT") {
+		return &csvPredicate{op: "NOT", left: node}, nil
+	}
+	return node, nil
+}
+
+func (p *csvPredicateParser) inList(column string, negate bool) (*csvPredicate, error) {
+	node := &csvPredicate{op: "IN", column: column}
+	for {
+		p.nodes++
+		if p.nodes > 256 {
+			return nil, errors.New("CSV filter exceeds expression complexity limit")
+		}
+		m := csvInItem.FindStringSubmatch(p.rest)
+		if m == nil {
+			return nil, errors.New("IN requires a comma-separated list of CSV operands")
+		}
+		p.advance(len(m[0]))
+		var value csvPredicate
+		if m[3] != "" {
+			value.op = "NULL"
+		} else {
+			operand, err := csvOperandPredicate(column, "=", m[1], m[2])
+			if err != nil {
+				return nil, err
+			}
+			value = *operand
+		}
+		node.list = append(node.list, value)
+		if strings.HasPrefix(p.rest, ")") {
+			p.advance(1)
+			break
+		}
+		if !strings.HasPrefix(p.rest, ",") {
+			return nil, errors.New("expected comma or closing parenthesis after IN operand")
+		}
+		p.advance(1)
+	}
+	if negate {
 		return &csvPredicate{op: "NOT", left: node}, nil
 	}
 	return node, nil
@@ -192,12 +237,11 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 			return csvFalse
 		}
 	}
-	operand, present := p.operand, true
-	if p.ref != nil {
-		operand, present = meta.lookup(*p.ref)
+	if p.op == "IN" {
+		return p.bindList(table, column, meta)
 	}
-	value, err := table.Operand(column, operand)
-	if !present || err != nil || value.Null() {
+	value, valid := p.boundValue(table, column, meta)
+	if !valid {
 		return func([]string) csvTruth { return csvUnknown }
 	}
 	return func(row []string) csvTruth {
@@ -209,5 +253,41 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 			return csvTrue
 		}
 		return csvFalse
+	}
+}
+
+func (p csvPredicate) boundValue(table models.CSVTable, column int, meta requestMetadata) (models.CSVValue, bool) {
+	operand, present := p.operand, true
+	if p.ref != nil {
+		operand, present = meta.lookup(*p.ref)
+	}
+	if !present || p.op == "NULL" {
+		return models.CSVValue{}, false
+	}
+	v, err := table.Operand(column, operand)
+	return v, err == nil && !v.Null()
+}
+
+func (p csvPredicate) bindList(table models.CSVTable, column int, meta requestMetadata) func([]string) csvTruth {
+	values := make([]models.CSVValue, 0, len(p.list))
+	miss := csvFalse
+	for _, item := range p.list {
+		v, ok := item.boundValue(table, column, meta)
+		if ok {
+			values = append(values, v)
+		} else {
+			miss = csvUnknown
+		}
+	}
+	slices.SortFunc(values, models.CSVValue.Compare)
+	return func(row []string) csvTruth {
+		cell := table.Cell(column, row[column])
+		if cell.Null() {
+			return csvUnknown
+		}
+		if _, ok := slices.BinarySearchFunc(values, cell, models.CSVValue.Compare); ok {
+			return csvTrue
+		}
+		return miss
 	}
 }
