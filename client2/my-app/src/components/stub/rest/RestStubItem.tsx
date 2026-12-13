@@ -7,7 +7,7 @@ import { MdDelete } from 'react-icons/md'
 import { Link } from '@tanstack/react-router'
 import type { RestStub } from './RestStubList'
 
-const RestStubItem = ({ Project: stub }: { Project: RestStub }) => {
+const RestStubItem = ({ Project: stub, sourceWarning }: { Project: RestStub; sourceWarning?: string }) => {
 	const queryClient = useQueryClient()
 	const { mutate: deleteStub, isPending } = useMutation({
 		mutationKey: ['deleteRestStub', stub.id],
@@ -23,7 +23,9 @@ const RestStubItem = ({ Project: stub }: { Project: RestStub }) => {
 		<div className="stub-row">
 			<span className="method-pill">{stub.method}</span>
 			<Link className="stub-row__link" to="/project/$projectId/rest/stubs/$stubId" params={{ projectId: String(stub.project_id), stubId: String(stub.id) }}>
-				<span className="stub-row__name">{stub.name}</span>
+				<span className="stub-row__name">{stub.name}
+                    {sourceWarning && <small className="stub-row__warning">{sourceWarning}</small>}
+                </span>
 				<span className="stub-row__request">{readUrlMatch(stub).value}</span>
 			</Link>
 			<button className="stub-delete" type="button" onClick={() => deleteStub()} aria-label={`Delete ${stub.name}`}>

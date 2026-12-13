@@ -200,6 +200,7 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 .stub-row { display: flex; min-width: 0; align-items: center; gap: 11px; padding: 11px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .stub-row__link { display: flex; min-width: 0; flex: 1; align-items: center; justify-content: space-between; gap: 10px; }
 .stub-row__name { overflow: hidden; color: var(--ink); font-size: 13px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.stub-row__warning { display: block; color: var(--danger); font-size: 11px; white-space: normal; }
 .stub-row__request { overflow: hidden; color: var(--muted); font: 11px ui-monospace, monospace; text-overflow: ellipsis; white-space: nowrap; }
 .method-pill { padding: 5px 7px; border-radius: 7px; color: var(--teal); background: var(--teal-soft); font: 800 9px ui-monospace, monospace; }
 .stub-delete { display: grid; place-items: center; width: 31px; height: 31px; flex: 0 0 31px; border: 0; border-radius: 9px; color: var(--danger); background: transparent; cursor: pointer; }

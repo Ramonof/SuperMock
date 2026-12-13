@@ -111,6 +111,23 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(revoked.value.status, 204)
         self.assertEqual(page.request.get(share_url).status, 404)
         self.assertEqual(page.request.get(incoming, headers=auth).json(), [])
+        warning = f"CSV source {name} (project {project}) is unavailable."
+        repair = page.context.new_page()
+        repair.goto(f"{ui_origin}/project/{recipient}/rest/stubs")
+        broken = repair.get_by_role("link", name=re.compile("Shared stock"))
+        expect(broken).to_contain_text(warning)
+        broken.click()
+        expect(repair.get_by_role("alert").filter(has_text=warning)).to_be_visible()
+        repair.get_by_label("Attached CSV source").select_option(label=name)
+        expect(repair.get_by_text("Columns: local_id")).to_be_visible()
+        expect(repair.get_by_role("alert").filter(has_text=warning)).to_have_count(0)
+        with repair.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as fixed:
+            repair.get_by_role("button", name="Save", exact=True).click()
+        self.assertTrue(fixed.value.ok)
+        expect(broken).not_to_contain_text(warning)
+        self.assertEqual(page.request.get(share_url).json(), [{"local_id": "7"}])
+        repair.close()
+
 
     def check_dynamic_state(self, page, api, project, auth):
         url = f"{api}/api/v1/projects/{project}/stub"
@@ -1742,6 +1759,7 @@ class RestWorkflow(unittest.TestCase):
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button", name="Delete catalog").click()
                 expect(page.get_by_text("No CSV sources in this project.")).to_be_visible()
+                expect(page.get_by_role("link", name=re.compile("CSV product lookup"))).to_contain_text("CSV source catalog is unavailable.")
                 self.check_typed_csv(page, api, project_id, auth, other_id)
                 self.assertEqual(page.request.get(csv_url, headers=auth).status, 404)
                 self.assertEqual(page.request.get(product + "?sku=001").json(), [])
