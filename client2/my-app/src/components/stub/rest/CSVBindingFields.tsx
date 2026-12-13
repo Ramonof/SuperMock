@@ -1,17 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
-import { BASE_URL } from "@/main";
-import apiClient from "@/utils/request";
+import { sourceKey, useCSVSourceCatalog, type CSVSourceRef } from "./csvSourceCatalog";
 
-type Binding = {name: string; where?: string; allowEmpty?: boolean};
-type Source = {name: string; columns: string[]};
+type Binding = CSVSourceRef & { where?: string; allowEmpty?: boolean };
 
 export default function CSVBindingFields({ project, conditions, onChange }: {
     project: string; conditions: string; onChange: (value: string) => void;
 }) {
-    const sources = useQuery<Source[]>({
-        queryKey: ["csvSources", project],
-        queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/csv-sources`})).data,
-    });
+    const {local, shared} = useCSVSourceCatalog(project);
     let parsed: Record<string, unknown>;
     try {
         parsed = JSON.parse(conditions || "{}");
@@ -24,14 +18,21 @@ export default function CSVBindingFields({ project, conditions, onChange }: {
         else delete next.dataSource;
         onChange(JSON.stringify(next, null, 2));
     };
-    const current = sources.data?.find(s => s.name === binding?.name);
+    const available = [...(local.data ?? []), ...(shared.data ?? [])];
+    const selected = binding?.name ? sourceKey(binding, project) : "";
+    const current = available.find(source => sourceKey(source, project) === selected);
     return <fieldset>
-        <label>Attached CSV source <select value={binding?.name ?? ""} onChange={e => update(e.target.value ? {name: e.target.value} : undefined)}>
+        <label>Attached CSV source <select value={selected} onChange={e => {
+            const source = available.find(s => sourceKey(s, project) === e.target.value);
+            update(source ? {name: source.name, sourceProjectId: source.sourceProjectId} : undefined);
+        }}>
             <option value="">None</option>
-            {binding?.name && !current && <option value={binding.name}>{binding.name}</option>}
-            {sources.data?.map(s => <option key={s.name} value={s.name}>{s.name}</option>)}
+            {binding?.name && !current && <option value={selected}>{binding.name}</option>}
+            {available.map(s => <option key={sourceKey(s, project)} value={sourceKey(s, project)}>
+                {s.sourceProjectId ? `${s.name} (project ${s.sourceProjectId})` : s.name}
+            </option>)}
         </select></label>
-        {sources.isError && <span role="alert">Could not load CSV sources.</span>}
+        {(local.isError || shared.isError) && <span role="alert">Could not load CSV sources.</span>}
         {binding?.name && <>
             <label>CSV row filter <input value={binding.where ?? ""} placeholder={"sku = '{{request.query.sku}}'"} onChange={e => update({...binding, where: e.target.value})} /></label>
             <label><input type="checkbox" checked={!!binding.allowEmpty} onChange={e => update({...binding, allowEmpty: e.target.checked})} /> Match when no rows are found</label>

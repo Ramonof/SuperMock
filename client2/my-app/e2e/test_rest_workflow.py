@@ -84,6 +84,25 @@ class RestWorkflow(unittest.TestCase):
         shared, = page.request.get(incoming, headers=auth).json()
         self.assertEqual((shared["sourceProjectId"], shared["name"]), (int(project), name))
         self.assertEqual([row["qty"] for row in page.request.get(share_url).json()], [2, 10])
+        # The recipient has a local source with the same name as the shared one.
+        own_target = f"{api}/api/v1/projects/{recipient}/csv-sources/{name}"
+        self.assertEqual(page.request.post(own_target, headers=auth, data={"contents": "local_id\n7"}).status, 201)
+        editor = page.context.new_page()
+        ui_origin = page.url.split("/project/")[0]
+        editor.goto(f"{ui_origin}/project/{recipient}/rest/stubs/{saved.json()['id']}")
+        picker = editor.get_by_label("Attached CSV source")
+        expect(picker).to_have_value(f"{project}:{name}")
+        picker.select_option(label=name)
+        expect(editor.get_by_text("Columns: local_id")).to_be_visible()
+        picker.select_option(label=f"{name} (project {project})")
+        expect(editor.get_by_text("Columns: sku, qty, active")).to_be_visible()
+        editor.get_by_label("CSV row filter").fill("qty IS NOT NULL ORDER BY qty")
+        with editor.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as binding_update:
+            editor.get_by_role("button", name="Save", exact=True).click()
+        self.assertTrue(binding_update.value.ok, binding_update.value.text())
+        editor.reload()
+        expect(picker).to_have_value(f"{project}:{name}")
+        editor.close()
         replace = page.request.put(target, headers=auth, data={"contents": "sku,qty,active\n005,21,true"})
         self.assertTrue(replace.ok, replace.text())
         self.assertEqual(page.request.get(share_url).json(), [{"sku": 5, "qty": 21, "active": True}])
@@ -931,7 +950,8 @@ class RestWorkflow(unittest.TestCase):
                 channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome")
             )
 
-            page = browser.new_page()
+            context = browser.new_context()
+            page = context.new_page()
             try:
                 page.goto(f"{ui}/login?redirect=/projects")
                 page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])

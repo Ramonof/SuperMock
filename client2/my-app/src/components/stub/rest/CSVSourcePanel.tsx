@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
 import { Box, Button, Text } from "@chakra-ui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import { CSVColumnFields, csvColumns, type CSVColumnTypes } from "./CSVColumnFields";
-
 import { CSVSourceSharing } from "./CSVSourceSharing";
+import { useCSVSourceCatalog } from "./csvSourceCatalog";
 
-type Source = { sourceProjectId?: number; name: string; columns: string[]; row_count: number; column_types?: CSVColumnTypes };
 type Change = { name: string; method: "POST" | "PUT"; file: File; schema?: CSVColumnTypes }
     | { name: string; method: "PUT"; schema: CSVColumnTypes } | { name: string; method: "DELETE" | "GET" };
 
@@ -43,9 +42,7 @@ export default function CSVSourcePanel({ project }: { project: string }) {
     const url = BASE_URL + `/projects/${project}/csv-sources`;
     const key = ["csvSources", project];
     const client = useQueryClient();
-    const sources = useQuery<Source[]>({queryKey: key, queryFn: async () => (await apiClient({url})).data});
-    const shared = useQuery<Source[]>({queryKey: ["sharedCSVSources", project],
-        queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/shared-csv-sources`})).data});
+    const {local: sources, shared} = useCSVSourceCatalog(project);
     const change = useMutation({
         mutationFn: async (action: Change) => {
             const target = url + "/" + encodeURIComponent(action.name);
