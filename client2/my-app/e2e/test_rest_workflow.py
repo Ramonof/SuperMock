@@ -64,6 +64,11 @@ class RestWorkflow(unittest.TestCase):
         self.assertTrue(changed.ok, changed.text())
         self.assertEqual(page.request.get(endpoint).json(), [{"sku": 3, "qty": None, "active": False}])
 
+        stub["request_conditions"]["dataSource"]["where"] = "sku IN (1, 2, 3) ORDER BY active ASC, sku DESC LIMIT 2"
+        changed = page.request.put(stub_url, data=stub, headers=auth)
+        self.assertTrue(changed.ok, changed.text())
+        self.assertEqual([row["sku"] for row in page.request.get(endpoint).json()], [3, 2])
+
     def check_dynamic_state(self, page, api, project, auth):
         url = f"{api}/api/v1/projects/{project}/stub"
         route = "/state-test/{key}"
