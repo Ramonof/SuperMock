@@ -96,6 +96,9 @@ func (f *JournalFields) Scan(v any) error {
 // Missing map entries were never captured; an empty slice records an
 // observed absence. This distinction matters for absent and NOT filters.
 func (f *JournalFields) Matches(rules *RequestConditions) bool {
+	if rules.BasicAuthCredentials != nil && !rules.BasicAuthCredentials.MatchesRequest(&http.Request{Header: http.Header(f.Headers)}) {
+		return false
+	}
 	if rules.URL != nil {
 		path, _, _ := strings.Cut(f.URL, "?")
 		if f.URL == "" || !rules.URL.Accepts(path, f.URL) {

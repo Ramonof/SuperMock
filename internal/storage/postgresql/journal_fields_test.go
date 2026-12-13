@@ -110,3 +110,39 @@ func TestPathTemplateFindCountAndDelete(t *testing.T) {
 		t.Fatal(count, err)
 	}
 }
+
+func TestRecordedBasicAuthFindCountAndRemove(t *testing.T) {
+	ctx := context.Background()
+	s := Storage{db: journalTestDB(t)}
+	rules := &models.RequestConditions{BasicAuthCredentials: &models.BasicAuthCredentials{Username: "a", Password: "b"}}
+	filter := models.RequestLogFilter{Rules: rules}
+	for _, tc := range []struct {
+		project int
+		auth    []string
+	}{
+		{1, []string{"basic YTpi"}}, {2, []string{"Basic YTpi"}}, {1, nil}, {1, []string{}}, {1, []string{"Basic YTpj"}}, {1, []string{"Basic YTpi", "Basic YTpi"}},
+	} {
+		log := models.RestRequestLog{ProjectID: tc.project, Method: "GET", Path: "/test", Status: 200}
+		if tc.auth != nil {
+			log.RequestFields = &models.JournalFields{Headers: map[string][]string{"Authorization": tc.auth}}
+		}
+		if err := s.RecordRestRequest(ctx, log); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rows, err := s.FindRestRequests(ctx, "1", filter, 100); err != nil || len(rows) != 1 || rows[0].RequestFields != nil {
+		t.Fatal("unexpected search result", err)
+	}
+	if n, err := s.CountRestRequests(ctx, "1", filter); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if n, err := s.DeleteFilteredRestRequests(ctx, "1", filter); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if n, err := s.CountRestRequests(ctx, "1", models.RequestLogFilter{}); err != nil || n != 4 {
+		t.Fatal(n, err)
+	}
+	if n, err := s.CountRestRequests(ctx, "2", filter); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+}

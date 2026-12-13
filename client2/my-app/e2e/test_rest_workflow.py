@@ -1948,6 +1948,19 @@ class RestWorkflow(unittest.TestCase):
                 group_url = f"{api}/projects/{project_id}/parcel-groups/;group=tea%2Cbox;group=a%2Fb"
                 self.assertEqual(page.request.get(group_url + "?page=1").status, 201)
                 self.assertEqual(page.request.get(group_url.replace("%2C", ",")).json(), {"fallback": True})
+                capture_url = f"{api}/api/v1/projects/{project_id}/journal-settings"
+                saved_headers = page.request.get(capture_url, headers=auth).json().get("headerNames", [])
+                self.assertTrue(page.request.put(capture_url, headers=auth, data={"headerNames": ["Authorization"]}).ok)
+                basic = "Basic " + base64.b64encode(b"journal:example").decode()
+                self.assertEqual(page.request.get(group_url, headers={"Authorization": basic}).status, 201)
+                self.assertEqual(page.request.get(group_url).status, 201)
+                criteria = {"method": "GET", "basicAuthCredentials": {"username": "journal", "password": "example"}}
+                journal = f"{api}/api/v1/projects/{project_id}/stub-requests"
+                self.assertEqual(len(page.request.post(journal, headers=auth, data=criteria).json()), 1)
+                self.assertEqual(page.request.post(journal + "?view=count", headers=auth, data=criteria).json(), {"count": 1})
+                self.assertEqual(page.request.post(journal + "/remove", headers=auth, data=criteria).json(), {"deleted": 1})
+                self.assertEqual(page.request.post(journal + "?view=count", headers=auth, data=criteria).json(), {"count": 0})
+                self.assertTrue(page.request.put(capture_url, headers=auth, data={"headerNames": saved_headers}).ok)
                 imposter = {"protocol": "http", "name": "Dispatch", "port": 4545,
                     "stubs": [{"predicates": [{"equals": {"method": "GET", "path": "/mb-dispatch",
                         "query": {"zone": "north"}}}], "responses": [

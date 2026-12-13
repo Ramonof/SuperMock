@@ -43,9 +43,9 @@ func (service *Rest) DeleteFilteredRestRequests(w http.ResponseWriter, r *http.R
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	options, err := parseJournalQuery(r.URL.RawQuery, true)
-	if err != nil || options.filter == (models.RequestLogFilter{}) || r.ContentLength != 0 {
-		http.Error(w, "provide one or more request filters in the URL and an empty body", http.StatusBadRequest)
+	options, err := requestJournalOptions(w, r, true)
+	if err != nil || options.filter == (models.RequestLogFilter{}) {
+		http.Error(w, "provide one or more valid request filters in the URL or a JSON object", http.StatusBadRequest)
 		return
 	}
 	store, ok := service.stubProvider.(filteredJournalDeleter)
@@ -173,11 +173,16 @@ func parseJournalPatterns[T any](value string) ([]T, error) {
 }
 
 func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
-	options := journalOptions{limit: 100}
 	params, err := url.ParseQuery(raw)
 	if err != nil {
-		return options, errors.New("invalid request log query")
+		return journalOptions{}, errors.New("invalid request log query")
 	}
+	return parseJournalValues(params, filtersOnly)
+}
+
+func parseJournalValues(params url.Values, filtersOnly bool) (journalOptions, error) {
+	options := journalOptions{limit: 100}
+	var err error
 	var pathTemplate string
 	var pathParams map[string]models.StringMatcher
 	for key, values := range params {
@@ -353,7 +358,11 @@ func parseJournalQuery(raw string, filtersOnly bool) (journalOptions, error) {
 }
 
 func (service *Rest) GetRestRequestLogs(w http.ResponseWriter, r *http.Request) {
-	options, err := parseJournalQuery(r.URL.RawQuery, false)
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	options, err := requestJournalOptions(w, r, false)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
