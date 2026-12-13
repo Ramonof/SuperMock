@@ -126,6 +126,19 @@ class RestWorkflow(unittest.TestCase):
         cart_url = f"{api}/projects/{project}/cart-items"
         self.assertEqual(page.request.get(cart_url,headers=b).json(), ["juice","tea"])
         self.assertEqual(page.request.get(cart_url,headers=a).json(), [])
+        reset_url = f"{api}/api/v1/projects/{project}/scenarios/reset?scope=project"
+        self.assertEqual(page.request.post(reset_url,headers=auth,data={"invalid":True}).status, 400)
+        button = page.get_by_role("button",name="Reset project state")
+        page.once("dialog",lambda dialog: dialog.dismiss())
+        button.click()
+        self.assertEqual(page.request.get(cart_url,headers=b).json(), ["juice","tea"])
+        page.once("dialog",lambda dialog: dialog.accept())
+        with page.expect_response(lambda r: r.url == reset_url and r.request.method=="POST") as cleared:
+            button.click()
+        self.assertEqual(cleared.value.status,204)
+        expect(page.get_by_text("Project state reset.")).to_be_visible()
+        self.assertEqual(page.request.get(cart_url,headers=b).json(), [])
+        self.assertEqual(page.request.get(match_target,headers=b).text(), "empty cart")
         page.goto(page.url.split("/rest/stubs")[0] + f"/rest/stubs/{writer}")
         expect(page.get_by_label(re.compile(r"^Request conditions"))).to_have_value(re.compile("previousValue"))
 

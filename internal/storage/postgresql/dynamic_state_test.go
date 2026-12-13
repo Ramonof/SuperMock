@@ -179,3 +179,44 @@ func TestListStateSnapshotBoundsAndRollback(t *testing.T) {
 		t.Fatal("oversize context was silently truncated")
 	}
 }
+
+func TestResetProjectStateAtomicAndScoped(t *testing.T) {
+	s := auditTestStorage(t, 55)
+	ctx := context.Background()
+	if _, err := s.db.Exec(`INSERT INTO projects(name) VALUES('other');
+        INSERT INTO dynamic_state_values VALUES(1,'a','key','one'),(1,'b','key','two'),(2,'a','key','other');
+        INSERT INTO rest_scenarios(project_id,name,state) VALUES (1,'cart','full'),(2,'cart','full');
+        INSERT INTO project_state_settings VALUES(1,'context');
+        CREATE FUNCTION fail_reset() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cannot reset'; END $$;
+        CREATE TRIGGER fail_reset BEFORE UPDATE ON rest_scenarios FOR EACH ROW EXECUTE FUNCTION fail_reset()`); err != nil {
+		t.Fatal(err)
+	}
+	assertCounts := func(project, keys int, state string) {
+		t.Helper()
+		var n int
+		var actual string
+		if err := s.db.Get(&n, "SELECT count(*) FROM dynamic_state_values WHERE project_id=$1", project); err != nil || n != keys {
+			t.Fatal(n, err)
+		}
+		if err := s.db.Get(&actual, "SELECT state FROM rest_scenarios WHERE project_id=$1", project); err != nil || actual != state {
+			t.Fatal(actual, err)
+		}
+	}
+	if err := s.ResetProjectState(ctx, 1); err == nil {
+		t.Fatal("expected scenario reset error")
+	}
+	assertCounts(1, 2, "full")
+	if _, err := s.db.Exec("DROP TRIGGER fail_reset ON rest_scenarios"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.ResetProjectState(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertCounts(1, 0, "Started")
+	assertCounts(2, 1, "full")
+	if expr, err := s.DefaultStateContext(ctx, 1); err != nil || expr != "context" {
+		t.Fatal(expr, err)
+	}
+}

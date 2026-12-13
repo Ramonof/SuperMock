@@ -114,9 +114,11 @@ func (s *Storage) SetRestScenario(ctx context.Context, project int, name, state 
 	}
 }
 
-func (s *Storage) ResetRestScenarios(ctx context.Context, project int) error {
-	_, err := s.db.ExecContext(ctx, `WITH locked AS MATERIALIZED (
+const resetRestScenarios = `WITH locked AS MATERIALIZED (
 		SELECT name FROM rest_scenarios WHERE project_id=$1 ORDER BY name FOR UPDATE
-	) UPDATE rest_scenarios s SET state='Started' FROM locked WHERE s.project_id=$1 AND s.name=locked.name`, project)
+	) UPDATE rest_scenarios s SET state='Started' FROM locked WHERE s.project_id=$1 AND s.name=locked.name`
+
+func (s *Storage) ResetRestScenarios(ctx context.Context, project int) error {
+	_, err := s.db.ExecContext(ctx, resetRestScenarios, project)
 	return err
 }

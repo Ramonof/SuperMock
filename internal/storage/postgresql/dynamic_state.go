@@ -11,6 +11,12 @@ import (
 
 // Serialize state writers per project, including first inserts and context deletion.
 func (s *Storage) WithDynamicState(ctx context.Context, project int, apply func(models.DynamicState) error) error {
+	return s.withStateTransaction(ctx, project, func(tx *sqlx.Tx) error {
+		return apply(projectStateTx{ctx: ctx, project: project, tx: tx})
+	})
+}
+
+func (s *Storage) withStateTransaction(ctx context.Context, project int, apply func(*sqlx.Tx) error) error {
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return err
@@ -19,7 +25,7 @@ func (s *Storage) WithDynamicState(ctx context.Context, project int, apply func(
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(1735290732,$1)", project); err != nil {
 		return err
 	}
-	if err = apply(projectStateTx{ctx: ctx, project: project, tx: tx}); err != nil {
+	if err = apply(tx); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -133,4 +139,14 @@ func (s *Storage) ListDynamicState(ctx context.Context, project int, name string
 }
 func (s projectStateTx) List(name string, limit int) ([]string, error) {
 	return listState(s.ctx, s.tx, s.project, name, limit)
+}
+
+func (s *Storage) ResetProjectState(ctx context.Context, project int) error {
+	return s.withStateTransaction(ctx, project, func(tx *sqlx.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM dynamic_state_values WHERE project_id=$1", project); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, resetRestScenarios, project)
+		return err
+	})
 }

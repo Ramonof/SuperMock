@@ -21,6 +21,10 @@ export default function ScenarioPanel({ project }: { project: string }) {
             : apiClient({ url: url + "/reset", method: "POST" }),
         onSuccess: () => client.invalidateQueries({ queryKey: key }),
     });
+    const resetProject = useMutation({
+        mutationFn: () => apiClient({ url: url + "/reset?scope=project", method: "POST" }),
+        onSuccess: () => client.invalidateQueries({ queryKey: key }),
+    });
     return <Box className="request-log" aria-label="Scenario states">
         <StateSettings key={project} project={project} />
         <Button onClick={() => scenarios.refetch()} disabled={scenarios.isFetching}>Refresh states</Button>
@@ -37,5 +41,12 @@ export default function ScenarioPanel({ project }: { project: string }) {
         {!!scenarios.data?.length && <Button disabled={change.isPending} onClick={() => {
             if (window.confirm("Reset all scenarios in this project to Started?")) change.mutate(null);
         }}>Reset all scenarios</Button>}
+        <Button disabled={resetProject.isPending || change.isPending} onClick={() => {
+            if (window.confirm("Delete all dynamic state values in this project and return every named scenario to Started?")) {
+                resetProject.mutate();
+            }
+        }}>Reset project state</Button>
+        {resetProject.isError && <Text role="alert">Could not reset project state.</Text>}
+        {resetProject.isSuccess && <Text role="status">Project state reset.</Text>}
     </Box>;
 }

@@ -20,13 +20,18 @@ type scenarioManager interface {
 	ResetRestScenarios(context.Context, int) error
 }
 
+type projectStateResetter interface {
+	ResetProjectState(context.Context, int) error
+}
+
 func (s *Rest) ManageRestScenarios(w http.ResponseWriter, r *http.Request) {
 	project, err := strconv.Atoi(mux.Vars(r)["project_id"])
 	if err == nil && project > 0 && r.URL.RawQuery == "view=settings" && strings.HasSuffix(r.URL.Path, "/scenarios") {
 		s.manageStateSettings(w, r, project)
 		return
 	}
-	if err != nil || project < 1 || r.URL.RawQuery != "" {
+	resetProject := r.URL.RawQuery == "scope=project" && strings.HasSuffix(r.URL.Path, "/scenarios/reset") && (r.Method == http.MethodPost || r.Method == http.MethodOptions)
+	if err != nil || project < 1 || (r.URL.RawQuery != "" && !resetProject) {
 		http.Error(w, "expected a project ID and no query parameters", 400)
 		return
 	}
@@ -61,7 +66,16 @@ func (s *Rest) ManageRestScenarios(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "project reset requires an empty body", 400)
 			return
 		}
-		err = store.ResetRestScenarios(r.Context(), project)
+		if resetProject {
+			resetter, ok := s.stubProvider.(projectStateResetter)
+			if !ok {
+				http.Error(w, "project state storage unavailable", 500)
+				return
+			}
+			err = resetter.ResetProjectState(r.Context(), project)
+		} else {
+			err = store.ResetRestScenarios(r.Context(), project)
+		}
 	default:
 		http.Error(w, "method not allowed", 405)
 		return
