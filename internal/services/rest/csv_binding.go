@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -41,6 +42,9 @@ func csvColumn(s string) string {
 
 func parseCSVFilter(binding *models.CSVBinding) (csvFilter, error) {
 	var f csvFilter
+	if binding.SourceProjectID < 0 {
+		return f, errors.New("invalid source project ID")
+	}
 	if !models.ValidCSVSourceName(binding.Name) {
 		return f, errors.New("invalid CSV source name")
 	}
@@ -148,7 +152,11 @@ func csvCompare(cmp int, op string) bool {
 }
 
 func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string, candidates []models.RestStub) ([]models.RestStub, map[int]models.CSVTable, map[int]string, error) {
-	var tables map[string]models.CSVTable
+	type sourceKey struct {
+		project int
+		name    string
+	}
+	var tables map[sourceKey]models.CSVTable
 	var selected map[int]models.CSVTable
 	var meta requestMetadata
 	var matchState func(models.RestStub) (bool, error)
@@ -173,7 +181,7 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 		}
 		if binding := stub.CSVBinding(); binding != nil {
 			if tables == nil {
-				tables = make(map[string]models.CSVTable)
+				tables = make(map[sourceKey]models.CSVTable)
 				selected = make(map[int]models.CSVTable)
 				meta = newRequestMetadata(r, path)
 			}
@@ -181,20 +189,21 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			table, loaded := tables[binding.Name]
+			owner := binding.SourceProjectID
+			if owner == 0 {
+				owner = project
+			}
+			key := sourceKey{owner, binding.Name}
+			table, loaded := tables[key]
 			if !loaded {
-				store, ok := s.stubProvider.(csvReader)
-				if !ok {
-					return nil, nil, nil, errors.New("CSV storage unavailable")
-				}
-				data, err := store.CSVContents(r.Context(), project, binding.Name)
+				data, err := s.readBoundCSV(r.Context(), project, owner, binding.Name)
 				if err == nil {
 					table, err = data.Table()
 				}
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return nil, nil, nil, err
 				}
-				tables[binding.Name] = table
+				tables[key] = table
 			}
 			rows := filter.selectRows(table, meta.withStubPath(stub, escapedPath))
 			selected[stub.ID] = rows
@@ -208,6 +217,17 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 		}
 	}
 	return eligible, selected, stateMisses, nil
+}
+
+func (s *Rest) readBoundCSV(ctx context.Context, project, owner int, name string) (models.CSVSourceData, error) {
+	if project == owner {
+		if store, ok := s.stubProvider.(csvReader); ok {
+			return store.CSVContents(ctx, project, name)
+		}
+	} else if store, ok := s.stubProvider.(sharedCSVReader); ok {
+		return store.SharedCSVContents(ctx, project, owner, name)
+	}
+	return models.CSVSourceData{}, errors.New("CSV storage unavailable")
 }
 
 func csvTemplateValue(table models.CSVTable, part templatePart, limit int) (string, error) {

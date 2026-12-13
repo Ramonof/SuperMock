@@ -17,10 +17,11 @@ var csvSourceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 func ValidCSVSourceName(name string) bool { return csvSourceName.MatchString(name) }
 
 type CSVSourceInfo struct {
-	Name        string         `json:"name"`
-	Columns     []string       `json:"columns"`
-	RowCount    int            `json:"row_count"`
-	ColumnTypes CSVColumnTypes `json:"column_types,omitempty"`
+	SourceProjectID int            `json:"sourceProjectId,omitempty"`
+	Name            string         `json:"name"`
+	Columns         []string       `json:"columns"`
+	RowCount        int            `json:"row_count"`
+	ColumnTypes     CSVColumnTypes `json:"column_types,omitempty"`
 }
 
 type CSVTable struct {
@@ -30,9 +31,10 @@ type CSVTable struct {
 }
 
 type CSVBinding struct {
-	Name       string `json:"name"`
-	Where      string `json:"where,omitempty"`
-	AllowEmpty bool   `json:"allowEmpty,omitempty"`
+	SourceProjectID int    `json:"sourceProjectId,omitempty"`
+	Name            string `json:"name"`
+	Where           string `json:"where,omitempty"`
+	AllowEmpty      bool   `json:"allowEmpty,omitempty"`
 }
 
 func (s RestStub) CSVBinding() *CSVBinding {

@@ -6,7 +6,9 @@ import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import { CSVColumnFields, csvColumns, type CSVColumnTypes } from "./CSVColumnFields";
 
-type Source = { name: string; columns: string[]; row_count: number; column_types?: CSVColumnTypes };
+import { CSVSourceSharing } from "./CSVSourceSharing";
+
+type Source = { sourceProjectId?: number; name: string; columns: string[]; row_count: number; column_types?: CSVColumnTypes };
 type Change = { name: string; method: "POST" | "PUT"; file: File; schema?: CSVColumnTypes }
     | { name: string; method: "PUT"; schema: CSVColumnTypes } | { name: string; method: "DELETE" | "GET" };
 
@@ -42,6 +44,8 @@ export default function CSVSourcePanel({ project }: { project: string }) {
     const key = ["csvSources", project];
     const client = useQueryClient();
     const sources = useQuery<Source[]>({queryKey: key, queryFn: async () => (await apiClient({url})).data});
+    const shared = useQuery<Source[]>({queryKey: ["sharedCSVSources", project],
+        queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/shared-csv-sources`})).data});
     const change = useMutation({
         mutationFn: async (action: Change) => {
             const target = url + "/" + encodeURIComponent(action.name);
@@ -80,9 +84,11 @@ export default function CSVSourcePanel({ project }: { project: string }) {
         {sources.isLoading && <Text>Loading CSV sources…</Text>}
         {sources.isError && <Text role="alert">Could not load CSV sources.</Text>}
         {change.isError && <Text role="alert">{isAxiosError(change.error) && typeof change.error.response?.data === "string" ? change.error.response.data.trim() : "CSV operation failed."}</Text>}
-        {sources.data?.length === 0 && <Text>No CSV sources in this project.</Text>}
+        {shared.isError && <Text role="alert">Could not load shared CSV sources.</Text>}
+        {sources.data?.length === 0 && shared.data?.length === 0 && <Text>No CSV sources in this project.</Text>}
         {sources.data?.map(source => <Box key={source.name}>
             <Text><strong>{source.name}</strong> · {source.row_count} {source.row_count === 1 ? "row" : "rows"} · {source.columns.join(", ")}</Text>
+            <CSVSourceSharing project={project} name={source.name} />
             {edit === source.name ? <div>
                 <CSVColumnFields columns={source.columns} schema={draft} onChange={setDraft} />
                 <Button disabled={change.isPending} onClick={() => change.mutate({name: source.name, method: "PUT", schema: draft},
@@ -100,6 +106,11 @@ export default function CSVSourcePanel({ project }: { project: string }) {
             <Button disabled={change.isPending} onClick={() => {
                 if (window.confirm(`Delete CSV source ${source.name} from this project?`)) change.mutate({name: source.name, method: "DELETE"});
             }}>Delete {source.name}</Button>
+        </Box>)}
+        {shared.data?.map(source => <Box key={`${source.sourceProjectId}/${source.name}`}>
+            <Text><strong>{source.name}</strong> · shared by project {source.sourceProjectId} · {source.row_count} rows</Text>
+            <Text>Request conditions</Text>
+            <code>{JSON.stringify({dataSource: {sourceProjectId: source.sourceProjectId, name: source.name}})}</code>
         </Box>)}
     </Box>;
 }

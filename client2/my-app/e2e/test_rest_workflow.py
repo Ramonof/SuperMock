@@ -23,7 +23,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
-    def check_typed_csv(self, page, api, project, auth):
+    def check_typed_csv(self, page, api, project, auth, recipient):
         name = "stock-values"
         target = f"{api}/api/v1/projects/{project}/csv-sources/{name}"
         content = b"\xef\xbb\xbfsku,qty,active\r\n001,10,true\r\n002,2,false\r\n003,,false\r\n"
@@ -68,6 +68,30 @@ class RestWorkflow(unittest.TestCase):
         changed = page.request.put(stub_url, data=stub, headers=auth)
         self.assertTrue(changed.ok, changed.text())
         self.assertEqual([row["sku"] for row in page.request.get(endpoint).json()], [3, 2])
+
+        incoming = f"{api}/api/v1/projects/{recipient}/shared-csv-sources"
+        share_stub = {**stub, "name": "Shared stock", "request_conditions": {
+            "dataSource": {"sourceProjectId": int(project), "name": name, "where": "qty IS NOT NULL ORDER BY qty"}}}
+        share_url = f"{api}/projects/{recipient}/typed-stock"
+        saved = page.request.post(f"{api}/api/v1/projects/{recipient}/stub", data=share_stub, headers=auth)
+        self.assertTrue(saved.ok, saved.text())
+        self.assertEqual(page.request.get(share_url).status, 404)
+        page.get_by_role("button", name=f"Share {name}", exact=True).click()
+        page.get_by_label("Recipient project").select_option(str(recipient))
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(f"/shares/{recipient}")) as granted:
+            page.get_by_role("button", name="Grant read access").click()
+        self.assertEqual(granted.value.status, 204)
+        shared, = page.request.get(incoming, headers=auth).json()
+        self.assertEqual((shared["sourceProjectId"], shared["name"]), (int(project), name))
+        self.assertEqual([row["qty"] for row in page.request.get(share_url).json()], [2, 10])
+        replace = page.request.put(target, headers=auth, data={"contents": "sku,qty,active\n005,21,true"})
+        self.assertTrue(replace.ok, replace.text())
+        self.assertEqual(page.request.get(share_url).json(), [{"sku": 5, "qty": 21, "active": True}])
+        with page.expect_response(lambda r: r.request.method == "DELETE" and r.url.endswith(f"/shares/{recipient}")) as revoked:
+            page.get_by_role("button", name=re.compile("^Revoke access for ")).click()
+        self.assertEqual(revoked.value.status, 204)
+        self.assertEqual(page.request.get(share_url).status, 404)
+        self.assertEqual(page.request.get(incoming, headers=auth).json(), [])
 
     def check_dynamic_state(self, page, api, project, auth):
         url = f"{api}/api/v1/projects/{project}/stub"
@@ -1698,7 +1722,7 @@ class RestWorkflow(unittest.TestCase):
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button", name="Delete catalog").click()
                 expect(page.get_by_text("No CSV sources in this project.")).to_be_visible()
-                self.check_typed_csv(page, api, project_id, auth)
+                self.check_typed_csv(page, api, project_id, auth, other_id)
                 self.assertEqual(page.request.get(csv_url, headers=auth).status, 404)
                 self.assertEqual(page.request.get(product + "?sku=001").json(), [])
                 delay = {"name": "Variable latency", "request": {"method": "GET", "urlPath": "/latency"},
