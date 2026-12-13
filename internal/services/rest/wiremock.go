@@ -114,6 +114,9 @@ type wireBundle struct {
 }
 
 func mappingFromStub(s models.RestStub) (wireMapping, error) {
+	if len(s.Webhooks()) != 0 {
+		return wireMapping{}, errors.New("webhooks cannot be exported as a static mapping")
+	}
 	if err := validateRestStub(s); err != nil {
 		return wireMapping{}, err
 	}

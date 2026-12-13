@@ -21,6 +21,9 @@ func cutTemplateWord(s, word string) (string, bool) {
 
 func parseBodyPathArgument(args, close string) (string, string, error) {
 	arg, ok := cutTemplateWord(args, "request.body")
+	if !ok {
+		arg, ok = cutTemplateWord(args, "originalRequest.body")
+	}
 	if !ok || len(arg) < 2 || (arg[0] != '\'' && arg[0] != '"') {
 		return "", "", errors.New("path helper requires request.body and a quoted expression")
 	}

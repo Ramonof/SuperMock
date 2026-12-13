@@ -208,6 +208,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
+	Webhooks              []Webhook                `json:"webhooks,omitempty"`
 	BasicAuthCredentials  *BasicAuthCredentials    `json:"basicAuthCredentials,omitempty"`
 	StateMatchers         []StateMatcher           `json:"stateMatchers,omitempty"`
 	StateOperations       []StateOperation         `json:"stateOperations,omitempty"`
@@ -249,6 +250,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	}
 	normalized.StateMatchers = parsed.StateMatchers
 	normalized.StateOperations = parsed.StateOperations
+	normalized.Webhooks = parsed.Webhooks
 	normalized.Scenario = parsed.Scenario
 	normalized.GraphQLQuery = parsed.GraphQLQuery
 	normalized.DataSource = parsed.DataSource

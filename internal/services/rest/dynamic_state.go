@@ -190,13 +190,17 @@ func (r *templateRenderer) applyState(tx models.DynamicState, ops []models.State
 
 func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, project int, stub *models.RestStub, path, escapedPath string, rows models.CSVTable) error {
 	ops := stub.StateOperations()
+	hooks := stub.Webhooks()
+	if req.Header.Get(webhookHop) == "1" {
+		hooks = nil
+	}
 	renderResponse := stub.Type == "template" && stub.Fault == ""
-	if !renderResponse && len(ops) == 0 {
+	if !renderResponse && len(ops) == 0 && len(hooks) == 0 {
 		return nil
 	}
 	r := templateRenderer{request: newRequestMetadata(req, path).withStubPath(*stub, escapedPath), rows: rows,
 		readBody: func() ([]byte, error) {
-			if len(ops) == 0 {
+			if len(ops) == 0 && len(hooks) == 0 {
 				return io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
 			}
 			if req.ContentLength > 1<<20 {
@@ -206,6 +210,25 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		}}
 	readDefault := s.defaultContextSource(req.Context(), project)
 	r.setDefaultContext(readDefault)
+	var deliveries []webhookDelivery
+	render := func() error {
+		if renderResponse {
+			if err := renderTemplateResponse(stub, &r); err != nil {
+				return err
+			}
+		}
+		// Snapshot callback values while this request's state transaction is still open.
+		for i, hook := range hooks {
+			delivery, err := s.webhooks.prepare(hook, &r)
+			if err != nil {
+				s.webhooks.event(r.request.id, project, stub.ID, i, err.Error(), 0)
+				continue
+			}
+			delivery.index = i
+			deliveries = append(deliveries, delivery)
+		}
+		return nil
+	}
 	store, ok := s.stubProvider.(dynamicStateStorage)
 	if !slices.ContainsFunc(ops, func(op models.StateOperation) bool { return op.Operation != "SET_VARIABLE" }) {
 		if ok {
@@ -221,9 +244,10 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 				return err
 			}
 		}
-		if renderResponse {
-			return renderTemplateResponse(stub, &r)
+		if err := render(); err != nil {
+			return err
 		}
+		s.webhooks.dispatch(r.request.id, project, stub.ID, deliveries)
 		return nil
 	}
 	if !ok {
@@ -236,11 +260,18 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		return err
 	}
 	usesBody := func(source string) bool {
-		return strings.Contains(source, "request.body") || strings.Contains(source, "request.parts") && r.multipartBoundary() != ""
+		return strings.Contains(source, "request.body") || strings.Contains(source, "originalRequest.body") ||
+			(strings.Contains(source, "request.parts") || strings.Contains(source, "originalRequest.parts")) && r.multipartBoundary() != ""
 	}
 	needsBody := usesBody(defaultTemplate) || renderResponse && (usesBody(stub.ResponseBody) || usesBody(stub.ResponseHeaders))
 	for _, op := range ops {
 		needsBody = needsBody || usesBody(op.Context) || usesBody(op.Key) || op.Value != nil && usesBody(*op.Value)
+	}
+	for _, hook := range hooks {
+		needsBody = needsBody || usesBody(hook.Method) || usesBody(hook.URL) || usesBody(hook.Body)
+		for _, header := range hook.Headers {
+			needsBody = needsBody || usesBody(header)
+		}
 	}
 	if needsBody {
 		// Prefetch outside the SQL lock. Only an expression that actually uses
@@ -249,17 +280,18 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		_, _ = readBody()
 		r.readBody = readBody
 	}
-	return store.WithDynamicState(req.Context(), project, func(tx models.DynamicState) error {
+	err = store.WithDynamicState(req.Context(), project, func(tx models.DynamicState) error {
 		r.stateList = tx.List
 		r.stateLookup = tx.Get
 		if err := r.applyState(tx, ops); err != nil {
 			return err
 		}
-		if renderResponse {
-			return renderTemplateResponse(stub, &r)
-		}
-		return nil
+		return render()
 	})
+	if err == nil {
+		s.webhooks.dispatch(r.request.id, project, stub.ID, deliveries)
+	}
+	return err
 }
 
 var errEmptyStateContext = errors.New("default state context resolved to an empty or invalid value")

@@ -61,6 +61,7 @@ type StubDeleter interface {
 }
 
 type Rest struct {
+	webhooks     webhookDispatcher
 	recording    recordingConfig
 	log          *slog.Logger
 	stubSaver    StubSaver
@@ -80,7 +81,7 @@ type responseSequencer interface {
 }
 
 func New(log *slog.Logger, stubSaver StubSaver, stubProvider StubProvider, updater StubUpdater, deleter StubDeleter) *Rest {
-	return &Rest{log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recording: loadRecordingConfig(log)}
+	return &Rest{log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recording: loadRecordingConfig(log), webhooks: newWebhookDispatcher(log)}
 }
 
 func (service *Rest) GetAllRestStubs(w http.ResponseWriter, r *http.Request) {
@@ -206,6 +207,9 @@ func validateRestStub(stub models.RestStub) error {
 	}
 	variables, err := validateStateOperations(stub.StateOperations())
 	if err != nil {
+		return err
+	}
+	if err := validateWebhooks(stub.Webhooks(), variables); err != nil {
 		return err
 	}
 	if stub.RateLimitName != nil && !models.ValidRateLimitName(*stub.RateLimitName) {

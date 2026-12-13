@@ -98,7 +98,14 @@ func (s RestStub) EffectiveDelayMilliseconds(project *DelayDistribution) int {
 	if distribution == nil {
 		return s.ResponseDelayMs
 	}
-	return s.ResponseDelayMs + distribution.sample(rand.IntN, rand.NormFloat64)
+	return s.ResponseDelayMs + distribution.SampleMilliseconds()
+}
+
+func (d *DelayDistribution) SampleMilliseconds() int {
+	if d == nil {
+		return 0
+	}
+	return d.sample(rand.IntN, rand.NormFloat64)
 }
 
 func (d *DelayDistribution) sample(intN func(int) int, normal func() float64) int {

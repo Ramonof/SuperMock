@@ -30,8 +30,12 @@ type proxyRecordingStore interface {
 }
 
 func recordingOrigins() map[string]bool {
+	return configuredOrigins(os.Getenv("SUPERMOCK_RECORDING_ORIGINS"))
+}
+
+func configuredOrigins(list string) map[string]bool {
 	origins := make(map[string]bool)
-	for _, raw := range strings.Split(os.Getenv("SUPERMOCK_RECORDING_ORIGINS"), ",") {
+	for _, raw := range strings.Split(list, ",") {
 		u, err := url.Parse(strings.TrimSpace(raw))
 		if err == nil && validRecordingURL(u) && (u.Path == "/" || u.Path == "") {
 			origins[recordingOrigin(u)] = true

@@ -269,6 +269,9 @@ func (p *templateParser) loopBody(loop *templateLoop, kind, rest string, binding
 }
 
 func (p *templateParser) field(expr string, part *templatePart) error {
+	if tail, ok := strings.CutPrefix(expr, "originalRequest."); ok {
+		expr = "request." + tail
+	}
 	if strings.HasPrefix(expr, "../") {
 		scopes := p.scopes
 		defer func() { p.scopes = scopes }()
