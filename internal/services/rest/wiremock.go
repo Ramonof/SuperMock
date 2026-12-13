@@ -96,27 +96,30 @@ type wireResponse struct {
 	Base64       *string                    `json:"base64Body,omitempty"`
 	FileName     *string                    `json:"bodyFileName,omitempty"`
 }
+type wireEventListener struct {
+	Name       string         `json:"name"`
+	Parameters models.Webhook `json:"parameters"`
+}
+
 type wireMapping struct {
-	ScenarioName  string          `json:"scenarioName,omitempty"`
-	RequiredState string          `json:"requiredScenarioState,omitempty"`
-	NewState      string          `json:"newScenarioState,omitempty"`
-	Priority      *int32          `json:"priority,omitempty"`
-	Name          string          `json:"name,omitempty"`
-	ID            string          `json:"id,omitempty"`
-	UUID          string          `json:"uuid,omitempty"`
-	Metadata      json.RawMessage `json:"metadata,omitempty"`
-	Persistent    bool            `json:"persistent,omitempty"`
-	Request       *wireRequest    `json:"request"`
-	Response      *wireResponse   `json:"response"`
+	Listeners     []wireEventListener `json:"serveEventListeners,omitempty"`
+	ScenarioName  string              `json:"scenarioName,omitempty"`
+	RequiredState string              `json:"requiredScenarioState,omitempty"`
+	NewState      string              `json:"newScenarioState,omitempty"`
+	Priority      *int32              `json:"priority,omitempty"`
+	Name          string              `json:"name,omitempty"`
+	ID            string              `json:"id,omitempty"`
+	UUID          string              `json:"uuid,omitempty"`
+	Metadata      json.RawMessage     `json:"metadata,omitempty"`
+	Persistent    bool                `json:"persistent,omitempty"`
+	Request       *wireRequest        `json:"request"`
+	Response      *wireResponse       `json:"response"`
 }
 type wireBundle struct {
 	Mappings []wireMapping `json:"mappings"`
 }
 
 func mappingFromStub(s models.RestStub) (wireMapping, error) {
-	if len(s.Webhooks()) != 0 {
-		return wireMapping{}, errors.New("webhooks cannot be exported as a static mapping")
-	}
 	if err := validateRestStub(s); err != nil {
 		return wireMapping{}, err
 	}
@@ -224,6 +227,9 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		res.Headers["Content-Type"] = defaultType
 	}
 	m := wireMapping{Name: s.Name, Priority: s.Priority, Request: &req, Response: &res}
+	for _, hook := range s.Webhooks() {
+		m.Listeners = append(m.Listeners, wireEventListener{Name: "webhook", Parameters: hook})
+	}
 	metadata := map[string]any{}
 	if binding := s.CSVBinding(); binding != nil {
 		metadata["supermockDataSource"] = binding
@@ -267,7 +273,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	rawBinding := metadata["supermockDataSource"]
 	rawOps := metadata["supermockStateOperations"]
 	rawRules := metadata["supermockStateMatchers"]
-	if req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	if len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
@@ -310,6 +316,12 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	}
 	if s.ResponseStatus == 0 {
 		s.ResponseStatus = 200
+	}
+	for _, listener := range m.Listeners {
+		if listener.Name != "webhook" {
+			return s, errors.New("unsupported serve event listener")
+		}
+		s.RequestConditions.Webhooks = append(s.RequestConditions.Webhooks, listener.Parameters)
 	}
 	query := map[string]string{}
 	for k, matcher := range req.Query {
