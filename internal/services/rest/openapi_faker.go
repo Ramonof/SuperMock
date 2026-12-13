@@ -35,6 +35,7 @@ var openAPIFakers = map[string]func() string{
 	"currency.code":                  gofakeit.CurrencyShort,
 	"address.street_address":         gofakeit.Street,
 	"address.secondary_address":      func() string { return "Apt. " + gofakeit.StreetNumber() },
+	"address.state":                  gofakeit.State,
 	"address.city_name":              gofakeit.City,
 	"address.postcode":               gofakeit.Zip,
 	"country.name":                   gofakeit.Country,

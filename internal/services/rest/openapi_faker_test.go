@@ -30,7 +30,7 @@ func TestFakerImportGeneratesDocumentedFields(t *testing.T) {
 			t.Fatal(key)
 		}
 	}
-	for key, pattern := range map[string]string{"country.code2": "^[A-Z]{2}$", "country.code3": "^[A-Z]{3}$", "currency.code": "^[A-Z]{3}$", "id.alphanumeric_id": "^[A-Za-z0-9]+$", "id.uuid": "^[a-f0-9-]{36}$", "uri.url": "^https?://"} {
+	for key, pattern := range map[string]string{"address.state": "^[A-Z][a-z]+( [A-Za-z]+)*$", "country.code2": "^[A-Z]{2}$", "country.code3": "^[A-Z]{3}$", "currency.code": "^[A-Z]{3}$", "id.alphanumeric_id": "^[A-Za-z0-9]+$", "id.uuid": "^[a-f0-9-]{36}$", "uri.url": "^https?://"} {
 		if !regexp.MustCompile(pattern).MatchString(profile[key]) {
 			t.Fatal(key, profile[key])
 		}
