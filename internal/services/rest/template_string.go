@@ -16,6 +16,8 @@ type stringHelperSpec struct {
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "ljust":
+		return stringHelperSpec{1, 1, []string{"size", "pad"}, (*templateRenderer).alignText}, true
 	case "center":
 		return stringHelperSpec{1, 1, []string{"size", "pad"}, (*templateRenderer).alignText}, true
 	case "abbreviate":
@@ -285,6 +287,9 @@ func (r *templateRenderer) alignText(call *templateHelperCall, scope []loopItem,
 	}
 	space := size - width
 	leftWidth := space / 2
+	if call.name == "ljust" {
+		leftWidth = 0
+	}
 	padWidth := utf16Width(pad)
 	left, err := tilePadding(pad, padWidth, leftWidth, limit-len(text))
 	if err != nil {

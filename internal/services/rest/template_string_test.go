@@ -106,3 +106,12 @@ func TestStringCenter(t *testing.T) {
 		t.Fatal("accepted missing size")
 	}
 }
+
+func TestStringljust(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{ljust 'x' size=6 pad='ab'}}`, "xababa"},
+		{`{{ljust '😀' size=2}}`, "😀"},
+		{`{{ljust 'a' size=2 pad=''}}`, "a "},
+		{`{{ljust request.query.name size=request.query.start}}`, "кот"},
+	}, `{{ljust 'a'}}`, `{{ljust 'a' size=2147483647}}`)
+}
