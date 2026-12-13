@@ -102,27 +102,32 @@ func (p *xmlBodyPattern) compare(expected, actual xmlValue) bool {
 	if expected.text != actual.text {
 		return false
 	}
-	matched := 0
+	missing, extra := 0, 0
 	for key, value := range expected.attrs {
 		attr, present := actual.attrs[key]
 		comparison := schemaLocationComparison(key)
 		exempt := p.exempt[comparison]
 		if comparison == "" {
+			if !present && p.exempt["ATTR_NAME_LOOKUP"] {
+				missing++
+				continue
+			}
 			exempt = present && p.exempt["ATTR_VALUE"]
 		}
 		if !exempt && !p.acceptsValue(value, attr, present) {
 			return false
 		}
-		if present {
-			matched++
-		}
 	}
-	if matched != len(actual.attrs) {
-		for key := range actual.attrs {
-			if _, specified := expected.attrs[key]; !specified && schemaLocationComparison(key) == "" {
+	for key := range actual.attrs {
+		if _, specified := expected.attrs[key]; !specified && schemaLocationComparison(key) == "" {
+			if !p.exempt["ATTR_NAME_LOOKUP"] {
 				return false
 			}
+			extra++
 		}
+	}
+	if missing != extra && !p.exempt["ELEMENT_NUM_ATTRIBUTES"] {
+		return false
 	}
 	if len(expected.children) == 1 && expected.children[0].kind == xmlquery.TextNode && len(actual.children) == 0 {
 		return p.acceptsValue(expected.children[0].text, "", false)

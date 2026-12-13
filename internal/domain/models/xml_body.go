@@ -46,7 +46,7 @@ func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, erro
 	}
 	for _, comparison := range p.options.Exemptions {
 		switch comparison {
-		case "SCHEMA_LOCATION", "NO_NAMESPACE_SCHEMA_LOCATION", "ATTR_VALUE", "TEXT_VALUE", "PROCESSING_INSTRUCTION_TARGET", "PROCESSING_INSTRUCTION_DATA":
+		case "ELEMENT_NUM_ATTRIBUTES", "ATTR_NAME_LOOKUP", "SCHEMA_LOCATION", "NO_NAMESPACE_SCHEMA_LOCATION", "ATTR_VALUE", "TEXT_VALUE", "PROCESSING_INSTRUCTION_TARGET", "PROCESSING_INSTRUCTION_DATA":
 			if p.exempt == nil {
 				p.exempt = make(map[string]bool)
 			}

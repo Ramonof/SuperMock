@@ -37,6 +37,13 @@ func TestXMLSchemaLocationComparison(t *testing.T) {
 		{"both exemptions", `s:schemaLocation="a" s:noNamespaceSchemaLocation="b"`, "", []string{"SCHEMA_LOCATION", "NO_NAMESPACE_SCHEMA_LOCATION"}, true},
 		{"ordinary name", `schemaLocation="a"`, `schemaLocation="b"`, []string{"SCHEMA_LOCATION"}, false},
 		{"other namespace", `xmlns:q="urn:q" q:schemaLocation="a"`, `xmlns:q="urn:q" q:schemaLocation="b"`, []string{"SCHEMA_LOCATION"}, false},
+		{"renamed attributes", "id='3'", "ref='4'", []string{"ATTR_NAME_LOOKUP"}, true},
+		{"count still compared", "id='3'", "", []string{"ATTR_NAME_LOOKUP"}, false},
+		{"lookup still compared", "id='3'", "ref='3'", []string{"ELEMENT_NUM_ATTRIBUTES"}, false},
+		{"allow extra attributes", "id='3'", "id='3' ref='4'", []string{"ELEMENT_NUM_ATTRIBUTES", "ATTR_NAME_LOOKUP"}, true},
+		{"allow missing attributes", "id='3' ref='4'", "id='3'", []string{"ELEMENT_NUM_ATTRIBUTES", "ATTR_NAME_LOOKUP"}, true},
+		{"compare shared values", "id='3' ref='4'", "id='5'", []string{"ELEMENT_NUM_ATTRIBUTES", "ATTR_NAME_LOOKUP"}, false},
+		{"schema hints checked independently", "s:schemaLocation='a'", "", []string{"ELEMENT_NUM_ATTRIBUTES", "ATTR_NAME_LOOKUP"}, false},
 		{"extra ordinary attribute", "", `s:schemaLocation="a" id="1"`, []string{"SCHEMA_LOCATION"}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
