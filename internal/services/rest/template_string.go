@@ -16,6 +16,8 @@ type stringHelperSpec struct {
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "cut":
+		return stringHelperSpec{1, 2, nil, (*templateRenderer).cutText}, true
 	case "replace":
 		return stringHelperSpec{3, 3, nil, (*templateRenderer).literalReplace}, true
 	case "yesno":
@@ -55,7 +57,7 @@ func (s stringHelperSpec) evaluate(r *templateRenderer, call *templateHelperCall
 	if err != nil {
 		return nil, err
 	}
-	if call.name != "defaultIfEmpty" && call.name != "yesno" && !jsonTruthy(value) {
+	if call.name != "defaultIfEmpty" && call.name != "yesno" && call.name != "cut" && !jsonTruthy(value) {
 		if len(call.args) > 1 {
 			return r.textArgument(call.args[1], scope)
 		}
@@ -175,4 +177,22 @@ func (r *templateRenderer) literalReplace(call *templateHelperCall, scope []loop
 		out.WriteString(replacement)
 	}
 	return out.String(), nil
+}
+
+func (r *templateRenderer) cutText(call *templateHelperCall, scope []loopItem, value any, _ int) (any, error) {
+	if !jsonTruthy(value) {
+		return "", nil
+	}
+	text, err := jsonTemplateText(value)
+	if err != nil {
+		return nil, err
+	}
+	strip := " "
+	if len(call.args) == 2 {
+		strip, err = r.textArgument(call.args[1], scope)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return strings.ReplaceAll(text, strip, ""), nil
 }

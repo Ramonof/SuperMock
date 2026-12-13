@@ -75,3 +75,13 @@ func TestStringLiteralReplace(t *testing.T) {
 		t.Fatal("exceeded output limit")
 	}
 }
+
+func TestStringCut(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{cut 'red,blue,green' ','}}`, "redbluegreen"},
+		{`{{cut ' a b  '}}`, "ab"},
+		{`{{cut 'б.б.' '.'}}`, "бб"},
+		{`{{cut request.query.name ''}}`, "кот"},
+		{`{{cut null 'z'}}`, ""},
+	}, `{{cut}}`, `{{cut 'a' 'a' 'z'}}`)
+}
