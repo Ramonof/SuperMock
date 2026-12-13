@@ -145,3 +145,15 @@ func TestStringStripTags(t *testing.T) {
 		{`{{stripTags 'left <!-- note -->right'}}`, "left right"},
 	}, `{{stripTags}}`, `{{stripTags 'a' 'b'}}`)
 }
+
+func TestStringWordWrap(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{wordWrap 'one two three' 4}}`, "one\ntwo\nthree"},
+		{`{{wordWrap '😀 b c' 2}}`, "😀\nb\nc"},
+		{`{{wordWrap 'overlong abc' 2}}`, "overlong\nabc"},
+		{`{{wordWrap '  start' 1}}`, "start"},
+		{`{{wordWrap 'a    b cc' 2}}`, "a \nb\ncc"},
+		{`{{wordWrap '   ' 3}}`, ""},
+		{`{{wordWrap 'one two' 0}}`, "one\ntwo"},
+	}, `{{wordWrap 'abc'}}`, `{{wordWrap 'abc' 'invalid'}}`)
+}

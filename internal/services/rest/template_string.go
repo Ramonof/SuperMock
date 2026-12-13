@@ -17,15 +17,13 @@ type stringHelperSpec struct {
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "wordWrap":
+		return stringHelperSpec{2, 2, nil, (*templateRenderer).wordWrap}, true
 	case "stripTags":
 		return stringHelperSpec{1, 1, nil, (*templateRenderer).stripTags}, true
 	case "slugify":
 		return stringHelperSpec{1, 1, nil, (*templateRenderer).slugify}, true
-	case "rjust":
-		return stringHelperSpec{1, 1, []string{"size", "pad"}, (*templateRenderer).alignText}, true
-	case "ljust":
-		return stringHelperSpec{1, 1, []string{"size", "pad"}, (*templateRenderer).alignText}, true
-	case "center":
+	case "center", "ljust", "rjust":
 		return stringHelperSpec{1, 1, []string{"size", "pad"}, (*templateRenderer).alignText}, true
 	case "abbreviate":
 		return stringHelperSpec{2, 2, nil, (*templateRenderer).abbreviate}, true
@@ -294,10 +292,10 @@ func (r *templateRenderer) alignText(call *templateHelperCall, scope []loopItem,
 	}
 	space := size - width
 	leftWidth := space / 2
-	if call.name == "rjust" {
+	switch call.name {
+	case "rjust":
 		leftWidth = space
-	}
-	if call.name == "ljust" {
+	case "ljust":
 		leftWidth = 0
 	}
 	padWidth := utf16Width(pad)
@@ -358,5 +356,60 @@ func (r *templateRenderer) stripTags(_ *templateHelperCall, _ []loopItem, value 
 		text = text[start+end+2:]
 	}
 	out.appendText(text)
+	return out.String(), out.err
+}
+
+func (r *templateRenderer) wordWrap(call *templateHelperCall, scope []loopItem, value any, limit int) (any, error) {
+	text, err := jsonTemplateText(value)
+	if err != nil {
+		return nil, err
+	}
+	width, err := r.stringIndex(call.args[1], scope)
+	if err != nil {
+		return nil, err
+	}
+	if width < 1 {
+		width = 1
+	}
+	out := joinOutput{limit: limit}
+	for text != "" {
+		text = strings.TrimLeft(text, " ")
+		units, lastSpace, boundary := 0, -1, -1
+		for i, ch := range text {
+			if units > width {
+				boundary = i
+				break
+			}
+			if ch == ' ' {
+				lastSpace = i
+			}
+			units++
+			if ch > 0xffff {
+				units++
+			}
+		}
+		if units <= width {
+			out.appendText(text)
+			break
+		}
+		if lastSpace < 0 {
+			if boundary < 0 {
+				out.appendText(text)
+				break
+			}
+			next := strings.IndexByte(text[boundary:], ' ')
+			if next < 0 {
+				out.appendText(text)
+				break
+			}
+			lastSpace = boundary + next
+		}
+		out.appendText(text[:lastSpace])
+		out.appendText("\n")
+		if out.err != nil {
+			return nil, out.err
+		}
+		text = text[lastSpace+1:]
+	}
 	return out.String(), out.err
 }

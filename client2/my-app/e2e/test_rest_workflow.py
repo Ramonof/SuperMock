@@ -665,6 +665,21 @@ class RestWorkflow(unittest.TestCase):
                                                   "X-Normalized": "{{regexReplace request.headers.X-Order '([A-Z]+)-([0-9]+)' '$2/$1'}}"},
                                       "body": "{{{numberFormat (jsonPath request.body '$.total') 'currency' request.query.locale.[-1]}}}"}}
                 (root / "mappings" / "price.json").write_text(json.dumps(price), encoding="utf-8")
+                label_fields = [
+                    "slugify request.query.name",
+                    "cut (defaultIfEmpty request.query.name 'none') '_'",
+                    "substring (replace request.query.name '_' '/') 0 5",
+                    "abbreviate request.query.name 5",
+                    "center 'x' size=3 pad='.'",
+                    "rjust (ljust 'x' size=2 pad='+') size=3 pad='-'",
+                    "yesno (eq request.method 'GET')",
+                    "stripTags '<b>stock</b>'",
+                    "wordWrap 'one two three' 4",
+                ]
+                label = {"name": "Shipping label", "request": {"urlPath": "/shipping-label"},
+                         "response": {"transformers": ["response-template"],
+                                      "body": "|".join("{{{" + field + "}}}" for field in label_fields)}}
+                (root / "mappings" / "label.json").write_text(json.dumps(label), encoding="utf-8")
                 upload = {"name": "Upload receipt", "request": {"method": "POST", "urlPath": "/receipt",
                           "queryParameters": {"tag": {"hasExactly": [{"equalTo": "scan"}, {"contains": "signed"}]}},
                           "multipartPatterns": [{"name": "file"}]}, "response": {"transformers": ["response-template"],
@@ -675,6 +690,9 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("WireMock project folder").set_input_files(root)
                 expect(page.get_by_text("File greeting", exact=True)).to_be_visible()
                 self.assertEqual(page.request.get(f"{api}/projects/{project}/from-folder").body(), b"hello GET\r\n")
+                label = page.request.get(f"{api}/projects/{project}/shipping-label", params={"name": "Beta_42"})
+                self.assertEqual((label.status, label.text()),
+                                 (200, "beta_42|Beta42|Beta/|Be...|.x.|-x+|yes|stock|one\ntwo\nthree"))
                 total = f"{api}/projects/{project}/total"
                 for locale, expected in [("en_GB", "£1,234.56"), ("de_DE", "1.234,56\u00a0€")]:
                     result = page.request.post(total, params={"locale": locale}, headers={"X-Order": "ref INV-42 paid"}, data={"total": 1234.565})
