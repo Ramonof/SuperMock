@@ -68,7 +68,7 @@ func contractErrorBody(req *http.Request, media string, status int, cause error,
 		if definition.Schema == nil || definition.Schema.Value == nil {
 			return nil, errors.New("missing error example or schema")
 		}
-		data, err := generateSchemaExample(definition.Schema.Value)
+		data, err := generateSchemaExample(definition.Schema.Value, "")
 		if err != nil {
 			return nil, err
 		}

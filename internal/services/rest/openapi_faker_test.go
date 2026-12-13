@@ -75,3 +75,48 @@ func TestFakerImportErrorsAndLiteralPrecedence(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenAPIInfersBirthdayForParametersAndNestedProperties(t *testing.T) {
+	const doc = `openapi: 3.0.3
+paths:
+  /birthdays/{date_of_birth}:
+    get:
+      parameters:
+        - {in: path, name: date_of_birth, required: true, schema: {type: string}}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    date_of_birth: {type: string}
+                    fixed: {type: object, properties: {date_of_birth: {type: string, example: explicit}}}
+                    formatted: {type: object, properties: {date_of_birth: {type: string, format: email}}}
+                    constrained: {type: object, properties: {date_of_birth: {type: string, maxLength: 3}}}
+`
+	store, status := importExampleDocumentWithQuery(t, doc, "?generateParameters=true")
+	if status != 200 || len(store.saved) != 1 {
+		t.Fatalf("import returned %d", status)
+	}
+	var rows []struct {
+		DOB                           string `json:"date_of_birth"`
+		Fixed, Formatted, Constrained map[string]string
+	}
+	if err := json.Unmarshal([]byte(store.saved[0].ResponseBody), &rows); err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	row := rows[0]
+	now := time.Now().UTC()
+	for _, value := range []string{row.DOB, strings.TrimPrefix(store.saved[0].Path, "/birthdays/")} {
+		day, err := time.Parse(time.DateOnly, value)
+		if err != nil || day.After(now) || day.Format(time.DateOnly) < now.AddDate(-99, 0, 0).Format(time.DateOnly) {
+			t.Fatalf("invalid inferred birth date %q", value)
+		}
+	}
+	if row.Fixed["date_of_birth"] != "explicit" || !strings.HasSuffix(row.Formatted["date_of_birth"], "@example.test") || len(row.Constrained["date_of_birth"]) > 3 {
+		t.Fatal(row)
+	}
+}

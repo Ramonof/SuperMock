@@ -112,7 +112,7 @@ func (c *importComponents) parameterSample(path, method string, param *importPar
 		}
 		return literal, nil
 	}
-	return generateSchemaExample(def.Schema.Value)
+	return generateSchemaExample(def.Schema.Value, param.Name)
 }
 
 func (c *importComponents) setExampleRoute(stub *models.RestStub, path, method string, values map[string]json.RawMessage, parameters map[string]map[string]*importParameter) error {

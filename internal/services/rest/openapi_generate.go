@@ -53,7 +53,7 @@ func (c *importComponents) generateResponseExample(path, method string, status i
 	if content == nil || content.Schema == nil || content.Schema.Value == nil {
 		return nil, errors.New("response schema could not be resolved")
 	}
-	return generateSchemaExample(content.Schema.Value)
+	return generateSchemaExample(content.Schema.Value, "")
 }
 
 const maxGeneratedBytes = 1 << 20
@@ -92,7 +92,7 @@ func checkSampleSchema(s *openapi3.Schema, stack map[*openapi3.Schema]bool, rema
 	return nil
 }
 
-func generateSchemaExample(s *openapi3.Schema) (json.RawMessage, error) {
+func generateSchemaExample(s *openapi3.Schema, field string) (json.RawMessage, error) {
 	nodes := maxSampleNodes
 	if err := checkSampleSchema(s, map[*openapi3.Schema]bool{}, &nodes); err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func generateSchemaExample(s *openapi3.Schema) (json.RawMessage, error) {
 		return nil, fmt.Errorf("invalid response schema: %w", err)
 	}
 	budget := sampleBudget{nodes: maxSampleNodes, bytes: maxGeneratedBytes}
-	value, err := budget.generate(s)
+	value, err := budget.generate(s, field)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func generateSchemaExample(s *openapi3.Schema) (json.RawMessage, error) {
 
 type sampleBudget struct{ nodes, bytes int }
 
-func (b *sampleBudget) generate(s *openapi3.Schema) (any, error) {
+func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 	b.nodes--
 	if b.nodes < 0 || b.bytes < 0 {
 		return nil, errSampleLimit
@@ -157,16 +157,16 @@ func (b *sampleBudget) generate(s *openapi3.Schema) (any, error) {
 		return value, err
 	}
 	if len(s.OneOf) > 0 {
-		return b.generate(s.OneOf[0].Value)
+		return b.generate(s.OneOf[0].Value, field)
 	}
 	if len(s.AnyOf) > 0 {
-		return b.generate(s.AnyOf[0].Value)
+		return b.generate(s.AnyOf[0].Value, field)
 	}
 	switch {
 	case s.Type.Is("object") || len(s.Properties) > 0 || len(s.AllOf) > 0:
 		obj := map[string]any{}
 		for _, branch := range s.AllOf {
-			v, err := b.generate(branch.Value)
+			v, err := b.generate(branch.Value, field)
 			if err != nil {
 				return nil, err
 			}
@@ -194,7 +194,7 @@ func (b *sampleBudget) generate(s *openapi3.Schema) (any, error) {
 					break
 				}
 				b.bytes -= len(name)
-				v, err := b.generate(prop)
+				v, err := b.generate(prop, name)
 				if err != nil {
 					return nil, err
 				}
@@ -213,7 +213,7 @@ func (b *sampleBudget) generate(s *openapi3.Schema) (any, error) {
 		items := make([]any, 0, n)
 		seen := map[string]bool{}
 		for uint64(len(items)) < n {
-			v, err := b.generate(s.Items.Value)
+			v, err := b.generate(s.Items.Value, "")
 			if err != nil {
 				return nil, err
 			}
@@ -236,6 +236,12 @@ func (b *sampleBudget) generate(s *openapi3.Schema) (any, error) {
 		return rand.IntN(2) == 1, nil
 	case s.Type.Is("string"):
 		value := sampleString(s.Format)
+		if s.Format == "" && (field == "date_of_birth" || field == "dateOfBirth") {
+			birthday := openAPIFakers["date_and_time.birthday"]()
+			if s.VisitJSON(birthday) == nil {
+				value = birthday
+			}
+		}
 		if s.MinLength > uint64(b.bytes) {
 			return nil, errSampleLimit
 		}
