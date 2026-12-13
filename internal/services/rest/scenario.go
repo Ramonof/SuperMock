@@ -97,6 +97,9 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 			if errors.Is(err, errReadingBody) {
 				return selected, false, nil, err
 			}
+			if err == nil && output != "true" && output != "false" {
+				recordExpressionOutput(r, stub.ID, output)
+			}
 			if err != nil || output != "true" {
 				difference = "request expression"
 			}

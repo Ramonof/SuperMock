@@ -24,13 +24,15 @@ func TestRestoreProjectSettings(t *testing.T) {
 		COMMIT`); err != nil {
 		t.Fatal(err)
 	}
-	// Restore an actual journal version saved before webhook traffic recording existed.
-	migration, err := os.ReadFile("../../../migrations/60_webhook_traffic.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(string(migration)); err != nil {
-		t.Fatal(err)
+	// Restore a journal version saved before webhook and expression capture existed.
+	for _, name := range []string{"60_webhook_traffic", "65_expression_diagnostics"} {
+		migration, err := os.ReadFile("../../../migrations/" + name + ".up.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.db.Exec(string(migration)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	history, err := s.ProjectVersions(ctx, 1, 0, 10)
 	if err != nil || len(history) != 1 || history[0].Count != 3 {

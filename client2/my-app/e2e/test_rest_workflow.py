@@ -111,6 +111,35 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(conditions["expression"], expression)
         self.assertEqual(len(conditions["stateOperations"]), 2)
 
+    def check_expression_diagnostics(self, page, ui, api, project):
+        auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+        settings = f"{api}/api/v1/projects/{project}/journal-settings"
+        registry = f"{api}/api/v1/projects/{project}/stub"
+        path = "/diagnostics-" + uuid.uuid4().hex
+        stub = {"name": "Debug expression", "path": path, "method": "GET", "type": "text",
+                "request_conditions": {"expression": "value={{request.query.q.[0]}}"}}
+        created = page.request.post(registry, headers=auth, data=stub)
+        self.assertTrue(created.ok, created.text())
+        page.goto(f"{ui}/project/{project}/rest/stubs")
+        page.get_by_role("button", name="Show request log").click()
+        toggle = page.get_by_label("Record non-boolean request expression output")
+        expect(toggle).not_to_be_checked()
+        with page.expect_response(lambda r: r.url == settings and r.request.method == "PUT") as enabled:
+            toggle.check()
+        self.assertTrue(enabled.value.json()["recordExpressionOutput"])
+        self.assertEqual(page.request.get(f"{api}/projects/{project}{path}", params={"q":"example"}).status, 404)
+        page.reload()
+        page.get_by_role("button", name="Show request log").click()
+        page.get_by_label("Log path", exact=True).fill(path)
+        row = page.get_by_text(re.compile(re.escape(path) + " · 404 unmatched")).locator("..")
+        row.get_by_text("Recorded request data", exact=True).click()
+        output = row.get_by_role("region", name="Request expression output")
+        expect(output.get_by_text("Stub " + str(created.json()["id"]), exact=True)).to_be_visible()
+        expect(output.get_by_text("value=example", exact=True)).to_be_visible()
+        with page.expect_response(lambda r: r.url == settings and r.request.method == "PUT"):
+            toggle.uncheck()
+        self.assertTrue(page.request.delete(f"{registry}/{created.json()['id']}", headers=auth).ok)
+
     def check_typed_csv(self, page, api, project, auth, recipient):
         name = "stock-values"
         target = f"{api}/api/v1/projects/{project}/csv-sources/{name}"
@@ -1083,6 +1112,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual((response.status, response.body()), (203, binary))
                 self.check_stateful_set(page, api, project)
                 self.check_webhook_editor(page, ui, api, project)
+                self.check_expression_diagnostics(page, ui, api, project)
             finally:
                 browser.close()
 

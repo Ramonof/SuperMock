@@ -14,31 +14,33 @@ import (
 )
 
 type JournalSettings struct {
-	RecordWebhookTraffic bool     `json:"recordWebhookTraffic,omitempty"`
-	IncludeBinaryBodies  bool     `json:"includeBinaryBodies,omitempty"`
-	RecordOrigin         bool     `json:"recordOrigin,omitempty"`
-	RecordURL            bool     `json:"recordUrl,omitempty"`
-	RecordBodies         bool     `json:"recordBodies"`
-	HeaderNames          []string `json:"headerNames,omitempty"`
-	QueryNames           []string `json:"queryNames,omitempty"`
-	CookieNames          []string `json:"cookieNames,omitempty"`
+	RecordExpressionOutput bool     `json:"recordExpressionOutput,omitempty"`
+	RecordWebhookTraffic   bool     `json:"recordWebhookTraffic,omitempty"`
+	IncludeBinaryBodies    bool     `json:"includeBinaryBodies,omitempty"`
+	RecordOrigin           bool     `json:"recordOrigin,omitempty"`
+	RecordURL              bool     `json:"recordUrl,omitempty"`
+	RecordBodies           bool     `json:"recordBodies"`
+	HeaderNames            []string `json:"headerNames,omitempty"`
+	QueryNames             []string `json:"queryNames,omitempty"`
+	CookieNames            []string `json:"cookieNames,omitempty"`
 }
 
 // Omitted fields retain their stored settings. An empty list disables
 // capture for that field type.
 type JournalSettingsUpdate struct {
-	RecordWebhookTraffic *bool    `json:"recordWebhookTraffic"`
-	IncludeBinaryBodies  *bool    `json:"includeBinaryBodies"`
-	RecordOrigin         *bool    `json:"recordOrigin"`
-	RecordURL            *bool    `json:"recordUrl"`
-	RecordBodies         *bool    `json:"recordBodies"`
-	HeaderNames          []string `json:"headerNames"`
-	QueryNames           []string `json:"queryNames"`
-	CookieNames          []string `json:"cookieNames"`
+	RecordExpressionOutput *bool    `json:"recordExpressionOutput"`
+	RecordWebhookTraffic   *bool    `json:"recordWebhookTraffic"`
+	IncludeBinaryBodies    *bool    `json:"includeBinaryBodies"`
+	RecordOrigin           *bool    `json:"recordOrigin"`
+	RecordURL              *bool    `json:"recordUrl"`
+	RecordBodies           *bool    `json:"recordBodies"`
+	HeaderNames            []string `json:"headerNames"`
+	QueryNames             []string `json:"queryNames"`
+	CookieNames            []string `json:"cookieNames"`
 }
 
 func (u *JournalSettingsUpdate) Validate() error {
-	if u.RecordWebhookTraffic == nil && u.IncludeBinaryBodies == nil && u.RecordBodies == nil && u.RecordURL == nil && u.RecordOrigin == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
+	if u.RecordExpressionOutput == nil && u.RecordWebhookTraffic == nil && u.IncludeBinaryBodies == nil && u.RecordBodies == nil && u.RecordURL == nil && u.RecordOrigin == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
 		return errors.New("provide a journal capture setting")
 	}
 	for i, name := range u.HeaderNames {
@@ -66,14 +68,26 @@ func (u *JournalSettingsUpdate) Validate() error {
 	return nil
 }
 
+type ExpressionOutput struct {
+	StubID    int    `json:"stubId"`
+	Text      string `json:"text"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+type ExpressionDiagnostics struct {
+	Outputs []ExpressionOutput `json:"outputs"`
+	Omitted int                `json:"omitted,omitempty"`
+}
+
 type JournalFields struct {
-	Scheme  string              `json:"scheme,omitempty"`
-	Host    string              `json:"host,omitempty"`
-	Port    int                 `json:"port,omitempty"`
-	URL     string              `json:"url,omitempty"`
-	Headers map[string][]string `json:"headers,omitempty"`
-	Query   map[string][]string `json:"queryParameters,omitempty"`
-	Cookies map[string][]string `json:"cookies,omitempty"`
+	ExpressionDiagnostics *ExpressionDiagnostics `json:"expressionDiagnostics,omitempty"`
+	Scheme                string                 `json:"scheme,omitempty"`
+	Host                  string                 `json:"host,omitempty"`
+	Port                  int                    `json:"port,omitempty"`
+	URL                   string                 `json:"url,omitempty"`
+	Headers               map[string][]string    `json:"headers,omitempty"`
+	Query                 map[string][]string    `json:"queryParameters,omitempty"`
+	Cookies               map[string][]string    `json:"cookies,omitempty"`
 }
 
 func (f *JournalFields) Value() (driver.Value, error) {

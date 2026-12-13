@@ -12,7 +12,7 @@ import (
 )
 
 func TestWholeProjectRestore(t *testing.T) {
-	s := auditTestStorage(t, 60)
+	s := auditTestStorage(t, 65)
 	ctx := audit.WithActor(context.Background(), "editor")
 	run := func(q string, args ...any) {
 		t.Helper()

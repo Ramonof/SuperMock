@@ -91,6 +91,9 @@ func (s *Rest) captureJournalData(r *http.Request, project int, target requestTa
 		return r
 	}
 	data := journalCapture{fields: settings.CaptureFields(r)}
+	if settings.RecordExpressionOutput {
+		data.expressions = &models.ExpressionDiagnostics{}
+	}
 	if settings.RecordWebhookTraffic {
 		data.webhook = &settings
 	}
@@ -116,7 +119,7 @@ func (s *Rest) captureJournalData(r *http.Request, project int, target requestTa
 	if settings.RecordBodies && r.Body != nil && r.Body != http.NoBody && r.ContentLength <= maxJournalBody {
 		data.captureBody(r, settings.IncludeBinaryBodies)
 	}
-	if data.body == nil && data.binaryBody == nil && data.fields == nil && data.webhook == nil {
+	if data.body == nil && data.binaryBody == nil && data.fields == nil && data.webhook == nil && data.expressions == nil {
 		return r
 	}
 	return r.WithContext(context.WithValue(r.Context(), journalCaptureKey{}, data))
@@ -155,10 +158,11 @@ func (c *journalCapture) captureBody(r *http.Request, includeBinary bool) {
 }
 
 type journalCapture struct {
-	webhook    *models.JournalSettings
-	binaryBody *[]byte
-	body       *string
-	fields     *models.JournalFields
+	expressions *models.ExpressionDiagnostics
+	webhook     *models.JournalSettings
+	binaryBody  *[]byte
+	body        *string
+	fields      *models.JournalFields
 }
 
 type capturedJournalLogger struct {
@@ -167,6 +171,12 @@ type capturedJournalLogger struct {
 }
 
 func (l capturedJournalLogger) RecordRestRequest(ctx context.Context, entry models.RestRequestLog) error {
+	if l.expressions != nil && len(l.expressions.Outputs) > 0 {
+		if l.fields == nil {
+			l.fields = &models.JournalFields{}
+		}
+		l.fields.ExpressionDiagnostics = l.expressions
+	}
 	entry.BinaryBody = l.binaryBody
 	entry.RequestBody, entry.RequestFields = l.body, l.fields
 	return l.requestLogger.RecordRestRequest(ctx, entry)

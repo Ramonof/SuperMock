@@ -31,7 +31,7 @@ var versionSettings = map[string]struct{ table, columns string }{
 	"chaos":            {"project_chaos", "settings"},
 	"delay":            {"project_response_delays", "distribution"},
 	"state_settings":   {"project_state_settings", "default_context_expression"},
-	"journal_settings": {"project_journal_capture", "record_bodies,header_names,query_names,cookie_names,record_url,record_origin,include_binary_bodies,record_webhook_traffic"},
+	"journal_settings": {"project_journal_capture", "record_bodies,header_names,query_names,cookie_names,record_url,record_origin,include_binary_bodies,record_webhook_traffic,record_expression_output"},
 	"graphql":          {"project_graphql_schemas", "document,generation,validation_mode,record_calls,federated"},
 	"openapi":          {"project_openapi_contracts", "document,validate_responses,mode"},
 }
@@ -56,8 +56,8 @@ func applyVersionSnapshot(ctx context.Context, tx *sqlx.Tx, project int, asset, 
 		}
 		payload := "$2::jsonb"
 		if asset == "journal_settings" {
-			// Older journal versions predate webhook capture and must restore its default.
-			payload = `('{"record_webhook_traffic":false}'::jsonb || $2::jsonb)`
+			// Fill settings introduced after the saved version with their original defaults.
+			payload = `('{"record_webhook_traffic":false,"record_expression_output":false}'::jsonb || $2::jsonb)`
 		}
 		query := "WITH snapshot AS (SELECT * FROM jsonb_populate_record(NULL::" + setting.table + "," + payload + ")) " +
 			"INSERT INTO " + setting.table + " (project_id," + setting.columns + ") SELECT $1," + setting.columns + " FROM snapshot " +

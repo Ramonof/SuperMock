@@ -11,20 +11,20 @@ import (
 func TestJournalFieldSettingsAndSearch(t *testing.T) {
 	ctx := context.Background()
 	s := Storage{db: journalTestDB(t)}
-	_, err := s.db.Exec(`CREATE TEMP TABLE project_journal_capture(project_id int PRIMARY KEY,record_bodies boolean NOT NULL,header_names text[] NOT NULL,query_names text[] NOT NULL,cookie_names text[] NOT NULL,record_url boolean NOT NULL,record_origin boolean NOT NULL, include_binary_bodies boolean NOT NULL,record_webhook_traffic boolean NOT NULL)`)
+	_, err := s.db.Exec(`CREATE TEMP TABLE project_journal_capture(project_id int PRIMARY KEY,record_bodies boolean NOT NULL,header_names text[] NOT NULL,query_names text[] NOT NULL,cookie_names text[] NOT NULL,record_url boolean NOT NULL,record_origin boolean NOT NULL, include_binary_bodies boolean NOT NULL,record_webhook_traffic boolean NOT NULL, record_expression_output boolean NOT NULL)`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := s.JournalSettings(ctx, 1)
-	if err != nil || cfg.RecordBodies || cfg.RecordWebhookTraffic || len(cfg.HeaderNames) > 0 {
+	if err != nil || cfg.RecordExpressionOutput || cfg.RecordBodies || cfg.RecordWebhookTraffic || len(cfg.HeaderNames) > 0 {
 		t.Fatal(cfg, err)
 	}
 	on := true
-	if _, err := s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{RecordWebhookTraffic: &on, RecordBodies: &on, HeaderNames: []string{"x-tag"}}); err != nil {
+	if _, err := s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{RecordExpressionOutput: &on, RecordWebhookTraffic: &on, RecordBodies: &on, HeaderNames: []string{"x-tag"}}); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{QueryNames: []string{"q"}})
-	if err != nil || !cfg.RecordWebhookTraffic || !cfg.RecordBodies || len(cfg.QueryNames) != 1 || len(cfg.HeaderNames) != 1 || cfg.HeaderNames[0] != "X-Tag" {
+	if err != nil || !cfg.RecordExpressionOutput || !cfg.RecordWebhookTraffic || !cfg.RecordBodies || len(cfg.QueryNames) != 1 || len(cfg.HeaderNames) != 1 || cfg.HeaderNames[0] != "X-Tag" {
 		t.Fatal(cfg, err)
 	}
 	cfg, err = s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{HeaderNames: []string{}})
