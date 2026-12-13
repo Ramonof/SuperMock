@@ -137,3 +137,23 @@ func TestParseDateInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestDateFormatPositionalPatternInResponse(t *testing.T) {
+	req := httptest.NewRequest("GET", "/projects/1/calendar?pattern=dd%2FMM%2Fyyyy", nil)
+	stub := models.RestStub{Name: "format date", Path: "/calendar", Type: "template", Method: "GET",
+		ResponseHeaders: `{"X-Day":"{{dateFormat (parseDate '2024-02-29') 'EEEE'}}"}`,
+		ResponseBody:    `{{dateFormat '2024-02-29' request.query.pattern.first}}`}
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, req)
+	if w.Code != 200 || w.Header().Get("X-Day") != "Thursday" || w.Body.String() != "29/02/2024" {
+		t.Fatal(w.Code, w.Header(), w.Body.String())
+	}
+	for _, pattern := range []string{"qqq", "yyyy-MM-dd'"} {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("Pattern", pattern)
+		r := templateRenderer{request: newRequestMetadata(req, "/")}
+		if _, err := r.render(`{{dateFormat '2024-02-29' request.headers.Pattern.first}}`, 128); err == nil {
+			t.Errorf("accepted invalid dynamic pattern %q", pattern)
+		}
+	}
+}

@@ -45,7 +45,7 @@ func (c *calendarConfig) set(name, key string, value any) error {
 		case "short":
 			c.format = "M/d/yy"
 		default:
-			return fmt.Errorf("unknown date style %q", text)
+			return c.set(name, "format", text)
 		}
 	case "timezone":
 		if text == "Local" {

@@ -487,3 +487,5 @@ WireMock mappings переносят все вебхуки через масси
 Шаблон `{{{base64Inflate request.query.SAMLRequest}}}` возвращает текст из query-параметра, закодированного в Base64 после сжатия raw DEFLATE. Лимит распакованного текста составляет 4 МиБ для тела ответа. [Сжатые запросы SAML в WireMock Cloud](https://docs.wiremock.io/response-templating/cryptographic-helpers)
 
 Блок `{{#hash algorithm='sha-256' encoding='hex'}}{{{request.body}}}{{/hash}}` вычисляет хеш исходного текста. Доступны все 11 алгоритмов из справочника Cloud и вывод в Hex или Base64. Обязательные параметры можно брать из переменных шаблона. [Параметры hash](https://docs.wiremock.io/response-templating/helper-reference#hash)
+
+В `dateFormat` пользовательский формат можно передать вторым аргументом, например `{{dateFormat '2024-02-29' 'dd/MM/yyyy'}}` выводит `29/02/2024`. Для выбора формата на каждый запрос второй аргумент может ссылаться на поле запроса. [Синтаксис dateFormat](https://docs.wiremock.io/response-templating/helper-reference#dateformat)
