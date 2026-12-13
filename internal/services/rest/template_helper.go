@@ -28,7 +28,7 @@ func templateHelperStart(source string) (string, string) {
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	switch source[:i] {
-	case "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -78,7 +78,7 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	if err == nil && name == "formData" {
 		err = p.formDeclaration(call)
 	}
-	if err == nil && (name == "trim" || name == "listState" || name == "state" || isEncodingHelper(name) || name == "capitalize" || name == "capitalizeFirst" || name == "lower" || name == "upper" || name == "formatJson" || name == "toJson") && len(call.args) != 1 {
+	if err == nil && (name == "trim" || name == "listState" || name == "state" || isEncodingHelper(name) || name == "base64Inflate" || name == "capitalize" || name == "capitalizeFirst" || name == "lower" || name == "upper" || name == "formatJson" || name == "toJson") && len(call.args) != 1 {
 		return nil, "", fmt.Errorf("%s requires one input", name)
 	}
 	return call, tail, err
@@ -236,7 +236,7 @@ func validHelperOption(name, key string) bool {
 		return key == "" || key == "decode" || key == "padding"
 	case "arrayAdd", "arrayRemove":
 		return key == "" || key == "position"
-	case "capitalizeFirst", "lower", "upper", "split", "array", "size", "range", "assign", "parseJson", "toJson", "jsonRemove":
+	case "base64Inflate", "capitalizeFirst", "lower", "upper", "split", "array", "size", "range", "assign", "parseJson", "toJson", "jsonRemove":
 		return key == ""
 	case "randomValue":
 		return key == "type" || key == "length" || key == "uppercase"
@@ -257,6 +257,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "base64Inflate":
+		return r.inflateText(call, scope, limit)
 	case "trim":
 		value, err := r.helperText(call, scope)
 		if err != nil {
