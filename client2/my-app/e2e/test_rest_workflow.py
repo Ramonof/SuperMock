@@ -140,6 +140,42 @@ class RestWorkflow(unittest.TestCase):
             toggle.uncheck()
         self.assertTrue(page.request.delete(f"{registry}/{created.json()['id']}", headers=auth).ok)
 
+    def check_openapi_generation(self, page, ui, api, project):
+        auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+        route = "/spec-generation"
+        doc = {"openapi": "3.0.3", "info": {"title": "Stock", "version": "1"}, "paths": {
+            route: {"get": {"operationId": "generatedStock", "responses": {"200": {"description": "Stock",
+                "content": {"text/plain": {"example": "initial stock"}}}}}}}}
+        endpoint = f"{api}/api/v1/projects/{project}/openapi-contract"
+        page.goto(f"{ui}/project/{project}/rest/stubs")
+        page.get_by_role("button", name="OpenAPI validation", exact=True).click()
+        page.get_by_role("button", name="Edit saved document").click()
+        editor = page.get_by_label("OpenAPI document", exact=True)
+        toggle = page.get_by_label("Update generated stubs when saving this contract")
+        expect(toggle).not_to_be_checked()
+        toggle.check()
+        def save(text):
+            editor.fill(text)
+            with page.expect_response(lambda r: r.url.split("?")[0] == endpoint and r.request.method == "PUT") as saved:
+                page.get_by_role("button", name="Save document").click()
+            self.assertEqual(saved.value.status, 204, saved.value.text())
+        save(json.dumps(doc))
+        expect(page.get_by_text("generatedStock", exact=True)).to_be_visible()
+        mock = f"{api}/projects/{project}" + route
+        self.assertEqual(page.request.get(mock).text(), "initial stock")
+        save(json.dumps(doc).replace("initial stock", "revised stock"))
+        self.assertEqual(page.request.get(mock).text(), "revised stock")
+        moved = route + "-v2"
+        doc["paths"][moved] = doc["paths"].pop(route)
+        save(json.dumps(doc))
+        self.assertEqual(page.request.get(f"{api}/projects/{project}" + moved).text(), "initial stock")
+        doc["paths"] = {}
+        save(json.dumps(doc))
+        expect(page.get_by_text("generatedStock", exact=True)).to_be_visible()
+        self.assertEqual(page.request.delete(endpoint, headers=auth).status, 204)
+        self.assertEqual(page.request.get(mock).text(), "revised stock")
+        self.assertEqual(page.request.get(f"{api}/projects/{project}" + moved).text(), "initial stock")
+
     def check_typed_csv(self, page, api, project, auth, recipient):
         name = "stock-values"
         target = f"{api}/api/v1/projects/{project}/csv-sources/{name}"
@@ -1113,6 +1149,7 @@ class RestWorkflow(unittest.TestCase):
                 self.check_stateful_set(page, api, project)
                 self.check_webhook_editor(page, ui, api, project)
                 self.check_expression_diagnostics(page, ui, api, project)
+                self.check_openapi_generation(page, ui, api, project)
             finally:
                 browser.close()
 

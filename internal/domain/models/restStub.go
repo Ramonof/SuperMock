@@ -1,6 +1,8 @@
 package models
 
 type RestStub struct {
+	OpenAPISourceHash     *string            `json:"-" db:"openapi_source_hash"`
+	OpenAPISourceKey      *string            `json:"-" db:"openapi_source_key"`
 	RateLimitName         *string            `json:"rate_limit_name,omitempty" db:"rate_limit_name"`
 	EffectiveRateLimit    string             `json:"-" db:"effective_rate_limit"`
 	Fault                 ResponseFault      `json:"fault,omitempty" db:"fault"`

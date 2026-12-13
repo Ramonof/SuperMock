@@ -12,7 +12,7 @@ import (
 )
 
 func TestWholeProjectRestore(t *testing.T) {
-	s := auditTestStorage(t, 65)
+	s := auditTestStorage(t, 66)
 	ctx := audit.WithActor(context.Background(), "editor")
 	run := func(q string, args ...any) {
 		t.Helper()
@@ -120,7 +120,7 @@ func TestWholeProjectRestore(t *testing.T) {
 }
 
 func TestRestoreConstraintsPreserveOrdinaryRouteConflicts(t *testing.T) {
-	s := auditTestStorage(t, 53)
+	s := auditTestStorage(t, 66)
 	ctx := context.Background()
 	base := models.RestStub{ProjectId: 1, Name: "one", Path: "/same", Method: "GET", Type: "text", QueryParams: "{}"}
 	if _, err := s.SaveStub(ctx, base); err != nil {

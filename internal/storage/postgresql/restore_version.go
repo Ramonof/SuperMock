@@ -12,7 +12,7 @@ import (
 )
 
 const restVersionFields = `name,created_at,path,method,type,response_body,response_status,response_headers,
-	response_sequence,query_params,response_delay_ms,delay_distribution,chunked_delay,fault,rate_limit_name,priority,request_conditions`
+	response_sequence,query_params,response_delay_ms,delay_distribution,chunked_delay,fault,rate_limit_name,priority,request_conditions,openapi_source_key,openapi_source_hash`
 
 // Populate only editable fields from the stored snapshot. PostgreSQL defaults
 // initialize a recreated sequence, and existing rows retain their request-log links.
@@ -33,7 +33,7 @@ var versionSettings = map[string]struct{ table, columns string }{
 	"state_settings":   {"project_state_settings", "default_context_expression"},
 	"journal_settings": {"project_journal_capture", "record_bodies,header_names,query_names,cookie_names,record_url,record_origin,include_binary_bodies,record_webhook_traffic,record_expression_output"},
 	"graphql":          {"project_graphql_schemas", "document,generation,validation_mode,record_calls,federated"},
-	"openapi":          {"project_openapi_contracts", "document,validate_responses,mode"},
+	"openapi":          {"project_openapi_contracts", "document,validate_responses,mode,generate_stubs"},
 }
 
 func applyVersionSnapshot(ctx context.Context, tx *sqlx.Tx, project int, asset, key string, snapshot []byte) error {
@@ -59,13 +59,16 @@ func applyVersionSnapshot(ctx context.Context, tx *sqlx.Tx, project int, asset, 
 			// Fill settings introduced after the saved version with their original defaults.
 			payload = `('{"record_webhook_traffic":false,"record_expression_output":false}'::jsonb || $2::jsonb)`
 		}
+		if asset == "openapi" {
+			payload = `('{"generate_stubs":false}'::jsonb || $2::jsonb)`
+		}
 		query := "WITH snapshot AS (SELECT * FROM jsonb_populate_record(NULL::" + setting.table + "," + payload + ")) " +
 			"INSERT INTO " + setting.table + " (project_id," + setting.columns + ") SELECT $1," + setting.columns + " FROM snapshot " +
 			"ON CONFLICT (project_id) DO UPDATE SET (" + setting.columns + ")=(SELECT " + setting.columns + " FROM snapshot)"
 		if asset == "graphql" || asset == "openapi" {
 			// Compiled validators key their cache by revision. Replacing the
 			// contract must allocate a fresh revision even for an old document.
-			query += ",revision=EXCLUDED.revision WHERE (to_jsonb(" + setting.table + ")-'project_id'-'revision') IS DISTINCT FROM ($2::jsonb-'revision')"
+			query += ",revision=EXCLUDED.revision WHERE (to_jsonb(" + setting.table + ")-'project_id'-'revision') IS DISTINCT FROM (" + payload + "-'revision')"
 		}
 		_, err := tx.ExecContext(ctx, query, project, string(snapshot))
 		return err

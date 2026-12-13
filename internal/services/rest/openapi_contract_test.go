@@ -58,7 +58,7 @@ func (s *widgetStore) OpenAPIContract(_ context.Context, project int, known int6
 	}
 	return contract, nil
 }
-func (s *widgetStore) PutOpenAPIContract(_ context.Context, _ int, doc models.OpenAPIContract, revision *int64) error {
+func (s *widgetStore) PutOpenAPIContract(_ context.Context, _ int, doc models.OpenAPIContract, revision *int64, generation models.OpenAPIStubGeneration) error {
 	if revision != nil && (*revision == 0 && s.doc != "" || *revision != 0 && (s.doc == "" || *revision != s.revision)) {
 		return storage.ErrConflict
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 func TestRestoreVersionAsset(t *testing.T) {
-	s := auditTestStorage(t, 50)
+	s := auditTestStorage(t, 66)
 	ctx := context.Background()
 	run := func(q string) {
 		t.Helper()

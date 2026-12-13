@@ -1,11 +1,13 @@
 package rest
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"SuperStub/internal/domain/models"
@@ -21,6 +23,16 @@ func writeOpenAPIGenerationError(w http.ResponseWriter, err error) {
 }
 
 func openAPIStubs(specBytes []byte, projectID int, generate bool) ([]models.RestStub, error) {
+	return compileOpenAPIStubs(specBytes, projectID, generate, false)
+}
+
+func openAPISourceKey(path, method string, status int, media, example string) *string {
+	parts, _ := json.Marshal([]string{path, method, strconv.Itoa(status), media, example})
+	key := fmt.Sprintf("%x", sha256.Sum256(parts))
+	return &key
+}
+
+func compileOpenAPIStubs(specBytes []byte, projectID int, generate, contractGeneration bool) ([]models.RestStub, error) {
 	var err error
 	if !json.Valid(specBytes) {
 		specBytes, err = yaml.YAMLToJSON(specBytes)
@@ -39,6 +51,7 @@ func openAPIStubs(specBytes []byte, projectID int, generate bool) ([]models.Rest
 	if !strings.HasPrefix(doc.OpenAPI, "3.") || doc.Paths == nil {
 		return nil, errors.New("an OpenAPI 3 document with paths is required")
 	}
+	doc.Components.contractGeneration = contractGeneration
 	doc.Components.generateParameters = generate
 	doc.Components.document = specBytes
 	paths := make([]string, 0, len(doc.Paths))
@@ -79,7 +92,11 @@ func openAPIStubs(specBytes []byte, projectID int, generate bool) ([]models.Rest
 					return nil, errors.New("expected nonempty x-supermock-variants")
 				}
 				for _, v := range operation.Variants {
-					candidates = append(candidates, v.stub(projectID, path, method))
+					stub := v.stub(projectID, path, method)
+					if contractGeneration {
+						stub.OpenAPISourceKey = openAPISourceKey(path, method, stub.ResponseStatus, "x-supermock-variants", v.Name)
+					}
+					candidates = append(candidates, stub)
 				}
 			} else {
 				candidates, err = doc.Components.operationStubs(projectID, method, path, operations["parameters"], operation, &exampleBytes)

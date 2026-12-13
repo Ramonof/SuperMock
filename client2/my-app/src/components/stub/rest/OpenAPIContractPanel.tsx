@@ -7,8 +7,8 @@ import apiClient from "@/utils/request";
 
 type ValidationMode = "hard" | "soft" | "hard-spec";
 
-type SavedContract = { enabled: boolean; validateResponses: boolean; mode: "off" | ValidationMode; document: string; revision: string };
-type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; document: string | File };
+type SavedContract = { enabled: boolean; validateResponses: boolean; generateStubs: boolean; mode: "off" | ValidationMode; document: string; revision: string };
+type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; generateStubs: boolean; document: string | File };
 
 export default function OpenAPIContractPanel({ project }: { project: string }) {
     const documentId = useId();
@@ -24,7 +24,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
     const saved = contract.data;
     const current: Draft | undefined = draft ?? (saved && {
         revision: saved.revision, mode: saved.mode === "off" ? "hard" : saved.mode,
-        validateResponses: saved.validateResponses, document: saved.document,
+        validateResponses: saved.validateResponses, generateStubs: saved.generateStubs, document: saved.document,
     });
     function edit(update: Partial<Draft>) {
         if (current) setDraft({...current, ...update});
@@ -39,16 +39,20 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
             if (remove) {
                 await apiClient({ url, method: "DELETE", params: {revision} });
             } else {
-                await apiClient({ url, method: "PUT", params: { revision, mode: value.mode, scope: value.validateResponses ? "requests-and-responses" : "requests" },
+                await apiClient({ url, method: "PUT", params: { revision, generateStubs: value.generateStubs, mode: value.mode, scope: value.validateResponses ? "requests-and-responses" : "requests" },
                     headers: { "Content-Type": "application/yaml" }, data: value.document });
             }
         },
         onSuccess: async () => {
-            await queryClient.invalidateQueries({ queryKey: ["openapiContract", project] });
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ["openapiContract", project] }),
+                queryClient.invalidateQueries({ queryKey: ["getRestStubs"] }),
+            ]);
             reset();
         },
     });
-    const conflict = isAxiosError(change.error) && change.error.response?.status === 409;
+    const failure = isAxiosError(change.error) ? change.error.response : undefined;
+    const conflict = failure?.status === 409 && failure.data?.code !== "generated_stub_conflict";
     return <Box className="request-log" aria-label="OpenAPI request validation">
         {contract.isLoading && <Text>Loading contract…</Text>}
         {contract.isError && <Text role="alert">Could not load the project contract.</Text>}
@@ -77,6 +81,8 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
             </select></label>
             <label><input type="checkbox" checked={current?.validateResponses ?? false}
                 onChange={e => edit({validateResponses: e.target.checked})}/> Also validate stub responses</label>
+            <label><input type="checkbox" checked={current?.generateStubs ?? false}
+                onChange={e => edit({generateStubs: e.target.checked})}/> Update generated stubs when saving this contract</label>
             <Button disabled={!draft || !draft.document || conflict} onClick={() => draft && change.mutate({value: draft})}>
                 {editingText ? "Save document" : "Apply contract"}
             </Button>
@@ -86,7 +92,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
             const updated = await contract.refetch();
             if (updated.isSuccess) {reset(); change.reset();}
         }}>Discard draft and reload saved version</Button>}
-        {change.isError && <Text role="alert">{isAxiosError(change.error) && typeof change.error.response?.data === "string"
-            ? change.error.response.data.trim() : "Could not update the contract."}</Text>}
+        {change.isError && <Text role="alert">{typeof failure?.data === "string"
+            ? failure.data.trim() : failure?.data?.message ?? "Could not update the contract."}</Text>}
     </Box>;
 }

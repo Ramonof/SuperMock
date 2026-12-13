@@ -11,7 +11,7 @@ import (
 )
 
 func TestRestoreContractsWithFreshRuntimeRevision(t *testing.T) {
-	s := auditTestStorage(t, 51)
+	s := auditTestStorage(t, 66)
 	ctx := context.Background()
 	if _, err := s.db.Exec(`BEGIN;
 		INSERT INTO project_graphql_schemas(project_id,document,record_calls,federated,validation_mode,generation)

@@ -13,6 +13,7 @@ import (
 )
 
 type importComponents struct {
+	contractGeneration bool
 	generateParameters bool
 	document           []byte
 	schemaDocument     *openapi3.T

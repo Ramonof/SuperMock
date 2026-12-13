@@ -43,12 +43,12 @@ func (storage *Storage) Close() error {
 	return nil
 }
 
-const insertRestStub = `INSERT INTO reststubs
-    (name, project_id, path, method, type, response_body, response_status, response_headers,
-     response_sequence, query_params, response_delay_ms, delay_distribution, chunked_delay, fault, rate_limit_name, priority, request_conditions)
-    VALUES (:name, :project_id, :path, :method, :type, :response_body, :response_status,
+const restStubColumns = `name, project_id, path, method, type, response_body, response_status, response_headers,
+     response_sequence, query_params, response_delay_ms, delay_distribution, chunked_delay, fault, rate_limit_name, priority, request_conditions`
+const restStubValues = `:name, :project_id, :path, :method, :type, :response_body, :response_status,
      :response_headers, :response_sequence, :query_params, :response_delay_ms, :delay_distribution, :chunked_delay, :fault, :rate_limit_name, COALESCE(:priority, 5),
-     COALESCE(:request_conditions, CAST('{}' AS jsonb)))`
+     COALESCE(:request_conditions, CAST('{}' AS jsonb))`
+const insertRestStub = "INSERT INTO reststubs (" + restStubColumns + ") VALUES (" + restStubValues + ")"
 
 func (storage *Storage) SaveStub(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
 	return storage.writeRestStub(ctx, insertRestStub+" RETURNING *", stub)
@@ -107,11 +107,13 @@ func (storage *Storage) Stubs(ctx context.Context, projectId string) ([]models.R
 	return stubs, nil
 }
 
-func (storage *Storage) UpdateStub(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
-	return storage.writeRestStub(ctx, `UPDATE reststubs SET name=:name, path=:path, method=:method, type=:type,
+const updateRestStub = `UPDATE reststubs SET name=:name, path=:path, method=:method, type=:type,
         response_body=:response_body, response_status=:response_status, response_headers=:response_headers,
         response_sequence=:response_sequence, query_params=:query_params, response_delay_ms=:response_delay_ms, delay_distribution=:delay_distribution, chunked_delay=:chunked_delay, fault=:fault, rate_limit_name=:rate_limit_name,
-        priority=COALESCE(:priority, 5), request_conditions=COALESCE(:request_conditions, CAST('{}' AS jsonb)), response_sequence_index=0
+        priority=COALESCE(:priority, 5), request_conditions=COALESCE(:request_conditions, CAST('{}' AS jsonb))`
+
+func (storage *Storage) UpdateStub(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
+	return storage.writeRestStub(ctx, updateRestStub+`, response_sequence_index=0
         WHERE id=:id AND project_id=:project_id RETURNING *`, stub)
 }
 

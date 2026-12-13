@@ -25,7 +25,7 @@ import (
 
 type contractStore interface {
 	OpenAPIContract(context.Context, int, int64) (models.OpenAPIContract, error)
-	PutOpenAPIContract(context.Context, int, models.OpenAPIContract, *int64) error
+	PutOpenAPIContract(context.Context, int, models.OpenAPIContract, *int64, models.OpenAPIStubGeneration) error
 	DeleteOpenAPIContract(context.Context, int, *int64) error
 }
 
@@ -115,6 +115,9 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 				mode = "off"
 			}
 			reply := map[string]any{"enabled": err == nil, "validateResponses": contract.ValidateResponses, "mode": mode}
+			if editor || contract.GenerateStubs {
+				reply["generateStubs"] = contract.GenerateStubs
+			}
 			if editor {
 				reply["document"] = contract.Document
 				reply["revision"] = strconv.FormatInt(contract.Revision, 10)
@@ -155,7 +158,36 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		err = store.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses", Mode: mode}, revision)
+		var option *bool
+		if value, ok := r.URL.Query()["generateStubs"]; ok {
+			if len(value) != 1 || (value[0] != "true" && value[0] != "false") {
+				http.Error(w, "generateStubs must be true or false", 400)
+				return
+			}
+			enabled := value[0] == "true"
+			option = &enabled
+		}
+		var buildErr error
+		generation := models.OpenAPIStubGeneration{Enabled: option, Build: func() ([]models.RestStub, error) {
+			var stubs []models.RestStub
+			stubs, buildErr = compileOpenAPIStubs(data, project, false, true)
+			return stubs, buildErr
+		}}
+		err = store.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses", Mode: mode}, revision, generation)
+		if buildErr != nil {
+			writeOpenAPIGenerationError(w, buildErr)
+			return
+		}
+		if errors.Is(err, storage.ErrOpenAPIStubConflict) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			writeJSON(w, map[string]string{"code": "generated_stub_conflict", "message": err.Error()})
+			return
+		}
+		if errors.Is(err, models.ErrUnknownRateLimit) {
+			http.Error(w, err.Error(), 400)
+			return
+		}
 	case http.MethodDelete:
 		err = store.DeleteOpenAPIContract(ctx, project, revision)
 	default:

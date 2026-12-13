@@ -217,6 +217,9 @@ func (c *importComponents) operationStubs(project int, method, path string, inhe
 	generatedRoutes := map[string]bool{}
 	for _, example := range examples {
 		stub := base
+		if c.contractGeneration {
+			stub.OpenAPISourceKey = openAPISourceKey(path, method, status, media, example.name)
+		}
 		if len(example.ParameterValues) > 0 || c.generateParameters {
 			var err error
 			if parameters == nil {
