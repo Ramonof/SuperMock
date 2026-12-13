@@ -668,7 +668,7 @@ class RestWorkflow(unittest.TestCase):
                 upload = {"name": "Upload receipt", "request": {"method": "POST", "urlPath": "/receipt",
                           "queryParameters": {"tag": {"hasExactly": [{"equalTo": "scan"}, {"contains": "signed"}]}},
                           "multipartPatterns": [{"name": "file"}]}, "response": {"transformers": ["response-template"],
-                          "body": "{{request.parts.caption.body}}/{{request.parts.file.bodyAsBase64}}",
+                          "body": "{{#trim}}{{request.parts.caption.body}}{{/trim}}/{{request.parts.file.bodyAsBase64}}",
                           "headers": {"X-File-Type": "{{request.parts.file.headers.content-type}}"}}}
                 (root / "mappings" / "receipt.json").write_text(json.dumps(upload), encoding="utf-8")
                 (root / "__files" / "hello.txt").write_bytes(b"hello {{request.method}}\r\n")
@@ -684,7 +684,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual((result.status, result.text()), (200, "7,00\u00a0€"))
                 self.assertEqual(result.headers["x-reference"], "unknown")
                 receipt = f"{api}/projects/{project}/receipt?tag=signed-copy&tag=scan"
-                parts = {"caption": "photo", "file": {"name": "scan.bin", "mimeType": "application/octet-stream",
+                parts = {"caption": "  photo  ", "file": {"name": "scan.bin", "mimeType": "application/octet-stream",
                                                       "buffer": bytes([0, 255, 1])}}
                 result = page.request.post(receipt, multipart=parts)
                 self.assertEqual((result.status, result.text(), result.headers["x-file-type"]),

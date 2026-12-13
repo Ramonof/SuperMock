@@ -14,7 +14,7 @@ func isJSONEditBlock(name string) bool { return name == "jsonMerge" || name == "
 func textBlockStart(source string) (string, string) {
 	rest, ok := strings.CutPrefix(strings.TrimLeft(source, " \t\r\n"), "#")
 	if ok {
-		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "stateContext" || name == "assign" || name == "parseJson" || name == "formatJson" || isJSONEditBlock(name) {
+		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "trim" || name == "stateContext" || name == "assign" || name == "parseJson" || name == "formatJson" || isJSONEditBlock(name) {
 			return name, args
 		}
 	}

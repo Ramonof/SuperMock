@@ -24,7 +24,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "trim", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -64,7 +64,7 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	if err == nil && name == "formData" {
 		err = p.formDeclaration(call)
 	}
-	if err == nil && (name == "listState" || name == "state" || isEncodingHelper(name) || name == "capitalize" || name == "capitalizeFirst" || name == "lower" || name == "upper" || name == "formatJson" || name == "toJson") && len(call.args) != 1 {
+	if err == nil && (name == "trim" || name == "listState" || name == "state" || isEncodingHelper(name) || name == "capitalize" || name == "capitalizeFirst" || name == "lower" || name == "upper" || name == "formatJson" || name == "toJson") && len(call.args) != 1 {
 		return nil, "", fmt.Errorf("%s requires one input", name)
 	}
 	return call, tail, err
@@ -193,7 +193,7 @@ func validHelperOption(name, key string) bool {
 			return true
 		}
 		return false
-	case "regexReplace", "math", "listState", "stateContext":
+	case "trim", "regexReplace", "math", "listState", "stateContext":
 		return key == ""
 	case "regexExtract":
 		return key == "" || key == "default"
@@ -237,6 +237,13 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "trim":
+		value, err := r.helperText(call, scope)
+		if err != nil {
+			return nil, err
+		}
+		// Java String.trim() removes code points up to and including U+0020.
+		return strings.TrimFunc(value, func(ch rune) bool { return ch <= ' ' }), nil
 	case "regexReplace":
 		return r.replaceRegex(call, scope, limit)
 	case "regexExtract":
