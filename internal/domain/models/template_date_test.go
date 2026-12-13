@@ -68,3 +68,36 @@ func TestTemplateWeekDateYearBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestTemplateWeekOfMonth(t *testing.T) {
+	for _, format := range []string{"yyyy-MM W u", "yyyy-MMMM F EEEE", "yyyy-MM W F u"} {
+		p, err := NewTemplateDateParser(format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		end := time.Date(2029, 1, 1, 0, 0, 0, 0, time.UTC)
+		for day := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC); day.Before(end); day = day.AddDate(0, 0, 1) {
+			value, err := FormatTemplateDate(day, format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := p.Parse(value)
+			if err != nil || got != day {
+				t.Fatalf("%s %s -> %s (%v)", day, value, got, err)
+			}
+		}
+	}
+	for _, tc := range []struct{ format, input string }{
+		{"yyyy-MM W E", "2024-02 1 Sun"}, {"yyyy-MM F E", "2024-02 5 Fri"},
+		{"yyyy-MM W F u", "2024-02 5 4 4"}, {"yyyy-MM-dd F", "2024-02-29 4"},
+		{"yyyy W E", "2024 1 Sun"}, {"yyyy-MM F", "2024-02 6"},
+	} {
+		p, err := NewTemplateDateParser(tc.format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := p.Parse(tc.input); err == nil {
+			t.Errorf("accepted %s -> %s", tc.input, got)
+		}
+	}
+}

@@ -105,7 +105,7 @@ func dateTextField(t time.Time, field byte, width int) (string, error) {
 		}
 		n = int(t.Month())
 	case 'W':
-		n = (t.Day()-1+int(time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location()).Weekday()))/7 + 1
+		n = templateMonthWeek(t)
 	case 'D':
 		n = t.YearDay()
 	case 'd':

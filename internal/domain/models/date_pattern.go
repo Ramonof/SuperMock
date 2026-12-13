@@ -79,7 +79,7 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 					if token == "Y" {
 						field = "[0-9]{1,4}"
 					}
-				case 'w':
+				case 'w', 'W', 'F':
 					field = "[0-9]{1,2}"
 				case 'E':
 					if len(token) >= 4 {
@@ -201,7 +201,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		}
 		field := ""
 		switch token[0] {
-		case 'Y', 'w':
+		case 'Y', 'w', 'W', 'F':
 			n, _ := strconv.Atoi(v)
 			if token == "YY" {
 				n += 2000

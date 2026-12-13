@@ -176,3 +176,14 @@ func TestParseWeekDateInImportedStub(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestParseMonthlyScheduleFromRequest(t *testing.T) {
+	req := httptest.NewRequest("GET", "/projects/1/calendar", nil)
+	req.Header.Set("Schedule", "2024-February 5 Thursday")
+	stub := models.RestStub{Name: "monthly schedule", Path: "/calendar", Method: "GET", Type: "template", ResponseBody: `{{dateFormat (parseDate request.headers.Schedule format='yyyy-MMMM F EEEE') 'yyyy-MM-dd'}}`}
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, req)
+	if w.Code != 200 || w.Body.String() != "2024-02-29" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

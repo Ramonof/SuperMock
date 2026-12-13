@@ -20,14 +20,20 @@ func templateWeekOfYear(t time.Time) (year, week int) {
 }
 
 type templateWeekDate struct {
-	year, number int
-	weekday      time.Weekday // -1 when absent
+	year, number          int
+	monthWeek, occurrence int
+	weekday               time.Weekday // -1 when absent
 }
 
 func (w *templateWeekDate) setNumber(field byte, n int) error {
 	slot, maxValue := &w.number, 53
-	if field == 'Y' {
+	switch field {
+	case 'Y':
 		slot, maxValue = &w.year, 9999
+	case 'W':
+		slot, maxValue = &w.monthWeek, 6
+	case 'F':
+		slot, maxValue = &w.occurrence, 5
 	}
 	if n < 1 || n > maxValue || (*slot != 0 && *slot != n) {
 		return errors.New("invalid or conflicting week date field")
@@ -58,17 +64,33 @@ func parseEnglishWeekday(value string, long, foldCase bool) (time.Weekday, error
 }
 
 func (w templateWeekDate) infer(fields map[string]string) (time.Time, error) {
-	year := w.year
-	if year == 0 && w.number != 0 {
-		year, _ = strconv.Atoi(fields["2006"])
-	}
-	if year == 0 {
-		return time.Time{}, errors.New("incomplete calendar date")
-	}
-	start := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
-	week := max(w.number, 1)
+	var date time.Time
 	day := max(w.weekday, time.Sunday)
-	date := start.AddDate(0, 0, 7*(week-1)+int(day)-int(start.Weekday()))
+	if w.monthWeek != 0 || w.occurrence != 0 {
+		year, _ := strconv.Atoi(fields["2006"])
+		month, _ := strconv.Atoi(fields["1"])
+		if year == 0 || month < 1 || month > 12 {
+			return time.Time{}, errors.New("week of month requires calendar year and month")
+		}
+		first := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+		offset := int(day - first.Weekday())
+		if w.monthWeek != 0 {
+			date = first.AddDate(0, 0, 7*(w.monthWeek-1)+offset)
+		} else {
+			date = first.AddDate(0, 0, 7*(w.occurrence-1)+(offset+7)%7)
+		}
+	} else {
+		year := w.year
+		if year == 0 && w.number != 0 {
+			year, _ = strconv.Atoi(fields["2006"])
+		}
+		if year == 0 {
+			return time.Time{}, errors.New("incomplete calendar date")
+		}
+		start := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
+		week := max(w.number, 1)
+		date = start.AddDate(0, 0, 7*(week-1)+int(day)-int(start.Weekday()))
+	}
 	if date.Year() < 1 || date.Year() > 9999 {
 		return time.Time{}, errors.New("week date outside calendar range")
 	}
@@ -83,9 +105,17 @@ func (w templateWeekDate) infer(fields map[string]string) (time.Time, error) {
 	return date, nil
 }
 
+func templateMonthWeek(t time.Time) int {
+	first := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
+	return (t.Day()-1+int(first.Weekday()))/7 + 1
+}
+
 func (w templateWeekDate) validate(t time.Time) error {
 	if w.weekday != -1 && t.Weekday() != w.weekday {
 		return errors.New("weekday does not match calendar date")
+	}
+	if w.monthWeek != 0 && w.monthWeek != templateMonthWeek(t) || w.occurrence != 0 && w.occurrence != (t.Day()-1)/7+1 {
+		return errors.New("week of month does not match calendar date")
 	}
 	if w.year != 0 || w.number != 0 {
 		year, week := templateWeekOfYear(t)
