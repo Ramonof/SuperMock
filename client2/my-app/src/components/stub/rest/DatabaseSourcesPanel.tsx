@@ -8,7 +8,7 @@ import type { DatabaseConnection } from "@/components/project/DatabaseConnection
 import { databaseSourcesQuery, type DatabaseSource } from "./csvSourceCatalog";
 
 const emptySource: DatabaseSource = {name: "", schema: "public", relation: "", connectionId: ""};
-type Change = {method: "POST" | "PUT" | "DELETE"; source: DatabaseSource};
+type Change = {method: "POST" | "PUT" | "DELETE"; source: DatabaseSource; originalName?: string};
 
 export default function DatabaseSourcesPanel({project}: {project: string}) {
     const sources = useQuery(databaseSourcesQuery(project));
@@ -19,7 +19,7 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
     });
     const client = useQueryClient();
     const [draft, setDraft] = useState(emptySource);
-    const [editing, setEditing] = useState(false);
+    const [editing, setEditing] = useState("");
     const [preview, setPreview] = useState("");
     const sample = useQuery({
         queryKey: ["databasePreview", project, preview],
@@ -32,19 +32,22 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
         retry: false, gcTime: 0, refetchOnWindowFocus: false,
     });
     const change = useMutation({
-        mutationFn: async ({method, source}: Change) => {
-            const url = BASE_URL + "/projects/" + project + "/database-sources/" + encodeURIComponent(source.name);
+        mutationFn: async ({method, source, originalName}: Change) => {
+            const url = BASE_URL + "/projects/" + project + "/database-sources/" + encodeURIComponent(originalName || source.name);
             await apiClient({url, method, data: method === "DELETE" ? undefined : source});
         },
-        onSuccess: async (_, {method, source}) => {
-            if (preview === source.name) setPreview("");
+        onSuccess: async (_, {method, source, originalName}) => {
+            if (preview === source.name || preview === originalName) setPreview("");
+            if (originalName && originalName !== source.name) {
+                await client.invalidateQueries({queryKey:["getRestStubs",project]});
+            }
             if (method !== "DELETE" || draft.name === source.name) reset();
             await client.invalidateQueries({queryKey: databaseSourcesQuery(project).queryKey});
         },
     });
     function reset() {
         setDraft(emptySource);
-        setEditing(false);
+        setEditing("");
     }
     const canManage = connections.isSuccess;
     return <section className="request-log" aria-label="Project database sources">
@@ -60,7 +63,7 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
                 <Button disabled={change.isPending} onClick={() => {
                     change.reset();
                     setDraft(source);
-                    setEditing(true);
+                    setEditing(source.name);
                 }}>Edit source {source.name}</Button>
                 <Button disabled={change.isPending} onClick={() => {
                     if (window.confirm("Delete source " + source.name + "? Stubs using it will lose access.")) {
@@ -81,11 +84,11 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
             ? <Text>Add a database connection on the Projects page to attach a table or view.</Text>
             : <form onSubmit={event => {
                 event.preventDefault();
-                change.mutate({method: editing ? "PUT" : "POST", source: draft});
+                change.mutate({method: editing ? "PUT" : "POST", source: draft, originalName: editing});
             }}>
                 <fieldset disabled={change.isPending}>
                     <legend>{editing ? "Edit database source" : "Attach a table or view"}</legend>
-                    <label>Database source name <input required readOnly={editing} maxLength={128} value={draft.name}
+                    <label>Database source name <input required maxLength={128} value={draft.name}
                         onChange={e => setDraft({...draft, name: e.target.value})}/></label>
                     <label>Source connection <select required value={draft.connectionId}
                         onChange={e => {

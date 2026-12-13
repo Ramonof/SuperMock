@@ -8,6 +8,8 @@ import (
 	"github.com/lib/pq"
 )
 
+var ErrBindingConflict = errors.New("renaming the database source would create duplicate stub routes")
+
 var ErrSourceExists = errors.New("database source already exists")
 
 type Table struct {

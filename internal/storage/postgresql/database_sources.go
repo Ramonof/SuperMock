@@ -28,10 +28,12 @@ func (s *Storage) ListDatabaseSources(ctx context.Context, project int) ([]dbsou
 	return result, rows.Err()
 }
 
-func (s *Storage) SaveDatabaseSource(ctx context.Context, project int, t dbsource.Table, replace bool) error {
+func (s *Storage) SaveDatabaseSource(ctx context.Context, project int, t dbsource.Table, originalName string) error {
 	query := `INSERT INTO project_database_sources(project_id,name,connection_id,schema_name,relation_name) VALUES($1,$2,$3,$4,$5)`
-	if replace {
-		query = `UPDATE project_database_sources SET connection_id=$3,schema_name=$4,relation_name=$5 WHERE project_id=$1 AND name=$2`
+	args := []any{project, t.Name, t.ConnectionID, t.Schema, t.Relation}
+	if originalName != "" {
+		args = append(args, originalName)
+		query = `UPDATE project_database_sources SET name=$2,connection_id=$3,schema_name=$4,relation_name=$5 WHERE project_id=$1 AND name=$6`
 	}
 	if err := t.Validate(); err != nil {
 		return err
@@ -48,7 +50,7 @@ func (s *Storage) SaveDatabaseSource(ctx context.Context, project int, t dbsourc
 	if err := t.ValidateDriver(driver); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, query, project, t.Name, t.ConnectionID, t.Schema, t.Relation)
+	res, err := tx.ExecContext(ctx, query, args...)
 	var pg *pq.Error
 	if errors.As(err, &pg) {
 		if pg.Code == "23505" {
@@ -67,6 +69,16 @@ func (s *Storage) SaveDatabaseSource(ctx context.Context, project int, t dbsourc
 	}
 	if err != nil {
 		return err
+	}
+	if originalName != "" && originalName != t.Name {
+		_, err = tx.ExecContext(ctx, `UPDATE reststubs SET request_conditions=jsonb_set(request_conditions,'{dataSource,name}',to_jsonb($3::text))
+            WHERE project_id=$1 AND request_conditions #>> '{dataSource,kind}'='database' AND request_conditions #>> '{dataSource,name}'=$2`, project, originalName, t.Name)
+		if errors.As(err, &pg) && pg.Code == "23P01" {
+			return dbsource.ErrBindingConflict
+		}
+		if err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

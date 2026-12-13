@@ -48,10 +48,10 @@ func TestExternalDatabaseSourceReadsLiveView(t *testing.T) {
 		t.Fatal(err)
 	}
 	table := dbsource.Table{Name: "stock", ConnectionID: c.ID, Schema: schema, Relation: "Live Stock"}
-	if err = s.SaveDatabaseSource(ctx, 1, table, false); err != nil {
+	if err = s.SaveDatabaseSource(ctx, 1, table, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.SaveDatabaseSource(ctx, 1, table, false); !errors.Is(err, dbsource.ErrSourceExists) {
+	if err = s.SaveDatabaseSource(ctx, 1, table, ""); !errors.Is(err, dbsource.ErrSourceExists) {
 		t.Fatal(err)
 	}
 	if err = s.DeleteDatabaseConnection(ctx, c.ID); !errors.Is(err, dbsource.ErrConnectionUsed) {

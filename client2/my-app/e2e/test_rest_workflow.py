@@ -313,9 +313,18 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(mock, params={"sku": "box"}).json(),
                          [{"product": "box", "record": {"sku": "box", "price": 7.25, "note": None}}])
         editor.close()
+        panel.get_by_role("button", name="Edit source inventory").click()
+        panel.get_by_label("Database source name").fill("renamed-inventory")
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url == target) as renamed_source:
+            panel.get_by_role("button", name="Update database source").click()
+        self.assertTrue(renamed_source.value.ok, renamed_source.value.text())
+        self.assertEqual(renamed_source.value.json()["name"], "renamed-inventory")
+        self.assertEqual(page.request.get(preview, headers=auth).status, 404)
+        self.assertEqual(page.request.get(mock, params={"sku": "box"}).json()[0]["product"], "box")
+        target = target.rsplit("/", 1)[0] + "/renamed-inventory"
         page.once("dialog", lambda dialog: dialog.accept())
         with page.expect_response(lambda r: r.request.method == "DELETE" and r.url == target) as removed:
-            panel.get_by_role("button", name="Delete source inventory").click()
+            panel.get_by_role("button", name="Delete source renamed-inventory").click()
         self.assertEqual(removed.value.status, 204)
         expect(panel.get_by_text("No database sources in this project.")).to_be_visible()
         self.assertEqual(page.request.get(mock, params={"sku": "box"}).json(), {"fallback": True})

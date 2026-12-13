@@ -16,7 +16,7 @@ import (
 
 type databaseSourceStore interface {
 	ListDatabaseSources(context.Context, int) ([]dbsource.Table, error)
-	SaveDatabaseSource(context.Context, int, dbsource.Table, bool) error
+	SaveDatabaseSource(context.Context, int, dbsource.Table, string) error
 	DeleteDatabaseSource(context.Context, int, string) error
 }
 
@@ -84,17 +84,23 @@ func (s *Rest) ManageDatabaseSources(w http.ResponseWriter, r *http.Request) {
 		var table dbsource.Table
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&table) != nil || dec.Decode(new(any)) != io.EOF || table.Name != "" && table.Name != name {
+		if dec.Decode(&table) != nil || dec.Decode(new(any)) != io.EOF || table.Name != "" && (!models.ValidCSVSourceName(table.Name) || r.Method == http.MethodPost && table.Name != name) {
 			http.Error(w, "expected one table definition matching the source name", 400)
 			return
 		}
-		table.Name = name
+		if table.Name == "" {
+			table.Name = name
+		}
 		table.Driver = "" // The connection determines the driver in the source catalog.
 		if err := table.Validate(); err != nil {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		err = store.SaveDatabaseSource(r.Context(), project, table, r.Method == http.MethodPut)
+		var originalName string
+		if r.Method == http.MethodPut {
+			originalName = name
+		}
+		err = store.SaveDatabaseSource(r.Context(), project, table, originalName)
 		result = table
 		if r.Method == http.MethodPost {
 			status = 201
@@ -111,7 +117,7 @@ func (s *Rest) ManageDatabaseSources(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	case errors.Is(err, dbsource.ErrIdentifierLength):
 		http.Error(w, err.Error(), 400)
-	case errors.Is(err, dbsource.ErrSourceExists):
+	case errors.Is(err, dbsource.ErrSourceExists), errors.Is(err, dbsource.ErrBindingConflict):
 		http.Error(w, err.Error(), 409)
 	case err != nil:
 		http.Error(w, "database source operation failed", 500)

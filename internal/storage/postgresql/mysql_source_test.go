@@ -61,7 +61,7 @@ func TestExternalMySQLLiveSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	binding := dbsource.Table{Name: "orders", ConnectionID: c.ID, Schema: "stock", Relation: view}
-	if err := s.SaveDatabaseSource(ctx, 1, binding, false); err != nil {
+	if err := s.SaveDatabaseSource(ctx, 1, binding, ""); err != nil {
 		t.Fatal(err)
 	}
 	listed, err := s.ListDatabaseSources(ctx, 1)
