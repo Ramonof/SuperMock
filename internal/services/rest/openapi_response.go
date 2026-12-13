@@ -23,7 +23,7 @@ func validateRenderedResponse(ctx context.Context, input *openapi3filter.Request
 		return fmt.Errorf("%w: %d", errUndeclaredResponse, status)
 	}
 
-	hasBody := input.Request.Method != http.MethodHead && status >= 200 && status != 204 && status != 304
+	hasBody := input.Request.Method != http.MethodHead && status >= 200 && status != 204 && status != 205 && status != 304
 	options := *input.Options
 	options.ExcludeResponseBody = !hasBody
 	options.IncludeResponseStatus = true

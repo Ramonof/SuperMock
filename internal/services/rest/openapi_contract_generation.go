@@ -44,8 +44,13 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 			if err != nil {
 				return nil, err
 			}
-			if len(headers) > 0 {
-				headers["Content-Type"] = media
+			if len(headers) > 0 || len(response.Content) == 0 {
+				if headers == nil {
+					headers = make(map[string]string)
+				}
+				if len(response.Content) > 0 {
+					headers["Content-Type"] = media
+				}
 				encoded, err := json.Marshal(headers)
 				if err != nil {
 					return nil, err
@@ -70,6 +75,8 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 					stub.Priority = &conditionalPriority
 					tag := "12345"
 					setContractHeader(&stub, "If-None-Match", models.StringMatcher{EqualTo: &tag})
+				}
+				if len(response.Content) == 0 || method == "HEAD" || status < 200 || status == 204 || status == 205 || status == 304 {
 					stub.Type, stub.ResponseBody = "text", ""
 				}
 				// Indistinguishable examples remain individually editable in the project.

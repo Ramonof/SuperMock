@@ -691,6 +691,9 @@ func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, s
 	for name, value := range headers {
 		targetHeaders.Set(name, value)
 	}
+	if stub.OpenAPISourceKey != nil && stub.Type == "text" && len(body) == 0 {
+		defaultContentType = ""
+	}
 	if targetHeaders.Get("Content-Type") == "" && defaultContentType != "" {
 		targetHeaders.Set("Content-Type", defaultContentType)
 	}
