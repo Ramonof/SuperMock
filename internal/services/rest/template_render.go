@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -13,29 +14,31 @@ import (
 )
 
 type templateRenderer struct {
-	scopedState         *string
-	defaultStateContext func() (string, error)
-	stateList           func(string, int) ([]string, error)
-	stateLookup         func(string, string) (*string, error)
-	previousValue       *string
-	plainText           bool
-	instant             time.Time
-	jsonOutput          *jsonStringState
-	request             requestMetadata
-	rows                models.CSVTable
-	contract            *errorTemplate
-	readBody            func() ([]byte, error)
-	body, encoded       string
-	bodyRead            bool
-	document            templateJSONDocument
-	xmlDoc              models.XMLTemplateDocument
-	iterations, steps   int
-	randomBytes         int
-	variables           map[string]boundVariable
-	variableBytes       int
-	formBytes           int
-	loopItems           map[*templateLoop][]loopItem
-	pathConditions      map[*templatePart]bool
+	scopedState          *string
+	defaultStateContext  func() (string, error)
+	stateList            func(string, int) ([]string, error)
+	stateLookup          func(string, string) (*string, error)
+	requestVariables     map[string]boundVariable
+	requestVariableBytes int
+	previousValue        *string
+	plainText            bool
+	instant              time.Time
+	jsonOutput           *jsonStringState
+	request              requestMetadata
+	rows                 models.CSVTable
+	contract             *errorTemplate
+	readBody             func() ([]byte, error)
+	body, encoded        string
+	bodyRead             bool
+	document             templateJSONDocument
+	xmlDoc               models.XMLTemplateDocument
+	iterations, steps    int
+	randomBytes          int
+	variables            map[string]boundVariable
+	variableBytes        int
+	formBytes            int
+	loopItems            map[*templateLoop][]loopItem
+	pathConditions       map[*templatePart]bool
 }
 
 type loopItem struct {
@@ -47,13 +50,13 @@ type loopItem struct {
 }
 
 func (r *templateRenderer) render(source string, limit int) (string, error) {
-	parts, err := compileTemplate(source, r.contract != nil)
+	parts, err := compileTemplate(source, r.contract != nil, r.requestVariables)
 	if err != nil {
 		return "", err
 	}
 	var out strings.Builder
-	r.variables = nil
-	r.variableBytes = 0
+	r.variables = maps.Clone(r.requestVariables)
+	r.variableBytes = r.requestVariableBytes
 	r.formBytes = 0
 	r.loopItems = nil
 	r.pathConditions = nil

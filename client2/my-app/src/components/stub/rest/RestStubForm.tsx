@@ -94,7 +94,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<Text>
 					Body
 				</Text>
-				<label>Request conditions (pathParameters, queryParameters, formParameters, headers, cookies, bodyPatterns, multipartPatterns, graphqlQuery, scenario, stateMatchers, stateOperations)
+				<label>Request conditions (pathParameters, queryParameters, formParameters, headers, cookies, bodyPatterns, multipartPatterns, graphqlQuery, scenario, stateMatchers, stateOperations including SET_VARIABLE)
 				    <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
 				</label>
 				<CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />

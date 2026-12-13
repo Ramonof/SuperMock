@@ -21,19 +21,39 @@ type templateParser struct {
 }
 
 func parseRequestTemplate(source string) ([]templatePart, error) {
-	return compileTemplate(source, false)
+	return compileTemplate(source, false, nil)
 }
 
-func compileTemplate(source string, contract bool) ([]templatePart, error) {
+func compileTemplate(source string, contract bool, requestVariables map[string]boundVariable) ([]templatePart, error) {
 	if len(source) > maxTemplateOutput {
 		return nil, errors.New("response template exceeds 4 MiB")
 	}
 	p := templateParser{source: source, contract: contract}
+	if len(requestVariables) != 0 {
+		p.variables = make(map[string]bool, len(requestVariables))
+		for name := range requestVariables {
+			p.variables[name] = true
+		}
+	}
 	parts, stop, err := p.sequence()
 	if stop != "" {
 		return nil, errors.New("unexpected template block delimiter")
 	}
 	return parts, err
+}
+
+// A declared name can also be a helper name. Only a bare reference reads the variable.
+func (p *templateParser) bareVariable(source, close string) (string, string, bool) {
+	if len(p.variables) == 0 {
+		return "", "", false
+	}
+	source = strings.TrimLeft(source, " \t\r\n")
+	end := strings.IndexAny(source, " \t\r\n}")
+	if end < 0 || !p.variables[source[:end]] {
+		return "", "", false
+	}
+	tail, ok := strings.CutPrefix(strings.TrimLeft(source[end:], " \t\r\n"), close)
+	return source[:end], tail, ok
 }
 
 func (p *templateParser) sequence() ([]templatePart, string, error) {
@@ -83,6 +103,11 @@ func (p *templateParser) sequence() ([]templatePart, string, error) {
 			}
 		} else if name, args := textBlockStart(tail); name != "" && !raw {
 			if err := p.parseTextBlock(name, args, &part); err != nil {
+				return nil, "", err
+			}
+		} else if name, rest, ok := p.bareVariable(tail, close); ok {
+			p.source = rest
+			if err := p.field(name, &part); err != nil {
 				return nil, "", err
 			}
 		} else if name, args := calendarStart(tail); name != "" {

@@ -315,7 +315,7 @@ func writeTemplateError(w http.ResponseWriter, err error) {
 	http.Error(w, "failed to render configured template", 500)
 }
 
-func validateHeaderTemplates(source string) error {
+func validateHeaderTemplates(source string, variables map[string]boundVariable) error {
 	if source == "" {
 		return nil
 	}
@@ -327,7 +327,7 @@ func validateHeaderTemplates(source string) error {
 		if strings.Contains(key, "{{") || !httpguts.ValidHeaderFieldName(key) {
 			return errors.New("template header names must be literal HTTP field names")
 		}
-		if _, err := parseRequestTemplate(value); err != nil {
+		if _, err := compileTemplate(value, false, variables); err != nil {
 			return fmt.Errorf("header %s: %w", key, err)
 		}
 	}

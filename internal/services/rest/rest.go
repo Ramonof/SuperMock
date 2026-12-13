@@ -204,7 +204,8 @@ func validateRestStub(stub models.RestStub) error {
 	if err := validateStateMatchers(stub.StateMatchers()); err != nil {
 		return err
 	}
-	if err := validateStateOperations(stub.StateOperations()); err != nil {
+	variables, err := validateStateOperations(stub.StateOperations())
+	if err != nil {
 		return err
 	}
 	if stub.RateLimitName != nil && !models.ValidRateLimitName(*stub.RateLimitName) {
@@ -253,10 +254,10 @@ func validateRestStub(stub models.RestStub) error {
 		return errors.New("JSON response body must contain valid JSON")
 	}
 	if stub.Type == "template" {
-		if err := validateHeaderTemplates(stub.ResponseHeaders); err != nil {
+		if err := validateHeaderTemplates(stub.ResponseHeaders, variables); err != nil {
 			return err
 		}
-		if _, err := parseRequestTemplate(stub.ResponseBody); err != nil {
+		if _, err := compileTemplate(stub.ResponseBody, false, variables); err != nil {
 			return err
 		}
 	}

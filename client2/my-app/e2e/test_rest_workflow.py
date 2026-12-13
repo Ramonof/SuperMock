@@ -76,7 +76,8 @@ class RestWorkflow(unittest.TestCase):
             saved = page.request.post(url, headers=auth, data=stub)
             self.assertTrue(saved.ok, saved.text())
             return saved.json()["id"]
-        ops = [{"operation":"SET","context":context,"key":"{{request.path.key}}","value":"{{previousValue}}{{request.body}}"}]
+        ops = [{"operation":"SET_VARIABLE","key":"payload","value":"{{request.body}}"},
+               {"operation":"SET","context":context,"key":"{{request.path.key}}","value":"{{previousValue}}{{payload}}"}]
         writer = save("POST", ops)
         save("GET", [])
         save("DELETE", [{"operation":"DELETE_CONTEXT","context":context}])

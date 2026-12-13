@@ -111,7 +111,7 @@ func TestInvalidStateOperations(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &op); err != nil {
 			t.Fatal(err)
 		}
-		if validateStateOperations([]models.StateOperation{op}) == nil {
+		if _, err := validateStateOperations([]models.StateOperation{op}); err == nil {
 			t.Fatal(raw)
 		}
 	}

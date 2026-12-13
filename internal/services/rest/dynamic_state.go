@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -20,39 +21,58 @@ type dynamicStateStorage interface {
 	WithDynamicState(context.Context, int, func(models.DynamicState) error) error
 }
 
-func validateStateOperations(ops []models.StateOperation) error {
+func validateStateOperations(ops []models.StateOperation) (map[string]boundVariable, error) {
+	var declared map[string]boundVariable
 	if len(ops) > 100 {
-		return errors.New("at most 100 state operations per stub")
+		return nil, errors.New("at most 100 state operations per stub")
 	}
 	for _, op := range ops {
 		switch op.Operation {
+		case "SET_VARIABLE":
+			if op.Context != "" || op.Value == nil || !validRequestVariable(op.Key) {
+				return nil, errors.New("SET_VARIABLE requires a literal, non-reserved variable name and a value")
+			}
 		case "SET":
 			if op.Key == "" || op.Value == nil {
-				return errors.New("SET requires a key and a value")
+				return nil, errors.New("SET requires a key and a value")
 			}
 		case "DELETE":
 			if op.Key == "" || op.Value != nil {
-				return errors.New("DELETE requires only a key")
+				return nil, errors.New("DELETE requires only a key")
 			}
 		case "DELETE_CONTEXT":
 			if op.Key != "" || op.Value != nil {
-				return errors.New("DELETE_CONTEXT accepts only a context")
+				return nil, errors.New("DELETE_CONTEXT accepts only a context")
 			}
 		default:
-			return fmt.Errorf("unknown state operation %q", op.Operation)
+			return nil, fmt.Errorf("unknown state operation %q", op.Operation)
 		}
 		for _, source := range []string{op.Key, op.Context} {
-			if err := ValidateMessageTemplate(source); err != nil {
-				return err
+			if _, err := compileTemplate(source, false, declared); err != nil {
+				return nil, err
 			}
 		}
 		if op.Value != nil {
-			if err := ValidateMessageTemplate(*op.Value); err != nil {
-				return err
+			if _, err := compileTemplate(*op.Value, false, declared); err != nil {
+				return nil, err
 			}
 		}
+		if op.Operation == "SET_VARIABLE" {
+			if declared == nil {
+				declared = make(map[string]boundVariable)
+			}
+			declared[op.Key] = boundVariable{}
+		}
 	}
-	return nil
+	return declared, nil
+}
+
+func validRequestVariable(key string) bool {
+	switch key {
+	case "request", "response", "parameters", "data", "event", "config", "originalRequest", "originalResponse", "previousValue", "this", "else", "true", "false", "null", "undefined":
+		return false
+	}
+	return templateVariableName.MatchString(key)
 }
 
 func validStateText(value string) bool {
@@ -102,6 +122,22 @@ func (r *templateRenderer) applyState(tx models.DynamicState, ops []models.State
 	defer func() { r.plainText = false; r.previousValue = nil }()
 	for _, op := range ops {
 		r.previousValue = nil
+		if op.Operation == "SET_VARIABLE" {
+			value, err := r.render(*op.Value, 1<<20)
+			if err != nil {
+				return err
+			}
+			used := r.requestVariableBytes - r.requestVariables[op.Key].size + len(value)
+			if used > maxTemplateOutput {
+				return errors.New("request variables exceed size limit")
+			}
+			if r.requestVariables == nil {
+				r.requestVariables = make(map[string]boundVariable)
+			}
+			r.requestVariables[op.Key] = boundVariable{value: value, size: len(value)}
+			r.requestVariableBytes = used
+			continue
+		}
 		var name string
 		var err error
 		if op.Context == "" && r.defaultStateContext != nil {
@@ -160,11 +196,17 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		return nil
 	}
 	r := templateRenderer{request: newRequestMetadata(req, path).withStubPath(*stub, escapedPath), rows: rows,
-		readBody: func() ([]byte, error) { return io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20)) }}
+		readBody: func() ([]byte, error) {
+			data, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
+			if len(ops) > 0 && err == nil {
+				req.Body = io.NopCloser(bytes.NewReader(data))
+			}
+			return data, err
+		}}
 	readDefault := s.defaultContextSource(req.Context(), project)
 	r.setDefaultContext(readDefault)
 	store, ok := s.stubProvider.(dynamicStateStorage)
-	if len(ops) == 0 {
+	if !slices.ContainsFunc(ops, func(op models.StateOperation) bool { return op.Operation != "SET_VARIABLE" }) {
 		if ok {
 			r.stateList = func(name string, limit int) ([]string, error) {
 				return store.ListDynamicState(req.Context(), project, name, limit)
@@ -173,7 +215,15 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 				return store.ReadDynamicState(req.Context(), project, name, key)
 			}
 		}
-		return renderTemplateResponse(stub, &r)
+		if len(ops) > 0 {
+			if err := r.applyState(nil, ops); err != nil {
+				return err
+			}
+		}
+		if renderResponse {
+			return renderTemplateResponse(stub, &r)
+		}
+		return nil
 	}
 	if !ok {
 		return errors.New("dynamic state unavailable")
@@ -193,7 +243,6 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		if err != nil {
 			return err
 		}
-		req.Body = io.NopCloser(bytes.NewReader(data))
 		r.body, r.bodyRead = string(data), true
 	}
 	return store.WithDynamicState(req.Context(), project, func(tx models.DynamicState) error {
