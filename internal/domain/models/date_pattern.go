@@ -3,6 +3,7 @@ package models
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -13,11 +14,12 @@ import (
 // Keep literals out of Go's reference-time layout: quoted Java text such as
 // 'Jan 2006' must match verbatim, even though it has special meaning to Go.
 type datePattern struct {
-	template    bool
-	match       *regexp.Regexp
-	fields      []string
-	legacy      string
-	legacyZoned bool
+	template      bool
+	timestampUnit string
+	match         *regexp.Regexp
+	fields        []string
+	legacy        string
+	legacyZoned   bool
 }
 
 func compileDatePattern(pattern string) (*datePattern, error) {
@@ -27,6 +29,12 @@ func compileDatePattern(pattern string) (*datePattern, error) {
 func compilePattern(pattern string, template bool) (*datePattern, error) {
 	if len(pattern) > 4096 {
 		return nil, errors.New("date pattern too long")
+	}
+	switch {
+	case strings.EqualFold(pattern, "unix"):
+		return &datePattern{template: template, timestampUnit: "unix"}, nil
+	case strings.EqualFold(pattern, "epoch"):
+		return &datePattern{template: template, timestampUnit: "epoch"}, nil
 	}
 	if layout, ok := actualDateLayouts[pattern]; ok && !template {
 		return &datePattern{legacy: layout, legacyZoned: strings.HasSuffix(pattern, "XXX")}, nil
@@ -184,6 +192,23 @@ func dateZoneOffset(value string) (int, error) {
 }
 
 func (p *datePattern) parse(input string) (time.Time, bool, error) {
+	if p.timestampUnit != "" {
+		n, err := strconv.ParseInt(input, 10, 64)
+		if err != nil {
+			return time.Time{}, false, errors.New("timestamp requires a signed integer")
+		}
+		if p.timestampUnit == "unix" {
+			if n > math.MaxInt64/1000 || n < math.MinInt64/1000 {
+				return time.Time{}, false, errors.New("timestamp outside millisecond range")
+			}
+			n *= 1000
+		}
+		t := time.UnixMilli(n).UTC()
+		if p.template && (t.Year() < 1 || t.Year() > 9999) {
+			return time.Time{}, false, errors.New("timestamp outside calendar range")
+		}
+		return t, true, nil
+	}
 	if p.legacy != "" {
 		t, err := time.Parse(p.legacy, input)
 		return t, p.legacyZoned, err

@@ -41,3 +41,26 @@ func TestDateComparison(t *testing.T) {
 		}
 	}
 }
+
+func TestUnixAndEpochDateConditions(t *testing.T) {
+	for _, tc := range []struct {
+		rule, value string
+		want        bool
+	}{
+		{`{"equalToDateTime":"1969-12-31T23:59:59.999Z","actualFormat":"EPOCH"}`, "-1", true},
+		{`{"equalToDateTime":"1969-12-31T23:59:59Z","actualFormat":"Unix"}`, "-1", true},
+		{`{"after":"2020-01-01","actualFormat":"epoch"}`, "9223372036854775807", true},
+		{`{"before":"2020-01-01","actualFormat":"epoch"}`, "-9223372036854775808", true},
+		{`{"after":"2020-01-01","actualFormat":"unix"}`, "9223372036854775807", false},
+		{`{"after":"1970-01-01","actualFormat":"epoch"}`, "1.5", false},
+		{`{"equalToDateTime":"1970-01-01","actualFormat":"unix"}`, " 0", false},
+	} {
+		var rule StringMatcher
+		if err := json.Unmarshal([]byte(tc.rule), &rule); err != nil {
+			t.Fatal(err)
+		}
+		if got := rule.accepts([]string{tc.value}); got != tc.want {
+			t.Errorf("%s on %q = %t", tc.rule, tc.value, got)
+		}
+	}
+}

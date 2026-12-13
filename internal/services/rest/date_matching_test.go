@@ -132,3 +132,36 @@ func TestLastWeekDateAdjustmentInMatcher(t *testing.T) {
 		}
 	}
 }
+
+func TestImportedTimestampDateConditions(t *testing.T) {
+	const source = `{"request":{"method":"GET","urlPath":"/time","headers":{"X-Seconds":{"equalToDateTime":"1970-01-01T01:00:01+01:00","actualFormat":"unix"}},"queryParameters":{"ms":{"after":"1970-01-01T00:00:00.999Z","actualFormat":"epoch"}}},"response":{"status":201}}`
+	var mapping wireMapping
+	if err := json.Unmarshal([]byte(source), &mapping); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := mapping.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported, err := mappingFromStub(stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub, err = exported.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newTestService(&testStore{stubs: []models.RestStub{stub}})
+	for _, tc := range []struct {
+		sec, ms string
+		status  int
+	}{{"1", "1000", 201}, {"1", "999", 404}, {"1000", "1000", 404}, {"1", "invalid", 404}} {
+		req := httptest.NewRequest("GET", "/projects/1/time?ms="+tc.ms, nil)
+		req.Header.Set("X-Seconds", tc.sec)
+		w := httptest.NewRecorder()
+		s.ServeStub(w, req)
+		if w.Code != tc.status {
+			t.Errorf("%v: %d", tc, w.Code)
+		}
+	}
+}
