@@ -72,7 +72,20 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 				switch c {
 				case 'S':
 					field = "[0-9]{1,3}"
-				case 'u', 'x', 'V':
+				case 'u':
+					field = "[0-9]{1,2}"
+				case 'Y':
+					field = dateFieldExpression(strings.Repeat("y", len(token)))
+					if token == "Y" {
+						field = "[0-9]{1,4}"
+					}
+				case 'w':
+					field = "[0-9]{1,2}"
+				case 'E':
+					if len(token) >= 4 {
+						field = "[A-Za-z]+"
+					}
+				case 'x', 'V':
 					field = ""
 				}
 			}
@@ -176,8 +189,8 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	var layout, values strings.Builder
 	loc := time.UTC
 	var offset *int
-	var weekday, period string
-	var weekdayLong bool
+	var period string
+	week := templateWeekDate{weekday: -1}
 	hour24 := -1
 	seen := map[string]string{}
 	var hasYear, hasMonth, hasDay, hasOrdinal, hasZone, twelveHour, ampm bool
@@ -188,7 +201,26 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		}
 		field := ""
 		switch token[0] {
+		case 'Y', 'w':
+			n, _ := strconv.Atoi(v)
+			if token == "YY" {
+				n += 2000
+			}
+			if err := week.setNumber(token[0], n); err != nil {
+				return time.Time{}, false, err
+			}
+			continue
 		case 'y', 'u':
+			if p.template && token[0] == 'u' {
+				n, _ := strconv.Atoi(v)
+				if n < 1 || n > 7 {
+					return time.Time{}, false, errors.New("invalid numeric weekday")
+				}
+				if err := week.setWeekday(time.Weekday(n % 7)); err != nil {
+					return time.Time{}, false, err
+				}
+				continue
+			}
 			field = "2006"
 			hasYear = true
 			if len(v) == 2 {
@@ -236,8 +268,13 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			field = "." + strings.Repeat("0", len(v))
 			v = "." + v
 		case 'E':
-			weekday = v
-			weekdayLong = len(token) == 4
+			day, err := parseEnglishWeekday(v, len(token) >= 4, p.template)
+			if err != nil {
+				return time.Time{}, false, err
+			}
+			if err := week.setWeekday(day); err != nil {
+				return time.Time{}, false, err
+			}
 			continue
 		case 'V':
 			if v == "Local" {
@@ -277,7 +314,12 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		values.WriteString(v + "|")
 	}
 	if !hasYear || !(hasMonth && hasDay || hasOrdinal) {
-		return time.Time{}, false, errors.New("incomplete calendar date")
+		inferred, err := week.infer(seen)
+		if err != nil {
+			return time.Time{}, false, err
+		}
+		layout.WriteString("2006|01|02|")
+		values.WriteString(inferred.Format("2006|01|02|"))
 	}
 	if twelveHour && !ampm {
 		return time.Time{}, false, errors.New("12-hour clock time requires AM or PM")
@@ -299,14 +341,8 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			return time.Time{}, false, errors.New("offset does not match named zone")
 		}
 	}
-	if weekday != "" {
-		name := t.Weekday().String()
-		if !weekdayLong {
-			name = name[:3]
-		}
-		if weekday != name {
-			return time.Time{}, false, errors.New("weekday does not match calendar date")
-		}
+	if err := week.validate(t); err != nil {
+		return time.Time{}, false, err
 	}
 	return t, hasZone || offset != nil, nil
 }

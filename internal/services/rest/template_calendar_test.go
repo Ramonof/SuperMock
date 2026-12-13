@@ -157,3 +157,22 @@ func TestDateFormatPositionalPatternInResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestParseWeekDateInImportedStub(t *testing.T) {
+	stub := models.RestStub{Name: "scheduled week", Path: "/week", Method: "GET", Type: "template",
+		ResponseBody: `{{date (parseDate request.query.date.first format='YYYY ww u HH:mm XXX') format='yyyy-MM-dd HH:mm'}}`}
+	mapping, err := mappingFromStub(stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub, err = mapping.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/projects/1/week?date=2024+01+7+23%3A45+-02%3A00", nil)
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, req)
+	if w.Code != 200 || w.Body.String() != "2024-01-01 01:45" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

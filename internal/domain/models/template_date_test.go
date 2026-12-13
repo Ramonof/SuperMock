@@ -18,3 +18,53 @@ func TestTemplateDateCalendarFields(t *testing.T) {
 		}
 	}
 }
+
+func TestTemplateWeekDateYearBoundaries(t *testing.T) {
+	parser, err := NewTemplateDateParser("YYYY-'W'ww-u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for year := 2000; year < 2400; year++ {
+		start := time.Date(year, 12, 20, 0, 0, 0, 0, time.UTC)
+		for i := 0; i < 25; i++ {
+			day := start.AddDate(0, 0, i)
+			text, err := FormatTemplateDate(day, "YYYY-'W'ww-u")
+			if err != nil {
+				t.Fatal(err)
+			}
+			actual, err := parser.Parse(text)
+			if err != nil || !actual.Equal(day) {
+				t.Fatalf("%s -> %s -> %s (%v)", day, text, actual, err)
+			}
+		}
+	}
+	for _, tc := range []struct{ format, input, want string }{
+		{"YYYY ww EEEE HH:mm XXX", "2024 01 Sunday 23:45 +02:00", "2023-12-31T23:45:00+02:00"},
+		{"YYYY ww u", "2022 53 6", "2022-12-31T00:00:00Z"},
+		{"yyyy-MM-dd YYYY ww u", "2023-12-31 2024 01 7", "2023-12-31T00:00:00Z"},
+		{"yyyy ww E", "2024 09 Thu", "2024-02-29T00:00:00Z"},
+		{"yyyy-MM-dd u", "2024-02-29 4", "2024-02-29T00:00:00Z"},
+	} {
+		p, err := NewTemplateDateParser(tc.format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := p.Parse(tc.input)
+		if err != nil || got.Format(time.RFC3339) != tc.want {
+			t.Errorf("%s: %s %v", tc.input, got, err)
+		}
+	}
+	for _, tc := range []struct{ format, input string }{
+		{"YYYY ww u", "2024 53 1"}, {"YYYY ww u", "2024 00 1"}, {"YYYY ww u", "2024 01 8"},
+		{"yyyy-MM-dd YYYY ww", "2023-12-31 2023 01"}, {"YYYY ww E u", "2024 01 Sun 1"},
+		{"yyyy-MM-dd E u", "2024-02-29 Thu 3"}, {"yyyy MM YYYY ww u", "2024 02 2024 01 1"},
+	} {
+		p, err := NewTemplateDateParser(tc.format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := p.Parse(tc.input); err == nil {
+			t.Errorf("accepted %s -> %s", tc.input, got)
+		}
+	}
+}

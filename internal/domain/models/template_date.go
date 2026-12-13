@@ -85,13 +85,7 @@ func dateTextField(t time.Time, field byte, width int) (string, error) {
 	case 'y', 'Y', 'w':
 		y := t.Year()
 		if field != 'y' {
-			// English (US) calendar: Sunday starts a week and Jan 1 belongs to week 1.
-			start := time.Date(y, 1, 1, 0, 0, 0, 0, t.Location())
-			n = (t.YearDay()-1+int(start.Weekday()))/7 + 1
-			if t.Month() == 12 && t.Day()+6-int(t.Weekday()) > 31 {
-				y++
-				n = 1
-			}
+			y, n = templateWeekOfYear(t)
 		}
 		if field != 'w' {
 			n = y
