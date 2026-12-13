@@ -39,6 +39,18 @@ func TestFakerImportGeneratesDocumentedFields(t *testing.T) {
 	if err != nil || dob.After(time.Now()) || dob.Before(time.Now().AddDate(-100, 0, 0)) {
 		t.Fatal(dob, err)
 	}
+	for _, tc := range []struct {
+		key    string
+		future bool
+	}{
+		{"date_and_time.past_date_time", false},
+		{"date_and_time.future_date_time", true},
+	} {
+		stamp, err := time.Parse(time.RFC3339Nano, profile[tc.key])
+		if err != nil || stamp.After(time.Now()) != tc.future {
+			t.Errorf("%s produced %q, error %v", tc.key, profile[tc.key], err)
+		}
+	}
 	image, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(profile["avatar.image"], "data:image/png;base64,"))
 	if err != nil || !strings.HasPrefix(string(image), "\x89PNG\r\n\x1a\n") {
 		t.Fatal("invalid generated avatar", err)

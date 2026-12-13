@@ -26,17 +26,19 @@ var openAPIFakers = map[string]func() string{
 		today := time.Now().UTC()
 		return gofakeit.DateRange(today.AddDate(-99, 0, 0), today).Format(time.DateOnly)
 	},
-	"uri.url":                   gofakeit.URL,
-	"lorem.word":                gofakeit.LoremIpsumWord,
-	"lorem.sentence":            func() string { return gofakeit.LoremIpsumSentence(8) },
-	"lorem.paragraph":           func() string { return gofakeit.LoremIpsumParagraph(1, 3, 8, " ") },
-	"currency.code":             gofakeit.CurrencyShort,
-	"address.street_address":    gofakeit.Street,
-	"address.secondary_address": func() string { return "Apt. " + gofakeit.StreetNumber() },
-	"address.city_name":         gofakeit.City,
-	"address.postcode":          gofakeit.Zip,
-	"country.name":              gofakeit.Country,
-	"country.code2":             gofakeit.CountryAbr,
+	"date_and_time.past_date_time":   func() string { return gofakeit.PastDate().UTC().Format(time.RFC3339Nano) },
+	"date_and_time.future_date_time": func() string { return gofakeit.FutureDate().UTC().Format(time.RFC3339Nano) },
+	"uri.url":                        gofakeit.URL,
+	"lorem.word":                     gofakeit.LoremIpsumWord,
+	"lorem.sentence":                 func() string { return gofakeit.LoremIpsumSentence(8) },
+	"lorem.paragraph":                func() string { return gofakeit.LoremIpsumParagraph(1, 3, 8, " ") },
+	"currency.code":                  gofakeit.CurrencyShort,
+	"address.street_address":         gofakeit.Street,
+	"address.secondary_address":      func() string { return "Apt. " + gofakeit.StreetNumber() },
+	"address.city_name":              gofakeit.City,
+	"address.postcode":               gofakeit.Zip,
+	"country.name":                   gofakeit.Country,
+	"country.code2":                  gofakeit.CountryAbr,
 	"country.code3": func() string {
 		region, _ := language.ParseRegion(gofakeit.CountryAbr())
 		return region.ISO3()
