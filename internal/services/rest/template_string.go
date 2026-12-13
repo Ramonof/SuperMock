@@ -16,6 +16,8 @@ type stringHelperSpec struct {
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "abbreviate":
+		return stringHelperSpec{2, 2, nil, (*templateRenderer).abbreviate}, true
 	case "cut":
 		return stringHelperSpec{1, 2, nil, (*templateRenderer).cutText}, true
 	case "replace":
@@ -195,4 +197,49 @@ func (r *templateRenderer) cutText(call *templateHelperCall, scope []loopItem, v
 		}
 	}
 	return strings.ReplaceAll(text, strip, ""), nil
+}
+
+func utf16Width(text string) int {
+	n := 0
+	for _, ch := range text {
+		n++
+		if ch > 0xffff {
+			n++
+		}
+	}
+	return n
+}
+
+// Leave a valid UTF-8 response if a Java width splits a surrogate pair.
+func utf16Prefix(text string, width int) string {
+	for i, ch := range text {
+		if width == 0 {
+			return text[:i]
+		}
+		width--
+		if ch > 0xffff {
+			if width == 0 {
+				return text[:i] + "�"
+			}
+			width--
+		}
+	}
+	return text
+}
+func (r *templateRenderer) abbreviate(call *templateHelperCall, scope []loopItem, value any, _ int) (any, error) {
+	width, err := r.stringIndex(call.args[1], scope)
+	if err != nil {
+		return nil, err
+	}
+	if width < 4 {
+		return nil, errors.New("abbreviate width must be at least 4")
+	}
+	text, err := jsonTemplateText(value)
+	if err != nil {
+		return nil, err
+	}
+	if utf16Width(text) <= width {
+		return text, nil
+	}
+	return utf16Prefix(text, width-3) + "...", nil
 }

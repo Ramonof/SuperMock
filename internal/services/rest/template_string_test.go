@@ -85,3 +85,13 @@ func TestStringCut(t *testing.T) {
 		{`{{cut null 'z'}}`, ""},
 	}, `{{cut}}`, `{{cut 'a' 'a' 'z'}}`)
 }
+
+func TestStringAbbreviate(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{abbreviate 'Mocking APIs helps you develop faster' 21}}`, "Mocking APIs helps..."},
+		{`{{abbreviate 'café' 4}}`, "café"},
+		{`{{abbreviate '😀abcde' 5}}`, "😀..."},
+		{`{{abbreviate '😀abcde' 4}}`, "�..."},
+		{`{{abbreviate request.query.name 8}}`, "кот"},
+	}, `{{abbreviate 'x' 3}}`, `{{abbreviate 'hello' 'NaN'}}`)
+}
