@@ -124,3 +124,13 @@ func TestStringrjust(t *testing.T) {
 		{`{{rjust request.query.name size=request.query.start}}`, "кот"},
 	}, `{{rjust 'a'}}`, `{{rjust 'a' size=2147483647}}`)
 }
+
+func TestStringSlugify(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{slugify '  Mock my APIs  '}}`, "mock-my-apis"},
+		{`{{slugify ' A_42: Б! '}}`, "a_42-б"},
+		{`{{slugify 'a   b'}}`, "a---b"},
+		{`{{slugify request.query.name}}`, "кот"},
+		{`{{slugify '№🚀42'}}`, "42"},
+	}, `{{slugify 'a' 'b'}}`)
+}

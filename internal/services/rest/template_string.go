@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -16,6 +17,8 @@ type stringHelperSpec struct {
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "slugify":
+		return stringHelperSpec{1, 1, nil, (*templateRenderer).slugify}, true
 	case "rjust":
 		return stringHelperSpec{1, 1, []string{"size", "pad"}, (*templateRenderer).alignText}, true
 	case "ljust":
@@ -305,4 +308,28 @@ func (r *templateRenderer) alignText(call *templateHelperCall, scope []loopItem,
 		return nil, err
 	}
 	return left + text + right, nil
+}
+
+func (r *templateRenderer) slugify(_ *templateHelperCall, _ []loopItem, value any, limit int) (any, error) {
+	text, err := jsonTemplateText(value)
+	if err != nil {
+		return nil, err
+	}
+	var out strings.Builder
+	for _, ch := range strings.TrimFunc(text, javaWhitespace) {
+		switch {
+		case javaWhitespace(ch):
+			ch = '-'
+		case unicode.IsLetter(ch):
+			ch = unicode.ToLower(ch)
+		case unicode.IsDigit(ch) || ch == '_':
+		default:
+			continue
+		}
+		if utf8.RuneLen(ch) > limit-out.Len() {
+			return nil, errors.New("slug exceeds output limit")
+		}
+		out.WriteRune(ch)
+	}
+	return out.String(), nil
 }

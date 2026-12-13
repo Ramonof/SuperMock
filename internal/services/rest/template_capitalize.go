@@ -41,8 +41,7 @@ func (r *templateRenderer) changeCase(call *templateHelperCall, scope []loopItem
 	var out strings.Builder
 	start := true
 	for _, ch := range input {
-		// Java's word boundaries exclude nonbreaking spaces and include the four ASCII separators.
-		space := unicode.IsSpace(ch) && ch != '\u00a0' && ch != '\u2007' && ch != '\u202f' && ch != '\u0085' || ch >= 0x1c && ch <= 0x1f
+		space := javaWhitespace(ch)
 		if start && !space {
 			ch = unicode.ToTitle(ch)
 		}
@@ -53,4 +52,9 @@ func (r *templateRenderer) changeCase(call *templateHelperCall, scope []loopItem
 		out.WriteRune(ch)
 	}
 	return out.String(), nil
+}
+
+// Java Character.isWhitespace excludes nonbreaking spaces and includes ASCII separators.
+func javaWhitespace(ch rune) bool {
+	return unicode.IsSpace(ch) && ch != '\u00a0' && ch != '\u2007' && ch != '\u202f' && ch != '\u0085' || ch >= 0x1c && ch <= 0x1f
 }
