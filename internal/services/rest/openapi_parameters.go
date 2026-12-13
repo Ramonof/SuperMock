@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -117,16 +118,28 @@ func (c *importComponents) parameterSample(path, method string, param *importPar
 
 func (c *importComponents) setExampleRoute(stub *models.RestStub, path, method string, values map[string]json.RawMessage, parameters map[string]map[string]*importParameter) error {
 	query := exampleQuery{single: map[string]string{}, multi: map[string]models.StringMatcher{}}
+	headers := map[string]models.StringMatcher{}
 	var replacements []string
 	expandedSize := int64(len(path))
 	for key := range values {
-		if p := parameters[key]; p["path"] == nil && p["query"] == nil {
+		if p := parameters[key]; p["path"] == nil && p["query"] == nil && (!c.contractGeneration || p["header"] == nil) {
+			if c.contractGeneration {
+				return fmt.Errorf("unknown path, query or header parameter %q", key)
+			}
 			return fmt.Errorf("unknown path or query parameter %q", key)
 		}
 	}
 	for key, locations := range parameters {
 		for _, p := range locations {
-			if p.In != "path" && (p.In != "query" || !p.Required) {
+			if c.contractGeneration && p.In == "header" {
+				switch http.CanonicalHeaderKey(key) {
+				case "Accept", "Authorization", "Content-Type":
+					continue
+				}
+				if !p.Required && values[key] == nil {
+					continue
+				}
+			} else if p.In != "path" && (p.In != "query" || !p.Required) {
 				continue
 			}
 			raw := values[key]
@@ -139,6 +152,18 @@ func (c *importComponents) setExampleRoute(stub *models.RestStub, path, method s
 				if err != nil {
 					return fmt.Errorf("generate %s parameter %q: %w", p.In, key, err)
 				}
+			}
+			if p.In == "header" {
+				value, err := serializeHeaderParameter(p, raw)
+				if err != nil {
+					return fmt.Errorf("header parameter %q: %w", key, err)
+				}
+				name := http.CanonicalHeaderKey(key)
+				if _, exists := headers[name]; exists {
+					return fmt.Errorf("duplicate generated header %q", name)
+				}
+				headers[name] = models.StringMatcher{EqualTo: &value}
+				continue
 			}
 			if p.In == "query" {
 				if err := query.addParameter(p, raw); err != nil {
@@ -178,8 +203,8 @@ func (c *importComponents) setExampleRoute(stub *models.RestStub, path, method s
 			return err
 		}
 	}
-	if len(query.multi) > 0 || urlRule != nil {
-		stub.RequestConditions = &models.RequestConditions{QueryParameters: query.multi, URL: urlRule}
+	if len(query.multi) > 0 || len(headers) > 0 || urlRule != nil {
+		stub.RequestConditions = &models.RequestConditions{QueryParameters: query.multi, Headers: headers, URL: urlRule}
 	}
 	return nil
 }

@@ -187,6 +187,17 @@ class RestWorkflow(unittest.TestCase):
         for suffix, value in (("class", "from 2XX"), ("default", "from default")):
             response = page.request.get(f"{api}/projects/{project}{route}-{suffix}")
             self.assertEqual((response.status, response.text()), (200, value))
+        header_route = route + "-region"
+        doc["paths"][header_route] = {"get": {
+            "parameters": [{"name": "X-Region", "in": "header", "required": True,
+                            "schema": {"type": "string"}, "example": "east"}],
+            "responses": {"200": {"description": "Regional stock", "content": {
+                "text/plain": {"example": "east stock"}}}}}}
+        save(json.dumps(doc))
+        target = f"{api}/projects/{project}{header_route}"
+        regional = page.request.get(target, headers={"X-Region": "east"})
+        self.assertEqual((regional.status, regional.text()), (200, "east stock"))
+        self.assertEqual(page.request.get(target, headers={"X-Region": "west"}).status, 404)
         self.assertEqual(page.request.delete(endpoint, headers=auth).status, 204)
         self.assertEqual(page.request.get(mock, headers={"Accept": "text/plain"}).text(), "revised stock")
         self.assertEqual(page.request.get(f"{api}/projects/{project}" + moved, headers={"Accept":"text/plain"}).text(), "initial stock")

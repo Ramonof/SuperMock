@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"SuperStub/internal/domain/models"
+	"golang.org/x/net/http/httpguts"
 )
 
 // Object keys and values are stored in alternating positions. Sorting keys
@@ -68,6 +69,31 @@ func readParameterValue(raw json.RawMessage) (parameterValue, error) {
 		}
 		result.kind = 's'
 		result.items = []string{text}
+	}
+	return result, nil
+}
+
+func serializeHeaderParameter(p *importParameter, raw json.RawMessage) (string, error) {
+	if !httpguts.ValidHeaderFieldName(p.Name) {
+		return "", errors.New("invalid HTTP header name")
+	}
+	if p.Style != "" && p.Style != "simple" {
+		return "", fmt.Errorf("unsupported header style %q", p.Style)
+	}
+	value, err := readParameterValue(raw)
+	if err != nil {
+		return "", err
+	}
+	items := value.items
+	if value.kind == '{' && p.Explode != nil && *p.Explode {
+		items = make([]string, 0, len(value.items)/2)
+		for i := 0; i < len(value.items); i += 2 {
+			items = append(items, value.items[i]+"="+value.items[i+1])
+		}
+	}
+	result := strings.Join(items, ",")
+	if !httpguts.ValidHeaderFieldValue(result) {
+		return "", errors.New("invalid HTTP header value")
 	}
 	return result, nil
 }
