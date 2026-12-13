@@ -191,7 +191,9 @@ class RestWorkflow(unittest.TestCase):
         doc["paths"][error_route] = {"post": {
             "requestBody": {"required": True, "content": {"application/json": {"schema": {
                 "type": "object", "required": ["quantity"], "properties": {"quantity": {"type": "integer", "minimum": 1}}}}}},
+            "parameters": [{"name": "X-Site", "in": "header", "required": True, "example": "east", "schema": {"type": "string"}}],
             "responses": {"201": {"description": "Created", "content": {"text/plain": {"example": "created"}}},
+                          "400": {"description": "Bad request", "content": {"text/plain": {"example": "missing site and order"}}},
                           "422": {"description": "Invalid order", "content": {"text/plain": {"example": "invalid order"}}}}}}
         accepted_route = route + "-accepted"
         doc["paths"][accepted_route] = {"post": {"responses": {"202": {"description": "Queued"}}}}
@@ -212,9 +214,12 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(target, headers={"X-Region": "west"}).status, 404)
         self.assertEqual(page.request.delete(endpoint, headers=auth).status, 204)
         order_url = f"{api}/projects/{project}{error_route}"
-        good = page.request.post(order_url, data={"quantity": 1})
+        good = page.request.post(order_url, data={"quantity": 1}, headers={"X-Site": "east"})
         self.assertEqual((good.status, good.text()), (201, "created"))
-        for response in (page.request.post(order_url, data={"quantity": 0}), page.request.post(order_url)):
+        bad = page.request.post(order_url)
+        self.assertEqual((bad.status, bad.text()), (400, "missing site and order"))
+        for response in (page.request.post(order_url, data={"quantity": 0}, headers={"X-Site": "east"}),
+                         page.request.post(order_url, headers={"X-Site": "east"})):
             self.assertEqual((response.status, response.text()), (422, "invalid order"))
         self.assertEqual(page.request.get(mock, headers={"Accept": "text/plain"}).text(), "revised stock")
         self.assertEqual(page.request.get(f"{api}/projects/{project}" + moved, headers={"Accept":"text/plain"}).text(), "initial stock")

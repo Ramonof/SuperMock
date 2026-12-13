@@ -1,7 +1,6 @@
 package rest
 
 import (
-	"SuperStub/internal/openapimatch"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -9,6 +8,7 @@ import (
 	"strconv"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/openapimatch"
 )
 
 // A saved contract can describe multiple outcomes of a single operation.
@@ -38,12 +38,12 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 			mediaTypes = []string{"application/json"}
 		}
 		var requestError *openapimatch.Rule
-		if outcome.key == "422" {
+		if outcome.key == "422" || outcome.key == "400" {
 			item, err := c.schemaPath(path)
 			if err != nil {
 				return nil, err
 			}
-			requestError, err = openapimatch.New(path, method, item)
+			requestError, err = openapimatch.New(path, method, item, outcome.key == "400")
 			if err != nil {
 				return nil, err
 			}
@@ -88,6 +88,13 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 				}
 				if requestError != nil {
 					priority := int32(4)
+					if outcome.key == "400" {
+						if requestError.HasParameters() {
+							priority = 3
+						} else if _, both := op.Responses["422"]; both {
+							priority = 5
+						}
+					}
 					stub.Priority = &priority
 					stub.RequestConditions = &models.RequestConditions{OpenAPIRequestError: requestError}
 				}

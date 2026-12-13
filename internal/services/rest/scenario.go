@@ -71,7 +71,7 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 		conditions := stub.RequestConditions
 		hasRequestError := conditions != nil && conditions.OpenAPIRequestError != nil
 		hasGraphQL := conditions != nil && conditions.GraphQLQuery != nil
-		if input == nil && (hasRequestError || stub.MatchesRawBody() || hasGraphQL && r.Method != http.MethodGet) {
+		if input == nil && (hasRequestError && conditions.OpenAPIRequestError.NeedsBody() || stub.MatchesRawBody() || hasGraphQL && r.Method != http.MethodGet) {
 			body, err = readBody()
 			if err != nil {
 				return selected, false, nil, err

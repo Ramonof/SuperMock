@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -66,21 +67,35 @@ func (s schemaSnapshot) content(content openapi3.Content) openapi3.Content {
 	return out
 }
 
-func New(path, method string, item *openapi3.PathItem) (*Rule, error) {
+func New(path, method string, item *openapi3.PathItem, checkParameters bool) (*Rule, error) {
 	s := schemaSnapshot{openapi3.Schemas{}}
 	original := item.GetOperation(method)
 	op := &openapi3.Operation{Responses: openapi3.NewResponses()}
 	if b := original.RequestBody; b != nil {
 		op.RequestBody = &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{Required: b.Value.Required, Content: s.content(b.Value.Content)}}
 	}
-	// Path parameters are required by OpenAPI for the matcher route itself.
-	for _, group := range []openapi3.Parameters{item.Parameters, original.Parameters} {
+	// Operation parameters take precedence over inherited declarations.
+	for _, group := range []openapi3.Parameters{original.Parameters, item.Parameters} {
 		for _, ref := range group {
 			p := ref.Value
-			if p.In != "path" || op.Parameters.GetByInAndName(p.In, p.Name) != nil {
+			if op.Parameters.GetByInAndName(p.In, p.Name) != nil {
 				continue
 			}
-			op.Parameters = append(op.Parameters, &openapi3.ParameterRef{Value: openapi3.NewPathParameter(p.Name).WithSchema(openapi3.NewStringSchema())})
+			if p.In == "header" {
+				switch http.CanonicalHeaderKey(p.Name) {
+				case "Authorization", "Content-Type", "Accept":
+					continue
+				}
+			}
+			if checkParameters {
+				field := *p
+				field.Description, field.Examples, field.Example, field.Extensions = "", nil, nil, nil
+				field.Schema, field.Content = s.ref(p.Schema), s.content(p.Content)
+				op.Parameters = append(op.Parameters, &openapi3.ParameterRef{Value: &field})
+			} else if p.In == "path" {
+				// The body-only rule needs the path template but does not constrain its values.
+				op.Parameters = append(op.Parameters, &openapi3.ParameterRef{Value: openapi3.NewPathParameter(p.Name).WithSchema(openapi3.NewStringSchema())})
+			}
 		}
 	}
 	p := &openapi3.PathItem{}
@@ -90,6 +105,6 @@ func New(path, method string, item *openapi3.PathItem) (*Rule, error) {
 	if err != nil {
 		return nil, err
 	}
-	rule := &Rule{Document: data}
+	rule := &Rule{Document: data, CheckParameters: checkParameters}
 	return rule, rule.compile()
 }

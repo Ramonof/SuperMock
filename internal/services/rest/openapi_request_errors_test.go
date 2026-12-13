@@ -103,3 +103,85 @@ func TestContract422MatchesStoredRequestShape(t *testing.T) {
 		}
 	}
 }
+
+func TestContract400CombinesParameterAndBodyErrors(t *testing.T) {
+	doc := strings.Replace(errorContract, "        422:", "        400: {description: Bad, content: {text/plain: {example: bad}}}\n        422:", 1)
+	stubs, err := compileOpenAPIStubs([]byte(doc), 1, true, true)
+	if err != nil || len(stubs) != 3 {
+		t.Fatal(stubs, err)
+	}
+	for i := range stubs {
+		stubs[i].ID = i + 1
+	}
+	service := newTestService(&testStore{stubs: stubs})
+	for _, tc := range []struct {
+		id, region, body string
+		status           int
+	}{
+		{"abc", "east", `{"quantity":2}`, 201},
+		{"abc", "east", `{}`, 422},
+		{"abc", "", "", 400},
+		{"abc", "west", `{}`, 400},
+		{"other", "east", `{}`, 400},
+		{"abc", "west", `{"quantity":2}`, 404},
+	} {
+		r := httptest.NewRequest("POST", "/projects/1/orders/"+tc.id, strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", "application/json")
+		if tc.region != "" {
+			r.Header.Set("X-Region", tc.region)
+		}
+		w := httptest.NewRecorder()
+		service.ServeStub(w, r)
+		if w.Code != tc.status || (tc.status == 400 && w.Body.String() != "bad") {
+			t.Fatalf("%+v: %d %s", tc, w.Code, w.Body)
+		}
+	}
+}
+
+func TestContract400ChecksOnlyDeclaredInput(t *testing.T) {
+	const doc = `openapi: 3.0.3
+info: {title: Orders, version: '1'}
+paths:
+  /filters:
+    parameters:
+      - {in: query, name: count, required: true, schema: {type: integer, minimum: 9}}
+    get:
+      parameters:
+        - {in: query, name: count, schema: {type: integer, minimum: 1}}
+      responses:
+        200: {description: Stock}
+        400: {description: Bad filter}
+  /body:
+    post:
+      requestBody:
+        content:
+          application/json: {schema: {type: string}}
+      responses:
+        200: {description: Stock}
+        400: {description: Bad input}
+        422: {description: Invalid body}
+`
+	stubs, err := compileOpenAPIStubs([]byte(doc), 1, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range stubs {
+		stubs[i].ID = i + 1
+	}
+	service := newTestService(&testStore{stubs: stubs})
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"GET", "/filters?count=2", "", 200}, {"GET", "/filters", "", 400}, {"GET", "/filters?count=0", strings.Repeat("x", 2<<20), 400},
+		{"POST", "/body", `"ok"`, 200}, {"POST", "/body", "{}", 422}, {"POST", "/body", "", 422},
+	} {
+		r := httptest.NewRequest(tc.method, "/projects/1"+tc.path, strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		service.ServeStub(w, r)
+		if w.Code != tc.status {
+			t.Fatalf("%s: %d %s", tc.path, w.Code, w.Body)
+		}
+	}
+}

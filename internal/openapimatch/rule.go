@@ -20,13 +20,16 @@ import (
 )
 
 type Rule struct {
-	Document json.RawMessage `json:"document"`
-	router   routers.Router
+	Document        json.RawMessage `json:"document"`
+	CheckParameters bool            `json:"checkParameters,omitempty"`
+	compiled        *cachedRouter
 }
 
 type cachedRouter struct {
-	key    [32]byte
-	router routers.Router
+	key        [32]byte
+	router     routers.Router
+	hasBody    bool
+	parameters openapi3.Parameters
 }
 
 var routersByDocument [32]atomic.Pointer[cachedRouter]
@@ -50,7 +53,7 @@ func (rule *Rule) compile() error {
 	key := sha256.Sum256(rule.Document)
 	slot := &routersByDocument[int(key[0])%len(routersByDocument)]
 	if cached := slot.Load(); cached != nil && cached.key == key {
-		rule.router = cached.router
+		rule.compiled = cached
 		return nil
 	}
 	doc, err := openapi3.NewLoader().LoadFromData(rule.Document)
@@ -63,26 +66,54 @@ func (rule *Rule) compile() error {
 	if err := doc.Validate(context.Background()); err != nil {
 		return err
 	}
+	compiled := &cachedRouter{key: key}
 	for _, path := range doc.Paths.Map() {
 		if len(path.Operations()) != 1 {
 			return errors.New("expected one OpenAPI operation")
+		}
+		for _, op := range path.Operations() {
+			compiled.hasBody = op.RequestBody != nil
+			compiled.parameters = append(openapi3.Parameters{}, op.Parameters...)
+			for _, p := range path.Parameters {
+				if op.Parameters.GetByInAndName(p.Value.In, p.Value.Name) == nil {
+					compiled.parameters = append(compiled.parameters, p)
+				}
+			}
 		}
 	}
 	router, err := gorillamux.NewRouter(doc)
 	if err != nil {
 		return err
 	}
-	slot.Store(&cachedRouter{key, router})
-	rule.router = router
+	compiled.router = router
+	slot.Store(compiled)
+	rule.compiled = compiled
 	return nil
+}
+
+func (rule *Rule) NeedsBody() bool {
+	return !rule.CheckParameters || rule.compiled.hasBody || len(rule.compiled.parameters) == 0
+}
+
+func (rule *Rule) HasParameters() bool {
+	return len(rule.compiled.parameters) > 0
 }
 
 func (rule *Rule) Matches(r *http.Request, path, escapedPath string, body []byte) bool {
 	req := r.Clone(r.Context())
 	req.URL.Path, req.URL.RawPath = path, escapedPath
-	route, params, err := rule.router.FindRoute(req)
+	route, params, err := rule.compiled.router.FindRoute(req)
 	if err != nil {
 		return false
+	}
+	input := &openapi3filter.RequestValidationInput{Request: req, Route: route, PathParams: params, Options: &openapi3filter.Options{SkipSettingDefaults: true}}
+	if rule.CheckParameters && rule.HasParameters() {
+		if !missingOrInvalidParameters(input, rule.compiled.parameters) {
+			return false
+		}
+		if route.Operation.RequestBody == nil {
+			return true
+		}
 	}
 	if len(body) == 0 {
 		return true
@@ -97,6 +128,25 @@ func (rule *Rule) Matches(r *http.Request, path, escapedPath string, body []byte
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.GetBody = nil
-	input := &openapi3filter.RequestValidationInput{Request: req, Route: route, PathParams: params, Options: &openapi3filter.Options{SkipSettingDefaults: true}}
 	return openapi3filter.ValidateRequestBody(req.Context(), input, def.Value) != nil
+}
+
+func missingOrInvalidParameters(input *openapi3filter.RequestValidationInput, parameters openapi3.Parameters) bool {
+	found := false
+	for _, ref := range parameters {
+		p := ref.Value
+		if err := openapi3filter.ValidateParameter(input.Request.Context(), input, p); err != nil {
+			return true
+		}
+		if found || p.Required {
+			found = true
+			continue
+		}
+		// Checking an optional parameter as required distinguishes an absent value
+		// using OpenAPI's own decoding for cookies, headers and exploded queries.
+		required := *p
+		required.Required = true
+		found = openapi3filter.ValidateParameter(input.Request.Context(), input, &required) == nil
+	}
+	return !found
 }
