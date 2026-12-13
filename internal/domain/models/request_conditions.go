@@ -209,6 +209,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
+	PreferredMedia        *PreferredMedia          `json:"preferredMedia,omitempty"`
 	OpenAPIRequestError   *openapimatch.Rule       `json:"openAPIRequestError,omitempty"`
 	Expression            *string                  `json:"expression,omitempty"`
 	Webhooks              []Webhook                `json:"webhooks,omitempty"`
@@ -251,6 +252,10 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
+	if err := parsed.PreferredMedia.Validate(); err != nil {
+		return err
+	}
+	normalized.PreferredMedia = parsed.PreferredMedia
 	normalized.OpenAPIRequestError = parsed.OpenAPIRequestError
 	normalized.Expression = parsed.Expression
 	normalized.StateMatchers = parsed.StateMatchers
@@ -311,6 +316,9 @@ func (c *RequestConditions) Count() int {
 	}
 	count := len(c.StateMatchers) + len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters) + len(c.MultipartPatterns)
 	count += len(c.FoldedQueryParameters) + len(c.FoldedFormParameters)
+	if c.PreferredMedia != nil {
+		count++
+	}
 	if c.OpenAPIRequestError != nil {
 		count++
 	}
@@ -353,6 +361,12 @@ func (c *RequestConditions) MismatchedRequestFields(r *http.Request) []string {
 func (c *RequestConditions) checkRequestFields(r *http.Request, differences *[]string) bool {
 	if c == nil {
 		return true
+	}
+	if p := c.PreferredMedia; p != nil && SelectPreferredMedia(p.Available, strings.Join(r.Header.Values("Accept"), ",")) != p.Selected {
+		if differences == nil {
+			return false
+		}
+		*differences = append(*differences, "header Accept")
 	}
 	if c.BasicAuthCredentials != nil && !c.BasicAuthCredentials.MatchesRequest(r) {
 		if differences == nil {

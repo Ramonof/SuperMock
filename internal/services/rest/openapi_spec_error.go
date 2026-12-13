@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"SuperStub/internal/domain/models"
 	"encoding/json"
 	"errors"
 	"io"
@@ -38,7 +39,7 @@ func (check contractCheck) writeError(w http.ResponseWriter, status int, cause e
 		order := check.errorMedia[contractMediaKey{input.Route.Path, input.Request.Method, key}]
 		names := orderedMediaNames(order, slices.Collect(maps.Keys(content)))
 		w.Header().Add("Vary", "Accept")
-		media := selectErrorMedia(names, strings.Join(input.Request.Header.Values("Accept"), ","))
+		media := models.SelectPreferredMedia(names, strings.Join(input.Request.Header.Values("Accept"), ","))
 		if definition := content[media]; definition != nil {
 			data, err := contractErrorBody(input.Request, media, status, cause, definition)
 			if err == nil {

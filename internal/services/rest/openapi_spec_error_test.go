@@ -50,12 +50,12 @@ func TestSpecErrorNegotiation(t *testing.T) {
 		{"application/*;q=.7, text/plain;q=.2", names[1]}, {"image/png", ""},
 		{"text/plain;q=0, */*;q=0", ""}, {"*/*;q=NaN", ""},
 	} {
-		if got := selectErrorMedia(names, tc.accept); got != tc.want {
+		if got := models.SelectPreferredMedia(names, tc.accept); got != tc.want {
 			t.Errorf("%q = %q, want %q", tc.accept, got, tc.want)
 		}
 	}
 	quoted := `text/plain;profile="a,b"`
-	if got := selectErrorMedia([]string{names[1], quoted}, quoted+", */*;q=.1"); got != quoted {
+	if got := models.SelectPreferredMedia([]string{names[1], quoted}, quoted+", */*;q=.1"); got != quoted {
 		t.Fatal(got)
 	}
 }

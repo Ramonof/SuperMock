@@ -169,6 +169,10 @@ class RestWorkflow(unittest.TestCase):
         save(json.dumps(doc).replace("initial stock", "revised stock"))
         self.assertEqual(page.request.get(mock, headers={"Accept": "text/plain"}).text(), "revised stock")
         self.assertEqual(page.request.get(mock).json(), {"qty": 3})
+        preferred = page.request.get(mock, headers={"Accept": "application/json;q=0, */*;q=0.8"})
+        self.assertEqual((preferred.text(), preferred.headers.get("vary")), ("revised stock", "Accept"))
+        excluded = page.request.get(mock, headers={"Accept": "application/json;q=0, text/*;q=0"})
+        self.assertEqual(excluded.status, 404)
         cached = page.request.get(mock, headers={"If-None-Match": "12345"})
         self.assertEqual((cached.status, cached.body()), (304, b""))
         moved = route + "-v2"

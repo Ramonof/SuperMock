@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/openapimatch"
@@ -61,6 +62,13 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 			}
 			mediaTypes = mediaTypes[:1]
 		}
+		negotiate := len(mediaTypes) > 1 && models.ConcreteMediaTypes(mediaTypes)
+		if negotiate {
+			if headers == nil {
+				headers = map[string]string{}
+			}
+			headers["Vary"] = varyAccept(headers["Vary"])
+		}
 		for index, media := range mediaTypes {
 			examples, err := c.mediaExamples(response.Content[media], path, method, outcome.key, media)
 			if err != nil {
@@ -109,7 +117,18 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 					stub.Priority = &priority
 					stub.RequestConditions = &models.RequestConditions{OpenAPIRequestError: requestError}
 				}
-				if index > 0 {
+				if negotiate {
+					if stub.RequestConditions == nil {
+						stub.RequestConditions = &models.RequestConditions{}
+					}
+					rule := &models.PreferredMedia{Available: mediaTypes, Selected: media}
+					stub.RequestConditions.PreferredMedia = rule
+					payload, _ := json.Marshal(rule)
+					*budget += len(payload)
+					if *budget > 32<<20 {
+						return nil, errExpandedExamples
+					}
+				} else if index > 0 {
 					setContractHeader(&stub, "Accept", models.StringMatcher{EqualTo: &media, CaseInsensitive: true})
 				}
 				if outcome.key == "304" {
@@ -131,6 +150,19 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 		}
 	}
 	return result, nil
+}
+
+func varyAccept(vary string) string {
+	for _, field := range strings.Split(vary, ",") {
+		field = strings.TrimSpace(field)
+		if field == "*" || strings.EqualFold(field, "Accept") {
+			return vary
+		}
+	}
+	if vary == "" {
+		return "Accept"
+	}
+	return vary + ", Accept"
 }
 
 type contractStatus struct {

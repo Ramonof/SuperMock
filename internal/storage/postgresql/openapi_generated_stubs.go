@@ -56,6 +56,9 @@ func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document st
 		key := *stub.OpenAPISourceKey
 		source := current[key]
 		hash := documentHash
+		if stub.RequestConditions != nil && stub.RequestConditions.PreferredMedia != nil {
+			hash = "preferred-media-v1:" + documentHash
+		}
 		if stub.RequestConditions != nil && stub.RequestConditions.OpenAPIRequestError != nil {
 			// An unchanged document written by the former generator can still have
 			// ordinary, unconditional error responses. Upgrade it on the next save.
