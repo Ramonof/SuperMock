@@ -38,7 +38,7 @@ func (s *Rest) PreviewDatabaseSource(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database source storage unavailable", http.StatusInternalServerError)
 		return
 	}
-	rows, err := store.SelectDatabaseRows(r.Context(), project, name, func(string) dbsource.Selection { return dbsource.Selection{Clause: " LIMIT 10"} })
+	rows, err := store.SelectDatabaseRows(r.Context(), project, project, name, func(string) dbsource.Selection { return dbsource.Selection{Clause: " LIMIT 10"} })
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return

@@ -20,6 +20,13 @@ type Table struct {
 	Relation     string `json:"relation"`
 }
 
+// SharedTable is the recipient catalog entry. Connection settings remain owner-only.
+type SharedTable struct {
+	SourceProjectID int    `json:"sourceProjectId"`
+	Name            string `json:"name"`
+	Driver          string `json:"driver"`
+}
+
 func (t Table) Validate() error {
 	if !ValidID(t.ConnectionID) {
 		return errors.New("invalid database connection ID")

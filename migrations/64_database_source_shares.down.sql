@@ -1,0 +1,3 @@
+DROP TRIGGER audit_database_source_share ON project_database_source_shares;
+DROP FUNCTION record_database_source_share_change();
+DROP TABLE project_database_source_shares;

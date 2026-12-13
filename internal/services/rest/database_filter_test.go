@@ -28,8 +28,8 @@ func TestExternalFilterBindsRequestValuesAndQuotesColumns(t *testing.T) {
 	if strings.Count(mysql.Clause, "?") != 5 || !strings.Contains(mysql.Clause, "`Odd\"Name` = ?") || !reflect.DeepEqual(mysql.Args, sql.Args) {
 		t.Fatal(mysql)
 	}
-	if _, err := parseCSVFilter(&models.CSVBinding{Kind: "database", SourceProjectID: 8, Name: "catalog"}); err == nil {
-		t.Fatal("cross-project reference accepted")
+	if _, err := parseCSVFilter(&models.CSVBinding{Kind: "database", SourceProjectID: -1, Name: "catalog"}); err == nil {
+		t.Fatal("negative source project accepted")
 	}
 }
 

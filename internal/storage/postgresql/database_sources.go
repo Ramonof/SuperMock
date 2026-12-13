@@ -71,8 +71,11 @@ func (s *Storage) SaveDatabaseSource(ctx context.Context, project int, t dbsourc
 		return err
 	}
 	if originalName != "" && originalName != t.Name {
-		_, err = tx.ExecContext(ctx, `UPDATE reststubs SET request_conditions=jsonb_set(request_conditions,'{dataSource,name}',to_jsonb($3::text))
-            WHERE project_id=$1 AND request_conditions #>> '{dataSource,kind}'='database' AND request_conditions #>> '{dataSource,name}'=$2`, project, originalName, t.Name)
+		_, err = tx.ExecContext(ctx, `UPDATE reststubs AS stub SET request_conditions=jsonb_set(request_conditions,'{dataSource,name}',to_jsonb($3::text))
+            WHERE request_conditions #>> '{dataSource,kind}'='database' AND request_conditions #>> '{dataSource,name}'=$2
+            AND ((stub.project_id=$1 AND COALESCE(request_conditions #>> '{dataSource,sourceProjectId}','0') IN ('0',$1::int::text))
+                OR (request_conditions #> '{dataSource,sourceProjectId}'=to_jsonb($1::int) AND EXISTS
+                    (SELECT FROM project_database_source_shares WHERE project_id=$1 AND name=$3 AND recipient_project_id=stub.project_id)))`, project, originalName, t.Name)
 		if errors.As(err, &pg) && pg.Code == "23P01" {
 			return dbsource.ErrBindingConflict
 		}
@@ -95,14 +98,20 @@ func (s *Storage) DeleteDatabaseSource(ctx context.Context, project int, name st
 	return err
 }
 
-func (s *Storage) SelectDatabaseRows(ctx context.Context, project int, name string, build dbsource.BuildSelection) (models.CSVTable, error) {
+func (s *Storage) SelectDatabaseRows(ctx context.Context, recipient, owner int, name string, build dbsource.BuildSelection) (models.CSVTable, error) {
 	var result models.CSVTable
 	var c dbsource.Connection
 	var schema, relation string
 	var envelope []byte
-	err := s.db.QueryRowContext(ctx, `SELECT c.id,c.name,c.driver,c.host,c.port,c.database_name,c.username,c.ssl_mode,c.password_envelope,s.schema_name,s.relation_name
+	query := `SELECT c.id,c.name,c.driver,c.host,c.port,c.database_name,c.username,c.ssl_mode,c.password_envelope,s.schema_name,s.relation_name
         FROM project_database_sources s JOIN external_database_connections c ON c.id=s.connection_id
-        WHERE s.project_id=$1 AND s.name=$2`, project, name).Scan(&c.ID, &c.Name, &c.Driver, &c.Host, &c.Port, &c.Database, &c.Username, &c.SSLMode, &envelope, &schema, &relation)
+        WHERE s.project_id=$1 AND s.name=$2`
+	args := []any{owner, name}
+	if recipient != owner {
+		query += ` AND EXISTS (SELECT FROM project_database_source_shares sh WHERE sh.project_id=s.project_id AND sh.name=s.name AND sh.recipient_project_id=$3)`
+		args = append(args, recipient)
+	}
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(&c.ID, &c.Name, &c.Driver, &c.Host, &c.Port, &c.Database, &c.Username, &c.SSLMode, &envelope, &schema, &relation)
 	if err != nil {
 		return result, err
 	}

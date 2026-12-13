@@ -74,7 +74,7 @@ func TestExternalMySQLLiveSource(t *testing.T) {
 		}
 		return dbsource.Selection{Clause: " WHERE `odd``field` = ? ORDER BY id DESC LIMIT 10", Args: []any{"pen"}}
 	}
-	rows, err := s.SelectDatabaseRows(ctx, 1, "orders", filter)
+	rows, err := s.SelectDatabaseRows(ctx, 1, 1, "orders", filter)
 	if err != nil || len(rows.Rows) != 2 {
 		t.Fatal(rows, err)
 	}
@@ -90,16 +90,16 @@ func TestExternalMySQLLiveSource(t *testing.T) {
 	if err != nil || string(raw) != `{"bits":5,"doc":{"ok":true},"id":18446744073709551615,"note":null,"payload":"/wBh","price":9007199254740993.05}` {
 		t.Fatal(string(raw), err)
 	}
-	if _, err := s.SelectDatabaseRows(ctx, 2, "orders", filter); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := s.SelectDatabaseRows(ctx, 2, 2, "orders", filter); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("other project", err)
 	}
 	exec("UPDATE " + table + " SET `odd``field`='sold' WHERE id=7")
-	rows, err = s.SelectDatabaseRows(ctx, 1, "orders", filter)
+	rows, err = s.SelectDatabaseRows(ctx, 1, 1, "orders", filter)
 	if err != nil || len(rows.Rows) != 1 {
 		t.Fatal(rows, err)
 	}
 	exec("UPDATE " + table + " SET doc=JSON_ARRAY(REPEAT('x',2097153)) WHERE id<>7")
-	if _, err := s.SelectDatabaseRows(ctx, 1, "orders", filter); err == nil {
+	if _, err := s.SelectDatabaseRows(ctx, 1, 1, "orders", filter); err == nil {
 		t.Fatal("accepted oversized row")
 	}
 }

@@ -46,9 +46,6 @@ func parseCSVFilter(binding *models.CSVBinding) (csvFilter, error) {
 	if binding.Kind != "" && binding.Kind != "csv" && binding.Kind != "database" {
 		return f, errors.New("unknown source kind")
 	}
-	if binding.Kind == "database" && binding.SourceProjectID != 0 {
-		return f, errors.New("database sources are attached within their project")
-	}
 	if binding.SourceProjectID < 0 {
 		return f, errors.New("invalid source project ID")
 	}
@@ -198,20 +195,20 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 			}
 			boundMeta := meta.withStubPath(stub, escapedPath)
 			var rows models.CSVTable
+			owner := binding.SourceProjectID
+			if owner == 0 {
+				owner = project
+			}
 			if binding.Kind == "database" {
 				store, ok := s.stubProvider.(databaseTableReader)
 				if !ok {
 					return nil, nil, nil, errors.New("database source storage unavailable")
 				}
-				rows, err = store.SelectDatabaseRows(r.Context(), project, binding.Name, func(driver string) dbsource.Selection { return filter.databaseSelection(boundMeta, driver) })
+				rows, err = store.SelectDatabaseRows(r.Context(), project, owner, binding.Name, func(driver string) dbsource.Selection { return filter.databaseSelection(boundMeta, driver) })
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return nil, nil, nil, err
 				}
 			} else {
-				owner := binding.SourceProjectID
-				if owner == 0 {
-					owner = project
-				}
 				key := sourceKey{owner, binding.Name}
 				table, loaded := tables[key]
 				if !loaded {
@@ -240,7 +237,7 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 }
 
 type databaseTableReader interface {
-	SelectDatabaseRows(context.Context, int, string, dbsource.BuildSelection) (models.CSVTable, error)
+	SelectDatabaseRows(context.Context, int, int, string, dbsource.BuildSelection) (models.CSVTable, error)
 }
 
 func (s *Rest) readBoundCSV(ctx context.Context, project, owner int, name string) (models.CSVSourceData, error) {

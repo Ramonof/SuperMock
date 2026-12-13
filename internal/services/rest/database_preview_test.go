@@ -23,7 +23,7 @@ type previewStore struct {
 	err       error
 }
 
-func (s *previewStore) SelectDatabaseRows(_ context.Context, project int, name string, build dbsource.BuildSelection) (models.CSVTable, error) {
+func (s *previewStore) SelectDatabaseRows(_ context.Context, project, owner int, name string, build dbsource.BuildSelection) (models.CSVTable, error) {
 	s.project, s.name, s.selection = project, name, build("postgresql")
 	return s.table, s.err
 }
