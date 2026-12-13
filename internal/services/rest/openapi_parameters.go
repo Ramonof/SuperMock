@@ -146,17 +146,12 @@ func (c *importComponents) setExampleRoute(stub *models.RestStub, path, method s
 				}
 				continue
 			}
-			value := string(raw)
-			switch raw[0] {
-			case '"':
-				if err := json.Unmarshal(raw, &value); err != nil {
-					return err
-				}
-			case 'n', '[', '{':
-				return fmt.Errorf("parameter %q requires a scalar string, number or boolean", key)
+			value, err := serializePathParameter(p, raw)
+			if err != nil {
+				return fmt.Errorf("path parameter %q: %w", key, err)
 			}
 			token := "{" + key + "}"
-			if !strings.Contains(path, token) || value == "" || strings.ContainsAny(value, "/{}") || value == "." || value == ".." {
+			if !strings.Contains(path, token) || value == "" || value == "." || value == ".." {
 				return fmt.Errorf("invalid path substitution for %q", key)
 			}
 			expandedSize += int64(strings.Count(path, token)) * int64(len(value)-len(token))
@@ -164,8 +159,8 @@ func (c *importComponents) setExampleRoute(stub *models.RestStub, path, method s
 		}
 	}
 	if len(replacements) > 0 {
-		if expandedSize > 64<<10 {
-			return errors.New("expanded example path exceeds 64 KiB")
+		if expandedSize > maxExamplePath {
+			return errExamplePathSize
 		}
 		path = strings.NewReplacer(replacements...).Replace(path)
 	}
@@ -175,8 +170,16 @@ func (c *importComponents) setExampleRoute(stub *models.RestStub, path, method s
 	encoded, _ := json.Marshal(query.single)
 	stub.Path, stub.QueryParams = path, string(encoded)
 	stub.RequestConditions = nil
-	if len(query.multi) > 0 {
-		stub.RequestConditions = &models.RequestConditions{QueryParameters: query.multi}
+	var urlRule *models.URLCondition
+	if len(replacements) > 0 && strings.ContainsAny(path, "%,;={}") {
+		var err error
+		urlRule, err = models.NewPathTemplateURL(path, nil)
+		if err != nil {
+			return err
+		}
+	}
+	if len(query.multi) > 0 || urlRule != nil {
+		stub.RequestConditions = &models.RequestConditions{QueryParameters: query.multi, URL: urlRule}
 	}
 	return nil
 }

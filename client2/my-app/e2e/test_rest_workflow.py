@@ -1936,6 +1936,18 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.delete(contract_url, headers=auth).status, 204)
                 missing_label = page.request.get(response_url + "?region=west&label=tea&label=box")
                 self.assertEqual((missing_label.status, missing_label.json()), (200, {"fallback": True}))
+                shipment["paths"]["/parcel-groups/{group}"] = shipment["paths"].pop("/shipment-route/{id}")
+                operation["operationId"] = "parcelGroup"
+                operation["parameters"] = [{"name": "group", "in": "path", "required": True,
+                    "style": "matrix", "explode": True, "schema": {
+                        "type": "array", "items": {"type": "string"}, "default": ["tea,box", "a/b"]}}]
+                with page.expect_response(lambda r: r.request.method == "POST" and "generateParameters=true" in r.url) as groups:
+                    page.get_by_text("Import OpenAPI", exact=True).locator("input").set_input_files({
+                        "name": "groups.json", "mimeType": "application/json", "buffer": json.dumps(shipment).encode()})
+                self.assertTrue(groups.value.ok, groups.value.text())
+                group_url = f"{api}/projects/{project_id}/parcel-groups/;group=tea%2Cbox;group=a%2Fb"
+                self.assertEqual(page.request.get(group_url + "?page=1").status, 201)
+                self.assertEqual(page.request.get(group_url.replace("%2C", ",")).json(), {"fallback": True})
                 imposter = {"protocol": "http", "name": "Dispatch", "port": 4545,
                     "stubs": [{"predicates": [{"equals": {"method": "GET", "path": "/mb-dispatch",
                         "query": {"zone": "north"}}}], "responses": [

@@ -67,7 +67,7 @@ func TestBadParameterizedExamplesRejectWholeImport(t *testing.T) {
 		{"view: short", "unknown: short"},
 		{"view: short", "view: [[short]]"},
 		{"#/components/parameters/Id", "#/components/parameters/Missing"},
-		{"id: 'x y', view: short", "id: '{all}', view: short"},
+		{"id: 'x y', view: short", "id: [['nested']], view: short"},
 	} {
 		store, status := importExampleDocument(t, strings.Replace(parameterizedExamples, change[0], change[1], 1))
 		if status != 400 || store.batchCalls != 0 {

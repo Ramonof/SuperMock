@@ -46,3 +46,16 @@ func CanonicalSegment(s string) (string, error) {
 	}
 	return b.String(), nil
 }
+
+// EncodeComponent escapes data before URI-template delimiters are inserted.
+func EncodeComponent(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if unreserved(s[i]) {
+			b.WriteByte(s[i])
+		} else {
+			escape(&b, s[i])
+		}
+	}
+	return b.String()
+}
