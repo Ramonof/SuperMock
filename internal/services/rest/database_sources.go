@@ -33,12 +33,20 @@ func (s *Rest) PreviewDatabaseSource(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid project or database source name", http.StatusBadRequest)
 		return
 	}
+	owner := project
+	if raw, shared := vars["owner_id"]; shared {
+		owner, err = strconv.Atoi(raw)
+		if err != nil || owner < 1 || owner == project {
+			http.Error(w, "invalid shared database source owner", http.StatusBadRequest)
+			return
+		}
+	}
 	store, ok := s.stubProvider.(databaseTableReader)
 	if !ok {
 		http.Error(w, "database source storage unavailable", http.StatusInternalServerError)
 		return
 	}
-	rows, err := store.SelectDatabaseRows(r.Context(), project, project, name, func(string) dbsource.Selection { return dbsource.Selection{Clause: " LIMIT 10"} })
+	rows, err := store.SelectDatabaseRows(r.Context(), project, owner, name, func(string) dbsource.Selection { return dbsource.Selection{Clause: " LIMIT 10"} })
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return

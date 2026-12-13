@@ -335,6 +335,10 @@ class RestWorkflow(unittest.TestCase):
         shares = target + "/shares"
         incoming = f"{api}/api/v1/projects/{recipient}/shared-database-sources"
         self.assertEqual(page.request.get(incoming, headers=auth).json(), [])
+        shared_preview = incoming + f"/{project}/inventory/preview"
+        self.assertEqual(page.request.get(shared_preview).status, 401)
+        self.assertEqual(page.request.get(shared_preview, headers=auth).status, 404)
+        self.assertEqual(page.request.get(incoming + f"/{recipient}/inventory/preview", headers=auth).status, 400)
         self.assertEqual(page.request.put(shares + f"/{recipient}").status, 401)
         self.assertEqual(page.request.put(shares + f"/{project}", headers=auth).status, 400)
         panel.get_by_role("button", name="Share inventory", exact=True).click()
@@ -347,6 +351,16 @@ class RestWorkflow(unittest.TestCase):
             {"sourceProjectId": int(project), "name": "inventory", "driver": driver}])
 
         remote = page.context.new_page()
+        remote.goto(f"{origin}/project/{recipient}/rest/stubs")
+        remote.get_by_role("button", name="Database sources", exact=True).click()
+        remote_panel = remote.get_by_role("region", name="Project database sources")
+        with remote.expect_response(lambda r: r.url == shared_preview) as previewed:
+            remote_panel.get_by_role("button", name=f"Preview inventory from project {project}", exact=True).click()
+        self.assertEqual(previewed.value.status, 200)
+        self.assertEqual(previewed.value.headers.get("cache-control"), "no-store")
+        row_preview = remote_panel.get_by_label("Database row preview")
+        expect(row_preview).to_contain_text("box")
+        self.assertEqual(json.loads(row_preview.inner_text()), [{"sku": "box", "price": 7.25, "note": None}])
         remote.goto(f"{origin}/project/{recipient}/rest/stubs/create")
         remote.get_by_label("Stub name").fill(f"Shared {driver} inventory")
         route = f"/shared-inventory-{driver}"
@@ -383,6 +397,8 @@ class RestWorkflow(unittest.TestCase):
         with page.expect_response(lambda r: r.request.method == "DELETE" and r.url.endswith(f"/shares/{recipient}")) as revoke:
             panel.get_by_role("button", name=re.compile("^Revoke access for ")).click()
         self.assertEqual(revoke.value.status, 204)
+        revoked_preview = page.request.get(incoming + f"/{project}/renamed-inventory/preview", headers=auth)
+        self.assertEqual((revoked_preview.status, revoked_preview.headers.get("cache-control")), (404, "no-store"))
         self.assertEqual(page.request.get(shared_mock, params={"sku": "box"}).status, 404)
         self.assertEqual(page.request.get(incoming, headers=auth).json(), [])
         remote.reload()

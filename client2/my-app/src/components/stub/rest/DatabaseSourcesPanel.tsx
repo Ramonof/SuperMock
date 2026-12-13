@@ -11,6 +11,23 @@ import { sharedDatabaseSourcesQuery, databaseSourcesQuery, type DatabaseSource }
 const emptySource: DatabaseSource = {name: "", schema: "public", relation: "", connectionId: ""};
 type Change = {method: "POST" | "PUT" | "DELETE"; source: DatabaseSource; originalName?: string};
 
+function DatabasePreview({path}: {path: string}) {
+    const sample = useQuery({
+        queryKey: ["databasePreview", path],
+        queryFn: async ({signal}) => {
+            // Keep the JSON text intact so that large database numbers retain their precision.
+            return (await apiClient.get<string>(BASE_URL + path, {signal, responseType: "text", transformResponse: value => value})).data;
+        },
+        retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    });
+    return <div>
+        <Text>Sample of up to 10 rows</Text>
+        {sample.isPending && <Text>Loading sample…</Text>}
+        {sample.isError && <Text role="alert">Could not preview this source. Check the connection, schema, table name and read permissions.</Text>}
+        {sample.isSuccess && <pre aria-label="Database row preview">{sample.data}</pre>}
+    </div>;
+}
+
 export default function DatabaseSourcesPanel({project}: {project: string}) {
     const sources = useQuery(databaseSourcesQuery(project));
     const shared = useQuery(sharedDatabaseSourcesQuery(project));
@@ -23,23 +40,23 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
     const [draft, setDraft] = useState(emptySource);
     const [editing, setEditing] = useState("");
     const [preview, setPreview] = useState("");
-    const sample = useQuery({
-        queryKey: ["databasePreview", project, preview],
-        enabled: !!preview && connections.isSuccess,
-        queryFn: async ({signal}) => {
-            const url = BASE_URL + "/projects/" + project + "/database-sources/" + encodeURIComponent(preview) + "/preview";
-            // Keep the JSON text intact so that large database numbers retain their precision.
-            return (await apiClient.get<string>(url, {signal, responseType: "text", transformResponse: value => value})).data;
-        },
-        retry: false, gcTime: 0, refetchOnWindowFocus: false,
-    });
+    const base = "/projects/" + project;
+    const localPreview = (name: string) => base + "/database-sources/" + encodeURIComponent(name) + "/preview";
+    const sharedPreview = (owner: number, name: string) => base + "/shared-database-sources/" + owner + "/" + encodeURIComponent(name) + "/preview";
+    function previewControl(path: string, label: string) {
+        const expanded = preview === path;
+        return <>
+            <Button aria-expanded={expanded} onClick={() => setPreview(expanded ? "" : path)}>{label}</Button>
+            {expanded && <DatabasePreview path={path}/>}
+        </>;
+    }
     const change = useMutation({
         mutationFn: async ({method, source, originalName}: Change) => {
             const url = BASE_URL + "/projects/" + project + "/database-sources/" + encodeURIComponent(originalName || source.name);
             await apiClient({url, method, data: method === "DELETE" ? undefined : source});
         },
         onSuccess: async (_, {method, source, originalName}) => {
-            if (preview === source.name || preview === originalName) setPreview("");
+            if (preview === localPreview(originalName || source.name)) setPreview("");
             if (originalName && originalName !== source.name) {
                 await client.invalidateQueries({queryKey:["getRestStubs"]});
             }
@@ -61,9 +78,7 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
             <strong>{source.name}</strong> · {source.schema}.{source.relation}
             {canManage && <>
                 <SourceSharing kind="database" project={project} name={source.name}/>
-                <Button aria-expanded={preview === source.name} onClick={() => setPreview(preview === source.name ? "" : source.name)}>
-                    Preview {source.name}
-                </Button>
+                {previewControl(localPreview(source.name), "Preview " + source.name)}
                 <Button disabled={change.isPending} onClick={() => {
                     change.reset();
                     setDraft(source);
@@ -75,16 +90,11 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
                     }
                 }}>Delete source {source.name}</Button>
             </>}
-            {canManage && preview === source.name && <div>
-                <Text>Sample of up to 10 rows</Text>
-                {sample.isPending && <Text>Loading sample…</Text>}
-                {sample.isError && <Text role="alert">Could not preview this source. Check the connection, schema, table name and read permissions.</Text>}
-                {sample.isSuccess && <pre aria-label="Database row preview">{sample.data}</pre>}
-            </div>}
         </div>)}
         {shared.isError && <Text role="alert">Could not load shared database sources.</Text>}
         {shared.data?.map(source => <div key={source.sourceProjectId + ":" + source.name}>
             <strong>{source.name}</strong> · {source.driver === "mysql" ? "MySQL" : "PostgreSQL"} · shared by project {source.sourceProjectId}
+            {previewControl(sharedPreview(source.sourceProjectId, source.name), "Preview " + source.name + " from project " + source.sourceProjectId)}
         </div>)}
         {connections.isError && <Text>{isAxiosError(connections.error) && connections.error.response?.status === 403
             ? "Administrator access is required to change database sources." : "Could not load database connections."}</Text>}

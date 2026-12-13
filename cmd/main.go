@@ -296,6 +296,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	subRouter.Handle("/projects/{project_id}/database-sources/{name}/shares", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseSourceShares))).Methods("GET", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/database-sources/{name}/shares/{recipient_id}", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseSourceShares))).Methods("PUT", "DELETE", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/shared-database-sources", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseSourceShares))).Methods("GET", "OPTIONS")
+	subRouter.Handle("/projects/{project_id}/shared-database-sources/{owner_id}/{name}/preview", utils.AdminOnly(http.HandlerFunc(restService.PreviewDatabaseSource))).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/csv-sources", restService.ManageCSVSources).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/csv-sources/{name}", restService.ManageCSVSources).Methods("GET", "POST", "PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/csv-sources/{name}/shares", restService.ManageCSVSourceShares).Methods("GET", "OPTIONS")
