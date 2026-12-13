@@ -45,3 +45,40 @@ func TestJavaCalendarDatePatterns(t *testing.T) {
 		}
 	}
 }
+
+func TestActualFormatLocalizedWeekDates(t *testing.T) {
+	for _, tc := range []struct{ format, value, want string }{
+		{"YYYY-'W'ww-e", "2024-W01-1", "2023-12-31"},
+		{"YY-ww-ee", "24-01-02", "2024-01-01"},
+		{"YYYY-w-ccc", "2022-53-Sat", "2022-12-31"},
+		{"YYYY-w-eeee", "2024-9-Thursday", "2024-02-29"},
+		{"uuuu-MM-W-c", "2024-02-5-5", "2024-02-29"},
+		{"uuuu-MM-dd e", "2024-03-01 6", "2024-03-01"},
+	} {
+		p, err := compileDatePattern(tc.format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := p.parse(tc.value)
+		if err != nil || got.Format(time.DateOnly) != tc.want {
+			t.Errorf("%s -> %v %v", tc.value, got, err)
+		}
+	}
+	for _, tc := range []struct{ format, value string }{
+		{"YYYY-ww-e", "2024-53-7"}, {"YYYY-ww-e", "2024-01-0"}, {"YYYY-ww-e", "2024-01-8"},
+		{"YYYY-ww", "2024-01"}, {"uuuu-MM-W-e", "2024-02-1-1"}, {"uuuu-w-e", "2024-01-1"},
+	} {
+		p, err := compileDatePattern(tc.format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := p.parse(tc.value); err == nil {
+			t.Errorf("accepted %s for %s", tc.value, tc.format)
+		}
+	}
+	for _, pattern := range []string{"YYYY-'W'ww-e", "yyyy ccc"} {
+		if _, err := NewTemplateDateParser(pattern); err == nil {
+			t.Errorf("response template accepted matcher-only syntax %s", pattern)
+		}
+	}
+}

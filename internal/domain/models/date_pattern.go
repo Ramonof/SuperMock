@@ -85,7 +85,7 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 					if len(token) >= 4 {
 						field = "[A-Za-z]+"
 					}
-				case 'x', 'V':
+				case 'x', 'V', 'e', 'c':
 					field = ""
 				}
 			}
@@ -118,15 +118,21 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 
 func dateFieldExpression(token string) string {
 	switch token {
-	case "yyyy", "uuuu":
+	case "yyyy", "uuuu", "YYYY":
 		return "[0-9]{4}"
-	case "yy", "uu", "MM", "dd", "HH", "hh", "mm", "ss":
+	case "yy", "uu", "YY", "ww", "ee", "MM", "dd", "HH", "hh", "mm", "ss":
 		return "[0-9]{2}"
+	case "Y":
+		return "[0-9]{1,4}"
+	case "w":
+		return "[0-9]{1,2}"
+	case "W", "e", "c":
+		return "[0-9]"
 	case "M", "d", "H", "h", "m", "s":
 		return "[0-9]{1,2}"
-	case "MMM", "EEE", "E", "EE":
+	case "MMM", "eee", "ccc", "EEE", "E", "EE":
 		return "[A-Za-z]{3}"
-	case "MMMM", "EEEE":
+	case "MMMM", "eeee", "cccc", "EEEE":
 		return "[A-Za-z]+"
 	case "a":
 		return "AM|PM"
@@ -257,7 +263,17 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			}
 			field = "." + strings.Repeat("0", len(v))
 			v = "." + v
-		case 'E':
+		case 'e', 'c', 'E':
+			if token[0] != 'E' && len(token) <= 2 {
+				n, _ := strconv.Atoi(v)
+				if n < 1 || n > 7 {
+					return time.Time{}, false, errors.New("localized weekday must be 1 to 7")
+				}
+				if err := week.setWeekday(time.Weekday(n - 1)); err != nil {
+					return time.Time{}, false, err
+				}
+				continue
+			}
 			day, err := parseEnglishWeekday(v, len(token) >= 4, p.template)
 			if err != nil {
 				return time.Time{}, false, err
@@ -304,7 +320,8 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		values.WriteString(v + "|")
 	}
 	if !hasYear || !(hasMonth && hasDay || hasOrdinal) {
-		if !p.template {
+		completeWeek := week.weekday >= 0 && (week.year != 0 && week.number != 0 || hasYear && hasMonth && week.monthWeek != 0)
+		if !p.template && !completeWeek {
 			return time.Time{}, false, errors.New("incomplete calendar date")
 		}
 		inferred, err := week.infer(seen)

@@ -89,3 +89,25 @@ func TestZonedCustomDateFormatFromMapping(t *testing.T) {
 		}
 	}
 }
+
+func TestImportedWeekDateSelectsStub(t *testing.T) {
+	const source = `{"request":{"method":"GET","urlPath":"/due","headers":{"X-Due":{"equalToDateTime":"2024-01-01T01:00:00Z","actualFormat":"YYYY-'W'ww-e HH:mm XXX"}}},"response":{"status":202}}`
+	var mapping wireMapping
+	if err := json.Unmarshal([]byte(source), &mapping); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := mapping.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newTestService(&testStore{stubs: []models.RestStub{stub}})
+	for text, status := range map[string]int{"2024-W01-1 23:00 -02:00": 202, "2024-W01-2 01:00 Z": 202, "2024-W01-7 01:00 Z": 404, "2024-W53-1 01:00 Z": 404} {
+		req := httptest.NewRequest("GET", "/projects/1/due", nil)
+		req.Header.Set("X-Due", text)
+		w := httptest.NewRecorder()
+		s.ServeStub(w, req)
+		if w.Code != status {
+			t.Errorf("%s: got %d want %d", text, w.Code, status)
+		}
+	}
+}
