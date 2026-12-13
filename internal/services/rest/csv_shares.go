@@ -27,41 +27,54 @@ type databaseShareStore interface {
 	ListSharedDatabaseSources(context.Context, int) ([]dbsource.SharedTable, error)
 }
 
+func sourceShareRequest(w http.ResponseWriter, r *http.Request) (project int, name string, owned, ready bool) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return 0, "", false, false
+	}
+	vars := mux.Vars(r)
+	project, err := strconv.Atoi(vars["project_id"])
+	name, owned = vars["name"]
+	if err != nil || project < 1 || owned && !models.ValidCSVSourceName(name) {
+		http.Error(w, "invalid project or source", 400)
+		return 0, "", false, false
+	}
+	return project, name, owned, true
+}
+
 func (s *Rest) ManageDatabaseSourceShares(w http.ResponseWriter, r *http.Request) {
+	project, name, owned, ready := sourceShareRequest(w, r)
+	if !ready {
+		return
+	}
 	store, ok := s.stubProvider.(databaseShareStore)
 	if !ok {
 		http.Error(w, "database sharing unavailable", 500)
 		return
 	}
-	manageSourceShares(w, r, store.DatabaseSourceRecipients, store.SetDatabaseSourceShare, store.ListSharedDatabaseSources)
+	manageSourceShares(w, r, project, name, owned, store.DatabaseSourceRecipients, store.SetDatabaseSourceShare, store.ListSharedDatabaseSources)
 }
 
 func (s *Rest) ManageCSVSourceShares(w http.ResponseWriter, r *http.Request) {
+	project, name, owned, ready := sourceShareRequest(w, r)
+	if !ready {
+		return
+	}
 	store, ok := s.stubProvider.(csvShareStore)
 	if !ok {
 		http.Error(w, "CSV sharing unavailable", 500)
 		return
 	}
-	manageSourceShares(w, r, store.CSVSourceRecipients, store.SetCSVSourceShare, store.ListSharedCSVSources)
+	manageSourceShares(w, r, project, name, owned, store.CSVSourceRecipients, store.SetCSVSourceShare, store.ListSharedCSVSources)
 }
 
-func manageSourceShares[T any](w http.ResponseWriter, r *http.Request,
+func manageSourceShares[T any](w http.ResponseWriter, r *http.Request, project int, name string, owned bool,
 	recipients func(context.Context, int, string) ([]int64, error),
 	setShare func(context.Context, int, string, int, bool) error,
 	listShared func(context.Context, int) ([]T, error)) {
-	w.Header().Set("Cache-Control", "no-store")
-	if r.Method == http.MethodOptions {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	vars := mux.Vars(r)
-	project, err := strconv.Atoi(vars["project_id"])
-	name, owned := vars["name"]
-	if err != nil || project < 1 || owned && !models.ValidCSVSourceName(name) {
-		http.Error(w, "invalid project or source", 400)
-		return
-	}
 	var result any
+	var err error
 	switch r.Method {
 	case http.MethodGet:
 		if owned {
@@ -70,7 +83,7 @@ func manageSourceShares[T any](w http.ResponseWriter, r *http.Request,
 			result, err = listShared(r.Context(), project)
 		}
 	case http.MethodPut, http.MethodDelete:
-		recipient, parseErr := strconv.ParseInt(vars["recipient_id"], 10, 32)
+		recipient, parseErr := strconv.ParseInt(mux.Vars(r)["recipient_id"], 10, 32)
 		if !owned || parseErr != nil || recipient < 1 || int(recipient) == project {
 			http.Error(w, "expected a different recipient project", 400)
 			return

@@ -3,10 +3,12 @@ package rest
 import (
 	"context"
 	"database/sql"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"SuperStub/internal/domain/models"
+	"github.com/gorilla/mux"
 )
 
 type sharedBindingTestStore struct {
@@ -38,5 +40,26 @@ func TestLocalAndSharedCSVBindingsUseDistinctSnapshots(t *testing.T) {
 		if w.Code != 200 || w.Body.String() != tc.want {
 			t.Fatal(w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestSourceSharingWithoutStore(t *testing.T) {
+	service := newTestService(&testStore{})
+	for name, handler := range map[string]http.HandlerFunc{"CSV": service.ManageCSVSourceShares, "database": service.ManageDatabaseSourceShares} {
+		t.Run(name, func(t *testing.T) {
+			for _, tc := range []struct {
+				method, project string
+				want            int
+			}{
+				{"OPTIONS", "7", 204}, {"GET", "invalid", 400}, {"GET", "7", 500},
+			} {
+				r := mux.SetURLVars(httptest.NewRequest(tc.method, "/", nil), map[string]string{"project_id": tc.project})
+				w := httptest.NewRecorder()
+				handler(w, r)
+				if w.Code != tc.want || w.Header().Get("Cache-Control") != "no-store" {
+					t.Errorf("%s project %q: %d, headers %v", tc.method, tc.project, w.Code, w.Header())
+				}
+			}
+		})
 	}
 }
