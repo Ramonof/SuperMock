@@ -572,6 +572,59 @@ class RestWorkflow(unittest.TestCase):
         result, row = self.call_with_new_entry(lambda: "response", lambda: next(snapshots))
         self.assertEqual((result, row), ("response", expected))
 
+    def check_stateful_set(self, page, api, project):
+        page.get_by_role("button", name="Create stateful set").click()
+        page.get_by_label("Collection path").fill("/catalog/items")
+        page.get_by_label("Sample POST request").fill('{"card":{"name":"tea","private":1},"active":true,"tags":[]}')
+        page.get_by_label("Sample resource response").fill(
+            '{"sku":"1","card":{"name":"tea"},"active":true,"tags":[],"note":"{{request.method}}"}')
+        page.get_by_label("Response field for the generated UUID").fill("sku")
+        def submit():
+            with page.expect_response(lambda r: r.url.endswith("/wiremock") and r.request.method == "POST") as result:
+                page.get_by_role("button", name="Create selected stubs").click()
+            return result.value
+        saved = submit()
+        self.assertTrue(saved.ok, saved.text())
+        expect(page.get_by_text("Created 7 stateful stubs for /catalog/items.")).to_be_visible()
+        collection = f"{api}/projects/{project}/catalog/items"
+        self.assertEqual(page.request.get(collection).json(), [])
+        self.assertEqual(page.request.post(collection, data=["invalid"]).status, 404)
+        data = {"sku":"override", "card":{"name":'New "tea" & tea', "private":2}, "active":False, "tags":[1, "x"]}
+        def create():
+            posted = page.request.post(collection, data=data)
+            self.assertEqual(posted.status, 201, posted.text())
+            record = posted.json()
+            self.assertEqual(record, {"sku":str(uuid.UUID(record["sku"])), "card":{"name":data["card"]["name"]},
+                                      "active":False, "tags":data["tags"], "note":"{{request.method}}"})
+            return record
+        first, second = create(), create()
+        self.assertNotEqual(first["sku"], second["sku"])
+        self.assertCountEqual(page.request.get(collection).json(), [first, second])
+        target = collection + "/" + first["sku"]
+        self.assertEqual(page.request.get(target).json(), first)
+        update = page.request.put(target, data={"card":{"name":"coffee"}, "active":True})
+        expected = {**first, "card":{"name":"coffee"}, "active":True, "tags":None}
+        self.assertEqual(update.json(), expected)
+        self.assertEqual(page.request.get(target).json(), expected)
+        self.assertEqual(page.request.delete(target).status, 204)
+        missing = page.request.put(target, data=data)
+        self.assertEqual((missing.status, missing.json()), (404, {"message":"Resource not found"}))
+        self.assertEqual(page.request.get(collection).json(), [second])
+        self.assertEqual(page.request.delete(collection).status, 204)
+        self.assertEqual(page.request.get(collection).json(), [])
+        page.get_by_role("button", name="Create stateful set").click()
+        page.get_by_label("Collection path").fill("/other")
+        for name in ["Get resource", "Replace resource", "Delete resource", "Delete collection", "Return 404"]:
+            page.get_by_label(name, exact=True).uncheck()
+        saved = submit()
+        self.assertTrue(saved.ok, saved.text())
+        expect(page.get_by_text("Created 2 stateful stubs for /other.")).to_be_visible()
+        other = collection.replace("/catalog/items", "/other")
+        self.assertEqual(page.request.post(other, data=data).status, 201)
+        self.assertEqual(page.request.delete(other).status, 404)
+        self.assertEqual(page.request.delete(collection).status, 204)
+        self.assertEqual(len(page.request.get(other).json()), 1)
+
     def test_wiremock_project_upload(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
@@ -612,6 +665,7 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_text("File image", exact=True)).to_be_visible()
                 response = page.request.get(f"{api}/projects/{project}/from-zip")
                 self.assertEqual((response.status, response.body()), (203, binary))
+                self.check_stateful_set(page, api, project)
             finally:
                 browser.close()
 

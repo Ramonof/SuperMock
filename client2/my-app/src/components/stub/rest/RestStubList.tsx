@@ -14,6 +14,7 @@ import CSVSourcePanel from "./CSVSourcePanel";
 import OpenAPIContractPanel from "./OpenAPIContractPanel";
 import GraphQLSchemaPanel from "./GraphQLSchemaPanel";
 import WireMockImport from "./WireMockImport";
+import StatefulSet from "./StatefulSet";
 import apiClient from "@/utils/request";
 import { useState } from "react";
 
@@ -217,6 +218,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
 					<Button as="label">Import Mountebank<input hidden type="file" accept=".json" onChange={importArchive("mountebank")} /></Button>
 					<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
+					<StatefulSet key={"set-" + ProjectId} project={ProjectId} refresh={refreshImported} />
                     <Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
 					<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
