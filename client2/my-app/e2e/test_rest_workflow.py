@@ -661,7 +661,7 @@ class RestWorkflow(unittest.TestCase):
                 (root / "mappings" / "one.json").write_text(json.dumps(mapping), encoding="utf-8")
                 price = {"name": "Localized total", "request": {"method": "POST", "urlPath": "/total"},
                          "response": {"transformers": ["response-template"],
-                                      "body": "{{{numberFormat (jsonPath request.body '$.total') 'currency' request.query.locale.first}}}"}}
+                                      "body": "{{{numberFormat (jsonPath request.body '$.total') 'currency' request.query.locale.[-1]}}}"}}
                 (root / "mappings" / "price.json").write_text(json.dumps(price), encoding="utf-8")
                 upload = {"name": "Upload receipt", "request": {"method": "POST", "urlPath": "/receipt",
                           "multipartPatterns": [{"name": "file"}]}, "response": {"transformers": ["response-template"],
@@ -676,6 +676,8 @@ class RestWorkflow(unittest.TestCase):
                 for locale, expected in [("en_GB", "£1,234.56"), ("de_DE", "1.234,56\u00a0€")]:
                     result = page.request.post(total, params={"locale": locale}, data={"total": 1234.565})
                     self.assertEqual((result.status, result.text()), (200, expected))
+                result = page.request.post(total + "?locale=en_US&locale=de_DE", data={"total": 7})
+                self.assertEqual((result.status, result.text()), (200, "7,00\u00a0€"))
                 result = page.request.post(f"{api}/projects/{project}/receipt", multipart={
                     "caption": "photo", "file": {"name": "scan.bin", "mimeType": "application/octet-stream",
                                                  "buffer": bytes([0, 255, 1])}})

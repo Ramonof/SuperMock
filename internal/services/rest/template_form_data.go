@@ -103,11 +103,9 @@ func formValue(form *templateJSONObject, p templatePart) any {
 		return values[len(values)-1]
 	}
 	i, err := strconv.Atoi(key)
-	if i < 0 {
-		i += len(values)
-	}
-	if err != nil || i < 0 || i >= len(values) {
+	if err != nil {
 		return nil
 	}
-	return values[i]
+	item, _ := indexedValue(values, i)
+	return item
 }

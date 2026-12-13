@@ -40,7 +40,7 @@ func (p *templatePart) parsePartReference(expr string) error {
 				props[2] = textproto.CanonicalMIMEHeaderKey(props[2])
 			}
 			if len(props) == 4 && props[3] != "first" && props[3] != "last" {
-				if _, err := strconv.ParseUint(props[3], 10, 31); err != nil {
+				if _, err := strconv.Atoi(props[3]); err != nil {
 					return errors.New("invalid multipart header index")
 				}
 			}
@@ -135,17 +135,16 @@ func (r *templateRenderer) partReference(p templatePart) (any, error) {
 		switch props[3] {
 		case "first":
 		case "last":
-			if multiple {
-				index = len(values) - 1
-			}
+			index = -1
 		default:
 			index, _ = strconv.Atoi(props[3])
 		}
 	}
-	if multiple && index >= 0 && index < len(values) {
-		return values[index], nil
+	if multiple {
+		selected, _ := indexedValue(values, index)
+		return selected, nil
 	}
-	if !multiple && index == 0 {
+	if index == 0 || index == -1 {
 		return value, nil
 	}
 	return nil, nil

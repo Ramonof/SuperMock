@@ -38,7 +38,7 @@ func TestMultipartTemplateWithMatchedParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	stub := models.RestStub{Name: "Upload", Path: "/upload", Method: "POST", Type: "template",
-		ResponseBody:    `{{request.multipart}}|{{#each request.parts as |part name|}}{{name}}={{#if part.binary}}{{part.bodyAsBase64}}{{else}}{{part.body}}{{/if}}:{{part.headers.content-type}};{{/each}}|{{request.parts.note.headers.x-tags}}/{{request.parts.note.headers.[X-Tags].last}}/{{request.parts.note.headers.X-Tags.[2]}}|{{#if request.parts.note.binary}}wrong{{else}}text{{/if}}`,
+		ResponseBody:    `{{request.multipart}}|{{#each request.parts as |part name|}}{{name}}={{#if part.binary}}{{part.bodyAsBase64}}{{else}}{{part.body}}{{/if}}:{{part.headers.content-type}};{{/each}}|{{request.parts.note.headers.x-tags.[-2]}}/{{request.parts.note.headers.[X-Tags].last}}/{{request.parts.note.headers.X-Tags.[2]}}|{{#if request.parts.note.binary}}wrong{{else}}text{{/if}}`,
 		ResponseHeaders: `{"X-Data":"{{request.parts.[invoice.bin].bodyAsBase64}}"}`}
 	if err := json.Unmarshal([]byte(`{"multipartPatterns":[{"name":"invoice.bin","bodyPatterns":[{"binaryEqualTo":"AP8B"}]}]}`), &stub.RequestConditions); err != nil {
 		t.Fatal(err)

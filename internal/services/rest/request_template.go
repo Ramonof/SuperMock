@@ -21,14 +21,14 @@ import (
 const maxTemplateOutput = 4 << 20
 
 // Values are substituted once, so request data cannot introduce another expression.
-var requestExpression = regexp.MustCompile(`^request\.(?:(id|method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path)\.(?:\[([[:alnum:]_.-]+)\]|([[:alnum:]_-]+))|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[([0-9]+)\]|([0-9]+|first|last)))?)$`)
+var requestExpression = regexp.MustCompile(`^request\.(?:(id|method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path)\.(?:\[([[:alnum:]_.-]+)\]|([[:alnum:]_-]+))|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[(-?[0-9]+)\]|(-?[0-9]+|first|last)))?)$`)
 
 type templatePart struct {
 	calendar   *calendarTemplate
 	literal    string
 	field      string
 	key        string
-	index      int // -1 selects the last value
+	index      int // negative indexes are relative to the end
 	raw        bool
 	path       jp.Expr
 	pathSource *templatePart
@@ -148,14 +148,15 @@ func (part *templatePart) parseRequestField(expr string) error {
 	return nil
 }
 
-func templateValueAt(values []string, index int) string {
-	if index == -1 {
-		index = len(values) - 1
+func indexedValue[T any](values []T, index int) (T, bool) {
+	if index < 0 {
+		index += len(values)
 	}
-	if index < 0 || index >= len(values) {
-		return ""
+	if index >= 0 && index < len(values) {
+		return values[index], true
 	}
-	return values[index]
+	var zero T
+	return zero, false
 }
 
 type requestIdentityKey struct{}
@@ -255,7 +256,7 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 		return v, ok
 	}
 	values := m.values(part)
-	return templateValueAt(values, part.index), len(values) > 0 && part.index < len(values)
+	return indexedValue(values, part.index)
 }
 
 func (m requestMetadata) values(part templatePart) []string {
