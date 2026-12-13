@@ -13,7 +13,7 @@ import (
 
 func isPredicateHelper(op string) bool {
 	switch op {
-	case "eq", "neq", "lt", "lte", "gt", "gte", "and", "or", "not":
+	case "contains", "eq", "neq", "lt", "lte", "gt", "gte", "and", "or", "not":
 		return true
 	}
 	return false
@@ -165,6 +165,25 @@ func (r *templateRenderer) evaluatePredicate(p templatePart, scope []loopItem) (
 	right, err := r.operandValue(p.operands[1], scope)
 	if err != nil {
 		return false, err
+	}
+	if p.field == "contains" {
+		switch haystack := left.(type) {
+		case string:
+			needle, ok := right.(string)
+			r.steps += 1 + len(haystack)/1024
+			if r.steps > 65536 {
+				return false, errors.New("contains exceeds template work limit")
+			}
+			return ok && strings.Contains(haystack, needle), nil
+		case []any:
+			for _, entry := range haystack {
+				equal, err := r.templateEqual(entry, right, true)
+				if equal || err != nil {
+					return equal, err
+				}
+			}
+		}
+		return false, nil
 	}
 	if p.field == "eq" || p.field == "neq" {
 		equal, err := r.templateEqual(left, right, len(scope) > 0)
