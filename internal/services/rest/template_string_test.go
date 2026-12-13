@@ -52,3 +52,11 @@ func TestStringDefaultIfEmpty(t *testing.T) {
 		t.Fatal(string(payload), err)
 	}
 }
+
+func TestStringYesNo(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{yesno true}}`, "yes"}, {`{{yesno false}}`, "no"}, {`{{yesno null}}`, "maybe"},
+		{`{{yesno (eq 'a' 'a') yes=request.query.name}}`, "кот"}, {`{{yesno false no='denied'}}`, "denied"},
+		{`{{yesno null maybe='pending'}}`, "pending"},
+	}, `{{yesno 'true'}}`, `{{yesno 0}}`, `{{yesno true maybee='x'}}`)
+}

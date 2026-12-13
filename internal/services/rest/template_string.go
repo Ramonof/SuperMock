@@ -14,6 +14,8 @@ type stringHelperSpec struct {
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "yesno":
+		return stringHelperSpec{1, 1, []string{"yes", "no", "maybe"}, (*templateRenderer).yesNo}, true
 	case "defaultIfEmpty":
 		return stringHelperSpec{1, 2, nil, (*templateRenderer).defaultIfEmpty}, true
 	case "substring":
@@ -39,14 +41,17 @@ func (s stringHelperSpec) evaluate(r *templateRenderer, call *templateHelperCall
 	var value any
 	var err error
 	if part.collection {
-		value, err = r.textArgument(part, scope)
+		text, present := r.request.lookup(part)
+		if present {
+			value = text
+		}
 	} else {
 		value, err = r.operandValue(part, scope)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if call.name != "defaultIfEmpty" && !jsonTruthy(value) {
+	if call.name != "defaultIfEmpty" && call.name != "yesno" && !jsonTruthy(value) {
 		if len(call.args) > 1 {
 			return r.textArgument(call.args[1], scope)
 		}
@@ -94,4 +99,26 @@ func (r *templateRenderer) defaultIfEmpty(call *templateHelperCall, scope []loop
 		return r.textArgument(call.args[1], scope)
 	}
 	return r.operandValue(call.args[1], scope)
+}
+
+func (r *templateRenderer) yesNo(call *templateHelperCall, scope []loopItem, value any, _ int) (any, error) {
+	key := "maybe"
+	if value != nil {
+		flag, ok := value.(bool)
+		if !ok {
+			return nil, errors.New("yesno expects true, false or null")
+		}
+		if flag {
+			key = "yes"
+		} else {
+			key = "no"
+		}
+	}
+	if part, ok := call.options[key]; ok {
+		if part.collection {
+			return r.textArgument(part, scope)
+		}
+		return r.operandValue(part, scope)
+	}
+	return key, nil
 }
