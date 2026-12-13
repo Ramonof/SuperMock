@@ -17,6 +17,8 @@ type stringHelperSpec struct {
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "stripTags":
+		return stringHelperSpec{1, 1, nil, (*templateRenderer).stripTags}, true
 	case "slugify":
 		return stringHelperSpec{1, 1, nil, (*templateRenderer).slugify}, true
 	case "rjust":
@@ -332,4 +334,29 @@ func (r *templateRenderer) slugify(_ *templateHelperCall, _ []loopItem, value an
 		out.WriteRune(ch)
 	}
 	return out.String(), nil
+}
+
+func (r *templateRenderer) stripTags(_ *templateHelperCall, _ []loopItem, value any, limit int) (any, error) {
+	text, err := jsonTemplateText(value)
+	if err != nil {
+		return nil, err
+	}
+	out := joinOutput{limit: limit}
+	for {
+		start := strings.IndexByte(text, '<')
+		if start < 0 {
+			break
+		}
+		end := strings.IndexByte(text[start+1:], '>')
+		if end < 0 {
+			break
+		}
+		out.appendText(text[:start])
+		if out.err != nil {
+			return nil, out.err
+		}
+		text = text[start+end+2:]
+	}
+	out.appendText(text)
+	return out.String(), out.err
 }

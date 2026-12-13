@@ -134,3 +134,14 @@ func TestStringSlugify(t *testing.T) {
 		{`{{slugify '№🚀42'}}`, "42"},
 	}, `{{slugify 'a' 'b'}}`)
 }
+
+func TestStringStripTags(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{stripTags '<greeting>hi</greeting>'}}`, "hi"},
+		{`{{stripTags '<p title="x">A<br/>B</p>'}}`, "AB"},
+		{`{{stripTags 'A &amp; <broken'}}`, "A &amp; <broken"},
+		{`{{stripTags '<a
+ class="name">кот</a>'}}`, "кот"},
+		{`{{stripTags 'left <!-- note -->right'}}`, "left right"},
+	}, `{{stripTags}}`, `{{stripTags 'a' 'b'}}`)
+}
