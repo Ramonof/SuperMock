@@ -136,14 +136,14 @@ class RestWorkflow(unittest.TestCase):
         expected = [{"sku": "002", "qty": 2, "active": False}, {"sku": "001", "qty": 10, "active": True}]
         self.assertEqual(page.request.get(mock).json(), expected)
         self.assertEqual(page.request.get(endpoint, params={"upper": 2}).json(), expected[:1])
-        page.get_by_role("button", name=f"Edit column types for {name}").click()
+        page.get_by_role("button", name=f"Edit CSV source {name}").click()
         page.get_by_label("Type of sku", exact=True).select_option("BOOLEAN")
-        page.get_by_role("button", name="Save column types").click()
+        page.get_by_role("button", name="Save CSV changes").click()
         expect(page.get_by_role("alert").filter(has_text="CSV row 2")).to_be_visible()
         self.assertEqual(page.request.get(mock).json(), expected)
         page.get_by_label("Type of sku", exact=True).select_option("INTEGER")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url == target) as updated:
-            page.get_by_role("button", name="Save column types").click()
+            page.get_by_role("button", name="Save CSV changes").click()
         self.assertTrue(updated.value.ok, updated.value.text())
         self.assertEqual(page.request.get(mock).json(), [{**row, "sku": int(row["sku"])} for row in expected])
         stub["request_conditions"]["dataSource"]["where"] = "qty IS NULL AND active IS NOT NULL"
@@ -191,6 +191,19 @@ class RestWorkflow(unittest.TestCase):
         editor.reload()
         expect(picker).to_have_value(f"{project}:{name}")
         editor.close()
+        local_name = name
+        page.get_by_role("button", name=f"Edit CSV source {name}").click()
+        name += "-renamed"
+        page.get_by_label("CSV source name", exact=True).fill(name)
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url == target) as renamed:
+            page.get_by_role("button", name="Save CSV changes").click()
+        self.assertTrue(renamed.value.ok, renamed.value.text())
+        self.assertEqual(renamed.value.json()["name"], name)
+        self.assertEqual(page.request.get(target, headers=auth).status, 404)
+        target = target.rsplit("/", 1)[0] + "/" + name
+        self.assertEqual([row["sku"] for row in page.request.get(endpoint).json()], [3, 2])
+        self.assertEqual(page.request.get(incoming, headers=auth).json()[0]["name"], name)
+        page.get_by_role("button", name=f"Share {name}", exact=True).click()
         replace = page.request.put(target, headers=auth, data={"contents": "sku,qty,active\n005,21,true"})
         self.assertTrue(replace.ok, replace.text())
         self.assertEqual(page.request.get(share_url).json(), [{"sku": 5, "qty": 21, "active": True}])
@@ -206,7 +219,7 @@ class RestWorkflow(unittest.TestCase):
         expect(broken).to_contain_text(warning)
         broken.click()
         expect(repair.get_by_role("alert").filter(has_text=warning)).to_be_visible()
-        repair.get_by_label("Attached data source").select_option(label=name)
+        repair.get_by_label("Attached data source").select_option(label=local_name)
         expect(repair.get_by_text("Columns: local_id")).to_be_visible()
         expect(repair.get_by_role("alert").filter(has_text=warning)).to_have_count(0)
         with repair.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as fixed:

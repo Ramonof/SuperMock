@@ -16,6 +16,15 @@ var csvSourceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 
 func ValidCSVSourceName(name string) bool { return csvSourceName.MatchString(name) }
 
+type CSVSourceChange struct {
+	Name     *string        `json:"name"`
+	Contents *string        `json:"contents"`
+	Types    CSVColumnTypes `json:"column_types"`
+}
+
+var ErrCSVNameConflict = errors.New("CSV source name already exists")
+var ErrCSVBindingConflict = errors.New("renaming the CSV source would create duplicate stub routes")
+
 type CSVSourceInfo struct {
 	SourceProjectID int            `json:"sourceProjectId,omitempty"`
 	Name            string         `json:"name"`

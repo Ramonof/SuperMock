@@ -62,13 +62,20 @@ func scanCSVData(row *sql.Row) (models.CSVSourceData, error) {
 	return data, err
 }
 
-func (s *Storage) SaveCSVSource(ctx context.Context, project int, name string, contents *string, types models.CSVColumnTypes, replace bool) (*models.CSVSourceInfo, error) {
+func (s *Storage) SaveCSVSource(ctx context.Context, project int, name string, change models.CSVSourceChange, replace bool) (*models.CSVSourceInfo, error) {
 	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 	var data models.CSVSourceData
+	newName := name
+	if change.Name != nil {
+		if !replace || !models.ValidCSVSourceName(*change.Name) {
+			return nil, models.ErrInvalidCSVSource
+		}
+		newName = *change.Name
+	}
 	query := `INSERT INTO project_csv_sources(project_id,name,columns,row_count,contents,column_types) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(project_id,name) DO NOTHING`
 	if replace {
 		var existing []byte
@@ -82,13 +89,13 @@ func (s *Storage) SaveCSVSource(ctx context.Context, project int, name string, c
 		if err := json.Unmarshal(existing, &data.ColumnTypes); err != nil {
 			return nil, err
 		}
-		query = `UPDATE project_csv_sources SET columns=$3,row_count=$4,contents=$5,column_types=$6 WHERE project_id=$1 AND name=$2`
+		query = `UPDATE project_csv_sources SET name=$2,columns=$3,row_count=$4,contents=$5,column_types=$6 WHERE project_id=$1 AND name=$7`
 	}
-	if contents != nil {
-		data.Contents = *contents
+	if change.Contents != nil {
+		data.Contents = *change.Contents
 	}
-	if types != nil {
-		data.ColumnTypes = types
+	if change.Types != nil {
+		data.ColumnTypes = change.Types
 	}
 	if data.ColumnTypes == nil {
 		data.ColumnTypes = models.CSVColumnTypes{}
@@ -97,18 +104,39 @@ func (s *Storage) SaveCSVSource(ctx context.Context, project int, name string, c
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", models.ErrInvalidCSVSource, err)
 	}
-	info := models.CSVSourceInfo{Name: name, Columns: table.Columns, RowCount: len(table.Rows), ColumnTypes: data.ColumnTypes}
+	info := models.CSVSourceInfo{Name: newName, Columns: table.Columns, RowCount: len(table.Rows), ColumnTypes: data.ColumnTypes}
 	raw, err := json.Marshal(data.ColumnTypes)
 	if err != nil {
 		return nil, err
 	}
-	result, err := tx.ExecContext(ctx, query, project, name, pq.Array(info.Columns), info.RowCount, data.Contents, string(raw))
+	args := []any{project, newName, pq.Array(info.Columns), info.RowCount, data.Contents, string(raw)}
+	if replace {
+		args = append(args, name)
+	}
+	result, err := tx.ExecContext(ctx, query, args...)
+	var pg *pq.Error
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return nil, models.ErrCSVNameConflict
+	}
 	if err != nil {
 		return nil, err
 	}
 	count, err := result.RowsAffected()
 	if err != nil || count == 0 {
 		return nil, err
+	}
+	if name != newName {
+		_, err = tx.ExecContext(ctx, `UPDATE reststubs AS stub SET request_conditions=jsonb_set(request_conditions,'{dataSource,name}',to_jsonb($3::text))
+            WHERE request_conditions #>> '{dataSource,name}'=$2 AND COALESCE(request_conditions #>> '{dataSource,kind}','') IN ('','csv')
+            AND ((project_id=$1 AND COALESCE(request_conditions #>> '{dataSource,sourceProjectId}','0') IN ('0', $1::int::text))
+                OR (request_conditions #> '{dataSource,sourceProjectId}'=to_jsonb($1::int) AND EXISTS
+                    (SELECT FROM project_csv_source_shares WHERE project_id=$1 AND name=$3 AND recipient_project_id=stub.project_id)))`, project, name, newName)
+		if errors.As(err, &pg) && pg.Code == "23P01" {
+			return nil, models.ErrCSVBindingConflict
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &info, tx.Commit()
 }

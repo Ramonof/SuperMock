@@ -33,18 +33,18 @@ func TestCSVTypesMigrationUpdatesAndRollback(t *testing.T) {
 		t.Fatal(old, err)
 	}
 	types := models.CSVColumnTypes{"price": {Type: "DECIMAL"}}
-	updated, err := s.SaveCSVSource(ctx, 1, "inventory", nil, types, true)
+	updated, err := s.SaveCSVSource(ctx, 1, "inventory", models.CSVSourceChange{Types: types}, true)
 	if err != nil || updated == nil || updated.ColumnTypes["price"].Type != "DECIMAL" {
 		t.Fatal(updated, err)
 	}
-	if result, err := s.SaveCSVSource(ctx, 2, "inventory", nil, types, true); err != nil || result != nil {
+	if result, err := s.SaveCSVSource(ctx, 2, "inventory", models.CSVSourceChange{Types: types}, true); err != nil || result != nil {
 		t.Fatal(result, err)
 	}
 	bad := "id,price\n001,unknown"
-	if _, err := s.SaveCSVSource(ctx, 1, "inventory", &bad, nil, true); !errors.Is(err, models.ErrInvalidCSVSource) {
+	if _, err := s.SaveCSVSource(ctx, 1, "inventory", models.CSVSourceChange{Contents: &bad}, true); !errors.Is(err, models.ErrInvalidCSVSource) {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveCSVSource(ctx, 1, "inventory", nil, models.CSVColumnTypes{"price": {Type: "INTEGER"}}, true); !errors.Is(err, models.ErrInvalidCSVSource) {
+	if _, err := s.SaveCSVSource(ctx, 1, "inventory", models.CSVSourceChange{Types: models.CSVColumnTypes{"price": {Type: "INTEGER"}}}, true); !errors.Is(err, models.ErrInvalidCSVSource) {
 		t.Fatal(err)
 	}
 	got, err := s.CSVContents(ctx, 1, "inventory")
@@ -56,7 +56,7 @@ func TestCSVTypesMigrationUpdatesAndRollback(t *testing.T) {
 		t.Fatal(events, err)
 	}
 	replacement := "id,price\n002,7"
-	_, err = s.SaveCSVSource(ctx, 1, "inventory", &replacement, nil, true)
+	_, err = s.SaveCSVSource(ctx, 1, "inventory", models.CSVSourceChange{Contents: &replacement}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestCSVTypesMigrationUpdatesAndRollback(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].ColumnTypes["price"].Type != "DECIMAL" {
 		t.Fatal(list, err)
 	}
-	updated, err = s.SaveCSVSource(ctx, 1, "inventory", &bad, models.CSVColumnTypes{}, true)
+	updated, err = s.SaveCSVSource(ctx, 1, "inventory", models.CSVSourceChange{Contents: &bad, Types: models.CSVColumnTypes{}}, true)
 	if err != nil || updated == nil || len(updated.ColumnTypes) != 0 {
 		t.Fatal(updated, err)
 	}

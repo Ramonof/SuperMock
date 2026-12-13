@@ -19,7 +19,7 @@ func TestCSVChangesShareProjectAuditCursor(t *testing.T) {
 	info := models.CSVSourceInfo{Name: "customers", Columns: []string{"key"}, RowCount: 1}
 	save := func(data string, replace, want bool) {
 		t.Helper()
-		ok, err := s.SaveCSVSource(ctx, 1, info.Name, &data, nil, replace)
+		ok, err := s.SaveCSVSource(ctx, 1, info.Name, models.CSVSourceChange{Contents: &data}, replace)
 		if err != nil || (ok != nil) != want {
 			t.Fatal(ok, err)
 		}

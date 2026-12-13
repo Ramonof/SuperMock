@@ -9,7 +9,7 @@ import { CSVSourceSharing } from "./CSVSourceSharing";
 import { useCSVSourceCatalog } from "./csvSourceCatalog";
 
 type Change = { name: string; method: "POST" | "PUT"; file: File; schema?: CSVColumnTypes }
-    | { name: string; method: "PUT"; schema: CSVColumnTypes } | { name: string; method: "DELETE" | "GET" };
+    | { name: string; method: "PUT"; newName: string; schema: CSVColumnTypes } | { name: string; method: "DELETE" | "GET" };
 
 async function csvText(file: File) {
     if (file.size > 2 * 1024 * 1024) throw new Error("CSV exceeds 2 MiB.");
@@ -24,6 +24,7 @@ export default function CSVSourcePanel({ project }: { project: string }) {
     const [configure, setConfigure] = useState(false);
     const [schema, setSchema] = useState<CSVColumnTypes>({});
     const [edit, setEdit] = useState<string | null>(null);
+    const [newName, setNewName] = useState("");
     const [draft, setDraft] = useState<CSVColumnTypes>({});
     useEffect(() => {
         if (!file || !configure) return;
@@ -60,12 +61,18 @@ export default function CSVSourcePanel({ project }: { project: string }) {
                     await apiClient({url: target, method: action.method, headers: {"Content-Type":"text/csv"}, data: action.file});
                 }
             } else if (action.method === "PUT") {
-                await apiClient({url: target, method: "PUT", data: {column_types: action.schema}});
+                await apiClient({url: target, method: "PUT", data: {name: action.newName, column_types: action.schema}});
             } else {
                 await apiClient({url: target, method: "DELETE"});
             }
         },
-        onSuccess: (_, action) => action.method === "GET" ? undefined : client.invalidateQueries({queryKey: key}),
+        onSuccess: async (_, action) => {
+            if (action.method === "GET") return;
+            await client.invalidateQueries({queryKey: key});
+            if ("newName" in action && action.newName !== action.name) {
+                await Promise.all([client.invalidateQueries({queryKey:["sharedCSVSources"]}), client.invalidateQueries({queryKey:["getRestStubs"]})]);
+            }
+        },
     });
     return <Box className="request-log" aria-label="CSV data sources">
         <form onSubmit={e => {e.preventDefault(); if (file) change.mutate({name, file, method: "POST", schema: configure ? schema : undefined});}}>
@@ -87,13 +94,14 @@ export default function CSVSourcePanel({ project }: { project: string }) {
             <Text><strong>{source.name}</strong> · {source.row_count} {source.row_count === 1 ? "row" : "rows"} · {source.columns.join(", ")}</Text>
             <CSVSourceSharing project={project} name={source.name} />
             {edit === source.name ? <div>
+                <label>CSV source name <input required maxLength={128} value={newName} onChange={e => setNewName(e.target.value)} /></label>
                 <CSVColumnFields columns={source.columns} schema={draft} onChange={setDraft} />
-                <Button disabled={change.isPending} onClick={() => change.mutate({name: source.name, method: "PUT", schema: draft},
-                    {onSuccess: () => setEdit(null)})}>Save column types</Button>
+                <Button disabled={change.isPending || !newName} onClick={() => change.mutate({name: source.name, method: "PUT", newName, schema: draft},
+                    {onSuccess: () => setEdit(null)})}>Save CSV changes</Button>
                 <Button disabled={change.isPending} onClick={() => setEdit(null)}>Cancel</Button>
             </div> : <Button disabled={change.isPending} onClick={() => {
-                setEdit(source.name); setDraft(source.column_types ?? {});
-            }}>Edit column types for {source.name}</Button>}
+                setEdit(source.name); setNewName(source.name); setDraft(source.column_types ?? {});
+            }}>Edit CSV source {source.name}</Button>}
             <Button onClick={() => change.mutate({name: source.name, method: "GET"})}>Download {source.name}</Button>
             <label>Replace {source.name} <input type="file" accept=".csv,text/csv" disabled={change.isPending} onChange={e => {
                 const replacement = e.target.files?.[0];

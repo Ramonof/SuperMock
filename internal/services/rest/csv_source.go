@@ -21,7 +21,7 @@ type csvReader interface {
 type csvSourceStore interface {
 	csvReader
 	ListCSVSources(context.Context, int) ([]models.CSVSourceInfo, error)
-	SaveCSVSource(context.Context, int, string, *string, models.CSVColumnTypes, bool) (*models.CSVSourceInfo, error)
+	SaveCSVSource(context.Context, int, string, models.CSVSourceChange, bool) (*models.CSVSourceInfo, error)
 	DeleteCSVSource(context.Context, int, string) error
 }
 
@@ -62,7 +62,7 @@ func (s *Rest) ManageCSVSources(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case http.MethodPost, http.MethodPut:
-		contents, types, readErr := readCSVChange(w, r)
+		change, readErr := readCSVChange(w, r)
 		if readErr != nil {
 			var size *http.MaxBytesError
 			if errors.As(readErr, &size) {
@@ -74,7 +74,7 @@ func (s *Rest) ManageCSVSources(w http.ResponseWriter, r *http.Request) {
 		}
 		replace := r.Method == http.MethodPut
 		var info *models.CSVSourceInfo
-		info, err = store.SaveCSVSource(r.Context(), project, name, contents, types, replace)
+		info, err = store.SaveCSVSource(r.Context(), project, name, change, replace)
 		if err == nil {
 			if info == nil {
 				if replace {
@@ -101,6 +101,10 @@ func (s *Rest) ManageCSVSources(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported method", http.StatusMethodNotAllowed)
 		return
 	}
+	if errors.Is(err, models.ErrCSVNameConflict) || errors.Is(err, models.ErrCSVBindingConflict) {
+		http.Error(w, err.Error(), 409)
+		return
+	}
 	if errors.Is(err, models.ErrInvalidCSVSource) {
 		http.Error(w, err.Error(), 400)
 		return
@@ -112,34 +116,35 @@ func (s *Rest) ManageCSVSources(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "CSV storage operation failed", http.StatusInternalServerError)
 }
 
-func readCSVChange(w http.ResponseWriter, r *http.Request) (*string, models.CSVColumnTypes, error) {
+func readCSVChange(w http.ResponseWriter, r *http.Request) (models.CSVSourceChange, error) {
+	var change models.CSVSourceChange
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if media != "application/json" {
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, models.MaxCSVBytes))
 		data := string(raw)
-		return &data, nil, err
-	}
-	var change struct {
-		Contents *string               `json:"contents"`
-		Types    models.CSVColumnTypes `json:"column_types"`
+		change.Contents = &data
+		return change, err
 	}
 	// A CSV byte can occupy six bytes when escaped inside a JSON string.
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6*models.MaxCSVBytes+1<<20))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&change); err != nil {
-		return nil, nil, err
+		return change, err
 	}
 	if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
 		if err != nil {
-			return nil, nil, err
+			return change, err
 		}
-		return nil, nil, errors.New("expected a single CSV update")
+		return change, errors.New("expected a single CSV update")
 	}
-	if change.Contents == nil && (change.Types == nil || r.Method == http.MethodPost) {
-		return nil, nil, errors.New("creating a source requires contents; updating requires contents or column_types")
+	if change.Name != nil && (!models.ValidCSVSourceName(*change.Name) || r.Method != http.MethodPut) {
+		return change, errors.New("provide a valid new name when updating a CSV source")
+	}
+	if change.Contents == nil && (r.Method == http.MethodPost || (change.Types == nil && change.Name == nil)) {
+		return change, errors.New("creating a source requires contents; updating requires contents, column_types or a new name")
 	}
 	if change.Contents != nil && len(*change.Contents) > models.MaxCSVBytes {
-		return nil, nil, &http.MaxBytesError{Limit: models.MaxCSVBytes}
+		return change, &http.MaxBytesError{Limit: models.MaxCSVBytes}
 	}
-	return change.Contents, change.Types, nil
+	return change, nil
 }

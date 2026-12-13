@@ -21,7 +21,8 @@ func TestCSVUploadFormats(t *testing.T) {
 	} {
 		req := httptest.NewRequest(tc.method, "/csv", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", tc.media)
-		contents, types, err := readCSVChange(httptest.NewRecorder(), req)
+		change, err := readCSVChange(httptest.NewRecorder(), req)
+		contents, types := change.Contents, change.Types
 		if (err == nil) != tc.valid {
 			t.Fatal(tc, err)
 		}
@@ -33,6 +34,23 @@ func TestCSVUploadFormats(t *testing.T) {
 		}
 		if tc.method == "PUT" && (contents != nil || types == nil) {
 			t.Fatal(contents, types)
+		}
+	}
+}
+
+func TestCSVRenameInput(t *testing.T) {
+	for _, tc := range []struct {
+		method, body string
+		ok           bool
+	}{
+		{"PUT", `{"name":"stock-2"}`, true}, {"PUT", `{"name":"","contents":"k"}`, false},
+		{"PUT", `{"name":"bad/name"}`, false}, {"POST", `{"name":"stock-2","contents":"k"}`, false},
+	} {
+		req := httptest.NewRequest(tc.method, "/csv", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		change, err := readCSVChange(httptest.NewRecorder(), req)
+		if (err == nil) != tc.ok || tc.ok && (change.Name == nil || *change.Name != "stock-2") {
+			t.Fatal(tc, err)
 		}
 	}
 }

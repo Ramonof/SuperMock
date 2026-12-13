@@ -19,7 +19,7 @@ func TestProjectCSVShareTracksOwnerAndCascade(t *testing.T) {
 	first, second := "id\n01", "id\n02"
 	save := func(project int, data string, replace bool) {
 		t.Helper()
-		info, err := s.SaveCSVSource(ctx, project, "catalog", &data, models.CSVColumnTypes{"id": {Type: "INTEGER"}}, replace)
+		info, err := s.SaveCSVSource(ctx, project, "catalog", models.CSVSourceChange{Contents: &data, Types: models.CSVColumnTypes{"id": {Type: "INTEGER"}}}, replace)
 		if err != nil || info == nil {
 			t.Fatal(info, err)
 		}
