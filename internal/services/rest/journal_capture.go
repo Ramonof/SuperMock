@@ -119,17 +119,26 @@ func (s *Rest) captureJournalData(r *http.Request, project int, target requestTa
 	return r.WithContext(context.WithValue(r.Context(), journalCaptureKey{}, data))
 }
 
-func (c *journalCapture) captureBody(r *http.Request, includeBinary bool) {
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxJournalBody+1))
+// peekRequestBody preserves the full stream, including a read error or unread suffix.
+func peekRequestBody(r *http.Request, limit int) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
 	readers := []io.Reader{bytes.NewReader(data)}
 	if err != nil {
 		readers = append(readers, &replayError{err})
 	}
-	if err != nil || len(data) > maxJournalBody {
+	if err != nil || len(data) > limit {
 		readers = append(readers, r.Body)
 	}
 	r.Body = replayBody{io.MultiReader(readers...), r.Body}
-	if err != nil || len(data) == 0 || len(data) > maxJournalBody {
+	if err == nil && len(data) > limit {
+		return nil, &http.MaxBytesError{Limit: int64(limit)}
+	}
+	return data, err
+}
+
+func (c *journalCapture) captureBody(r *http.Request, includeBinary bool) {
+	data, err := peekRequestBody(r, maxJournalBody)
+	if err != nil || len(data) == 0 {
 		return
 	}
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {

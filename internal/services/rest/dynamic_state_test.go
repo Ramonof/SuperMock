@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http/httptest"
 	"sort"
 	"strings"
@@ -13,6 +14,38 @@ import (
 )
 
 type stateTable map[[2]string]string
+
+func TestStateWriterOnlyRejectsBodyWhenEvaluated(t *testing.T) {
+	const limit = 1 << 20
+	payload := strings.Repeat("x", limit+21)
+	var stub models.RestStub
+	if err := json.Unmarshal([]byte(`{"method":"POST","name":"conditional","path":"/save","type":"template","response_body":"{{state 'note' context='test'}}","request_conditions":{"stateOperations":[{"operation":"SET","context":"test","key":"note","value":"{{#if request.query.useBody}}{{request.body}}{{else}}literal request.body{{/if}}"}]}}`), &stub); err != nil {
+		t.Fatal(err)
+	}
+	for _, length := range []int64{int64(len(payload)), -1} {
+		store := &stateSettingsTestStore{stateTestStore: &stateTestStore{testStore: &testStore{stubs: []models.RestStub{stub}}},
+			expression: "{{request.body}}"}
+		srv := New(nil, store, store, store, store)
+		req := httptest.NewRequest("POST", "/projects/1/save", strings.NewReader(payload))
+		req.ContentLength = length
+		w := httptest.NewRecorder()
+		srv.ServeStub(w, req)
+		if w.Code != 200 || w.Body.String() != "literal request.body" {
+			t.Fatal(length, w.Code, w.Body.String())
+		}
+		restored, err := io.ReadAll(req.Body)
+		if err != nil || string(restored) != payload {
+			t.Fatal(length, len(restored), err)
+		}
+		req = httptest.NewRequest("POST", "/projects/1/save?useBody=true", strings.NewReader(payload))
+		req.ContentLength = length
+		w = httptest.NewRecorder()
+		srv.ServeStub(w, req)
+		if w.Code != 413 || store.state[[2]string{"test", "note"}] != "literal request.body" {
+			t.Fatal(length, w.Code, store.state)
+		}
+	}
+}
 
 func (s stateTable) Get(c, k string) (*string, error) {
 	v, ok := s[[2]string{c, k}]

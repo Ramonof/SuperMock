@@ -1,7 +1,6 @@
 package rest
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -197,11 +196,13 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 	}
 	r := templateRenderer{request: newRequestMetadata(req, path).withStubPath(*stub, escapedPath), rows: rows,
 		readBody: func() ([]byte, error) {
-			data, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
-			if len(ops) > 0 && err == nil {
-				req.Body = io.NopCloser(bytes.NewReader(data))
+			if len(ops) == 0 {
+				return io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
 			}
-			return data, err
+			if req.ContentLength > 1<<20 {
+				return nil, &http.MaxBytesError{Limit: 1 << 20}
+			}
+			return peekRequestBody(req, 1<<20)
 		}}
 	readDefault := s.defaultContextSource(req.Context(), project)
 	r.setDefaultContext(readDefault)
@@ -239,11 +240,11 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		needsBody = needsBody || strings.Contains(op.Context, "request.body") || strings.Contains(op.Key, "request.body") || op.Value != nil && strings.Contains(*op.Value, "request.body")
 	}
 	if needsBody {
-		data, err := r.readBody()
-		if err != nil {
-			return err
-		}
-		r.body, r.bodyRead = string(data), true
+		// Prefetch outside the SQL lock. Only an expression that actually uses
+		// the body should observe a size limit or a transport error.
+		readBody := sync.OnceValues(r.readBody)
+		_, _ = readBody()
+		r.readBody = readBody
 	}
 	return store.WithDynamicState(req.Context(), project, func(tx models.DynamicState) error {
 		r.stateList = tx.List
