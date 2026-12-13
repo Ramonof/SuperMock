@@ -28,14 +28,14 @@ func templateHelperStart(source string) (string, string) {
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	switch source[:i] {
-	case "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "hash", "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
 }
 
 func (p *templateParser) parseTemplateHelper(name, args, close string, depth int) (*templateHelperCall, string, error) {
-	if name == "assign" || name == "stateContext" {
+	if name == "assign" || name == "stateContext" || name == "hash" {
 		return nil, "", fmt.Errorf("%s requires a block", name)
 	}
 	if name == "random" {
@@ -204,6 +204,8 @@ func validHelperOption(name, key string) bool {
 		return key == "" || slices.Contains(spec.options, key)
 	}
 	switch name {
+	case "hash":
+		return key == "algorithm" || key == "encoding"
 	case "numberFormat":
 		switch key {
 		case "", "format", "locale", "roundingMode", "groupingUsed", "parseIntegerOnly", "maximumFractionDigits", "minimumFractionDigits", "maximumIntegerDigits", "minimumIntegerDigits":
@@ -257,6 +259,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "hash":
+		return r.hashText(call, scope)
 	case "base64Inflate":
 		return r.inflateText(call, scope, limit)
 	case "trim":

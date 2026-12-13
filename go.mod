@@ -11,6 +11,7 @@ require (
 	github.com/go-sql-driver/mysql v1.9.3
 	github.com/golang-migrate/migrate/v4 v4.18.2
 	github.com/gorilla/mux v1.8.1
+	github.com/htruong/go-md2 v0.0.0-20170914203617-c69905b63f6f
 	github.com/ilyakaznacheev/cleanenv v1.5.0
 	github.com/jhump/protoreflect v1.17.0
 	github.com/jmoiron/sqlx v1.4.0
@@ -18,6 +19,7 @@ require (
 	github.com/ohler55/ojg v1.28.10
 	github.com/vektah/gqlparser/v2 v2.5.37
 	github.com/wundergraph/graphql-go-tools/v2 v2.0.0-rc.180
+	golang.org/x/crypto v0.39.0
 	golang.org/x/text v0.26.0
 	google.golang.org/grpc v1.70.0
 	google.golang.org/protobuf v1.36.6

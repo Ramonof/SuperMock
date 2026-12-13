@@ -14,7 +14,7 @@ func isJSONEditBlock(name string) bool { return name == "jsonMerge" || name == "
 func textBlockStart(source string) (string, string) {
 	rest, ok := strings.CutPrefix(strings.TrimLeft(source, " \t\r\n"), "#")
 	if ok {
-		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "trim" || name == "stateContext" || name == "assign" || name == "parseJson" || name == "formatJson" || isJSONEditBlock(name) {
+		if name, args := templateHelperStart(rest); isEncodingHelper(name) || name == "hash" || name == "trim" || name == "stateContext" || name == "assign" || name == "parseJson" || name == "formatJson" || isJSONEditBlock(name) {
 			return name, args
 		}
 	}
@@ -47,6 +47,11 @@ func (p *templateParser) parseTextBlock(name, args string, part *templatePart) e
 		}
 	} else if len(call.args) != 0 {
 		return fmt.Errorf("%s block takes its input from the body", name)
+	}
+	if name == "hash" {
+		if err := validateHashOptions(call); err != nil {
+			return err
+		}
 	}
 	p.source = rest
 	p.nesting++

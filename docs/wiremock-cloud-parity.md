@@ -485,3 +485,5 @@ WireMock mappings переносят все вебхуки через масси
 После миграции 63 в **Edit CSV source** можно изменить имя CSV и типы столбцов за одно сохранение. API принимает новое имя в поле `name` запроса PUT по прежнему адресу источника. Содержимое, права чтения и привязки заглушек владельца и проектов с действующим доступом сохраняются. [Редактирование CSV в WireMock Cloud](https://docs.wiremock.io/data-sources/managing-csv-data-sources)
 
 Шаблон `{{{base64Inflate request.query.SAMLRequest}}}` возвращает текст из query-параметра, закодированного в Base64 после сжатия raw DEFLATE. Лимит распакованного текста составляет 4 МиБ для тела ответа. [Сжатые запросы SAML в WireMock Cloud](https://docs.wiremock.io/response-templating/cryptographic-helpers)
+
+Блок `{{#hash algorithm='sha-256' encoding='hex'}}{{{request.body}}}{{/hash}}` вычисляет хеш исходного текста. Доступны все 11 алгоритмов из справочника Cloud и вывод в Hex или Base64. Обязательные параметры можно брать из переменных шаблона. [Параметры hash](https://docs.wiremock.io/response-templating/helper-reference#hash)
