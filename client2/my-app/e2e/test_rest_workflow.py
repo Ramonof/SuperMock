@@ -127,6 +127,16 @@ class RestWorkflow(unittest.TestCase):
         cart_url = f"{api}/projects/{project}/cart-items"
         self.assertEqual(page.request.get(cart_url,headers=b).json(), ["juice","tea"])
         self.assertEqual(page.request.get(cart_url,headers=a).json(), [])
+        counter = page.request.post(url,headers=auth,data={"name":"Counter","method":"POST","path":"/atomic-counter",
+            "type":"template","response_body":"{{state 'count' context='counter'}}","request_conditions":{"stateOperations":[
+                {"operation":"SET","key":"count","context":"counter","value":"{{math previousValue '+' 1}}"}]}})
+        self.assertTrue(counter.ok,counter.text())
+        counter_url = f"{api}/projects/{project}/atomic-counter"
+        def increment(_):
+            with urlopen(Request(counter_url, data=b"", method="POST"), timeout=10) as response:
+                return int(response.read())
+        with ThreadPoolExecutor(max_workers=8) as workers:
+            self.assertEqual(sorted(workers.map(increment, range(8))), list(range(1, 9)))
         reset_url = f"{api}/api/v1/projects/{project}/scenarios/reset?scope=project"
         self.assertEqual(page.request.post(reset_url,headers=auth,data={"invalid":True}).status, 400)
         button = page.get_by_role("button",name="Reset project state")

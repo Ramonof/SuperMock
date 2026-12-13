@@ -22,7 +22,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -85,6 +85,14 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 			}
 			if name == "range" && len(call.args) != 2 {
 				return nil, "", errors.New("range requires lower and upper bounds")
+			}
+			if name == "math" {
+				if len(call.args) != 3 {
+					return nil, "", errors.New("math requires a left operand, operator, and right operand")
+				}
+				if part := call.args[1]; part.field == "constant" && !validMathOperator(part.constant) {
+					return nil, "", errors.New("unsupported math operator")
+				}
 			}
 			if name == "size" && len(call.args) != 1 {
 				return nil, "", errors.New("size requires one value")
@@ -169,7 +177,7 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 
 func validHelperOption(name, key string) bool {
 	switch name {
-	case "listState", "stateContext":
+	case "math", "listState", "stateContext":
 		return key == ""
 	case "state":
 		return key == "" || key == "context"
@@ -211,6 +219,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "math":
+		return r.arithmetic(call, scope)
 	case "listState":
 		return r.listStateHelper(call, scope, limit)
 	case "state":
