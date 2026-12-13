@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 )
 
 type templateHelperCall struct {
+	pattern *regexp.Regexp
 	name    string
 	options map[string]templatePart
 	args    []templatePart
@@ -22,7 +24,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -55,6 +57,9 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 		if variable, ok := call.options["assign"]; ok {
 			err = p.declareVariable(call, variable)
 		}
+	}
+	if err == nil && name == "regexExtract" {
+		err = p.prepareRegexExtract(call)
 	}
 	if err == nil && name == "formData" {
 		err = p.formDeclaration(call)
@@ -190,6 +195,8 @@ func validHelperOption(name, key string) bool {
 		return false
 	case "math", "listState", "stateContext":
 		return key == ""
+	case "regexExtract":
+		return key == "" || key == "default"
 	case "state":
 		return key == "" || key == "context"
 	case "capitalize":
@@ -230,6 +237,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "regexExtract":
+		return r.extractRegex(call, scope)
 	case "numberFormat":
 		return call.formatNumber(r, scope)
 	case "math":

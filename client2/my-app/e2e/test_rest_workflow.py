@@ -661,6 +661,7 @@ class RestWorkflow(unittest.TestCase):
                 (root / "mappings" / "one.json").write_text(json.dumps(mapping), encoding="utf-8")
                 price = {"name": "Localized total", "request": {"method": "POST", "urlPath": "/total"},
                          "response": {"transformers": ["response-template"],
+                                      "headers": {"X-Reference": "{{regexExtract request.headers.X-Order '[A-Z]+-[0-9]+' default='unknown'}}"},
                                       "body": "{{{numberFormat (jsonPath request.body '$.total') 'currency' request.query.locale.[-1]}}}"}}
                 (root / "mappings" / "price.json").write_text(json.dumps(price), encoding="utf-8")
                 upload = {"name": "Upload receipt", "request": {"method": "POST", "urlPath": "/receipt",
@@ -675,10 +676,11 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.get(f"{api}/projects/{project}/from-folder").body(), b"hello GET\r\n")
                 total = f"{api}/projects/{project}/total"
                 for locale, expected in [("en_GB", "£1,234.56"), ("de_DE", "1.234,56\u00a0€")]:
-                    result = page.request.post(total, params={"locale": locale}, data={"total": 1234.565})
-                    self.assertEqual((result.status, result.text()), (200, expected))
+                    result = page.request.post(total, params={"locale": locale}, headers={"X-Order": "ref INV-42 paid"}, data={"total": 1234.565})
+                    self.assertEqual((result.status, result.text(), result.headers["x-reference"]), (200, expected, "INV-42"))
                 result = page.request.post(total + "?locale=en_US&locale=de_DE", data={"total": 7})
                 self.assertEqual((result.status, result.text()), (200, "7,00\u00a0€"))
+                self.assertEqual(result.headers["x-reference"], "unknown")
                 receipt = f"{api}/projects/{project}/receipt?tag=signed-copy&tag=scan"
                 parts = {"caption": "photo", "file": {"name": "scan.bin", "mimeType": "application/octet-stream",
                                                       "buffer": bytes([0, 255, 1])}}

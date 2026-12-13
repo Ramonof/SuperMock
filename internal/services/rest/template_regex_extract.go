@@ -1,0 +1,88 @@
+package rest
+
+import (
+	"errors"
+	"regexp"
+)
+
+func compileExtractionPattern(pattern string) (*regexp.Regexp, error) {
+	if len(pattern) > 16384 {
+		return nil, errors.New("regexExtract pattern exceeds 16 KiB")
+	}
+	return regexp.Compile(pattern)
+}
+
+func (p *templateParser) prepareRegexExtract(call *templateHelperCall) error {
+	if len(call.args) != 2 && len(call.args) != 3 {
+		return errors.New("regexExtract requires text, a pattern and an optional variable name")
+	}
+	if arg := call.args[1]; arg.field == "constant" {
+		pattern, ok := arg.constant.(string)
+		if !ok {
+			return errors.New("regexExtract requires a string pattern")
+		}
+		var err error
+		call.pattern, err = compileExtractionPattern(pattern)
+		if err != nil {
+			return err
+		}
+	}
+	if len(call.args) == 3 {
+		return p.declareVariable(call, call.args[2])
+	}
+	return nil
+}
+
+func (r *templateRenderer) extractRegex(call *templateHelperCall, scope []loopItem) (any, error) {
+	input, err := r.textArgument(call.args[0], scope)
+	if err != nil {
+		return nil, err
+	}
+	pattern := call.pattern
+	if pattern == nil {
+		expression, err := r.textArgument(call.args[1], scope)
+		if err != nil {
+			return nil, err
+		}
+		pattern, err = compileExtractionPattern(expression)
+		if err != nil {
+			return nil, err
+		}
+	}
+	r.steps += 1 + len(input)/1024
+	if r.steps > 65536 {
+		return nil, errors.New("regexExtract exceeds template work limit")
+	}
+	if call.assign == "" {
+		if match := pattern.FindStringIndex(input); match != nil {
+			return input[match[0]:match[1]], nil
+		}
+	} else if n := pattern.NumSubexp(); n > 0 {
+		remaining := (65536 - r.steps) / n
+		matches := pattern.FindAllStringSubmatchIndex(input, remaining+1)
+		if len(matches) > remaining {
+			return nil, errors.New("too many regexExtract capture groups")
+		}
+		if len(matches) != 0 {
+			r.steps += len(matches) * n
+			values := make([]any, 0, len(matches)*n)
+			for _, match := range matches {
+				for i := 2; i < len(match); i += 2 {
+					var value any
+					if match[i] >= 0 {
+						value = input[match[i]:match[i+1]]
+					}
+					values = append(values, value)
+				}
+			}
+			return nil, r.bindVariable(call.assign, values, false)
+		}
+	}
+	if part, ok := call.options["default"]; ok {
+		value, err := r.operandValue(part, scope)
+		if err != nil || value != nil {
+			return value, err
+		}
+	}
+	return nil, errors.New("regexExtract found no match or capture groups")
+}

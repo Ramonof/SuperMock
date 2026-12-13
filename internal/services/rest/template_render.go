@@ -114,10 +114,15 @@ func (r *templateRenderer) write(out *strings.Builder, parts []templatePart, sco
 			continue
 		}
 		if p.helper != nil && p.helper.assign != "" {
-			if _, err := r.helperValue(p.helper, scope, maxTemplateOutput); err != nil {
+			v, err := r.helperValue(p.helper, scope, maxTemplateOutput)
+			if err != nil {
 				return err
 			}
-			continue
+			if v == nil {
+				continue
+			}
+			// An assignment helper can emit a default value when no binding was made.
+			p.field, p.constant, p.helper = "constant", v, nil
 		}
 		var value string
 		var err error
@@ -352,6 +357,8 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		return strconv.FormatBool(matched), err
 	}
 	switch p.field {
+	case "constant":
+		return jsonTemplateText(p.constant)
 	case "parts", "multipart":
 		v, err := r.operandValue(p, scope)
 		if err != nil {
