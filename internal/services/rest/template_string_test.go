@@ -38,3 +38,17 @@ func TestStringSubstring(t *testing.T) {
 		{`{{substring 'abc' 3}}`, ""},
 	}, `{{substring 'a' -1}}`, `{{substring 'a' 1 0}}`, `{{substring 'a' 0 2}}`, `{{substring 'a'}}`)
 }
+
+func TestStringDefaultIfEmpty(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{defaultIfEmpty '' 'anonymous'}}`, "anonymous"}, {`{{defaultIfEmpty null 'guest'}}`, "guest"},
+		{`{{defaultIfEmpty request.query.missing request.query.name}}`, "кот"},
+		{`{{defaultIfEmpty false 'off'}}`, "off"}, {`{{defaultIfEmpty 0 'zero'}}`, "zero"},
+		{`{{defaultIfEmpty ' ' 'anonymous'}}`, " "}, {`{{defaultIfEmpty request.query.name 'none'}}`, "кот"},
+		{`{{defaultIfEmpty ''}}`, ""}, {`{{substring '' 0}}`, "0"},
+	}, `{{defaultIfEmpty}}`, `{{defaultIfEmpty 'a' 'b' 'c'}}`)
+	payload, err := RenderMessageTemplate(`[{{defaultIfEmpty '' 7}}]`, httptest.NewRequest("GET", "/", nil), nil)
+	if err != nil || string(payload) != "[7]" {
+		t.Fatal(string(payload), err)
+	}
+}

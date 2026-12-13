@@ -246,7 +246,7 @@ func validHelperOption(name, key string) bool {
 
 func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopItem, limit int) (any, error) {
 	if spec, ok := stringHelper(call.name); ok {
-		return spec.render(r, call, scope, limit)
+		return spec.evaluate(r, call, scope, limit)
 	}
 	if isEncodingHelper(call.name) {
 		return r.encodingValue(call, scope, limit)

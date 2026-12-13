@@ -9,11 +9,13 @@ import (
 type stringHelperSpec struct {
 	minArgs, maxArgs int
 	options          []string
-	render           func(*templateRenderer, *templateHelperCall, []loopItem, int) (any, error)
+	render           func(*templateRenderer, *templateHelperCall, []loopItem, any, int) (any, error)
 }
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "defaultIfEmpty":
+		return stringHelperSpec{1, 2, nil, (*templateRenderer).defaultIfEmpty}, true
 	case "substring":
 		return stringHelperSpec{2, 3, nil, (*templateRenderer).substring}, true
 	}
@@ -32,8 +34,34 @@ func (r *templateRenderer) stringIndex(part templatePart, scope []loopItem) (int
 	return int(n), nil
 }
 
-func (r *templateRenderer) substring(call *templateHelperCall, scope []loopItem, _ int) (any, error) {
-	text, err := r.textArgument(call.args[0], scope)
+func (s stringHelperSpec) evaluate(r *templateRenderer, call *templateHelperCall, scope []loopItem, limit int) (any, error) {
+	part := call.args[0]
+	var value any
+	var err error
+	if part.collection {
+		value, err = r.textArgument(part, scope)
+	} else {
+		value, err = r.operandValue(part, scope)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if call.name != "defaultIfEmpty" && !jsonTruthy(value) {
+		if len(call.args) > 1 {
+			return r.textArgument(call.args[1], scope)
+		}
+		return nil, nil
+	}
+	if text, ok := value.(string); ok {
+		r.steps += 1 + len(text)/1024
+		if r.steps > 65536 {
+			return nil, errors.New("string helper work limit exceeded")
+		}
+	}
+	return s.render(r, call, scope, value, limit)
+}
+func (r *templateRenderer) substring(call *templateHelperCall, scope []loopItem, value any, _ int) (any, error) {
+	text, err := jsonTemplateText(value)
 	if err != nil {
 		return nil, err
 	}
@@ -53,4 +81,17 @@ func (r *templateRenderer) substring(call *templateHelperCall, scope []loopItem,
 		return nil, errors.New("substring indices outside input")
 	}
 	return string(utf16.Decode(units[start:end])), nil
+}
+
+func (r *templateRenderer) defaultIfEmpty(call *templateHelperCall, scope []loopItem, value any, _ int) (any, error) {
+	if jsonTruthy(value) {
+		return jsonTemplateText(value)
+	}
+	if len(call.args) == 1 {
+		return "", nil
+	}
+	if call.args[1].collection {
+		return r.textArgument(call.args[1], scope)
+	}
+	return r.operandValue(call.args[1], scope)
 }
