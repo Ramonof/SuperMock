@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"SuperStub/internal/domain/models"
@@ -49,5 +50,33 @@ func TestRequestOriginTemplates(t *testing.T) {
 				t.Fatalf("status %d, origin %q, body %q, error %v", res.StatusCode, res.Header.Get("X-Origin"), data, err)
 			}
 		})
+	}
+}
+
+func TestHostnameInImportedTemplate(t *testing.T) {
+	stub := models.RestStub{Name: "host", Path: "/host", Method: "GET", Type: "template",
+		ResponseHeaders: `{"X-Mock-Host":"{{hostname}}"}`, ResponseBody: `{{#with (parseJson '{"hostname":"item"}')}}{{hostname}}|{{upper (hostname)}}{{/with}}`}
+	mapping, err := mappingFromStub(stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub, err = mapping.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]string{"mock.test:8443": "mock.test", "[2001:db8::7]:443": "2001:db8::7"} {
+		req := httptest.NewRequest("GET", "/projects/1/host", nil)
+		req.Host = host
+		req.Header.Set("X-Forwarded-Host", "other.test")
+		w := httptest.NewRecorder()
+		newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, req)
+		if w.Code != 200 || w.Header().Get("X-Mock-Host") != want || w.Body.String() != "item|"+strings.ToUpper(want) {
+			t.Fatal(w.Code, w.Header(), w.Body.String())
+		}
+	}
+	for _, src := range []string{`{{hostname 'unused'}}`, `{{upper (hostname 1)}}`} {
+		if _, err := parseRequestTemplate(src); err == nil {
+			t.Errorf("accepted %s", src)
+		}
 	}
 }

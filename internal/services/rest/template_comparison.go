@@ -76,6 +76,12 @@ func (p *templateParser) operand(args string, depth int) (templatePart, string, 
 		return part, rest, err
 	}
 	if sub, ok := strings.CutPrefix(args, "("); ok {
+		if tail, ok := strings.CutPrefix(strings.TrimLeft(sub, " \t\r\n"), "hostname"); ok {
+			if rest, closed := strings.CutPrefix(strings.TrimLeft(tail, " \t\r\n"), ")"); closed {
+				part.field = "host"
+				return part, rest, nil
+			}
+		}
 		if name, values := calendarStart(sub); name != "" {
 			call, rest, err := p.parseCalendar(name, values, ")", depth)
 			part.field, part.calendar = name, call

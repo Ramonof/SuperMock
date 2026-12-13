@@ -110,6 +110,10 @@ func (part *templatePart) parseTemplateField(expr string) error {
 		part.field, part.key = "csvCell", match[2]+match[3]
 		return nil
 	}
+	if expr == "hostname" {
+		part.field = "host"
+		return nil
+	}
 	return part.parseRequestField(expr)
 }
 

@@ -489,3 +489,5 @@ WireMock mappings переносят все вебхуки через масси
 Блок `{{#hash algorithm='sha-256' encoding='hex'}}{{{request.body}}}{{/hash}}` вычисляет хеш исходного текста. Доступны все 11 алгоритмов из справочника Cloud и вывод в Hex или Base64. Обязательные параметры можно брать из переменных шаблона. [Параметры hash](https://docs.wiremock.io/response-templating/helper-reference#hash)
 
 В `dateFormat` пользовательский формат можно передать вторым аргументом, например `{{dateFormat '2024-02-29' 'dd/MM/yyyy'}}` выводит `29/02/2024`. Для выбора формата на каждый запрос второй аргумент может ссылаться на поле запроса. [Синтаксис dateFormat](https://docs.wiremock.io/response-templating/helper-reference#dateformat)
+
+`{{hostname}}` возвращает имя хоста, по которому поступил запрос к mock API, без порта. Во вложенном контексте `(hostname)` позволяет явно получить хост, даже если у текущего объекта есть одноимённое поле. [Помощник hostname в Cloud](https://docs.wiremock.io/response-templating/helper-reference#hostname)
