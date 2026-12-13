@@ -1539,14 +1539,15 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.get(report + "?view=long").json(), {"fallback": True})
                 page.goto(f"{ui}/project/{project_id}/rest/stubs")
                 invoice = {"name": "Approved XML invoice", "request": {"method": "POST", "urlPath": "/invoices",
-                           "bodyPatterns": [{"equalToXml": "<invoice xmlns='urn:billing' rev='${xmlunit.isNumber}'><id>42</id><id>57</id><paid/></invoice>",
-                                             "enablePlaceholders": True, "ignoreOrderOfSameNode": True}]},
+                           "bodyPatterns": [{"equalToXml": "<invoice xmlns='urn:billing' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='urn:billing expected.xsd' rev='${xmlunit.isNumber}'><id>42</id><id>57</id><paid/></invoice>",
+                                             "enablePlaceholders": True, "ignoreOrderOfSameNode": True,
+                                             "exemptedComparisons": ["SCHEMA_LOCATION"]}]},
                            "response": {"status": 201, "body": "accepted"}}
                 with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as imported:
                     upload.set_input_files({"name": "invoice.json", "mimeType": "application/json", "buffer": json.dumps(invoice).encode()})
                 self.assertTrue(imported.value.ok, imported.value.text())
                 target = f"{api}/projects/{project_id}/invoices"
-                payload = '<b:invoice xmlns:b="urn:billing" rev="7">\n<b:paid/><b:id>57</b:id><b:id>42</b:id></b:invoice>'
+                payload = '<b:invoice xmlns:b="urn:billing" xmlns:s="http://www.w3.org/2001/XMLSchema-instance" s:schemaLocation="urn:billing actual.xsd" rev="7">\n<b:paid/><b:id>57</b:id><b:id>42</b:id></b:invoice>'
                 self.assertEqual(page.request.post(target, data=payload, headers={"Content-Type": "application/xml"}).status, 201)
                 self.assertEqual(page.request.post(target, data=payload.replace(">42<", ">24<")).json(), {"fallback": True})
                 self.assertEqual(page.request.post(target, data=payload.replace('rev="7"', 'rev="new"')).json(), {"fallback": True})

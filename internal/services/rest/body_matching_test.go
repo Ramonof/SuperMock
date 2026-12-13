@@ -16,6 +16,49 @@ type unreadableBody struct{}
 func (unreadableBody) Read([]byte) (int, error) { return 0, errors.New("body read failed") }
 func (unreadableBody) Close() error             { return nil }
 
+func TestXMLSchemaLocationComparison(t *testing.T) {
+	const ns = "http://www.w3.org/2001/XMLSchema-instance"
+	document := func(attributes string) string {
+		return `<invoice xmlns:s="` + ns + `" xmlns:x="` + ns + `"><line ` + attributes + `/></invoice>`
+	}
+	for _, tt := range []struct {
+		name, expected, actual string
+		exempt                 []string
+		match                  bool
+	}{
+		{"prefix alias", `s:schemaLocation="urn:a a.xsd"`, `x:schemaLocation="urn:a a.xsd"`, nil, true},
+		{"different schema", `s:schemaLocation="urn:a a.xsd"`, `x:schemaLocation="urn:a b.xsd"`, nil, false},
+		{"ordinary attribute exemption is independent", `s:schemaLocation="a"`, `s:schemaLocation="b"`, []string{"ATTR_VALUE"}, false},
+		{"different schema allowed", `s:schemaLocation="a"`, `s:schemaLocation="b"`, []string{"SCHEMA_LOCATION"}, true},
+		{"required hint missing", `s:noNamespaceSchemaLocation="a"`, "", nil, false},
+		{"missing hint exempted", `s:noNamespaceSchemaLocation="a"`, "", []string{"NO_NAMESPACE_SCHEMA_LOCATION"}, true},
+		{"unspecified hint", "", `s:noNamespaceSchemaLocation="a"`, nil, true},
+		{"wrong exemption", `s:noNamespaceSchemaLocation="a"`, `s:noNamespaceSchemaLocation="b"`, []string{"SCHEMA_LOCATION"}, false},
+		{"both exemptions", `s:schemaLocation="a" s:noNamespaceSchemaLocation="b"`, "", []string{"SCHEMA_LOCATION", "NO_NAMESPACE_SCHEMA_LOCATION"}, true},
+		{"ordinary name", `schemaLocation="a"`, `schemaLocation="b"`, []string{"SCHEMA_LOCATION"}, false},
+		{"other namespace", `xmlns:q="urn:q" q:schemaLocation="a"`, `xmlns:q="urn:q" q:schemaLocation="b"`, []string{"SCHEMA_LOCATION"}, false},
+		{"extra ordinary attribute", "", `s:schemaLocation="a" id="1"`, []string{"SCHEMA_LOCATION"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rule := map[string]any{"equalToXml": document(tt.expected)}
+			if tt.exempt != nil {
+				rule["exemptedComparisons"] = tt.exempt
+			}
+			data, err := json.Marshal(map[string]any{"bodyPatterns": []any{rule}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var conditions models.RequestConditions
+			if err := json.Unmarshal(data, &conditions); err != nil {
+				t.Fatal(err)
+			}
+			if got := conditions.MatchesBody([]byte(document(tt.actual))); got != tt.match {
+				t.Fatalf("match = %v, want %v", got, tt.match)
+			}
+		})
+	}
+}
+
 func TestBodySelectionPreservesInputForTheResponse(t *testing.T) {
 	fallback := models.RestStub{ID: 1, Name: "fallback", Method: "POST", Path: "/echo", Type: "text", ResponseBody: "default"}
 	selected := fallback

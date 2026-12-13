@@ -6,7 +6,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -47,7 +46,7 @@ func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, erro
 	}
 	for _, comparison := range p.options.Exemptions {
 		switch comparison {
-		case "ATTR_VALUE", "TEXT_VALUE", "PROCESSING_INSTRUCTION_TARGET", "PROCESSING_INSTRUCTION_DATA":
+		case "SCHEMA_LOCATION", "NO_NAMESPACE_SCHEMA_LOCATION", "ATTR_VALUE", "TEXT_VALUE", "PROCESSING_INSTRUCTION_TARGET", "PROCESSING_INSTRUCTION_DATA":
 			if p.exempt == nil {
 				p.exempt = make(map[string]bool)
 			}
@@ -154,9 +153,19 @@ func normalizeXMLNode(n *xmlquery.Node, content *strings.Builder) xmlValue {
 	return v
 }
 
-func (p *xmlBodyPattern) matches(actual xmlValue) bool {
-	if len(p.markers) == 0 && len(p.exempt) == 0 {
-		return reflect.DeepEqual(p.expected, actual)
+// XMLUnit treats schema hints separately from ordinary attribute values.
+func schemaLocationComparison(name xml.Name) string {
+	if name.Space == "http://www.w3.org/2001/XMLSchema-instance" {
+		switch name.Local {
+		case "schemaLocation":
+			return "SCHEMA_LOCATION"
+		case "noNamespaceSchemaLocation":
+			return "NO_NAMESPACE_SCHEMA_LOCATION"
+		}
 	}
+	return ""
+}
+
+func (p *xmlBodyPattern) matches(actual xmlValue) bool {
 	return p.compare(p.expected, actual)
 }
