@@ -25,17 +25,22 @@ type templateWeekDate struct {
 	weekday               time.Weekday // -1 when absent
 }
 
-func (w *templateWeekDate) setNumber(field byte, n int) error {
+func (w *templateWeekDate) setNumber(field byte, n int, template bool) error {
 	slot, maxValue := &w.number, 53
+	minValue, unset := 1, 0
 	switch field {
 	case 'Y':
 		slot, maxValue = &w.year, 9999
 	case 'W':
 		slot, maxValue = &w.monthWeek, 6
+		unset = -1
+		if !template {
+			minValue = 0
+		}
 	case 'F':
 		slot, maxValue = &w.occurrence, 5
 	}
-	if n < 1 || n > maxValue || (*slot != 0 && *slot != n) {
+	if n < minValue || n > maxValue || (*slot != unset && *slot != n) {
 		return errors.New("invalid or conflicting week date field")
 	}
 	*slot = n
@@ -76,7 +81,7 @@ func (w templateWeekDate) infer(fields map[string]string) (time.Time, error) {
 	offset := int(weekday - first.Weekday())
 	var date time.Time
 	switch {
-	case w.monthWeek != 0:
+	case w.monthWeek >= 0:
 		date = first.AddDate(0, 0, 7*(w.monthWeek-1)+offset)
 	case w.occurrence != 0:
 		date = first.AddDate(0, 0, 7*(w.occurrence-1)+(offset+7)%7)
@@ -94,7 +99,7 @@ func (w templateWeekDate) infer(fields map[string]string) (time.Time, error) {
 	default:
 		date = first.AddDate(0, 0, dateFieldOr(fields, "2", 1)-1)
 	}
-	if (w.monthWeek != 0 || w.occurrence != 0) && date.Month() != first.Month() {
+	if (w.monthWeek >= 0 || w.occurrence != 0) && date.Month() != first.Month() {
 		return time.Time{}, errors.New("weekday outside month")
 	}
 	if date.Year() < 1 || date.Year() > 9999 {
@@ -108,6 +113,37 @@ func (w templateWeekDate) infer(fields map[string]string) (time.Time, error) {
 			}
 		}
 	}
+	return date, nil
+}
+
+// DateTimeFormatter resolves localized week fields independently of calendar
+// dates. Its default resolver maps week 53 to the year's last week and can
+// resolve a week of month into either neighboring month.
+func (w *templateWeekDate) resolveMatcher(fields map[string]string) (time.Time, error) {
+	if w.weekday < 0 {
+		return time.Time{}, errors.New("incomplete calendar date")
+	}
+	if w.year != 0 && w.number != 0 {
+		if w.number == 53 {
+			// The Saturday before next year's week 1 ends this week-year.
+			jan := time.Date(w.year+1, 1, 1, 0, 0, 0, 0, time.UTC)
+			_, last := templateWeekOfYear(jan.AddDate(0, 0, -int(jan.Weekday())-1))
+			w.number = last
+		}
+		basis := *w
+		basis.monthWeek = -1
+		return basis.infer(fields)
+	}
+	year := dateFieldOr(fields, "2006", 0)
+	month := dateFieldOr(fields, "1", 0)
+	if w.monthWeek < 0 || year < 1 || month < 1 || month > 12 {
+		return time.Time{}, errors.New("incomplete calendar date")
+	}
+	first := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+	date := first.AddDate(0, 0, 7*(w.monthWeek-1)+int(w.weekday-first.Weekday()))
+	// The source week belongs to the input month, even if the resulting
+	// date falls outside it. Other explicit fields are still validated.
+	w.monthWeek = -1
 	return date, nil
 }
 
@@ -128,7 +164,7 @@ func (w templateWeekDate) validate(t time.Time) error {
 	if w.weekday != -1 && t.Weekday() != w.weekday {
 		return errors.New("weekday does not match calendar date")
 	}
-	if w.monthWeek != 0 && w.monthWeek != templateMonthWeek(t) || w.occurrence != 0 && w.occurrence != (t.Day()-1)/7+1 {
+	if w.monthWeek >= 0 && w.monthWeek != templateMonthWeek(t) || w.occurrence != 0 && w.occurrence != (t.Day()-1)/7+1 {
 		return errors.New("week of month does not match calendar date")
 	}
 	if w.year != 0 || w.number != 0 {

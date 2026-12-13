@@ -53,6 +53,10 @@ func TestActualFormatLocalizedWeekDates(t *testing.T) {
 		{"YYYY-w-ccc", "2022-53-Sat", "2022-12-31"},
 		{"YYYY-w-eeee", "2024-9-Thursday", "2024-02-29"},
 		{"uuuu-MM-W-c", "2024-02-5-5", "2024-02-29"},
+		{"YYYY-ww-e", "2024-53-7", "2024-12-28"},
+		{"uuuu-MM-W-e", "2024-02-1-1", "2024-01-28"},
+		{"uuuu-MM-W-e", "2024-02-0-1", "2024-01-21"},
+		{"uuuu-MM-W-e", "2023-12-6-7", "2024-01-06"},
 		{"uuuu-MM-dd e", "2024-03-01 6", "2024-03-01"},
 	} {
 		p, err := compileDatePattern(tc.format)
@@ -65,8 +69,8 @@ func TestActualFormatLocalizedWeekDates(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ format, value string }{
-		{"YYYY-ww-e", "2024-53-7"}, {"YYYY-ww-e", "2024-01-0"}, {"YYYY-ww-e", "2024-01-8"},
-		{"YYYY-ww", "2024-01"}, {"uuuu-MM-W-e", "2024-02-1-1"}, {"uuuu-w-e", "2024-01-1"},
+		{"YYYY-ww-e", "2024-01-0"}, {"YYYY-ww-e", "2024-01-8"},
+		{"YYYY-ww", "2024-01"}, {"YYYY-ww-e", "2024-54-1"}, {"uuuu-MM-W-e", "2024-02-7-1"}, {"uuuu-w-e", "2024-01-1"},
 	} {
 		p, err := compileDatePattern(tc.format)
 		if err != nil {

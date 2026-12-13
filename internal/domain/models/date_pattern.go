@@ -196,7 +196,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	loc := time.UTC
 	var offset *int
 	clock := dateClock{hour24: -1, hour12: -1}
-	week := templateWeekDate{weekday: -1}
+	week := templateWeekDate{weekday: -1, monthWeek: -1}
 	seen := map[string]string{}
 	var hasYear, hasMonth, hasDay, hasOrdinal, hasZone bool
 	for i, token := range p.fields {
@@ -211,7 +211,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			if token == "YY" {
 				n += 2000
 			}
-			if err := week.setNumber(token[0], n); err != nil {
+			if err := week.setNumber(token[0], n, p.template); err != nil {
 				return time.Time{}, false, err
 			}
 			continue
@@ -320,11 +320,13 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		values.WriteString(v + "|")
 	}
 	if !hasYear || !(hasMonth && hasDay || hasOrdinal) {
-		completeWeek := week.weekday >= 0 && (week.year != 0 && week.number != 0 || hasYear && hasMonth && week.monthWeek != 0)
-		if !p.template && !completeWeek {
-			return time.Time{}, false, errors.New("incomplete calendar date")
+		var inferred time.Time
+		var err error
+		if p.template {
+			inferred, err = week.infer(seen)
+		} else {
+			inferred, err = week.resolveMatcher(seen)
 		}
-		inferred, err := week.infer(seen)
 		if err != nil {
 			return time.Time{}, false, err
 		}
