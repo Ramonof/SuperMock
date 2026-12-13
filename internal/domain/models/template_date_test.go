@@ -101,3 +101,39 @@ func TestTemplateWeekOfMonth(t *testing.T) {
 		}
 	}
 }
+
+func TestTemplateDateDefaults(t *testing.T) {
+	for _, tc := range []struct{ format, input, want string }{
+		{"kk:mm", "24:15", "1970-01-01 00:15"}, {"K:mm a", "0:15 PM", "1970-01-01 12:15"},
+		{"yyyy-MM", "2024-02", "2024-02-01 00:00"}, {"MM-dd", "02-28", "1970-02-28 00:00"},
+		{"yyyy", "2000", "2000-01-01 00:00"}, {"d", "31", "1970-01-31 00:00"}, {"D", "365", "1970-12-31 00:00"},
+		{"EEEE", "Wednesday", "1970-01-07 00:00"}, {"u", "7", "1970-01-04 00:00"},
+		{"yyyy W E", "2024 1 Mon", "2024-01-01 00:00"}, {"MMMM F E", "February 2 Mon", "1970-02-09 00:00"},
+	} {
+		p, err := NewTemplateDateParser(tc.format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := p.Parse(tc.input)
+		if err != nil || got.Format("2006-01-02 15:04") != tc.want {
+			t.Errorf("%s -> %s %v", tc.input, got, err)
+		}
+	}
+	for _, tc := range []struct{ format, input string }{{"MM-dd", "02-29"}, {"MM", "00"}, {"D", "366"}, {"d", "0"}, {"MM W E", "02 6 Sun"}} {
+		p, err := NewTemplateDateParser(tc.format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := p.Parse(tc.input); err == nil {
+			t.Errorf("accepted %s as %s", tc.input, got)
+		}
+	}
+	// Actual-format matchers use a separate grammar and still require a full date.
+	p, err := compileDatePattern("HH:mm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.parse("12:00"); err == nil {
+		t.Error("matcher accepted an incomplete date")
+	}
+}

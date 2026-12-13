@@ -216,3 +216,14 @@ func TestParseClockHoursInResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTimeWithoutDateInResponse(t *testing.T) {
+	req := httptest.NewRequest("GET", "/projects/1/time", nil)
+	req.Header.Set("Clock", "00:30 +0200")
+	stub := models.RestStub{Name: "time only", Path: "/time", Method: "GET", Type: "template", ResponseBody: `{{parseDate request.headers.Clock format='HH:mm Z'}}`}
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, req)
+	if w.Code != 200 || w.Body.String() != "1969-12-31T22:30:00Z" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

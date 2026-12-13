@@ -64,32 +64,38 @@ func parseEnglishWeekday(value string, long, foldCase bool) (time.Weekday, error
 }
 
 func (w templateWeekDate) infer(fields map[string]string) (time.Time, error) {
+	// SimpleDateFormat clears its Gregorian calendar before each parse.
+	// Missing calendar fields default to 1970, January, and the first day.
+	year := dateFieldOr(fields, "2006", 1970)
+	month := dateFieldOr(fields, "1", 1)
+	if year < 1 || month < 1 || month > 12 {
+		return time.Time{}, errors.New("invalid calendar year or month")
+	}
+	first := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+	weekday := max(w.weekday, time.Sunday)
+	offset := int(weekday - first.Weekday())
 	var date time.Time
-	day := max(w.weekday, time.Sunday)
-	if w.monthWeek != 0 || w.occurrence != 0 {
-		year, _ := strconv.Atoi(fields["2006"])
-		month, _ := strconv.Atoi(fields["1"])
-		if year == 0 || month < 1 || month > 12 {
-			return time.Time{}, errors.New("week of month requires calendar year and month")
+	switch {
+	case w.monthWeek != 0:
+		date = first.AddDate(0, 0, 7*(w.monthWeek-1)+offset)
+	case w.occurrence != 0:
+		date = first.AddDate(0, 0, 7*(w.occurrence-1)+(offset+7)%7)
+	case w.year != 0 || w.number != 0:
+		weekYear := w.year
+		if weekYear == 0 {
+			weekYear = year
 		}
-		first := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
-		offset := int(day - first.Weekday())
-		if w.monthWeek != 0 {
-			date = first.AddDate(0, 0, 7*(w.monthWeek-1)+offset)
-		} else {
-			date = first.AddDate(0, 0, 7*(w.occurrence-1)+(offset+7)%7)
-		}
-	} else {
-		year := w.year
-		if year == 0 && w.number != 0 {
-			year, _ = strconv.Atoi(fields["2006"])
-		}
-		if year == 0 {
-			return time.Time{}, errors.New("incomplete calendar date")
-		}
-		start := time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)
-		week := max(w.number, 1)
-		date = start.AddDate(0, 0, 7*(week-1)+int(day)-int(start.Weekday()))
+		start := time.Date(weekYear, 1, 1, 0, 0, 0, 0, time.UTC)
+		date = start.AddDate(0, 0, 7*(max(w.number, 1)-1)+int(weekday-start.Weekday()))
+	case fields["002"] != "":
+		date = time.Date(year, 1, dateFieldOr(fields, "002", 1), 0, 0, 0, 0, time.UTC)
+	case w.weekday >= 0 && fields["2"] == "":
+		date = first.AddDate(0, 0, (offset+7)%7)
+	default:
+		date = first.AddDate(0, 0, dateFieldOr(fields, "2", 1)-1)
+	}
+	if (w.monthWeek != 0 || w.occurrence != 0) && date.Month() != first.Month() {
+		return time.Time{}, errors.New("weekday outside month")
 	}
 	if date.Year() < 1 || date.Year() > 9999 {
 		return time.Time{}, errors.New("week date outside calendar range")
@@ -103,6 +109,14 @@ func (w templateWeekDate) infer(fields map[string]string) (time.Time, error) {
 		}
 	}
 	return date, nil
+}
+
+func dateFieldOr(fields map[string]string, layout string, fallback int) int {
+	if value, ok := fields[layout]; ok {
+		n, _ := strconv.Atoi(value)
+		return n
+	}
+	return fallback
 }
 
 func templateMonthWeek(t time.Time) int {

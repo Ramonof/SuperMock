@@ -304,6 +304,9 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		values.WriteString(v + "|")
 	}
 	if !hasYear || !(hasMonth && hasDay || hasOrdinal) {
+		if !p.template {
+			return time.Time{}, false, errors.New("incomplete calendar date")
+		}
 		inferred, err := week.infer(seen)
 		if err != nil {
 			return time.Time{}, false, err
