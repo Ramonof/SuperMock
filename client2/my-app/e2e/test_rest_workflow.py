@@ -1894,7 +1894,9 @@ class RestWorkflow(unittest.TestCase):
                 operation["operationId"] = "generatedShipmentRoute"
                 operation["parameters"] = [
                     {"in": "path", "name": "id", "required": True, "schema": {"type": "string", "x-faker": "id.uuid"}},
-                    {"in": "query", "name": "region", "required": True, "schema": {"type": "string", "enum": ["west"]}}]
+                    {"in": "query", "name": "region", "required": True, "schema": {"type": "string", "enum": ["west"]}},
+                    {"in": "query", "name": "label", "required": True,
+                     "schema": {"type": "array", "items": {"type": "string"}, "default": ["box", "tea", "tea"]}}]
                 page.get_by_label("Generate OpenAPI path and query values").check()
                 with page.expect_response(lambda r: r.request.method == "POST" and "generateParameters=true" in r.url) as routes:
                     page.get_by_text("Import OpenAPI", exact=True).locator("input").set_input_files({
@@ -1906,9 +1908,11 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(json.loads(saved_route["query_params"]), {"region": "west"})
                 self.assertEqual(page.request.put(contract_url + "?scope=requests-and-responses", data=shipment, headers=auth).status, 204)
                 response_url = f"{api}/projects/{project_id}" + saved_route["path"]
-                self.assertEqual(page.request.get(response_url, params={"region": "west"}).status, 201)
+                self.assertEqual(page.request.get(response_url + "?region=west&label=tea&label=box&label=tea").status, 201)
 
                 self.assertEqual(page.request.delete(contract_url, headers=auth).status, 204)
+                missing_label = page.request.get(response_url + "?region=west&label=tea&label=box")
+                self.assertEqual((missing_label.status, missing_label.json()), (200, {"fallback": True}))
                 imposter = {"protocol": "http", "name": "Dispatch", "port": 4545,
                     "stubs": [{"predicates": [{"equals": {"method": "GET", "path": "/mb-dispatch",
                         "query": {"zone": "north"}}}], "responses": [

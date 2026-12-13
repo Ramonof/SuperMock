@@ -65,7 +65,7 @@ func TestGeneratedRouteRejectsInvalidOptionsAndCollisions(t *testing.T) {
 		{routeSampleContract, "?generateParameters=yes"},
 		{routeSampleContract, "?generateParameters=false&generateParameters=true"},
 		{strings.Replace(routeSampleContract, "x-faker: id.uuid", "enum: [same]", 1), "?generateParameters=true"},
-		{strings.Replace(routeSampleContract, "{type: integer, default: 0}", "{type: array, items: {type: string}}", 1), "?generateParameters=true"},
+		{strings.Replace(routeSampleContract, "{type: integer, default: 0}", "{type: object, default: {nested: {key: value}}}", 1), "?generateParameters=true"},
 		{strings.Replace(routeSampleContract, "value: 'x & y'", "value: false", 1), "?generateParameters=true"},
 	} {
 		store, status := importExampleDocumentWithQuery(t, tc.source, tc.query)

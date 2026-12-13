@@ -65,7 +65,7 @@ func TestBadParameterizedExamplesRejectWholeImport(t *testing.T) {
 	for _, change := range [][2]string{
 		{"view: short", "view: complete"},
 		{"view: short", "unknown: short"},
-		{"view: short", "view: [short]"},
+		{"view: short", "view: [[short]]"},
 		{"#/components/parameters/Id", "#/components/parameters/Missing"},
 		{"id: 'x y', view: short", "id: '{all}', view: short"},
 	} {

@@ -15,6 +15,8 @@ import (
 )
 
 type importParameter struct {
+	Style    string                     `json:"style"`
+	Explode  *bool                      `json:"explode"`
 	Name     string                     `json:"name"`
 	In       string                     `json:"in"`
 	Required bool                       `json:"required"`
@@ -113,13 +115,13 @@ func (c *importComponents) parameterSample(path, method string, param *importPar
 	return generateSchemaExample(def.Schema.Value)
 }
 
-func (c *importComponents) exampleRoute(path, method string, values map[string]json.RawMessage, parameters map[string]map[string]*importParameter) (string, string, error) {
-	query := map[string]string{}
+func (c *importComponents) setExampleRoute(stub *models.RestStub, path, method string, values map[string]json.RawMessage, parameters map[string]map[string]*importParameter) error {
+	query := exampleQuery{single: map[string]string{}, multi: map[string]models.StringMatcher{}}
 	var replacements []string
 	expandedSize := int64(len(path))
 	for key := range values {
 		if p := parameters[key]; p["path"] == nil && p["query"] == nil {
-			return "", "", fmt.Errorf("unknown path or query parameter %q", key)
+			return fmt.Errorf("unknown path or query parameter %q", key)
 		}
 	}
 	for key, locations := range parameters {
@@ -135,41 +137,48 @@ func (c *importComponents) exampleRoute(path, method string, values map[string]j
 				var err error
 				raw, err = c.parameterSample(path, method, p)
 				if err != nil {
-					return "", "", fmt.Errorf("generate %s parameter %q: %w", p.In, key, err)
+					return fmt.Errorf("generate %s parameter %q: %w", p.In, key, err)
 				}
+			}
+			if p.In == "query" {
+				if err := query.addParameter(p, raw); err != nil {
+					return fmt.Errorf("query parameter %q: %w", key, err)
+				}
+				continue
 			}
 			value := string(raw)
 			switch raw[0] {
 			case '"':
 				if err := json.Unmarshal(raw, &value); err != nil {
-					return "", "", err
+					return err
 				}
 			case 'n', '[', '{':
-				return "", "", fmt.Errorf("parameter %q requires a scalar string, number or boolean", key)
+				return fmt.Errorf("parameter %q requires a scalar string, number or boolean", key)
 			}
-			if p.In == "path" {
-				token := "{" + key + "}"
-				if !strings.Contains(path, token) || value == "" || strings.ContainsAny(value, "/{}") || value == "." || value == ".." {
-					return "", "", fmt.Errorf("invalid path substitution for %q", key)
-				}
-				expandedSize += int64(strings.Count(path, token)) * int64(len(value)-len(token))
-				replacements = append(replacements, token, value)
-			} else {
-				query[key] = value
+			token := "{" + key + "}"
+			if !strings.Contains(path, token) || value == "" || strings.ContainsAny(value, "/{}") || value == "." || value == ".." {
+				return fmt.Errorf("invalid path substitution for %q", key)
 			}
+			expandedSize += int64(strings.Count(path, token)) * int64(len(value)-len(token))
+			replacements = append(replacements, token, value)
 		}
 	}
 	if len(replacements) > 0 {
 		if expandedSize > 64<<10 {
-			return "", "", errors.New("expanded example path exceeds 64 KiB")
+			return errors.New("expanded example path exceeds 64 KiB")
 		}
 		path = strings.NewReplacer(replacements...).Replace(path)
 	}
 	if c.generateParameters && strings.ContainsAny(path, "{}") {
-		return "", "", errors.New("generated route contains an undeclared path parameter")
+		return errors.New("generated route contains an undeclared path parameter")
 	}
-	encoded, _ := json.Marshal(query)
-	return path, string(encoded), nil
+	encoded, _ := json.Marshal(query.single)
+	stub.Path, stub.QueryParams = path, string(encoded)
+	stub.RequestConditions = nil
+	if len(query.multi) > 0 {
+		stub.RequestConditions = &models.RequestConditions{QueryParameters: query.multi}
+	}
+	return nil
 }
 
 var errExpandedExamples = errors.New("expanded OpenAPI examples exceed 32 MiB")
@@ -214,7 +223,7 @@ func (c *importComponents) operationStubs(project int, method, path string, inhe
 				}
 			}
 			for attempt := 0; ; attempt++ {
-				stub.Path, stub.QueryParams, err = c.exampleRoute(path, method, example.ParameterValues, parameters)
+				err = c.setExampleRoute(&stub, path, method, example.ParameterValues, parameters)
 				if err != nil {
 					return nil, fmt.Errorf("example %q: %w", example.name, err)
 				}
@@ -234,6 +243,13 @@ func (c *importComponents) operationStubs(project int, method, path string, inhe
 				stub.Name += "_" + example.name
 			}
 			*exampleBytes += len(stub.Path) + len(stub.Name) + len(stub.QueryParams)
+			if stub.RequestConditions != nil {
+				conditions, err := json.Marshal(stub.RequestConditions)
+				if err != nil {
+					return nil, err
+				}
+				*exampleBytes += len(conditions)
+			}
 		}
 		body := example.Value
 		*exampleBytes += len(body)
