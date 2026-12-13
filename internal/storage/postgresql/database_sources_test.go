@@ -1,0 +1,93 @@
+package postgresql
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/dbsource"
+)
+
+func TestExternalDatabaseSourceReadsLiveView(t *testing.T) {
+	s := auditTestStorage(t, 58)
+	u, err := url.Parse(os.Getenv("SUPERMOCK_TEST_DATABASE_URL"))
+	if err != nil || u.User == nil || u.Hostname() == "" {
+		t.Skip("requires TCP test database URL")
+	}
+	ctx := context.Background()
+	t.Setenv("SUPERMOCK_DB_CONNECTION_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{5}, 32)))
+	port := 5432
+	if u.Port() != "" {
+		port, err = strconv.Atoi(u.Port())
+		if err != nil {
+			t.Fatal("invalid TCP port")
+		}
+	}
+	pw, _ := u.User.Password()
+	input := dbsource.Input{Config: dbsource.Config{Name: "external", Driver: "postgresql", Host: u.Hostname(), Port: port, Database: strings.TrimPrefix(u.Path, "/"), Username: u.User.Username(), SSLMode: u.Query().Get("sslmode")}, Password: pw}
+	c, err := s.SaveDatabaseConnection(ctx, "", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema string
+	if err = s.db.Get(&schema, "SELECT current_schema()"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.db.Exec(`CREATE TABLE stock(id bigint,price numeric,note text,doc jsonb);
+        INSERT INTO stock VALUES(1,9007199254740993.05,NULL,'{"ok":true}'),(2,3.25,'','[]');
+        CREATE VIEW "Live Stock" AS SELECT * FROM stock`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := dbsource.Table{Name: "stock", ConnectionID: c.ID, Schema: schema, Relation: "Live Stock"}
+	if err = s.SaveDatabaseSource(ctx, 1, table, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SaveDatabaseSource(ctx, 1, table, false); !errors.Is(err, dbsource.ErrSourceExists) {
+		t.Fatal(err)
+	}
+	if err = s.DeleteDatabaseConnection(ctx, c.ID); !errors.Is(err, dbsource.ErrConnectionUsed) {
+		t.Fatal(err)
+	}
+	filter := dbsource.Selection{Clause: ` WHERE "id" >= $1 ORDER BY "id" LIMIT 10`, Args: []any{"1"}}
+	data, err := s.SelectDatabaseRows(ctx, 1, "stock", filter)
+	if err != nil || len(data.Rows) != 2 {
+		t.Fatal("selection failed", err)
+	}
+	results := []map[string]any{}
+	for _, row := range data.Rows {
+		values := map[string]any{}
+		for i, raw := range row {
+			values[data.Columns[i]] = data.Cell(i, raw).JSON()
+		}
+		results = append(results, values)
+	}
+	j, _ := json.Marshal(results)
+	if string(j) != `[{"doc":{"ok":true},"id":1,"note":null,"price":9007199254740993.05},{"doc":[],"id":2,"note":"","price":3.25}]` {
+		t.Fatal(string(j))
+	}
+	if _, err = s.SelectDatabaseRows(ctx, 2, "stock", filter); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("cross-project read", err)
+	}
+	if _, err = s.db.Exec("DELETE FROM stock WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	data, err = s.SelectDatabaseRows(ctx, 1, "stock", filter)
+	if err != nil || len(data.Rows) != 1 {
+		t.Fatal("stale selection", err)
+	}
+	if err = s.DeleteDatabaseSource(ctx, 1, "stock"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DeleteDatabaseConnection(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+}

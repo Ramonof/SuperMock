@@ -1,0 +1,84 @@
+package rest
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+
+	"SuperStub/internal/dbsource"
+	"SuperStub/internal/domain/models"
+	"github.com/gorilla/mux"
+)
+
+type databaseSourceStore interface {
+	ListDatabaseSources(context.Context, int) ([]dbsource.Table, error)
+	SaveDatabaseSource(context.Context, int, dbsource.Table, bool) error
+	DeleteDatabaseSource(context.Context, int, string) error
+}
+
+func (s *Rest) ManageDatabaseSources(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(204)
+		return
+	}
+	vars := mux.Vars(r)
+	project, err := strconv.Atoi(vars["project_id"])
+	name, individual := vars["name"]
+	if err != nil || project < 1 || individual && !models.ValidCSVSourceName(name) {
+		http.Error(w, "invalid project or database source name", 400)
+		return
+	}
+	store, ok := s.stubProvider.(databaseSourceStore)
+	if !ok {
+		http.Error(w, "database source storage unavailable", 500)
+		return
+	}
+	var result any
+	status := 200
+	switch r.Method {
+	case http.MethodGet:
+		result, err = store.ListDatabaseSources(r.Context(), project)
+	case http.MethodPost, http.MethodPut:
+		var table dbsource.Table
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&table) != nil || dec.Decode(new(any)) != io.EOF || table.Name != "" && table.Name != name {
+			http.Error(w, "expected one table definition matching the source name", 400)
+			return
+		}
+		table.Name = name
+		if err := table.Validate(); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		err = store.SaveDatabaseSource(r.Context(), project, table, r.Method == http.MethodPut)
+		result = table
+		if r.Method == http.MethodPost {
+			status = 201
+		}
+	case http.MethodDelete:
+		err = store.DeleteDatabaseSource(r.Context(), project, name)
+		status = 204
+	default:
+		w.WriteHeader(405)
+		return
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		http.NotFound(w, r)
+	case errors.Is(err, dbsource.ErrSourceExists):
+		http.Error(w, err.Error(), 409)
+	case err != nil:
+		http.Error(w, "database source operation failed", 500)
+	case status == 204:
+		w.WriteHeader(status)
+	default:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(result)
+	}
+}

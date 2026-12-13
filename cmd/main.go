@@ -290,6 +290,8 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	subRouter.HandleFunc("/projects/{project_id}/rate-limits", restService.ManageRateLimits).Methods("GET", "POST", "PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/rate-limits/{name}", restService.ManageRateLimits).Methods("GET", "PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/graphql-schema", restService.ManageGraphQLSchema).Methods("GET", "PUT", "DELETE", "OPTIONS")
+	subRouter.Handle("/projects/{project_id}/database-sources", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseSources))).Methods("GET", "OPTIONS")
+	subRouter.Handle("/projects/{project_id}/database-sources/{name}", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseSources))).Methods("POST", "PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/csv-sources", restService.ManageCSVSources).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/csv-sources/{name}", restService.ManageCSVSources).Methods("GET", "POST", "PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/csv-sources/{name}/shares", restService.ManageCSVSourceShares).Methods("GET", "OPTIONS")

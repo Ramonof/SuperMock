@@ -46,6 +46,8 @@ func (v CSVValue) JSON() any {
 		return nil
 	}
 	switch v.kind {
+	case "JSON":
+		return json.RawMessage(v.text)
 	case "INTEGER", "DECIMAL":
 		return json.Number(v.text)
 	case "BOOLEAN":
@@ -76,6 +78,17 @@ func (v CSVValue) Compare(other CSVValue) int {
 }
 
 func (t CSVTable) Cell(col int, raw string) CSVValue {
+	if t.jsonRows {
+		if raw == "null" {
+			return CSVValue{null: true}
+		}
+		if len(raw) > 0 && raw[0] == '"' {
+			var value string
+			_ = json.Unmarshal([]byte(raw), &value)
+			return CSVValue{text: value}
+		}
+		return CSVValue{kind: "JSON", text: raw}
+	}
 	if c := t.typed[col]; c != nil {
 		return c.values[raw]
 	}
@@ -233,4 +246,33 @@ func (c csvTypedColumn) parseTime(raw string) (time.Time, error) {
 		return time.Parse(layout+zone, raw)
 	}
 	return t, nil
+}
+
+// AppendJSONRow retains each database cell's JSON type and exact numeric representation.
+func (t *CSVTable) AppendJSONRow(data []byte) error {
+	var cells map[string]json.RawMessage
+	if err := json.Unmarshal(data, &cells); err != nil {
+		return err
+	}
+	if t.Columns == nil {
+		if len(cells) == 0 || len(cells) > 128 {
+			return errors.New("database source requires 1 to 128 columns")
+		}
+		t.Columns = make([]string, 0, len(cells))
+		for name := range cells {
+			t.Columns = append(t.Columns, name)
+		}
+		slices.Sort(t.Columns)
+		t.jsonRows = true
+	}
+	row := make([]string, len(t.Columns))
+	for i, col := range t.Columns {
+		value, ok := cells[col]
+		if !ok || len(cells) != len(t.Columns) {
+			return errors.New("database source columns changed during read")
+		}
+		row[i] = string(value)
+	}
+	t.Rows = append(t.Rows, row)
+	return nil
 }

@@ -25,12 +25,14 @@ type CSVSourceInfo struct {
 }
 
 type CSVTable struct {
-	Columns []string
-	Rows    [][]string
-	typed   map[int]*csvTypedColumn
+	jsonRows bool
+	Columns  []string
+	Rows     [][]string
+	typed    map[int]*csvTypedColumn
 }
 
 type CSVBinding struct {
+	Kind            string `json:"kind,omitempty"`
 	SourceProjectID int    `json:"sourceProjectId,omitempty"`
 	Name            string `json:"name"`
 	Where           string `json:"where,omitempty"`

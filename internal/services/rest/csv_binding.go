@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"SuperStub/internal/dbsource"
 	"SuperStub/internal/domain/models"
 )
 
@@ -42,6 +43,12 @@ func csvColumn(s string) string {
 
 func parseCSVFilter(binding *models.CSVBinding) (csvFilter, error) {
 	var f csvFilter
+	if binding.Kind != "" && binding.Kind != "csv" && binding.Kind != "database" {
+		return f, errors.New("unknown source kind")
+	}
+	if binding.Kind == "database" && binding.SourceProjectID != 0 {
+		return f, errors.New("database sources are attached within their project")
+	}
 	if binding.SourceProjectID < 0 {
 		return f, errors.New("invalid source project ID")
 	}
@@ -189,23 +196,36 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			owner := binding.SourceProjectID
-			if owner == 0 {
-				owner = project
-			}
-			key := sourceKey{owner, binding.Name}
-			table, loaded := tables[key]
-			if !loaded {
-				data, err := s.readBoundCSV(r.Context(), project, owner, binding.Name)
-				if err == nil {
-					table, err = data.Table()
+			boundMeta := meta.withStubPath(stub, escapedPath)
+			var rows models.CSVTable
+			if binding.Kind == "database" {
+				store, ok := s.stubProvider.(databaseTableReader)
+				if !ok {
+					return nil, nil, nil, errors.New("database source storage unavailable")
 				}
+				rows, err = store.SelectDatabaseRows(r.Context(), project, binding.Name, filter.databaseSelection(boundMeta))
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return nil, nil, nil, err
 				}
-				tables[key] = table
+			} else {
+				owner := binding.SourceProjectID
+				if owner == 0 {
+					owner = project
+				}
+				key := sourceKey{owner, binding.Name}
+				table, loaded := tables[key]
+				if !loaded {
+					data, err := s.readBoundCSV(r.Context(), project, owner, binding.Name)
+					if err == nil {
+						table, err = data.Table()
+					}
+					if err != nil && !errors.Is(err, sql.ErrNoRows) {
+						return nil, nil, nil, err
+					}
+					tables[key] = table
+				}
+				rows = filter.selectRows(table, boundMeta)
 			}
-			rows := filter.selectRows(table, meta.withStubPath(stub, escapedPath))
 			selected[stub.ID] = rows
 			if len(rows.Rows) == 0 && !binding.AllowEmpty {
 				continue
@@ -217,6 +237,10 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 		}
 	}
 	return eligible, selected, stateMisses, nil
+}
+
+type databaseTableReader interface {
+	SelectDatabaseRows(context.Context, int, string, dbsource.Selection) (models.CSVTable, error)
 }
 
 func (s *Rest) readBoundCSV(ctx context.Context, project, owner int, name string) (models.CSVSourceData, error) {

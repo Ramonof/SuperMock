@@ -4,10 +4,11 @@ import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import type { CSVColumnTypes } from "./CSVColumnFields";
 
-export type CSVSourceRef = { name: string; sourceProjectId?: number };
+export type CSVSourceRef = { name: string; sourceProjectId?: number; kind?: "database" | "csv" };
 type Source = CSVSourceRef & { columns: string[]; row_count: number; column_types?: CSVColumnTypes };
 
 export function sourceKey(source: CSVSourceRef, project: string) {
+    if (source.kind === "database") return "database:" + source.name;
     return source.sourceProjectId && String(source.sourceProjectId) !== project
         ? `${source.sourceProjectId}:${source.name}` : source.name;
 }
@@ -18,16 +19,29 @@ export function useCSVSourceCatalog(project: string, enabled = true) {
         queryFn: async () => (await apiClient({url: base + "/csv-sources"})).data});
     const shared = useQuery<Source[]>({enabled, queryKey: ["sharedCSVSources", project],
         queryFn: async () => (await apiClient({url: base + "/shared-csv-sources"})).data});
-    const available = useMemo(() => new Map([...(local.data ?? []), ...(shared.data ?? [])]
-        .map(source => [sourceKey(source, project), source] as const)), [local.data, shared.data, project]);
+    const database = useQuery<{name: string; schema: string; relation: string}[]>({enabled, queryKey: ["databaseSources", project],
+        queryFn: async () => (await apiClient({url: base + "/database-sources"})).data});
+    const available = useMemo(() => {
+        const options = new Map<string, CSVSourceRef & {columns?: string[]; relationLabel?: string}>();
+        for (const source of [...(local.data ?? []), ...(shared.data ?? [])]) options.set(sourceKey(source, project), source);
+        for (const table of database.data ?? []) {
+            const source = {kind: "database" as const, name: table.name, relationLabel: table.schema + "." + table.relation};
+            options.set(sourceKey(source, project), source);
+        }
+        return options;
+    }, [local.data, shared.data, database.data, project]);
 
     function sourceWarning(source?: CSVSourceRef) {
         if (!source?.name) return;
         const key = sourceKey(source, project);
+        if (source.kind === "database") {
+            if (database.isSuccess && !available.has(key)) return `Database source ${source.name} is unavailable.`;
+            return;
+        }
         const remote = key !== source.name;
         if (!(remote ? shared.isSuccess : local.isSuccess) || available.has(key)) return;
         const label = remote ? `${source.name} (project ${source.sourceProjectId})` : source.name;
         return `CSV source ${label} is unavailable.`;
     }
-    return {local, shared, available, sourceWarning};
+    return {local, shared, database, available, sourceWarning};
 }

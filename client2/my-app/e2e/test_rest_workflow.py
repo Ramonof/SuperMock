@@ -90,13 +90,13 @@ class RestWorkflow(unittest.TestCase):
         editor = page.context.new_page()
         ui_origin = page.url.split("/project/")[0]
         editor.goto(f"{ui_origin}/project/{recipient}/rest/stubs/{saved.json()['id']}")
-        picker = editor.get_by_label("Attached CSV source")
+        picker = editor.get_by_label("Attached data source")
         expect(picker).to_have_value(f"{project}:{name}")
         picker.select_option(label=name)
         expect(editor.get_by_text("Columns: local_id")).to_be_visible()
         picker.select_option(label=f"{name} (project {project})")
         expect(editor.get_by_text("Columns: sku, qty, active")).to_be_visible()
-        editor.get_by_label("CSV row filter").fill("qty IS NOT NULL ORDER BY qty")
+        editor.get_by_label("Data row filter").fill("qty IS NOT NULL ORDER BY qty")
         with editor.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as binding_update:
             editor.get_by_role("button", name="Save", exact=True).click()
         self.assertTrue(binding_update.value.ok, binding_update.value.text())
@@ -118,7 +118,7 @@ class RestWorkflow(unittest.TestCase):
         expect(broken).to_contain_text(warning)
         broken.click()
         expect(repair.get_by_role("alert").filter(has_text=warning)).to_be_visible()
-        repair.get_by_label("Attached CSV source").select_option(label=name)
+        repair.get_by_label("Attached data source").select_option(label=name)
         expect(repair.get_by_text("Columns: local_id")).to_be_visible()
         expect(repair.get_by_role("alert").filter(has_text=warning)).to_have_count(0)
         with repair.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as fixed:
@@ -128,6 +128,42 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(share_url).json(), [{"local_id": "7"}])
         repair.close()
 
+
+    def check_external_database(self, page, api, project, auth):
+        password = os.environ.get("SUPERMOCK_E2E_EXTERNAL_PG_PASSWORD")
+        if not password:
+            return
+        registry = f"{api}/api/v1/database-connections"
+        config = {"name": f"test-db-{project}", "driver": "postgresql", "host": "127.0.0.1",
+                  "port": 55432, "database": "stock", "username": "reader", "sslMode": "disable", "password": password}
+        self.assertEqual(page.request.get(registry).status, 401)
+        self.assertEqual(page.request.post(registry + "/test", headers=auth, data=config).status, 204)
+        conn = page.request.post(registry, headers=auth, data=config)
+        self.assertEqual(conn.status, 201, conn.text())
+        self.assertNotIn("password", conn.json())
+        cid = conn.json()["id"]
+        target = f"{api}/api/v1/projects/{project}/database-sources/inventory"
+        saved = page.request.post(target, headers=auth, data={"connectionId": cid, "schema": "public", "relation": "available_stock"})
+        self.assertEqual(saved.status, 201, saved.text())
+        self.assertEqual(page.request.delete(f"{registry}/{cid}", headers=auth).status, 409)
+        editor = page.context.new_page()
+        origin = page.url.split("/project/")[0]
+        editor.goto(f"{origin}/project/{project}/rest/stubs/create")
+        editor.get_by_label("Stub name").fill("External inventory")
+        editor.get_by_label("Request path", exact=True).fill("/external-stock")
+        editor.get_by_label("Response type", exact=True).select_option("template")
+        editor.get_by_label("Response body", exact=True).fill("{{{data.items}}}")
+        editor.get_by_label("Attached data source").select_option(label="inventory (PostgreSQL)")
+        expect(editor.get_by_text("Relation: public.available_stock")).to_be_visible()
+        editor.get_by_label("Data row filter").fill("sku = '{{request.query.sku}}' ORDER BY price")
+        with editor.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/stub")) as added:
+            editor.locator('form.stub-form button[type="submit"]').click()
+        self.assertTrue(added.value.ok, added.value.text())
+        mock = f"{api}/projects/{project}/external-stock"
+        self.assertEqual(page.request.get(mock, params={"sku": "box"}).json(), [{"sku": "box", "price": 7.25, "note": None}])
+        editor.close()
+        self.assertEqual(page.request.delete(target, headers=auth).status, 204)
+        self.assertEqual(page.request.delete(f"{registry}/{cid}", headers=auth).status, 204)
 
     def check_dynamic_state(self, page, api, project, auth):
         url = f"{api}/api/v1/projects/{project}/stub"
@@ -1732,8 +1768,8 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Response type", exact=True).select_option("template")
                 page.get_by_label("Response body", exact=True).fill("{{{data.items}}}")
                 page.get_by_label("Response headers", exact=True).fill('{"X-SKU":"{{data.items.0.sku}}"}')
-                page.get_by_label("Attached CSV source").select_option("catalog")
-                page.get_by_label("CSV row filter").fill("sku = '{{request.query.sku}}'")
+                page.get_by_label("Attached data source").select_option("catalog")
+                page.get_by_label("Data row filter").fill("sku = '{{request.query.sku}}'")
                 with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/stub")) as bound:
                     page.locator('form.stub-form button[type="submit"]').click()
                 self.assertTrue(bound.value.ok, bound.value.text())
@@ -1743,7 +1779,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(selected.json(), [{"sku": "001", "title": "Black tea"}])
                 self.assertEqual(selected.headers["x-sku"], "001")
                 self.assertEqual(page.request.get(product + "?sku=999").json(), {"fallback": True})
-                page.get_by_label("CSV row filter").fill("(sku = '{{request.query.sku}}' OR title = '{{request.headers.X-Product}}') AND NOT title = 'Retired'")
+                page.get_by_label("Data row filter").fill("(sku = '{{request.query.sku}}' OR title = '{{request.headers.X-Product}}') AND NOT title = 'Retired'")
                 with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as changed_filter:
                     page.get_by_role("button", name="Save", exact=True).click()
                 self.assertTrue(changed_filter.value.ok)
@@ -1761,6 +1797,7 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_text("No CSV sources in this project.")).to_be_visible()
                 expect(page.get_by_role("link", name=re.compile("CSV product lookup"))).to_contain_text("CSV source catalog is unavailable.")
                 self.check_typed_csv(page, api, project_id, auth, other_id)
+                self.check_external_database(page, api, project_id, auth)
                 self.assertEqual(page.request.get(csv_url, headers=auth).status, 404)
                 self.assertEqual(page.request.get(product + "?sku=001").json(), [])
                 delay = {"name": "Variable latency", "request": {"method": "GET", "urlPath": "/latency"},

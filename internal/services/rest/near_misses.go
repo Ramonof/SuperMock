@@ -56,7 +56,11 @@ func nearestStubs(r *http.Request, path string, target requestTarget, stubs []mo
 		}
 		miss.Differences = append(miss.Differences, stub.RequestConditions.MismatchedRequestFields(r)...)
 		if rows, evaluated := dataRows[stub.ID]; evaluated && len(rows.Rows) == 0 && !stub.CSVBinding().AllowEmpty {
-			miss.Differences = append(miss.Differences, "CSV source "+stub.CSVBinding().Name)
+			label := "CSV source "
+			if stub.CSVBinding().Kind == "database" {
+				label = "database source "
+			}
+			miss.Differences = append(miss.Differences, label+stub.CSVBinding().Name)
 		}
 		if reason := stateMisses[stub.ID]; reason != "" {
 			miss.Differences = append(miss.Differences, reason)
