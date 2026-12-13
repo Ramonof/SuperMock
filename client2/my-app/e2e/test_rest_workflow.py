@@ -664,6 +664,7 @@ class RestWorkflow(unittest.TestCase):
                                       "body": "{{{numberFormat (jsonPath request.body '$.total') 'currency' request.query.locale.[-1]}}}"}}
                 (root / "mappings" / "price.json").write_text(json.dumps(price), encoding="utf-8")
                 upload = {"name": "Upload receipt", "request": {"method": "POST", "urlPath": "/receipt",
+                          "queryParameters": {"tag": {"hasExactly": [{"equalTo": "scan"}, {"contains": "signed"}]}},
                           "multipartPatterns": [{"name": "file"}]}, "response": {"transformers": ["response-template"],
                           "body": "{{request.parts.caption.body}}/{{request.parts.file.bodyAsBase64}}",
                           "headers": {"X-File-Type": "{{request.parts.file.headers.content-type}}"}}}
@@ -678,11 +679,13 @@ class RestWorkflow(unittest.TestCase):
                     self.assertEqual((result.status, result.text()), (200, expected))
                 result = page.request.post(total + "?locale=en_US&locale=de_DE", data={"total": 7})
                 self.assertEqual((result.status, result.text()), (200, "7,00\u00a0€"))
-                result = page.request.post(f"{api}/projects/{project}/receipt", multipart={
-                    "caption": "photo", "file": {"name": "scan.bin", "mimeType": "application/octet-stream",
-                                                 "buffer": bytes([0, 255, 1])}})
+                receipt = f"{api}/projects/{project}/receipt?tag=signed-copy&tag=scan"
+                parts = {"caption": "photo", "file": {"name": "scan.bin", "mimeType": "application/octet-stream",
+                                                      "buffer": bytes([0, 255, 1])}}
+                result = page.request.post(receipt, multipart=parts)
                 self.assertEqual((result.status, result.text(), result.headers["x-file-type"]),
                                  (200, "photo/AP8B", "application/octet-stream"))
+                self.assertEqual(page.request.post(receipt + "&tag=extra", multipart=parts).status, 404)
 
                 archive = Path(directory) / "images.zip"
                 binary = bytes([0, 1, 255, 128, 32])

@@ -51,7 +51,7 @@ func (m StringMatcher) usesNumbers() bool {
 	if m.NumberConditions.count() != 0 || (m.Not != nil && m.Not.usesNumbers()) {
 		return true
 	}
-	for _, group := range [][]StringMatcher{m.And, m.Or} {
+	for _, group := range [][]StringMatcher{m.And, m.Or, m.HasExactly, m.Includes} {
 		for _, child := range group {
 			if child.usesNumbers() {
 				return true

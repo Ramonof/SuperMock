@@ -30,6 +30,8 @@ type StringMatcher struct {
 	Matches         *string         `json:"matches,omitempty"`
 	DoesNotMatch    *string         `json:"doesNotMatch,omitempty"`
 	Absent          *bool           `json:"absent,omitempty"`
+	HasExactly      []StringMatcher `json:"hasExactly,omitempty"`
+	Includes        []StringMatcher `json:"includes,omitempty"`
 	And             []StringMatcher `json:"and,omitempty"`
 	Or              []StringMatcher `json:"or,omitempty"`
 	Not             *StringMatcher  `json:"not,omitempty"`
@@ -64,9 +66,11 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
 	type fields StringMatcher
 	var wire struct {
 		fields
-		And json.RawMessage `json:"and"`
-		Or  json.RawMessage `json:"or"`
-		Not json.RawMessage `json:"not"`
+		HasExactly json.RawMessage `json:"hasExactly"`
+		Includes   json.RawMessage `json:"includes"`
+		And        json.RawMessage `json:"and"`
+		Or         json.RawMessage `json:"or"`
+		Not        json.RawMessage `json:"not"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -84,7 +88,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
 		count++
 	}
 	count += parsed.NumberConditions.count()
-	for _, field := range []bool{parsed.EqualTo != nil, parsed.Contains != nil, parsed.DoesNotContain != nil, parsed.Matches != nil, parsed.DoesNotMatch != nil, parsed.Absent != nil, wire.And != nil, wire.Or != nil, wire.Not != nil} {
+	for _, field := range []bool{parsed.EqualTo != nil, parsed.Contains != nil, parsed.DoesNotContain != nil, parsed.Matches != nil, parsed.DoesNotMatch != nil, parsed.Absent != nil, wire.And != nil, wire.Or != nil, wire.Not != nil, wire.HasExactly != nil, wire.Includes != nil} {
 		if field {
 			count++
 		}
@@ -104,25 +108,30 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
 			return err
 		}
 	}
-	if wire.And != nil || wire.Or != nil {
+	if wire.And != nil || wire.Or != nil || wire.HasExactly != nil || wire.Includes != nil {
 		raw := wire.And
-		if raw == nil {
-			raw = wire.Or
+		dest := &parsed.And
+		minimum := 2
+		switch {
+		case wire.Or != nil:
+			raw, dest = wire.Or, &parsed.Or
+		case wire.HasExactly != nil:
+			raw, dest, minimum = wire.HasExactly, &parsed.HasExactly, 1
+		case wire.Includes != nil:
+			raw, dest, minimum = wire.Includes, &parsed.Includes, 1
+		}
+		if minimum == 1 && depth != 0 {
+			return errors.New("multi-value matcher must be outermost")
 		}
 		var parts []json.RawMessage
-		if json.Unmarshal(raw, &parts) != nil || len(parts) < 2 || len(parts) > *remaining {
-			return errors.New("and/or require an array of at least two matchers within the size limit")
+		if json.Unmarshal(raw, &parts) != nil || len(parts) < minimum || len(parts) > *remaining {
+			return fmt.Errorf("matcher requires at least %d children within the size limit", minimum)
 		}
-		children := make([]StringMatcher, len(parts))
+		*dest = make([]StringMatcher, len(parts))
 		for i := range parts {
-			if err := children[i].decode(parts[i], depth+1, remaining); err != nil {
+			if err := (*dest)[i].decode(parts[i], depth+1, remaining); err != nil {
 				return err
 			}
-		}
-		if wire.And != nil {
-			parsed.And = children
-		} else {
-			parsed.Or = children
 		}
 	}
 	expression := parsed.Matches
@@ -141,6 +150,12 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
 }
 
 func (m StringMatcher) accepts(values []string) bool {
+	if m.HasExactly != nil {
+		return len(values) == len(m.HasExactly) && matchDistinctValues(m.HasExactly, values)
+	}
+	if m.Includes != nil {
+		return matchDistinctValues(m.Includes, values)
+	}
 	if len(values) == 0 {
 		return m.acceptsValue("", false, false)
 	}
@@ -154,6 +169,8 @@ func (m StringMatcher) accepts(values []string) bool {
 
 func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 	switch {
+	case m.HasExactly != nil || m.Includes != nil:
+		return present && m.accepts([]string{value})
 	case m.Not != nil:
 		return !m.Not.acceptsValue(value, present, body)
 	case m.And != nil:
