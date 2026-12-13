@@ -24,10 +24,13 @@ type importComponents struct {
 	resolvedResponses  map[string]*importResponse
 	resolvedExamples   map[string]*importExample
 	resolvedParameters map[string]*importParameter
+	Headers            map[string]json.RawMessage `json:"headers"`
+	resolvedHeaders    map[string]*importParameter
 }
 
 type importResponse struct {
-	Content map[string]importMedia `json:"content"`
+	Headers map[string]json.RawMessage `json:"headers"`
+	Content map[string]importMedia     `json:"content"`
 }
 type importExample struct {
 	Value           json.RawMessage            `json:"value"`

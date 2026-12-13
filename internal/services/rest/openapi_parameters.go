@@ -57,6 +57,22 @@ func (c *importComponents) routeParameters(pathParameters json.RawMessage, opera
 }
 
 func (c *importComponents) parameterSample(path, method string, param *importParameter) (json.RawMessage, error) {
+	item, err := c.schemaPath(path)
+	if err != nil {
+		return nil, err
+	}
+	op := item.GetOperation(method)
+	if op == nil {
+		return nil, errors.New("parameter operation missing from schema document")
+	}
+	def := op.Parameters.GetByInAndName(param.In, param.Name)
+	if def == nil {
+		def = item.Parameters.GetByInAndName(param.In, param.Name)
+	}
+	return c.sampleParameter(param, def)
+}
+
+func (c *importComponents) sampleParameter(param *importParameter, def *openapi3.Parameter) (json.RawMessage, error) {
 	literal := param.Example
 	if len(param.Examples) > 0 {
 		if literal != nil {
@@ -75,18 +91,6 @@ func (c *importComponents) parameterSample(path, method string, param *importPar
 		if literal == nil {
 			return nil, errors.New("parameter example requires an inline value")
 		}
-	}
-	item, err := c.schemaPath(path)
-	if err != nil {
-		return nil, err
-	}
-	op := item.GetOperation(method)
-	if op == nil {
-		return nil, errors.New("parameter operation missing from schema document")
-	}
-	def := op.Parameters.GetByInAndName(param.In, param.Name)
-	if def == nil {
-		def = item.Parameters.GetByInAndName(param.In, param.Name)
 	}
 	if def == nil || def.Schema == nil || def.Schema.Value == nil {
 		if literal != nil {

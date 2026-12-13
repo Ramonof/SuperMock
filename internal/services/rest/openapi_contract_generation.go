@@ -23,6 +23,10 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 		if err != nil {
 			return nil, err
 		}
+		headers, err := c.contractResponseHeaders(path, method, outcome.key, response)
+		if err != nil {
+			return nil, err
+		}
 		var mediaTypes []string
 		for media := range response.Content {
 			mediaTypes = append(mediaTypes, media)
@@ -39,6 +43,20 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 			stubs, err := c.exampleStubs(project, method, path, inherited, op, status, outcome.key, media, examples, budget)
 			if err != nil {
 				return nil, err
+			}
+			if len(headers) > 0 {
+				headers["Content-Type"] = media
+				encoded, err := json.Marshal(headers)
+				if err != nil {
+					return nil, err
+				}
+				if len(encoded) > (32<<20-*budget)/len(stubs) {
+					return nil, errExpandedExamples
+				}
+				*budget += len(encoded) * len(stubs)
+				for i := range stubs {
+					stubs[i].ResponseHeaders = string(encoded)
+				}
 			}
 			for _, stub := range stubs {
 				if outcome != statuses[0] || index > 0 {
