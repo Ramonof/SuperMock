@@ -5,10 +5,9 @@ import (
 	"strings"
 
 	"SuperStub/internal/dbsource"
-	"github.com/lib/pq"
 )
 
-func (f csvFilter) databaseSelection(meta requestMetadata) dbsource.Selection {
+func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsource.Selection {
 	var sql strings.Builder
 	var args []any
 	operand := func(p csvPredicate) {
@@ -23,8 +22,12 @@ func (f csvFilter) databaseSelection(meta requestMetadata) dbsource.Selection {
 			}
 		}
 		args = append(args, v)
-		sql.WriteByte('$')
-		sql.WriteString(strconv.Itoa(len(args)))
+		if driver == "mysql" {
+			sql.WriteByte('?')
+		} else {
+			sql.WriteByte('$')
+			sql.WriteString(strconv.Itoa(len(args)))
+		}
 	}
 	var write func(*csvPredicate)
 	write = func(p *csvPredicate) {
@@ -41,7 +44,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata) dbsource.Selection {
 			sql.WriteByte(')')
 			return
 		}
-		sql.WriteString(pq.QuoteIdentifier(p.column))
+		sql.WriteString(dbsource.QuoteIdentifier(driver, p.column))
 		op := p.op
 		if op == "==" {
 			op = "="
@@ -73,7 +76,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata) dbsource.Selection {
 		} else {
 			sql.WriteByte(',')
 		}
-		sql.WriteString(pq.QuoteIdentifier(key.column))
+		sql.WriteString(dbsource.QuoteIdentifier(driver, key.column))
 		if key.desc {
 			sql.WriteString(" DESC")
 		}

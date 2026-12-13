@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Storage) ListDatabaseSources(ctx context.Context, project int) ([]dbsource.Table, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT name,connection_id,schema_name,relation_name FROM project_database_sources WHERE project_id=$1 ORDER BY name", project)
+	rows, err := s.db.QueryContext(ctx, "SELECT s.name,s.connection_id,s.schema_name,s.relation_name,c.driver FROM project_database_sources s JOIN external_database_connections c ON c.id=s.connection_id WHERE s.project_id=$1 ORDER BY s.name", project)
 	if err != nil {
 		return nil, err
 	}
@@ -20,7 +20,7 @@ func (s *Storage) ListDatabaseSources(ctx context.Context, project int) ([]dbsou
 	result := []dbsource.Table{}
 	for rows.Next() {
 		var t dbsource.Table
-		if err := rows.Scan(&t.Name, &t.ConnectionID, &t.Schema, &t.Relation); err != nil {
+		if err := rows.Scan(&t.Name, &t.ConnectionID, &t.Schema, &t.Relation, &t.Driver); err != nil {
 			return nil, err
 		}
 		result = append(result, t)
@@ -33,7 +33,22 @@ func (s *Storage) SaveDatabaseSource(ctx context.Context, project int, t dbsourc
 	if replace {
 		query = `UPDATE project_database_sources SET connection_id=$3,schema_name=$4,relation_name=$5 WHERE project_id=$1 AND name=$2`
 	}
-	res, err := s.execAuditedChange(ctx, query, project, t.Name, t.ConnectionID, t.Schema, t.Relation)
+	if err := t.Validate(); err != nil {
+		return err
+	}
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var driver string
+	if err := tx.QueryRowContext(ctx, "SELECT driver FROM external_database_connections WHERE id=$1 FOR SHARE", t.ConnectionID).Scan(&driver); err != nil {
+		return err
+	}
+	if err := t.ValidateDriver(driver); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, query, project, t.Name, t.ConnectionID, t.Schema, t.Relation)
 	var pg *pq.Error
 	if errors.As(err, &pg) {
 		if pg.Code == "23505" {
@@ -50,7 +65,10 @@ func (s *Storage) SaveDatabaseSource(ctx context.Context, project int, t dbsourc
 	if err == nil && n == 0 {
 		return sql.ErrNoRows
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Storage) DeleteDatabaseSource(ctx context.Context, project int, name string) error {
@@ -65,7 +83,7 @@ func (s *Storage) DeleteDatabaseSource(ctx context.Context, project int, name st
 	return err
 }
 
-func (s *Storage) SelectDatabaseRows(ctx context.Context, project int, name string, filter dbsource.Selection) (models.CSVTable, error) {
+func (s *Storage) SelectDatabaseRows(ctx context.Context, project int, name string, build dbsource.BuildSelection) (models.CSVTable, error) {
 	var result models.CSVTable
 	var c dbsource.Connection
 	var schema, relation string
@@ -74,6 +92,9 @@ func (s *Storage) SelectDatabaseRows(ctx context.Context, project int, name stri
         FROM project_database_sources s JOIN external_database_connections c ON c.id=s.connection_id
         WHERE s.project_id=$1 AND s.name=$2`, project, name).Scan(&c.ID, &c.Name, &c.Driver, &c.Host, &c.Port, &c.Database, &c.Username, &c.SSLMode, &envelope, &schema, &relation)
 	if err != nil {
+		return result, err
+	}
+	if err := (dbsource.Table{Schema: schema, Relation: relation}).ValidateDriver(c.Driver); err != nil {
 		return result, err
 	}
 	password, err := dbsource.OpenPassword(c.ID, envelope)
@@ -93,8 +114,15 @@ func (s *Storage) SelectDatabaseRows(ctx context.Context, project int, name stri
 	}
 	defer tx.Rollback()
 	// Reject oversized rows on the server before the driver allocates their wire representation.
-	query := "SELECT CASE WHEN octet_length(j) <= 2097152 THEN j END FROM (SELECT row_to_json(t.*)::text AS j FROM " + pq.QuoteIdentifier(schema) + "." + pq.QuoteIdentifier(relation) + " AS t" + filter.Clause + ") AS selected"
-	rows, err := tx.QueryContext(ctx, query, filter.Args...)
+	filter := build(c.Driver)
+	table := dbsource.QuoteIdentifier(c.Driver, schema) + "." + dbsource.QuoteIdentifier(c.Driver, relation)
+	var rows *sql.Rows
+	if c.Driver == "mysql" {
+		rows, err = queryMySQLRows(ctx, tx, table, filter)
+	} else {
+		query := "SELECT CASE WHEN octet_length(j) <= 2097152 THEN j END FROM (SELECT row_to_json(t.*)::text AS j FROM " + table + " AS t" + filter.Clause + ") AS selected"
+		rows, err = tx.QueryContext(ctx, query, filter.Args...)
+	}
 	if err != nil {
 		return result, errors.New("external database selection failed")
 	}

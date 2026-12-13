@@ -38,7 +38,7 @@ func (s *Rest) PreviewDatabaseSource(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database source storage unavailable", http.StatusInternalServerError)
 		return
 	}
-	rows, err := store.SelectDatabaseRows(r.Context(), project, name, dbsource.Selection{Clause: " LIMIT 10"})
+	rows, err := store.SelectDatabaseRows(r.Context(), project, name, func(string) dbsource.Selection { return dbsource.Selection{Clause: " LIMIT 10"} })
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -89,6 +89,7 @@ func (s *Rest) ManageDatabaseSources(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		table.Name = name
+		table.Driver = "" // The connection determines the driver in the source catalog.
 		if err := table.Validate(); err != nil {
 			http.Error(w, err.Error(), 400)
 			return
@@ -108,6 +109,8 @@ func (s *Rest) ManageDatabaseSources(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		http.NotFound(w, r)
+	case errors.Is(err, dbsource.ErrIdentifierLength):
+		http.Error(w, err.Error(), 400)
 	case errors.Is(err, dbsource.ErrSourceExists):
 		http.Error(w, err.Error(), 409)
 	case err != nil:

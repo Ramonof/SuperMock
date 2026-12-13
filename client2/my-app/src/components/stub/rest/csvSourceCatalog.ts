@@ -6,7 +6,7 @@ import type { CSVColumnTypes } from "./CSVColumnFields";
 
 export type CSVSourceRef = { name: string; sourceProjectId?: number; kind?: "database" | "csv" };
 type Source = CSVSourceRef & { columns: string[]; row_count: number; column_types?: CSVColumnTypes };
-export type DatabaseSource = {name: string; schema: string; relation: string; connectionId: string};
+export type DatabaseSource = {driver?: "mysql" | "postgresql"; name: string; schema: string; relation: string; connectionId: string};
 
 export function databaseSourcesQuery(project: string) {
     return {
@@ -30,10 +30,10 @@ export function useCSVSourceCatalog(project: string, enabled = true) {
         queryFn: async () => (await apiClient({url: base + "/shared-csv-sources"})).data});
     const database = useQuery({...databaseSourcesQuery(project), enabled});
     const available = useMemo(() => {
-        const options = new Map<string, CSVSourceRef & {columns?: string[]; relationLabel?: string}>();
+        const options = new Map<string, CSVSourceRef & {columns?: string[]; driver?: string; relationLabel?: string}>();
         for (const source of [...(local.data ?? []), ...(shared.data ?? [])]) options.set(sourceKey(source, project), source);
         for (const table of database.data ?? []) {
-            const source = {kind: "database" as const, name: table.name, relationLabel: table.schema + "." + table.relation};
+            const source = {kind: "database" as const, name: table.name, driver: table.driver, relationLabel: table.schema + "." + table.relation};
             options.set(sourceKey(source, project), source);
         }
         return options;

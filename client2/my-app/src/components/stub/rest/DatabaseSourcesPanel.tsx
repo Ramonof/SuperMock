@@ -88,7 +88,10 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
                     <label>Database source name <input required readOnly={editing} maxLength={128} value={draft.name}
                         onChange={e => setDraft({...draft, name: e.target.value})}/></label>
                     <label>Source connection <select required value={draft.connectionId}
-                        onChange={e => setDraft({...draft, connectionId: e.target.value})}>
+                        onChange={e => {
+                            const connection = connections.data.find(c => c.id === e.target.value);
+                            setDraft({...draft, connectionId: e.target.value, schema: connection?.driver === "mysql" ? connection.database : "public"});
+                        }}>
                         <option value="">Select a connection</option>
                         {connections.data.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select></label>

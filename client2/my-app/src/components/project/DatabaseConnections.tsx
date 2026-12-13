@@ -6,7 +6,7 @@ import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
 export type DatabaseConnection = {
-    id: string; name: string; driver: "postgresql"; host: string; port: number;
+    id: string; name: string; driver: "postgresql" | "mysql"; host: string; port: number;
     database: string; username: string; sslMode: "verify-full" | "disable";
 };
 
@@ -55,15 +55,20 @@ function ConnectionEditor() {
         ? "Administrator access is required to manage database connections." : "Could not load database connections."}</Text>;
     if (!connections.data) return <Text>Loading connections…</Text>;
     const complete = !!(draft.name.trim() && draft.host.trim() && draft.database.trim() && draft.username.trim() && draft.port > 0 && draft.port < 65536);
-    return <section className="request-log" aria-label="PostgreSQL connections">
+    return <section className="request-log" aria-label="Database connections">
         {connections.data.map(c => <div key={c.id}>
-            <strong>{c.name}</strong> · {c.host}:{c.port}/{c.database}
+            <strong>{c.name}</strong> · {c.driver === "mysql" ? "MySQL" : "PostgreSQL"} · {c.host}:{c.port}/{c.database}
             <Button disabled={busy} onClick={() => edit(c)}>Edit {c.name}</Button>
             <Button disabled={busy} onClick={() => {if (window.confirm(`Delete connection ${c.name}?`)) void run("delete", c.id);}}>Delete {c.name}</Button>
         </div>)}
         <form onSubmit={e => {e.preventDefault(); void run("save");}}>
             <fieldset disabled={busy}>
-                <legend>{draft.id ? "Edit PostgreSQL connection" : "New PostgreSQL connection"}</legend>
+                <legend>{draft.id ? "Edit database connection" : "New database connection"}</legend>
+                <label>Database engine <select value={draft.driver} onChange={e => {
+                    const driver = e.target.value === "mysql" ? "mysql" : "postgresql";
+                    change({driver, port: driver === "mysql" ? 3306 : 5432});
+                    setPassword("");
+                }}><option value="postgresql">PostgreSQL</option><option value="mysql">MySQL</option></select></label>
                 <label>Connection name <input required value={draft.name} onChange={e => change({name:e.target.value})}/></label>
                 <label>Database host <input required value={draft.host} onChange={e => change({host:e.target.value})}/></label>
                 <label>Database port <input required type="number" min={1} max={65535} value={draft.port || ""} onChange={e => change({port:Number(e.target.value)})}/></label>

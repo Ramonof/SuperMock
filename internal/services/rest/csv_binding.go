@@ -203,7 +203,7 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 				if !ok {
 					return nil, nil, nil, errors.New("database source storage unavailable")
 				}
-				rows, err = store.SelectDatabaseRows(r.Context(), project, binding.Name, filter.databaseSelection(boundMeta))
+				rows, err = store.SelectDatabaseRows(r.Context(), project, binding.Name, func(driver string) dbsource.Selection { return filter.databaseSelection(boundMeta, driver) })
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return nil, nil, nil, err
 				}
@@ -240,7 +240,7 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 }
 
 type databaseTableReader interface {
-	SelectDatabaseRows(context.Context, int, string, dbsource.Selection) (models.CSVTable, error)
+	SelectDatabaseRows(context.Context, int, string, dbsource.BuildSelection) (models.CSVTable, error)
 }
 
 func (s *Rest) readBoundCSV(ctx context.Context, project, owner int, name string) (models.CSVSourceData, error) {

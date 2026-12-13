@@ -15,9 +15,14 @@ func TestExternalFilterBindsRequestValuesAndQuotesColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sql := filter.databaseSelection(newRequestMetadata(httptest.NewRequest("GET", "/?max=7%27%2C8", nil), "/"))
+	meta := newRequestMetadata(httptest.NewRequest("GET", "/?max=7%27%2C8", nil), "/")
+	sql := filter.databaseSelection(meta, "postgresql")
 	if strings.Contains(sql.Clause, "7'") || !strings.Contains(sql.Clause, `"Odd""Name" = $5`) || !strings.HasSuffix(sql.Clause, ` ORDER BY "Unit Price" DESC,"id" LIMIT 2 OFFSET 1`) || !reflect.DeepEqual(sql.Args, []any{"1", "7',8", "2", nil, "a'b"}) {
 		t.Fatal(sql)
+	}
+	mysql := filter.databaseSelection(meta, "mysql")
+	if strings.Count(mysql.Clause, "?") != 5 || !strings.Contains(mysql.Clause, "`Odd\"Name` = ?") || !reflect.DeepEqual(mysql.Args, sql.Args) {
+		t.Fatal(mysql)
 	}
 	if _, err := parseCSVFilter(&models.CSVBinding{Kind: "database", SourceProjectID: 8, Name: "catalog"}); err == nil {
 		t.Fatal("cross-project reference accepted")

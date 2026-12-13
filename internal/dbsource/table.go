@@ -4,11 +4,14 @@ import (
 	"errors"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/lib/pq"
 )
 
 var ErrSourceExists = errors.New("database source already exists")
 
 type Table struct {
+	Driver       string `json:"driver,omitempty"`
 	Name         string `json:"name"`
 	ConnectionID string `json:"connectionId"`
 	Schema       string `json:"schema"`
@@ -20,9 +23,18 @@ func (t Table) Validate() error {
 		return errors.New("invalid database connection ID")
 	}
 	for _, name := range []string{t.Schema, t.Relation} {
-		if strings.TrimSpace(name) == "" || len(name) > 63 || !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
-			return errors.New("provide a PostgreSQL schema and table or view name of 1 to 63 bytes")
+		if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > 64 || !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
+			return errors.New("provide a schema and table or view name of 1 to 64 characters")
 		}
+	}
+	return nil
+}
+
+var ErrIdentifierLength = errors.New("PostgreSQL schema and relation names are limited to 63 bytes")
+
+func (t Table) ValidateDriver(driver string) error {
+	if driver == "postgresql" && (len(t.Schema) > 63 || len(t.Relation) > 63) {
+		return ErrIdentifierLength
 	}
 	return nil
 }
@@ -31,4 +43,13 @@ func (t Table) Validate() error {
 type Selection struct {
 	Clause string
 	Args   []any
+}
+
+type BuildSelection func(driver string) Selection
+
+func QuoteIdentifier(driver, name string) string {
+	if driver == "mysql" {
+		return "`" + strings.ReplaceAll(name, "`", "``") + "`"
+	}
+	return pq.QuoteIdentifier(name)
 }

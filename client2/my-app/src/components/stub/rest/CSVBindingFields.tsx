@@ -27,9 +27,9 @@ export default function CSVBindingFields({ project, conditions, onChange }: {
             update(source ? {name: source.name, sourceProjectId: source.sourceProjectId, kind: source.kind} : undefined);
         }}>
             <option value="">None</option>
-            {binding?.name && !current && <option value={selected} disabled>{binding.kind === "database" ? binding.name + " (PostgreSQL)" : selected === binding.name ? binding.name : `${binding.name} (project ${binding.sourceProjectId})`}</option>}
+            {binding?.name && !current && <option value={selected} disabled>{binding.kind === "database" ? binding.name + " (database)" : selected === binding.name ? binding.name : `${binding.name} (project ${binding.sourceProjectId})`}</option>}
             {Array.from(available.values(), s => <option key={sourceKey(s, project)} value={sourceKey(s, project)}>
-                {s.kind === "database" ? s.name + " (PostgreSQL)" : s.sourceProjectId ? `${s.name} (project ${s.sourceProjectId})` : s.name}
+                {s.kind === "database" ? s.name + (s.driver === "mysql" ? " (MySQL)" : " (PostgreSQL)") : s.sourceProjectId ? `${s.name} (project ${s.sourceProjectId})` : s.name}
             </option>)}
         </select></label>
         {(local.isError || shared.isError || database.isError) && <span role="alert">Could not load data sources.</span>}
