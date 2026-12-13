@@ -13,7 +13,7 @@ type conditionalBranch struct {
 }
 
 func conditionalStart(tail, prefix string) (string, string) {
-	for _, kind := range []string{"if", "unless"} {
+	for _, kind := range []string{"if", "unless", "matches"} {
 		if args, ok := cutTemplateWord(tail, prefix+kind); ok {
 			return kind, args
 		}
@@ -36,7 +36,11 @@ func (p *templateParser) parseConditional(kind, args string, part *templatePart)
 		var test *templatePart
 		var rest string
 		var err error
-		if isPredicateHelper(branchKind) {
+		if branchKind == "matches" {
+			var call *templateHelperCall
+			call, rest, err = p.parseTemplateHelper(branchKind, args, "}}", 0)
+			test = &templatePart{field: branchKind, helper: call}
+		} else if isPredicateHelper(branchKind) {
 			test, rest, err = p.parsePredicate(branchKind, args, "}}", 0)
 		} else {
 			test, rest, err = p.conditionArgument(args)

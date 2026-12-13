@@ -5,14 +5,20 @@ import (
 	"regexp"
 )
 
-func compileTemplatePattern(pattern string) (*regexp.Regexp, error) {
+func (call *templateHelperCall) compileRegex(pattern string) (*regexp.Regexp, error) {
 	if len(pattern) > 16384 {
 		return nil, errors.New("regular expression exceeds 16 KiB")
+	}
+	if call.name == "matches" {
+		pattern = `\A(?:` + pattern + `)\z`
 	}
 	return regexp.Compile(pattern)
 }
 
 func (p *templateParser) prepareRegexHelper(call *templateHelperCall) error {
+	if call.name == "matches" && len(call.args) != 2 {
+		return errors.New("matches requires text and a pattern")
+	}
 	if call.name == "regexReplace" && len(call.args) != 3 {
 		return errors.New("regexReplace requires text, a pattern and replacement text")
 	}
@@ -25,7 +31,7 @@ func (p *templateParser) prepareRegexHelper(call *templateHelperCall) error {
 			return errors.New("regular expression must be a string")
 		}
 		var err error
-		call.pattern, err = compileTemplatePattern(pattern)
+		call.pattern, err = call.compileRegex(pattern)
 		if err != nil {
 			return err
 		}
@@ -52,7 +58,7 @@ func (r *templateRenderer) regexInput(call *templateHelperCall, scope []loopItem
 	if err != nil {
 		return "", nil, err
 	}
-	pattern, err := compileTemplatePattern(expression)
+	pattern, err := call.compileRegex(expression)
 	return input, pattern, err
 }
 

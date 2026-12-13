@@ -28,7 +28,7 @@ func templateHelperStart(source string) (string, string) {
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	switch source[:i] {
-	case "trim", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -72,7 +72,7 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 			err = p.declareVariable(call, variable)
 		}
 	}
-	if err == nil && (name == "regexExtract" || name == "regexReplace") {
+	if err == nil && (name == "regexExtract" || name == "regexReplace" || name == "matches") {
 		err = p.prepareRegexHelper(call)
 	}
 	if err == nil && name == "formData" {
@@ -210,7 +210,7 @@ func validHelperOption(name, key string) bool {
 			return true
 		}
 		return false
-	case "trim", "regexReplace", "math", "listState", "stateContext":
+	case "trim", "matches", "regexReplace", "math", "listState", "stateContext":
 		return key == ""
 	case "regexExtract":
 		return key == "" || key == "default"
@@ -264,6 +264,12 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		}
 		// Java String.trim() removes code points up to and including U+0020.
 		return strings.TrimFunc(value, func(ch rune) bool { return ch <= ' ' }), nil
+	case "matches":
+		input, pattern, err := r.regexInput(call, scope)
+		if err != nil {
+			return nil, err
+		}
+		return pattern.MatchString(input), nil
 	case "regexReplace":
 		return r.replaceRegex(call, scope, limit)
 	case "regexExtract":

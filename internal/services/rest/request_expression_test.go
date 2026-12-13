@@ -35,6 +35,8 @@ func TestRequestExpressionSelectsBeforeServing(t *testing.T) {
 		{expr, input, "pen"}, {expr, "{}", "fallback"}, {expr, "not JSON", "fallback"},
 		{"{{lt request.query.from.[0] request.query.to.[0]}}", input, "pen"},
 		{"{{eq request.headers.X-Item.[0] request.path.id}}", input, "pen"},
+		{"{{matches request.headers.X-Item.[0] 'p[a-z]+'}}", input, "pen"},
+		{"{{matches request.headers.X-Item.[0] 'p[0-9]+'}}", input, "fallback"},
 		{"true ", input, "fallback"}, {"TRUE", input, "fallback"},
 	} {
 		stub.RequestConditions.Expression = &tc.expression
