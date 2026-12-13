@@ -89,7 +89,7 @@ func (p *xmlPathPattern) matches(doc *xmlquery.Node) (matched bool) {
 		cursor := it.Current().(*xmlquery.NodeNavigator)
 		node := cursor.Current()
 		if p.xml != nil {
-			if cursor.NodeType() == xpath.ElementNode && p.xml.matches(xmlValue{kind: xmlquery.DocumentNode, children: []xmlValue{normalizeXML(node)}}) {
+			if cursor.NodeType() == xpath.ElementNode && p.xml.matches(xmlValue{kind: xmlquery.DocumentNode, children: []xmlValue{normalizeXML(node, p.xml.options.IgnoreOrder)}}) {
 				return true
 			}
 			continue

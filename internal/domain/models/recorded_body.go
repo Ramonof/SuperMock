@@ -28,7 +28,7 @@ func RecordedBodyMatcher(body []byte) BodyMatcher {
 	source := string(body)
 	if bytes.HasPrefix(bytes.TrimSpace(body), []byte("<")) {
 		if doc, err := parseXMLDocument(body); err == nil {
-			return BodyMatcher{xmlBody: &xmlBodyPattern{options: xmlBodyOptions{Source: source}, expected: normalizeXML(doc)}}
+			return BodyMatcher{xmlBody: &xmlBodyPattern{options: xmlBodyOptions{Source: source}, expected: normalizeXML(doc, false)}}
 		}
 	}
 	return BodyMatcher{text: StringMatcher{EqualTo: &source}}

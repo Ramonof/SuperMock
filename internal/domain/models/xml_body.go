@@ -21,11 +21,12 @@ type xmlBodyPattern struct {
 }
 
 type xmlBodyOptions struct {
-	Source     string   `json:"equalToXml"`
-	Enable     bool     `json:"enablePlaceholders,omitempty"`
-	Opening    string   `json:"placeholderOpeningDelimiterRegex,omitempty"`
-	Closing    string   `json:"placeholderClosingDelimiterRegex,omitempty"`
-	Exemptions []string `json:"exemptedComparisons,omitempty"`
+	Source      string   `json:"equalToXml"`
+	Enable      bool     `json:"enablePlaceholders,omitempty"`
+	Opening     string   `json:"placeholderOpeningDelimiterRegex,omitempty"`
+	Closing     string   `json:"placeholderClosingDelimiterRegex,omitempty"`
+	IgnoreOrder bool     `json:"ignoreOrderOfSameNode,omitempty"`
+	Exemptions  []string `json:"exemptedComparisons,omitempty"`
 }
 
 func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, error) {
@@ -59,7 +60,7 @@ func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, erro
 	if err != nil {
 		return nil, err
 	}
-	p.expected = normalizeXML(doc)
+	p.expected = normalizeXML(doc, p.options.IgnoreOrder)
 	if p.options.Enable {
 		if err := p.compileMarkers(); err != nil {
 			return nil, err
@@ -74,9 +75,25 @@ type xmlValue struct {
 	text     string
 	attrs    map[xml.Name]string
 	children []xmlValue
+	// Used only while ordering siblings. Cleared before the normalized tree is compared.
+	orderText string
 }
 
-func normalizeXML(n *xmlquery.Node) xmlValue {
+func normalizeXML(n *xmlquery.Node, orderByText bool) xmlValue {
+	var content *strings.Builder
+	if orderByText {
+		content = new(strings.Builder)
+	}
+	v := normalizeXMLNode(n, content)
+	v.orderText = ""
+	return v
+}
+
+func normalizeXMLNode(n *xmlquery.Node, content *strings.Builder) xmlValue {
+	start := 0
+	if content != nil {
+		start = content.Len()
+	}
 	v := xmlValue{kind: n.Type, name: xml.Name{Space: n.NamespaceURI, Local: n.Data}}
 	if n.ProcInst != nil {
 		v.text = n.ProcInst.Inst
@@ -94,6 +111,9 @@ func normalizeXML(n *xmlquery.Node) xmlValue {
 	elementsOnly := true
 	flush := func() {
 		if value := strings.Trim(text.String(), " \t\r\n"); value != "" {
+			if content != nil {
+				content.WriteString(value)
+			}
 			v.children = append(v.children, xmlValue{kind: xmlquery.TextNode, text: value})
 			elementsOnly = false
 		}
@@ -110,7 +130,7 @@ func normalizeXML(n *xmlquery.Node) xmlValue {
 			if child.Type != xmlquery.ElementNode {
 				elementsOnly = false
 			}
-			v.children = append(v.children, normalizeXML(child))
+			v.children = append(v.children, normalizeXMLNode(child, content))
 		}
 	}
 	flush()
@@ -119,8 +139,17 @@ func normalizeXML(n *xmlquery.Node) xmlValue {
 			if d := strings.Compare(a.name.Space, b.name.Space); d != 0 {
 				return d
 			}
-			return strings.Compare(a.name.Local, b.name.Local)
+			if d := strings.Compare(a.name.Local, b.name.Local); d != 0 {
+				return d
+			}
+			return strings.Compare(a.orderText, b.orderText)
 		})
+	}
+	if content != nil {
+		v.orderText = content.String()[start:]
+		for i := range v.children {
+			v.children[i].orderText = ""
+		}
 	}
 	return v
 }
