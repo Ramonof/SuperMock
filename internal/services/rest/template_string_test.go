@@ -1,0 +1,40 @@
+package rest
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"testing"
+)
+
+type stringHelperExample struct {
+	expr string
+	want string
+}
+
+func checkStringHelper(t *testing.T, examples []stringHelperExample, invalid ...string) {
+	t.Helper()
+	req := httptest.NewRequest("GET", "/example?name=%D0%BA%D0%BE%D1%82&start=1&pad=xy", nil)
+	for _, tc := range examples {
+		payload, err := RenderMessageTemplate("["+tc.expr+"]", req, nil)
+		var values []string
+		if err != nil || json.Unmarshal(payload, &values) != nil || len(values) != 1 || values[0] != tc.want {
+			t.Errorf("%s: got %s, error %v, want %q", tc.expr, payload, err, tc.want)
+		}
+	}
+	for _, expr := range invalid {
+		if _, err := RenderMessageTemplate("["+expr+"]", req, nil); err == nil {
+			t.Errorf("accepted %s", expr)
+		}
+	}
+}
+
+func TestStringSubstring(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{substring 'one two' 4}}`, "two"},
+		{`{{substring 'one two' 0 3}}`, "one"},
+		{`{{substring request.query.name request.query.start}}`, "от"},
+		{`{{substring 'a😀b' 1 3}}`, "😀"},
+		{`{{substring 'a😀b' 2 3}}`, "�"},
+		{`{{substring 'abc' 3}}`, ""},
+	}, `{{substring 'a' -1}}`, `{{substring 'a' 1 0}}`, `{{substring 'a' 0 2}}`, `{{substring 'a'}}`)
+}

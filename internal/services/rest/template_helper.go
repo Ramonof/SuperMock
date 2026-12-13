@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -23,6 +24,9 @@ func templateHelperStart(source string) (string, string) {
 	if i < 0 {
 		return "", ""
 	}
+	if _, ok := stringHelper(source[:i]); ok {
+		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
+	}
 	switch source[:i] {
 	case "trim", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
@@ -38,6 +42,11 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 		return p.parseFaker(args, close, depth)
 	}
 	call, tail, err := p.parseHelperArguments(name, args, close, depth, nil)
+	if spec, ok := stringHelper(name); ok && err == nil {
+		if len(call.args) < spec.minArgs || len(call.args) > spec.maxArgs {
+			return nil, "", fmt.Errorf("invalid number of arguments for %s", name)
+		}
+	}
 	if err == nil && isJSONEditBlock(name) && len(call.args) != 2 {
 		return nil, "", fmt.Errorf("%s requires a document and a value", name)
 	}
@@ -186,6 +195,9 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 }
 
 func validHelperOption(name, key string) bool {
+	if spec, ok := stringHelper(name); ok {
+		return key == "" || slices.Contains(spec.options, key)
+	}
 	switch name {
 	case "numberFormat":
 		switch key {
@@ -233,6 +245,9 @@ func validHelperOption(name, key string) bool {
 }
 
 func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopItem, limit int) (any, error) {
+	if spec, ok := stringHelper(call.name); ok {
+		return spec.render(r, call, scope, limit)
+	}
 	if isEncodingHelper(call.name) {
 		return r.encodingValue(call, scope, limit)
 	}
