@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"github.com/antchfx/xpath"
+	"github.com/brianvoe/gofakeit/v7"
 	"github.com/ohler55/ojg/jp"
 	"golang.org/x/net/http/httpguts"
 )
@@ -19,7 +21,7 @@ import (
 const maxTemplateOutput = 4 << 20
 
 // Values are substituted once, so request data cannot introduce another expression.
-var requestExpression = regexp.MustCompile(`^request\.(?:(method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path)\.(?:\[([[:alnum:]_.-]+)\]|([[:alnum:]_-]+))|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[([0-9]+)\]|([0-9]+|first|last)))?)$`)
+var requestExpression = regexp.MustCompile(`^request\.(?:(id|method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path)\.(?:\[([[:alnum:]_.-]+)\]|([[:alnum:]_-]+))|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[([0-9]+)\]|([0-9]+|first|last)))?)$`)
 
 type templatePart struct {
 	calendar   *calendarTemplate
@@ -149,7 +151,14 @@ func templateValueAt(values []string, index int) string {
 	return values[index]
 }
 
+type requestIdentityKey struct{}
+
+func withRequestIdentity(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), requestIdentityKey{}, gofakeit.UUID()))
+}
+
 type requestMetadata struct {
+	id             string
 	request        *http.Request
 	path           string
 	segments       []string
@@ -163,7 +172,11 @@ func newRequestMetadata(r *http.Request, path string) requestMetadata {
 	for _, c := range r.Cookies() {
 		cookies[c.Name] = append(cookies[c.Name], c.Value)
 	}
-	return requestMetadata{request: r, path: path, segments: strings.Split(strings.TrimPrefix(path, "/"), "/"), query: r.URL.Query(), cookies: cookies}
+	id, ok := r.Context().Value(requestIdentityKey{}).(string)
+	if !ok {
+		id = gofakeit.UUID()
+	}
+	return requestMetadata{id: id, request: r, path: path, segments: strings.Split(strings.TrimPrefix(path, "/"), "/"), query: r.URL.Query(), cookies: cookies}
 }
 
 func (m requestMetadata) withStubPath(stub models.RestStub, escapedPath string) requestMetadata {
@@ -219,6 +232,8 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 			authority.Host = strings.TrimSuffix(authority.Host, ":"+standardPort)
 		}
 		return authority.String(), true
+	case "id":
+		return m.id, m.id != ""
 	case "method":
 		return m.request.Method, true
 	case "url":

@@ -377,3 +377,5 @@ CLI передаёт статус и прикладные метаданные �
 Блок `{{#stateContext request.headers.X-Session}}{{state 'item'}}{{/stateContext}}` задаёт контекст для чтения внутри блока. После вложенного блока снова действует внешний контекст. У отдельного вызова `state` явный аргумент `context` имеет приоритет. [Справочник stateContext](https://docs.wiremock.io/response-templating/helper-reference#statecontext)
 
 **Show scenarios → Reset project state** после подтверждения удаляет все динамические значения проекта и возвращает именованные сценарии в `Started` одной транзакцией. Для той же операции в API отправьте POST без тела на `/api/v1/projects/{id}/scenarios/reset?scope=project`. Настройка контекста, заглушки и данные других проектов сохраняются. [Сброс состояния WireMock Cloud](https://docs.wiremock.io/dynamic-state/overview#resetting-state)
+
+В шаблонах `{{request.id}}` возвращает UUID входящего вызова. Выбор маршрута, операции состояния, заголовки и тело ответа видят один идентификатор. [Идентификатор запроса WireMock Cloud](https://docs.wiremock.io/response-templating/request-model#requestid)

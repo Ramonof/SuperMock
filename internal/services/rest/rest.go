@@ -398,6 +398,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	incoming := r
+	r = withRequestIdentity(r)
+	// Preserve replayable bodies installed by request matching and validation.
+	defer func() { incoming.Body = r.Body }()
 	target := projectRequestTarget(r.URL, projectId)
 	r = service.captureJournalData(r, projectNumber, target)
 	if service.serveRecording(w, r, projectNumber, target) {
