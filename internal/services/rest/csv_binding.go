@@ -262,6 +262,10 @@ func csvTemplateValue(table models.CSVTable, part templatePart, limit int) (stri
 		}
 		return table.Cell(i, table.Rows[part.index][i]).Text(), nil
 	}
+	return encodeDataRows(table, limit)
+}
+
+func encodeDataRows(table models.CSVTable, limit int) (string, error) {
 	var out strings.Builder
 	out.WriteByte('[')
 	for i, row := range table.Rows {

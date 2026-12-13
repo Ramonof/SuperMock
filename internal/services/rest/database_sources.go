@@ -20,6 +20,44 @@ type databaseSourceStore interface {
 	DeleteDatabaseSource(context.Context, int, string) error
 }
 
+func (s *Rest) PreviewDatabaseSource(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	vars := mux.Vars(r)
+	project, err := strconv.Atoi(vars["project_id"])
+	name := vars["name"]
+	if err != nil || project < 1 || !models.ValidCSVSourceName(name) {
+		http.Error(w, "invalid project or database source name", http.StatusBadRequest)
+		return
+	}
+	store, ok := s.stubProvider.(databaseTableReader)
+	if !ok {
+		http.Error(w, "database source storage unavailable", http.StatusInternalServerError)
+		return
+	}
+	rows, err := store.SelectDatabaseRows(r.Context(), project, name, dbsource.Selection{Clause: " LIMIT 10"})
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Could not preview this source. Check the connection, schema, table name and read permissions.", http.StatusBadGateway)
+		return
+	}
+	data, err := encodeDataRows(rows, models.MaxCSVBytes)
+	if err != nil {
+		http.Error(w, "Preview exceeds the response size limit.", http.StatusUnprocessableEntity)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	_ = encoder.Encode(json.RawMessage(data))
+}
+
 func (s *Rest) ManageDatabaseSources(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(204)

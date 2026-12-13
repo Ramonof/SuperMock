@@ -1,0 +1,62 @@
+package rest
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/dbsource"
+	"SuperStub/internal/domain/models"
+	"github.com/gorilla/mux"
+)
+
+type previewStore struct {
+	*testStore
+	project   int
+	name      string
+	selection dbsource.Selection
+	table     models.CSVTable
+	err       error
+}
+
+func (s *previewStore) SelectDatabaseRows(_ context.Context, project int, name string, selection dbsource.Selection) (models.CSVTable, error) {
+	s.project, s.name, s.selection = project, name, selection
+	return s.table, s.err
+}
+
+func TestDatabasePreview(t *testing.T) {
+	store := &previewStore{testStore: &testStore{}}
+	service := New(nil, store, store, store, store)
+	request := mux.SetURLVars(httptest.NewRequest("GET", "/?limit=999", nil), map[string]string{"project_id": "7", "name": "inventory"})
+	read := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		service.PreviewDatabaseSource(w, request)
+		return w
+	}
+	if w := read(); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Fatalf("empty table: %d %s", w.Code, w.Body)
+	}
+	if err := store.table.AppendJSONRow([]byte(`{"id":9007199254740993,"note":null}`)); err != nil {
+		t.Fatal(err)
+	}
+	w := read()
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || store.project != 7 || store.name != "inventory" || store.selection.Clause != " LIMIT 10" || len(store.selection.Args) != 0 {
+		t.Fatalf("preview status %d, headers %v, selection %+v", w.Code, w.Header(), store.selection)
+	}
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 1 || string(rows[0]["id"]) != "9007199254740993" || string(rows[0]["note"]) != "null" {
+		t.Fatalf("preview payload: %s", w.Body)
+	}
+	store.err = sql.ErrNoRows
+	if w := read(); w.Code != 404 {
+		t.Fatalf("missing source: %d", w.Code)
+	}
+	store.err = errors.New("private driver detail")
+	if w := read(); w.Code != 502 || strings.Contains(w.Body.String(), store.err.Error()) {
+		t.Fatalf("driver error: %d %s", w.Code, w.Body)
+	}
+}

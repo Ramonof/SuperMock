@@ -20,12 +20,24 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
     const client = useQueryClient();
     const [draft, setDraft] = useState(emptySource);
     const [editing, setEditing] = useState(false);
+    const [preview, setPreview] = useState("");
+    const sample = useQuery({
+        queryKey: ["databasePreview", project, preview],
+        enabled: !!preview && connections.isSuccess,
+        queryFn: async ({signal}) => {
+            const url = BASE_URL + "/projects/" + project + "/database-sources/" + encodeURIComponent(preview) + "/preview";
+            // Keep the JSON text intact so that large database numbers retain their precision.
+            return (await apiClient.get<string>(url, {signal, responseType: "text", transformResponse: value => value})).data;
+        },
+        retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    });
     const change = useMutation({
         mutationFn: async ({method, source}: Change) => {
             const url = BASE_URL + "/projects/" + project + "/database-sources/" + encodeURIComponent(source.name);
             await apiClient({url, method, data: method === "DELETE" ? undefined : source});
         },
         onSuccess: async (_, {method, source}) => {
+            if (preview === source.name) setPreview("");
             if (method !== "DELETE" || draft.name === source.name) reset();
             await client.invalidateQueries({queryKey: databaseSourcesQuery(project).queryKey});
         },
@@ -42,6 +54,9 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
         {sources.data?.map(source => <div key={source.name}>
             <strong>{source.name}</strong> · {source.schema}.{source.relation}
             {canManage && <>
+                <Button aria-expanded={preview === source.name} onClick={() => setPreview(preview === source.name ? "" : source.name)}>
+                    Preview {source.name}
+                </Button>
                 <Button disabled={change.isPending} onClick={() => {
                     change.reset();
                     setDraft(source);
@@ -53,6 +68,12 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
                     }
                 }}>Delete source {source.name}</Button>
             </>}
+            {canManage && preview === source.name && <div>
+                <Text>Sample of up to 10 rows</Text>
+                {sample.isPending && <Text>Loading sample…</Text>}
+                {sample.isError && <Text role="alert">Could not preview this source. Check the connection, schema, table name and read permissions.</Text>}
+                {sample.isSuccess && <pre aria-label="Database row preview">{sample.data}</pre>}
+            </div>}
         </div>)}
         {connections.isError && <Text>{isAxiosError(connections.error) && connections.error.response?.status === 403
             ? "Administrator access is required to change database sources." : "Could not load database connections."}</Text>}

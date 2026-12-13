@@ -171,12 +171,32 @@ class RestWorkflow(unittest.TestCase):
         with page.expect_response(lambda r: r.request.method == "POST" and r.url == target) as saved:
             panel.get_by_role("button", name="Add database source").click()
         self.assertEqual(saved.value.status, 201, saved.value.text())
+        preview = target + "/preview"
+        self.assertEqual(page.request.get(preview).status, 401)
+        with page.expect_response(lambda r: r.url == preview) as missing_table:
+            panel.get_by_role("button", name="Preview inventory").click()
+        self.assertEqual(missing_table.value.status, 502)
+        expect(panel.get_by_role("alert")).to_contain_text("Could not preview")
+        panel.get_by_role("button", name="Edit source inventory").click()
+        panel.get_by_label("Database schema").fill("information_schema")
+        panel.get_by_label("Table or view").fill("sql_features")
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url == target):
+            panel.get_by_role("button", name="Update database source").click()
+        with page.expect_response(lambda r: r.url == preview) as limited:
+            panel.get_by_role("button", name="Preview inventory").click()
+        self.assertEqual(len(limited.value.json()), 10)
+        self.assertEqual(limited.value.headers.get("cache-control"), "no-store")
         panel.get_by_role("button", name="Edit source inventory").click()
         expect(panel.get_by_label("Source connection")).to_have_value(cid)
+        panel.get_by_label("Database schema").fill("public")
         panel.get_by_label("Table or view").fill("available_stock")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url == target) as updated:
             panel.get_by_role("button", name="Update database source").click()
         self.assertTrue(updated.value.ok, updated.value.text())
+        panel.get_by_role("button", name="Preview inventory").click()
+        sample = panel.get_by_label("Database row preview")
+        expect(sample).to_contain_text("box")
+        self.assertEqual(json.loads(sample.inner_text()), [{"sku": "box", "price": 7.25, "note": None}])
         self.assertEqual(page.request.delete(f"{registry}/{cid}", headers=auth).status, 409)
         editor = page.context.new_page()
         origin = page.url.split("/project/")[0]
