@@ -37,7 +37,7 @@ func (c *importComponents) schemaPath(path string) (*openapi3.PathItem, error) {
 	return item, nil
 }
 
-func (c *importComponents) generateResponseExample(path, method string, status int, media string) (json.RawMessage, error) {
+func (c *importComponents) generateResponseExample(path, method, statusKey, media string) (json.RawMessage, error) {
 	item, err := c.schemaPath(path)
 	if err != nil {
 		return nil, err
@@ -45,7 +45,7 @@ func (c *importComponents) generateResponseExample(path, method string, status i
 	if item.GetOperation(method) == nil {
 		return nil, errors.New("response operation missing from schema document")
 	}
-	response := item.GetOperation(method).Responses.Status(status)
+	response := item.GetOperation(method).Responses.Value(statusKey)
 	if response == nil || response.Value == nil {
 		return nil, errors.New("response definition could not be resolved")
 	}

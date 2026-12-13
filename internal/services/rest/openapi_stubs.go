@@ -26,8 +26,8 @@ func openAPIStubs(specBytes []byte, projectID int, generate bool) ([]models.Rest
 	return compileOpenAPIStubs(specBytes, projectID, generate, false)
 }
 
-func openAPISourceKey(path, method string, status int, media, example string) *string {
-	parts, _ := json.Marshal([]string{path, method, strconv.Itoa(status), media, example})
+func openAPISourceKey(path, method string, status, media, example string) *string {
+	parts, _ := json.Marshal([]string{path, method, status, media, example})
 	key := fmt.Sprintf("%x", sha256.Sum256(parts))
 	return &key
 }
@@ -94,7 +94,7 @@ func compileOpenAPIStubs(specBytes []byte, projectID int, generate, contractGene
 				for _, v := range operation.Variants {
 					stub := v.stub(projectID, path, method)
 					if contractGeneration {
-						stub.OpenAPISourceKey = openAPISourceKey(path, method, stub.ResponseStatus, "x-supermock-variants", v.Name)
+						stub.OpenAPISourceKey = openAPISourceKey(path, method, strconv.Itoa(stub.ResponseStatus), "x-supermock-variants", v.Name)
 					}
 					candidates = append(candidates, stub)
 				}

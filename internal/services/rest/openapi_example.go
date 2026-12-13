@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -100,15 +101,15 @@ func (c *importComponents) responseExamples(raw json.RawMessage, path, method st
 	}
 	sort.Strings(mediaTypes)
 	media := mediaTypes[0]
-	examples, err := c.mediaExamples(response.Content[media], path, method, status, media)
+	examples, err := c.mediaExamples(response.Content[media], path, method, strconv.Itoa(status), media)
 	return media, examples, err
 }
 
-func (c *importComponents) mediaExamples(entry importMedia, path, method string, status int, media string) ([]namedImportExample, error) {
+func (c *importComponents) mediaExamples(entry importMedia, path, method, statusKey, media string) ([]namedImportExample, error) {
 	var err error
 	if len(entry.Examples) == 0 {
 		if len(entry.Example) == 0 && len(entry.Schema) > 0 {
-			entry.Example, err = c.generateResponseExample(path, method, status, media)
+			entry.Example, err = c.generateResponseExample(path, method, statusKey, media)
 			if err != nil {
 				return nil, err
 			}

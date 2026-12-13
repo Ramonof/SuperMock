@@ -11,27 +11,15 @@ import (
 
 // A saved contract can describe multiple outcomes of a single operation.
 func (c *importComponents) contractOperationStubs(project int, method, path string, inherited json.RawMessage, op importOperation, budget *int) ([]models.RestStub, error) {
-	var statuses []int
-	for code := range op.Responses {
-		n, err := strconv.Atoi(code)
-		if err == nil && n >= 100 && n <= 599 && strconv.Itoa(n) == code {
-			statuses = append(statuses, n)
-		}
-	}
+	statuses := contractResponseStatuses(op.Responses)
 	if len(statuses) == 0 {
-		return c.operationStubs(project, method, path, inherited, op, budget)
+		return nil, fmt.Errorf("operation requires an HTTP response code, class, or default")
 	}
-	sort.Slice(statuses, func(i, j int) bool {
-		a, b := statuses[i], statuses[j]
-		if (a/100 == 2) != (b/100 == 2) {
-			return a/100 == 2
-		}
-		return a < b
-	})
 	var result []models.RestStub
 	priorities := map[string]int32{}
-	for _, status := range statuses {
-		response, err := readImportComponent(op.Responses[strconv.Itoa(status)], "responses", c.Responses, &c.resolvedResponses)
+	for _, outcome := range statuses {
+		status := outcome.code
+		response, err := readImportComponent(op.Responses[outcome.key], "responses", c.Responses, &c.resolvedResponses)
 		if err != nil {
 			return nil, err
 		}
@@ -44,22 +32,22 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 			mediaTypes = []string{"application/json"}
 		}
 		for index, media := range mediaTypes {
-			examples, err := c.mediaExamples(response.Content[media], path, method, status, media)
+			examples, err := c.mediaExamples(response.Content[media], path, method, outcome.key, media)
 			if err != nil {
 				return nil, err
 			}
-			stubs, err := c.exampleStubs(project, method, path, inherited, op, status, media, examples, budget)
+			stubs, err := c.exampleStubs(project, method, path, inherited, op, status, outcome.key, media, examples, budget)
 			if err != nil {
 				return nil, err
 			}
 			for _, stub := range stubs {
-				if status != statuses[0] || index > 0 {
-					stub.Name += fmt.Sprintf(" [%d %s]", status, media)
+				if outcome != statuses[0] || index > 0 {
+					stub.Name += fmt.Sprintf(" [%s %s]", outcome.key, media)
 				}
 				if index > 0 {
 					setContractHeader(&stub, "Accept", models.StringMatcher{EqualTo: &media, CaseInsensitive: true})
 				}
-				if status == 304 {
+				if outcome.key == "304" {
 					conditionalPriority := int32(4)
 					stub.Priority = &conditionalPriority
 					tag := "12345"
@@ -76,6 +64,58 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 		}
 	}
 	return result, nil
+}
+
+type contractStatus struct {
+	key  string
+	code int
+}
+
+func contractResponseStatuses(responses map[string]json.RawMessage) []contractStatus {
+	var result []contractStatus
+	for key := range responses {
+		code, err := strconv.Atoi(key)
+		if err == nil && code >= 100 && code <= 599 && strconv.Itoa(code) == key {
+			result = append(result, contractStatus{key, code})
+		}
+	}
+	// A class covers only codes without an exact response. The default covers
+	// only classes and codes that do not have a declaration of their own.
+	for _, class := range []int{2, 3, 4, 5, 1} {
+		key := strconv.Itoa(class) + "XX"
+		if _, ok := responses[key]; !ok {
+			continue
+		}
+		for code := class * 100; code < (class+1)*100; code++ {
+			if _, used := responses[strconv.Itoa(code)]; !used {
+				result = append(result, contractStatus{key, code})
+				break
+			}
+		}
+	}
+	sort.Slice(result, func(i, j int) bool {
+		a, b := result[i], result[j]
+		if (a.code/100 == 2) != (b.code/100 == 2) {
+			return a.code/100 == 2
+		}
+		if (a.key == strconv.Itoa(a.code)) != (b.key == strconv.Itoa(b.code)) {
+			return a.key == strconv.Itoa(a.code)
+		}
+		return a.code < b.code
+	})
+	if _, ok := responses["default"]; ok {
+		for _, class := range []int{2, 5, 4, 3, 1} {
+			if _, covered := responses[strconv.Itoa(class)+"XX"]; covered {
+				continue
+			}
+			for code := class * 100; code < (class+1)*100; code++ {
+				if _, used := responses[strconv.Itoa(code)]; !used {
+					return append(result, contractStatus{"default", code})
+				}
+			}
+		}
+	}
+	return result
 }
 
 func setContractHeader(stub *models.RestStub, name string, rule models.StringMatcher) {

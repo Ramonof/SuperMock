@@ -178,6 +178,15 @@ class RestWorkflow(unittest.TestCase):
         doc["paths"] = {}
         save(json.dumps(doc))
         expect(page.get_by_text(re.compile("^generatedStock")).first).to_be_visible()
+        for suffix, code in (("class", "2XX"), ("default", "default")):
+            value = "from " + code
+            example_path = route + "-" + suffix
+            doc["paths"][example_path] = {"get": {"responses": {code: {"description": value,
+                "content": {"text/plain": {"schema": {"type": "string", "enum": [value]}}}}}}}
+        save(json.dumps(doc))
+        for suffix, value in (("class", "from 2XX"), ("default", "from default")):
+            response = page.request.get(f"{api}/projects/{project}{route}-{suffix}")
+            self.assertEqual((response.status, response.text()), (200, value))
         self.assertEqual(page.request.delete(endpoint, headers=auth).status, 204)
         self.assertEqual(page.request.get(mock, headers={"Accept": "text/plain"}).text(), "revised stock")
         self.assertEqual(page.request.get(f"{api}/projects/{project}" + moved, headers={"Accept":"text/plain"}).text(), "initial stock")

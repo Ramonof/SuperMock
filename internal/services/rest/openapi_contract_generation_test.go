@@ -2,6 +2,7 @@ package rest
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +76,35 @@ func TestContractGeneratesAllResponseOutcomes(t *testing.T) {
 	imported, err := openAPIStubs([]byte(contractOutcomes), 1, false)
 	if err != nil || len(imported) != 1 || imported[0].OpenAPISourceKey != nil || imported[0].ResponseStatus != 200 {
 		t.Fatal(imported, err)
+	}
+}
+
+func TestContractResponseClassesAndDefault(t *testing.T) {
+	const source = `openapi: 3.0.3
+info: {title: Items, version: '1'}
+paths:
+  /items:
+    get:
+      responses:
+        200: {description: Exact, content: {text/plain: {example: exact}}}
+        2XX: {description: Success, content: {text/plain: {schema: {type: string, enum: [range]}}}}
+        5XX: {description: Server error, content: {text/plain: {example: server}}}
+        default: {description: Fallback, content: {text/plain: {schema: {type: string, enum: [fallback]}}}}
+`
+	stubs, err := compileOpenAPIStubs([]byte(source), 1, true, true)
+	if err != nil || len(stubs) != 4 {
+		t.Fatal(stubs, err)
+	}
+	for i, want := range []struct {
+		status int
+		body   string
+	}{{200, "exact"}, {201, "range"}, {500, "server"}, {400, "fallback"}} {
+		if stubs[i].ResponseStatus != want.status || stubs[i].ResponseBody != want.body {
+			t.Fatalf("%d: %+v", i, stubs[i])
+		}
+	}
+	next, err := compileOpenAPIStubs([]byte(strings.Replace(source, "200: {description: Exact", "201: {description: Exact", 1)), 1, true, true)
+	if err != nil || next[1].ResponseStatus != 200 || *next[1].OpenAPISourceKey != *stubs[1].OpenAPISourceKey {
+		t.Fatal(next, err)
 	}
 }

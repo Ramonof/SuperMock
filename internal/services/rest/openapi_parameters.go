@@ -205,10 +205,10 @@ func (c *importComponents) operationStubs(project int, method, path string, inhe
 			return nil, err
 		}
 	}
-	return c.exampleStubs(project, method, path, inherited, op, status, media, examples, exampleBytes)
+	return c.exampleStubs(project, method, path, inherited, op, status, strconv.Itoa(status), media, examples, exampleBytes)
 }
 
-func (c *importComponents) exampleStubs(project int, method, path string, inherited json.RawMessage, op importOperation, status int, media string, examples []namedImportExample, exampleBytes *int) ([]models.RestStub, error) {
+func (c *importComponents) exampleStubs(project int, method, path string, inherited json.RawMessage, op importOperation, status int, statusKey, media string, examples []namedImportExample, exampleBytes *int) ([]models.RestStub, error) {
 	name := op.OperationID
 	if name == "" {
 		name = method + " " + path
@@ -222,7 +222,7 @@ func (c *importComponents) exampleStubs(project int, method, path string, inheri
 	for _, example := range examples {
 		stub := base
 		if c.contractGeneration {
-			stub.OpenAPISourceKey = openAPISourceKey(path, method, status, media, example.name)
+			stub.OpenAPISourceKey = openAPISourceKey(path, method, statusKey, media, example.name)
 		}
 		if len(example.ParameterValues) > 0 || c.generateParameters {
 			var err error
