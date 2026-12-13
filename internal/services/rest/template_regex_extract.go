@@ -5,53 +5,61 @@ import (
 	"regexp"
 )
 
-func compileExtractionPattern(pattern string) (*regexp.Regexp, error) {
+func compileTemplatePattern(pattern string) (*regexp.Regexp, error) {
 	if len(pattern) > 16384 {
-		return nil, errors.New("regexExtract pattern exceeds 16 KiB")
+		return nil, errors.New("regular expression exceeds 16 KiB")
 	}
 	return regexp.Compile(pattern)
 }
 
-func (p *templateParser) prepareRegexExtract(call *templateHelperCall) error {
+func (p *templateParser) prepareRegexHelper(call *templateHelperCall) error {
+	if call.name == "regexReplace" && len(call.args) != 3 {
+		return errors.New("regexReplace requires text, a pattern and replacement text")
+	}
 	if len(call.args) != 2 && len(call.args) != 3 {
 		return errors.New("regexExtract requires text, a pattern and an optional variable name")
 	}
 	if arg := call.args[1]; arg.field == "constant" {
 		pattern, ok := arg.constant.(string)
 		if !ok {
-			return errors.New("regexExtract requires a string pattern")
+			return errors.New("regular expression must be a string")
 		}
 		var err error
-		call.pattern, err = compileExtractionPattern(pattern)
+		call.pattern, err = compileTemplatePattern(pattern)
 		if err != nil {
 			return err
 		}
 	}
-	if len(call.args) == 3 {
+	if call.name == "regexExtract" && len(call.args) == 3 {
 		return p.declareVariable(call, call.args[2])
 	}
 	return nil
 }
 
-func (r *templateRenderer) extractRegex(call *templateHelperCall, scope []loopItem) (any, error) {
+func (r *templateRenderer) regexInput(call *templateHelperCall, scope []loopItem) (string, *regexp.Regexp, error) {
 	input, err := r.textArgument(call.args[0], scope)
 	if err != nil {
-		return nil, err
-	}
-	pattern := call.pattern
-	if pattern == nil {
-		expression, err := r.textArgument(call.args[1], scope)
-		if err != nil {
-			return nil, err
-		}
-		pattern, err = compileExtractionPattern(expression)
-		if err != nil {
-			return nil, err
-		}
+		return "", nil, err
 	}
 	r.steps += 1 + len(input)/1024
 	if r.steps > 65536 {
-		return nil, errors.New("regexExtract exceeds template work limit")
+		return "", nil, errors.New("regular expression exceeds template work limit")
+	}
+	if call.pattern != nil {
+		return input, call.pattern, nil
+	}
+	expression, err := r.textArgument(call.args[1], scope)
+	if err != nil {
+		return "", nil, err
+	}
+	pattern, err := compileTemplatePattern(expression)
+	return input, pattern, err
+}
+
+func (r *templateRenderer) extractRegex(call *templateHelperCall, scope []loopItem) (any, error) {
+	input, pattern, err := r.regexInput(call, scope)
+	if err != nil {
+		return nil, err
 	}
 	if call.assign == "" {
 		if match := pattern.FindStringIndex(input); match != nil {
@@ -59,9 +67,9 @@ func (r *templateRenderer) extractRegex(call *templateHelperCall, scope []loopIt
 		}
 	} else if n := pattern.NumSubexp(); n > 0 {
 		remaining := (65536 - r.steps) / n
-		matches := pattern.FindAllStringSubmatchIndex(input, remaining+1)
-		if len(matches) > remaining {
-			return nil, errors.New("too many regexExtract capture groups")
+		matches, err := templateRegexMatches(pattern, input, remaining)
+		if err != nil {
+			return nil, err
 		}
 		if len(matches) != 0 {
 			r.steps += len(matches) * n

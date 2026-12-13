@@ -24,7 +24,7 @@ func templateHelperStart(source string) (string, string) {
 		return "", ""
 	}
 	switch source[:i] {
-	case "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -58,8 +58,8 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 			err = p.declareVariable(call, variable)
 		}
 	}
-	if err == nil && name == "regexExtract" {
-		err = p.prepareRegexExtract(call)
+	if err == nil && (name == "regexExtract" || name == "regexReplace") {
+		err = p.prepareRegexHelper(call)
 	}
 	if err == nil && name == "formData" {
 		err = p.formDeclaration(call)
@@ -193,7 +193,7 @@ func validHelperOption(name, key string) bool {
 			return true
 		}
 		return false
-	case "math", "listState", "stateContext":
+	case "regexReplace", "math", "listState", "stateContext":
 		return key == ""
 	case "regexExtract":
 		return key == "" || key == "default"
@@ -237,6 +237,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "regexReplace":
+		return r.replaceRegex(call, scope, limit)
 	case "regexExtract":
 		return r.extractRegex(call, scope)
 	case "numberFormat":
