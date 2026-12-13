@@ -60,3 +60,18 @@ func TestStringYesNo(t *testing.T) {
 		{`{{yesno null maybe='pending'}}`, "pending"},
 	}, `{{yesno 'true'}}`, `{{yesno 0}}`, `{{yesno true maybee='x'}}`)
 }
+
+func TestStringLiteralReplace(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{replace 'the wrong way' 'wrong' 'right'}}`, "the right way"},
+		{`{{replace '.*.*' '.*' '$1'}}`, "$1$1"},
+		{`{{replace 'ааа' 'аа' 'б'}}`, "ба"},
+		{`{{replace request.query.name '' '/'}}`, "/к/о/т/"},
+		{`{{replace '😀' '' '/'}}`, "/�/�/"},
+		{`{{replace 'a+b' '+' ''}}`, "ab"},
+	}, `{{replace 'a' 'b'}}`)
+	r := templateRenderer{}
+	if _, err := r.render(`{{replace 'aaaa' 'a' 'xx'}}`, 7); err == nil {
+		t.Fatal("exceeded output limit")
+	}
+}

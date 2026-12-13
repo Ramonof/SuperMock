@@ -3,7 +3,9 @@ package rest
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 type stringHelperSpec struct {
@@ -14,6 +16,8 @@ type stringHelperSpec struct {
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "replace":
+		return stringHelperSpec{3, 3, nil, (*templateRenderer).literalReplace}, true
 	case "yesno":
 		return stringHelperSpec{1, 1, []string{"yes", "no", "maybe"}, (*templateRenderer).yesNo}, true
 	case "defaultIfEmpty":
@@ -121,4 +125,54 @@ func (r *templateRenderer) yesNo(call *templateHelperCall, scope []loopItem, val
 		return r.operandValue(part, scope)
 	}
 	return key, nil
+}
+
+func (r *templateRenderer) literalReplace(call *templateHelperCall, scope []loopItem, value any, limit int) (any, error) {
+	text, err := jsonTemplateText(value)
+	if err != nil {
+		return nil, err
+	}
+	target, err := r.textArgument(call.args[1], scope)
+	if err != nil {
+		return nil, err
+	}
+	replacement, err := r.textArgument(call.args[2], scope)
+	if err != nil {
+		return nil, err
+	}
+	if target == replacement {
+		return text, nil
+	}
+	count := strings.Count(text, target)
+	base := len(text) - count*len(target)
+	// An empty target also matches between UTF-16 surrogates in Java.
+	splitPairs := false
+	if target == "" {
+		for _, ch := range text {
+			if ch > 0xffff {
+				count++
+				base += 2
+				splitPairs = true
+			}
+		}
+	}
+	if base > limit || count > 0 && len(replacement) > (limit-base)/count {
+		return nil, errors.New("replacement exceeds output limit")
+	}
+	if !splitPairs {
+		return strings.ReplaceAll(text, target, replacement), nil
+	}
+	var out strings.Builder
+	out.Grow(base + count*len(replacement))
+	out.WriteString(replacement)
+	for _, ch := range text {
+		if ch > 0xffff {
+			out.WriteRune(utf8.RuneError)
+			out.WriteString(replacement)
+			ch = utf8.RuneError
+		}
+		out.WriteRune(ch)
+		out.WriteString(replacement)
+	}
+	return out.String(), nil
 }
