@@ -137,11 +137,31 @@ class RestWorkflow(unittest.TestCase):
         config = {"name": f"test-db-{project}", "driver": "postgresql", "host": "127.0.0.1",
                   "port": 55432, "database": "stock", "username": "reader", "sslMode": "disable", "password": password}
         self.assertEqual(page.request.get(registry).status, 401)
-        self.assertEqual(page.request.post(registry + "/test", headers=auth, data=config).status, 204)
-        conn = page.request.post(registry, headers=auth, data=config)
-        self.assertEqual(conn.status, 201, conn.text())
-        self.assertNotIn("password", conn.json())
-        cid = conn.json()["id"]
+        origin = page.url.split("/project/")[0]
+        admin = page.context.new_page()
+        admin.goto(origin + "/projects")
+        admin.get_by_role("button", name="Database connections", exact=True).click()
+        admin.get_by_label("Connection name").fill(config["name"])
+        admin.get_by_label("Database host").fill(config["host"])
+        admin.get_by_label("Database port").fill(str(config["port"]))
+        admin.get_by_label("Database name").fill(config["database"])
+        admin.get_by_label("Database username").fill(config["username"])
+        admin.get_by_label("Database password").fill(password)
+        admin.get_by_label("Transport security").select_option("disable")
+        admin.get_by_role("button", name="Test connection").click()
+        expect(admin.get_by_text("Connection succeeded.")).to_be_visible()
+        with admin.expect_response(lambda r: r.request.method == "POST" and r.url == registry) as created:
+            admin.get_by_role("button", name="Save connection").click()
+        self.assertEqual(created.value.status, 201, created.value.text())
+        self.assertNotIn("password", created.value.json())
+        cid = created.value.json()["id"]
+        admin.get_by_role("button", name=f"Edit {config['name']}").click()
+        expect(admin.get_by_label("Database password")).to_have_value("")
+        config["name"] += "-renamed"
+        admin.get_by_label("Connection name").fill(config["name"])
+        with admin.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(cid)) as renamed:
+            admin.get_by_role("button", name="Save connection").click()
+        self.assertTrue(renamed.value.ok, renamed.value.text())
         target = f"{api}/api/v1/projects/{project}/database-sources/inventory"
         saved = page.request.post(target, headers=auth, data={"connectionId": cid, "schema": "public", "relation": "available_stock"})
         self.assertEqual(saved.status, 201, saved.text())
@@ -163,7 +183,11 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(mock, params={"sku": "box"}).json(), [{"sku": "box", "price": 7.25, "note": None}])
         editor.close()
         self.assertEqual(page.request.delete(target, headers=auth).status, 204)
-        self.assertEqual(page.request.delete(f"{registry}/{cid}", headers=auth).status, 204)
+        admin.once("dialog", lambda dialog: dialog.accept())
+        admin.get_by_role("button", name=f"Delete {config['name']}").click()
+        expect(admin.get_by_text("Connection deleted.")).to_be_visible()
+        self.assertFalse(any(c["id"] == cid for c in page.request.get(registry, headers=auth).json()))
+        admin.close()
 
     def check_dynamic_state(self, page, api, project, auth):
         url = f"{api}/api/v1/projects/{project}/stub"
