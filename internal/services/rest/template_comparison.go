@@ -200,6 +200,10 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 		return r.evaluatePredicate(p, scope)
 	}
 	switch p.field {
+	case "multipart":
+		return r.multipartBoundary() != "", nil
+	case "parts":
+		return r.partReference(p)
 	case "previousValue":
 		if r.previousValue == nil {
 			return nil, nil

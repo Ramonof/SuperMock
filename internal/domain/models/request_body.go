@@ -15,7 +15,7 @@ type RequestBody struct {
 	formErr     error
 	boundary    string
 	partsParsed bool
-	parts       []requestPart
+	parts       []RequestPart
 }
 
 func NewRequestBody(data []byte, contentType string) *RequestBody {
@@ -54,7 +54,7 @@ func (b *RequestBody) Matches(c *RequestConditions) bool {
 			return false
 		}
 		if !b.partsParsed {
-			b.parts = parseRequestParts(b.input.body, b.boundary)
+			b.parts = ParseRequestParts(b.input.body, b.boundary)
 			b.partsParsed = true
 		}
 		for _, rule := range c.MultipartPatterns {

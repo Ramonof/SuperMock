@@ -3,6 +3,7 @@ package rest
 import (
 	"encoding/json"
 	"errors"
+	"net/textproto"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,7 +52,7 @@ func jsonPropertyValue(value any, path []string) any {
 	for _, key := range path {
 		switch v := value.(type) {
 		case *templateJSONObject:
-			value = v.fields[key]
+			value, _ = v.ValueForKey(key)
 		case []any:
 			i, err := strconv.Atoi(key)
 			if err != nil || i < 0 || i >= len(v) {
@@ -68,12 +69,16 @@ func jsonPropertyValue(value any, path []string) any {
 // JSONPath uses jp.Keyed to traverse these objects. Keep the member order from
 // the wire so {{@first}}, {{@last}} and key aliases agree across requests.
 type templateJSONObject struct {
-	keys   []string
-	fields map[string]any
+	mimeHeaders bool
+	keys        []string
+	fields      map[string]any
 }
 
 func (o *templateJSONObject) Keys() []string { return slices.Clone(o.keys) }
 func (o *templateJSONObject) ValueForKey(key string) (any, bool) {
+	if o.mimeHeaders {
+		key = textproto.CanonicalMIMEHeaderKey(key)
+	}
 	v, ok := o.fields[key]
 	return v, ok
 }

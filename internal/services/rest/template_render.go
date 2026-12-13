@@ -14,6 +14,7 @@ import (
 )
 
 type templateRenderer struct {
+	multipartParts       *templateJSONObject
 	scopedState          *string
 	defaultStateContext  func() (string, error)
 	stateList            func(string, int) ([]string, error)
@@ -261,6 +262,12 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 			items[i].detail = &r.contract.details[i]
 		}
 		return items, nil
+	case "parts":
+		v, err := r.partReference(p)
+		if err != nil {
+			return nil, err
+		}
+		return jsonLoopItems(v, remaining)
 	case "variable":
 		v := r.variableValue(p)
 		if s, ok := v.(string); ok && r.variables[p.key].form && len(p.properties) == 1 {
@@ -345,6 +352,12 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		return strconv.FormatBool(matched), err
 	}
 	switch p.field {
+	case "parts", "multipart":
+		v, err := r.operandValue(p, scope)
+		if err != nil {
+			return "", err
+		}
+		return jsonTemplateText(v)
 	case "previousValue":
 		if r.previousValue == nil {
 			return "", nil

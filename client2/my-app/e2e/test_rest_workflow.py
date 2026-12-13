@@ -663,6 +663,11 @@ class RestWorkflow(unittest.TestCase):
                          "response": {"transformers": ["response-template"],
                                       "body": "{{{numberFormat (jsonPath request.body '$.total') 'currency' request.query.locale.first}}}"}}
                 (root / "mappings" / "price.json").write_text(json.dumps(price), encoding="utf-8")
+                upload = {"name": "Upload receipt", "request": {"method": "POST", "urlPath": "/receipt",
+                          "multipartPatterns": [{"name": "file"}]}, "response": {"transformers": ["response-template"],
+                          "body": "{{request.parts.caption.body}}/{{request.parts.file.bodyAsBase64}}",
+                          "headers": {"X-File-Type": "{{request.parts.file.headers.content-type}}"}}}
+                (root / "mappings" / "receipt.json").write_text(json.dumps(upload), encoding="utf-8")
                 (root / "__files" / "hello.txt").write_bytes(b"hello {{request.method}}\r\n")
                 page.get_by_label("WireMock project folder").set_input_files(root)
                 expect(page.get_by_text("File greeting", exact=True)).to_be_visible()
@@ -671,6 +676,11 @@ class RestWorkflow(unittest.TestCase):
                 for locale, expected in [("en_GB", "£1,234.56"), ("de_DE", "1.234,56\u00a0€")]:
                     result = page.request.post(total, params={"locale": locale}, data={"total": 1234.565})
                     self.assertEqual((result.status, result.text()), (200, expected))
+                result = page.request.post(f"{api}/projects/{project}/receipt", multipart={
+                    "caption": "photo", "file": {"name": "scan.bin", "mimeType": "application/octet-stream",
+                                                 "buffer": bytes([0, 255, 1])}})
+                self.assertEqual((result.status, result.text(), result.headers["x-file-type"]),
+                                 (200, "photo/AP8B", "application/octet-stream"))
 
                 archive = Path(directory) / "images.zip"
                 binary = bytes([0, 1, 255, 128, 32])

@@ -86,6 +86,13 @@ var csvItemField = regexp.MustCompile(`^data\.items\.([0-9]+)\.(?:\[([^\[\]]+)\]
 
 func (part *templatePart) parseTemplateField(expr string) error {
 	expr = strings.TrimSpace(expr)
+	if expr == "request.multipart" {
+		part.field = "multipart"
+		return nil
+	}
+	if expr == "request.parts" || strings.HasPrefix(expr, "request.parts.") {
+		return part.parsePartReference(expr)
+	}
 	if expr == "previousValue" {
 		part.field = expr
 		return nil

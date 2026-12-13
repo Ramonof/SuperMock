@@ -235,9 +235,12 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 	if err != nil {
 		return err
 	}
-	needsBody := strings.Contains(defaultTemplate, "request.body") || renderResponse && (strings.Contains(stub.ResponseBody, "request.body") || strings.Contains(stub.ResponseHeaders, "request.body"))
+	usesBody := func(source string) bool {
+		return strings.Contains(source, "request.body") || strings.Contains(source, "request.parts") && r.multipartBoundary() != ""
+	}
+	needsBody := usesBody(defaultTemplate) || renderResponse && (usesBody(stub.ResponseBody) || usesBody(stub.ResponseHeaders))
 	for _, op := range ops {
-		needsBody = needsBody || strings.Contains(op.Context, "request.body") || strings.Contains(op.Key, "request.body") || op.Value != nil && strings.Contains(*op.Value, "request.body")
+		needsBody = needsBody || usesBody(op.Context) || usesBody(op.Key) || op.Value != nil && usesBody(*op.Value)
 	}
 	if needsBody {
 		// Prefetch outside the SQL lock. Only an expression that actually uses

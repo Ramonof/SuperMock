@@ -41,15 +41,18 @@ func (p *MultipartPattern) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type requestPart struct {
-	name    string
-	headers textproto.MIMEHeader
+// RequestPart exposes the original MIME headers and bytes used by body matchers.
+type RequestPart struct {
+	Name    string
+	Headers textproto.MIMEHeader
 	input   bodyMatchInput
 }
 
-func parseRequestParts(body []byte, boundary string) []requestPart {
+func (p RequestPart) Body() []byte { return p.input.body }
+
+func ParseRequestParts(body []byte, boundary string) []RequestPart {
 	reader := multipart.NewReader(bytes.NewReader(body), boundary)
-	var parts []requestPart
+	var parts []RequestPart
 	for {
 		part, err := reader.NextRawPart()
 		if err == io.EOF {
@@ -62,11 +65,11 @@ func parseRequestParts(body []byte, boundary string) []requestPart {
 		if err != nil {
 			return nil
 		}
-		parts = append(parts, requestPart{name: part.FormName(), headers: part.Header, input: bodyMatchInput{body: data}})
+		parts = append(parts, RequestPart{Name: part.FormName(), Headers: part.Header, input: bodyMatchInput{body: data}})
 	}
 }
 
-func (p MultipartPattern) matches(parts []requestPart) bool {
+func (p MultipartPattern) matches(parts []RequestPart) bool {
 	if len(parts) == 0 {
 		return false
 	}
@@ -83,12 +86,12 @@ func (p MultipartPattern) matches(parts []requestPart) bool {
 	return all
 }
 
-func (p MultipartPattern) matchesPart(part *requestPart) bool {
-	if p.Name != nil && part.name != *p.Name {
+func (p MultipartPattern) matchesPart(part *RequestPart) bool {
+	if p.Name != nil && part.Name != *p.Name {
 		return false
 	}
 	for name, matcher := range p.Headers {
-		if !matcher.accepts(part.headers.Values(name)) {
+		if !matcher.accepts(part.Headers.Values(name)) {
 			return false
 		}
 	}
