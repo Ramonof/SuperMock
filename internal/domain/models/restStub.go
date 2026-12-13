@@ -25,6 +25,7 @@ type RestStub struct {
 }
 
 type RestRequestLog struct {
+	WebhookMessages  WebhookMessages  `json:"webhook_messages,omitempty" db:"webhook_messages"`
 	WebhookTrace     *string          `json:"-" db:"webhook_trace"`
 	WebhookEvents    WebhookEvents    `json:"webhook_events,omitempty" db:"webhook_events"`
 	GrpcCode         *int             `json:"grpc_code,omitempty" db:"grpc_code"`

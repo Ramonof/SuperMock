@@ -31,7 +31,7 @@ class RestWorkflow(unittest.TestCase):
         target = "/callback/" + key
         if origin:
             receiver = {"name": "Receive callback", "method": "PATCH", "type": "text", "path": target,
-                        "response_status": 204, "request_conditions": {"stateOperations": [
+                        "response_status": 201, "response_body": "receipt issued", "request_conditions": {"stateOperations": [
                             {"operation": "SET", "context": key, "key": "received", "value": "{{request.headers.X-Label}}/{{request.body}}"}]}}
             reader = {"name": "Read callback", "method": "GET", "type": "template", "path": target,
                       "response_body": "{{state 'received' context='" + key + "'}}"}
@@ -78,7 +78,25 @@ class RestWorkflow(unittest.TestCase):
             page.goto(f"{ui}/project/{project}/rest/stubs")
             page.get_by_role("button", name="Show request log").click()
             page.get_by_text("Webhook deliveries", exact=True).click()
-            expect(page.get_by_text(re.compile("PATCH .*response received .*HTTP 204"))).to_be_visible()
+            expect(page.get_by_text(re.compile("PATCH .*response received .*HTTP 201"))).to_be_visible()
+            expect(page.get_by_text("Recorded webhook messages", exact=True)).to_have_count(0)
+            settings_url = f"{api}/api/v1/projects/{project}/journal-settings"
+            with page.expect_response(lambda r: r.url == settings_url and r.request.method == "PUT") as saved_settings:
+                page.get_by_label(re.compile("^Record webhook requests")).check()
+            self.assertTrue(saved_settings.value.json()["recordWebhookTraffic"])
+            self.assertTrue(page.request.put(settings_url, headers=auth, data={"headerNames":["X-Label"], "recordUrl":True}).ok)
+            result = page.request.get(f"{api}/projects/{project}/notify?item=notebook")
+            self.assertTrue(result.ok)
+            page.reload()
+            page.get_by_role("button", name="Show request log").click()
+            latest = page.locator("details").filter(has=page.get_by_text("Webhook deliveries", exact=True)).first
+            latest.locator("summary").first.click()
+            latest.get_by_text("Recorded webhook messages", exact=True).click()
+            sent = latest.get_by_role("region", name="Outgoing request")
+            expect(sent.get_by_text(url, exact=True)).to_be_visible()
+            expect(sent.get_by_text("booked", exact=True)).to_be_visible()
+            expect(sent.get_by_text("GET/notebook", exact=True)).to_be_visible()
+            expect(latest.get_by_role("region", name="Received response").get_by_text("receipt issued")).to_be_visible()
             page.goto(f"{ui}/project/{project}/rest/stubs/{stub_id}")
         hook.get_by_role("button", name="Remove webhook 1").click()
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url == f"{registry}/{stub_id}") as removed:

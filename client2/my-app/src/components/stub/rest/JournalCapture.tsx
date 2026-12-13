@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-type Settings = { recordBodies: boolean; includeBinaryBodies?: boolean; recordUrl?: boolean; recordOrigin?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
+type Settings = { recordBodies: boolean; recordWebhookTraffic?: boolean; includeBinaryBodies?: boolean; recordUrl?: boolean; recordOrigin?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
 
 export function JournalCaptureSettings({project}: {project: string}) {
     const client = useQueryClient();
@@ -32,8 +32,13 @@ export function JournalCaptureSettings({project}: {project: string}) {
                 save.mutate({recordBodies: e.target.checked});
             }} />
             Record text request bodies (up to 1 MiB)</label>
+        <label><input type="checkbox" checked={pending?.recordWebhookTraffic ?? settings.data?.recordWebhookTraffic ?? false}
+            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
+                setPending({recordWebhookTraffic: e.target.checked});
+                save.mutate({recordWebhookTraffic: e.target.checked});
+            }} />Record webhook requests and responses (up to 64 KiB per body)</label>
         <label><input type="checkbox" checked={pending?.includeBinaryBodies ?? settings.data?.includeBinaryBodies ?? false}
-            disabled={!settings.data?.recordBodies || save.isPending || pending !== undefined} onChange={e => {
+            disabled={!(settings.data?.recordBodies || settings.data?.recordWebhookTraffic) || save.isPending || pending !== undefined} onChange={e => {
                 setPending({includeBinaryBodies: e.target.checked});
                 save.mutate({includeBinaryBodies: e.target.checked});
             }} />Include binary request bodies</label>
@@ -79,5 +84,36 @@ export function RecordedRequestData({project, id, hasFields}: {project: string; 
                 {query.data.request_body_base64 !== undefined && <div>Binary body (Base64)<pre style={{whiteSpace: "pre-wrap"}}>{query.data.request_body_base64}</pre></div>}
                 {query.data.request_body !== undefined && <pre style={{whiteSpace: "pre-wrap"}}>{query.data.request_body}</pre>}
             </div>)}
+    </details>;
+}
+
+type WebhookMessage = {url?: string; headers?: Record<string, string[]>; headersOmitted?: boolean; body?: string; bodyEncoding?: string; bodyOmitted?: string};
+
+function Message({title, message}: {title: string; message: WebhookMessage}) {
+    return <section aria-label={title}>
+        <strong>{title}</strong>
+        {message.url && <div>{message.url}</div>}
+        {message.headers && <dl>{Object.entries(message.headers).map(([name, values]) =>
+            <div key={name}><dt>{name}</dt><dd>{values.join(", ")}</dd></div>)}</dl>}
+        {message.headersOmitted && <div>Some header values were omitted.</div>}
+        {message.bodyOmitted ? <div>Body omitted ({message.bodyOmitted})</div> :
+            <><div>{message.bodyEncoding === "base64" ? "Body (Base64)" : "Body"}</div>
+            <pre style={{whiteSpace: "pre-wrap"}}>{message.body || "(empty)"}</pre></>}
+    </section>;
+}
+
+export function RecordedWebhookMessages({project, id, index}: {project: string; id: string; index: number}) {
+    const [open, setOpen] = useState(false);
+    const query = useQuery<{webhook_messages?: Record<string, {request: WebhookMessage; response?: WebhookMessage}>}>({
+        queryKey: ["restRequestLogs", project, "webhookMessages", id], enabled: open, gcTime: 0,
+        queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/stub-requests/${id}`})).data,
+    });
+    const exchange = query.data?.webhook_messages?.[index];
+    return <details onToggle={e => setOpen(e.currentTarget.open)} style={{overflowWrap: "anywhere"}}>
+        <summary>Recorded webhook messages</summary>
+        {open && (query.isPending ? "Loading messages…" : query.isError || !exchange ?
+            <span role="alert">Could not load webhook messages.</span> :
+            <><Message title="Outgoing request" message={exchange.request} />
+            {exchange.response && <Message title="Received response" message={exchange.response} />}</>)}
     </details>;
 }

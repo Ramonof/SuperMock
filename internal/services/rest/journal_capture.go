@@ -91,6 +91,9 @@ func (s *Rest) captureJournalData(r *http.Request, project int, target requestTa
 		return r
 	}
 	data := journalCapture{fields: settings.CaptureFields(r)}
+	if settings.RecordWebhookTraffic {
+		data.webhook = &settings
+	}
 	if settings.RecordOrigin {
 		if data.fields == nil {
 			data.fields = &models.JournalFields{}
@@ -113,7 +116,7 @@ func (s *Rest) captureJournalData(r *http.Request, project int, target requestTa
 	if settings.RecordBodies && r.Body != nil && r.Body != http.NoBody && r.ContentLength <= maxJournalBody {
 		data.captureBody(r, settings.IncludeBinaryBodies)
 	}
-	if data.body == nil && data.binaryBody == nil && data.fields == nil {
+	if data.body == nil && data.binaryBody == nil && data.fields == nil && data.webhook == nil {
 		return r
 	}
 	return r.WithContext(context.WithValue(r.Context(), journalCaptureKey{}, data))
@@ -152,6 +155,7 @@ func (c *journalCapture) captureBody(r *http.Request, includeBinary bool) {
 }
 
 type journalCapture struct {
+	webhook    *models.JournalSettings
 	binaryBody *[]byte
 	body       *string
 	fields     *models.JournalFields

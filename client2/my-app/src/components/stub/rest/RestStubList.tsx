@@ -10,7 +10,7 @@ import ProxyRecordingPanel from "./ProxyRecordingPanel";
 import RateLimitsPanel from "./RateLimitsPanel";
 import ProjectDelayPanel from "./ProjectDelayPanel";
 import ChaosPanel from "./ChaosPanel";
-import { JournalCaptureSettings, RecordedRequestData } from "./JournalCapture";
+import { JournalCaptureSettings, RecordedRequestData, RecordedWebhookMessages } from "./JournalCapture";
 import CSVSourcePanel from "./CSVSourcePanel";
 import DatabaseSourcesPanel from "./DatabaseSourcesPanel";
 import OpenAPIContractPanel from "./OpenAPIContractPanel";
@@ -56,7 +56,7 @@ function validMatcherJSON(text: string, kind: "array" | "object") {
 	}
 }
 type ValidationIssue = { httpMessage: "request" | "response"; within: string; rule: string; field?: string };
-type WebhookEvent = {result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
+type WebhookEvent = {hasMessages?: boolean; result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
 type RequestLog = { webhook_events?: WebhookEvent[]; grpc_code?: number; grpc_reason?: string; request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean };
 
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
@@ -301,7 +301,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 							<summary>Webhook deliveries</summary>
 							<ol>{entry.webhook_events.map((event, index) => <li key={index}>
 								{[event.method, event.origin, event.result, event.status && "HTTP " + event.status].filter(Boolean).join(" · ")}
-								{event.finished && <time dateTime={event.finished}> · {new Date(event.finished).toLocaleTimeString()}</time>}
+								{event.hasMessages && <RecordedWebhookMessages project={ProjectId} id={entry.request_id} index={index} />}
+                                {event.finished && <time dateTime={event.finished}> · {new Date(event.finished).toLocaleTimeString()}</time>}
 							</li>)}</ol>
 						</details>}
 						{(entry.has_request_body || entry.has_request_fields) && <RecordedRequestData project={ProjectId} id={entry.request_id} hasFields={entry.has_request_fields} />}

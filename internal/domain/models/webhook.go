@@ -22,13 +22,40 @@ func (s RestStub) Webhooks() []Webhook {
 	return s.RequestConditions.Webhooks
 }
 
+type WebhookMessage struct {
+	URL            string              `json:"url,omitempty"`
+	Headers        map[string][]string `json:"headers,omitempty"`
+	HeadersOmitted bool                `json:"headersOmitted,omitempty"`
+	Body           *string             `json:"body,omitempty"`
+	BodyEncoding   string              `json:"bodyEncoding,omitempty"`
+	BodyOmitted    string              `json:"bodyOmitted,omitempty"`
+}
+type WebhookExchange struct {
+	Request  WebhookMessage  `json:"request"`
+	Response *WebhookMessage `json:"response,omitempty"`
+}
 type WebhookEvent struct {
-	Result   string     `json:"result"`
-	Method   string     `json:"method,omitempty"`
-	Origin   string     `json:"origin,omitempty"`
-	Status   int        `json:"status,omitempty"`
-	Started  *time.Time `json:"started,omitempty"`
-	Finished *time.Time `json:"finished,omitempty"`
+	HasMessages bool             `json:"hasMessages,omitempty"`
+	Messages    *WebhookExchange `json:"-"`
+	Result      string           `json:"result"`
+	Method      string           `json:"method,omitempty"`
+	Origin      string           `json:"origin,omitempty"`
+	Status      int              `json:"status,omitempty"`
+	Started     *time.Time       `json:"started,omitempty"`
+	Finished    *time.Time       `json:"finished,omitempty"`
+}
+
+type WebhookMessages map[string]WebhookExchange
+
+func (m *WebhookMessages) Scan(value any) error {
+	if value == nil {
+		*m = nil
+		return nil
+	}
+	if raw, ok := value.([]byte); ok {
+		return json.Unmarshal(raw, m)
+	}
+	return fmt.Errorf("unexpected webhook messages type %T", value)
 }
 
 type WebhookEvents []WebhookEvent

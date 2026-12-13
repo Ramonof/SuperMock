@@ -12,7 +12,7 @@ import (
 )
 
 func TestProjectSettingsAudit(t *testing.T) {
-	s := auditTestStorage(t, 45)
+	s := auditTestStorage(t, 60)
 	ctx := audit.WithActor(context.Background(), "operator")
 	check := func(err error) {
 		t.Helper()
@@ -32,6 +32,8 @@ func TestProjectSettingsAudit(t *testing.T) {
 	_, err := s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{RecordBodies: &on})
 	check(err)
 	_, err = s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{HeaderNames: []string{"x-test"}})
+	check(err)
+	_, err = s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{RecordWebhookTraffic: &on})
 	check(err)
 	session, err := s.StartProxyRecording(ctx, 1, "https://example.com")
 	check(err)
@@ -59,7 +61,7 @@ func TestProjectSettingsAudit(t *testing.T) {
 	}
 	want := []string{
 		"setting/Chaos/created/", "setting/Chaos/updated/settings", "setting/Response delay/created/", "setting/Response delay/deleted/",
-		"setting/Request journal/created/", "setting/Request journal/updated/header_names",
+		"setting/Request journal/created/", "setting/Request journal/updated/header_names", "setting/Request journal/updated/record_webhook_traffic",
 		"setting/Proxy recording/created/", "setting/Proxy recording/deleted/",
 		"rate_limit/slow/created/", "rate_limit/slow/updated/burst", "rate_limit/slow/updated/is_default", "rate_limit/slow/deleted/",
 	}

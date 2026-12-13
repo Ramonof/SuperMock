@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"errors"
+	"os"
 	"reflect"
 	"testing"
 
@@ -12,7 +13,7 @@ import (
 )
 
 func TestRestoreProjectSettings(t *testing.T) {
-	s := auditTestStorage(t, 50)
+	s := auditTestStorage(t, 59)
 	ctx := audit.WithActor(context.Background(), "editor")
 	if _, err := s.db.Exec(`INSERT INTO projects(name) VALUES('second');
 		BEGIN;
@@ -21,6 +22,14 @@ func TestRestoreProjectSettings(t *testing.T) {
 		INSERT INTO project_journal_capture(project_id,record_bodies,record_url,record_origin,header_names,query_names,cookie_names,include_binary_bodies)
 			VALUES(1,true,true,true,'{"X-Trace"}','{source}','{sid}',true);
 		COMMIT`); err != nil {
+		t.Fatal(err)
+	}
+	// Restore an actual journal version saved before webhook traffic recording existed.
+	migration, err := os.ReadFile("../../../migrations/60_webhook_traffic.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(string(migration)); err != nil {
 		t.Fatal(err)
 	}
 	history, err := s.ProjectVersions(ctx, 1, 0, 10)

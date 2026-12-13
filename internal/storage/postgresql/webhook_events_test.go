@@ -30,9 +30,25 @@ func TestWebhookEventsStayWithOriginatingRequest(t *testing.T) {
 	if err != nil || len(logs) != 1 || len(logs[0].WebhookEvents) != 2 {
 		t.Fatal(logs, err)
 	}
+	before, err := store.GetRestRequest(ctx, 7, logs[0].ID)
+	if err != nil || before.WebhookMessages != nil {
+		t.Fatal(before, err)
+	}
+	text := "delivered"
+	message := &models.WebhookExchange{Request: models.WebhookMessage{Body: &text}}
+	if err := store.UpdateWebhookEvent(ctx, 7, trace, 1, models.WebhookEvent{Status: 204, Result: "response received", Messages: message}); err != nil {
+		t.Fatal(err)
+	}
+	logs, err = store.FindRestRequests(ctx, "7", models.RequestLogFilter{}, 10)
+	if err != nil || len(logs) != 1 || logs[0].WebhookMessages != nil || !logs[0].WebhookEvents[1].HasMessages {
+		t.Fatal(logs, err)
+	}
 	detail, err := store.GetRestRequest(ctx, 7, logs[0].ID)
 	if err != nil || detail.WebhookEvents[0].Status != 503 || detail.WebhookEvents[1].Status != 204 {
 		t.Fatal(detail, err)
+	}
+	if len(detail.WebhookMessages) != 1 || detail.WebhookMessages["1"].Request.Body == nil || *detail.WebhookMessages["1"].Request.Body != "delivered" {
+		t.Fatal(detail)
 	}
 	if ok, err := store.DeleteRestRequest(ctx, 7, detail.ID); !ok || err != nil {
 		t.Fatal(ok, err)

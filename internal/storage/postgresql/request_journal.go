@@ -119,7 +119,7 @@ func (storage *Storage) ReadGraphQLCapture(ctx context.Context, project int, id 
 }
 
 func (storage *Storage) GetRestRequest(ctx context.Context, project int, id int64) (*models.RestRequestLog, error) {
-	query, args, err := queryBuilder.Select(journalEntryColumns...).Columns("request_body", "binary_body", "request_fields").From("rest_request_logs").
+	query, args, err := queryBuilder.Select(journalEntryColumns...).Columns("request_body", "binary_body", "request_fields", "webhook_messages").From("rest_request_logs").
 		Where(squirrel.Eq{"project_id": project, "id": id}).ToSql()
 	if err != nil {
 		return nil, err
@@ -174,11 +174,21 @@ func (storage *Storage) CountRestRequests(ctx context.Context, projectID string,
 }
 
 func (s *Storage) UpdateWebhookEvent(ctx context.Context, project int, trace string, index int, event models.WebhookEvent) error {
+	var messages any
+	if event.Messages != nil {
+		data, err := json.Marshal(event.Messages)
+		if err != nil {
+			return err
+		}
+		messages = string(data)
+		event.HasMessages = true
+	}
 	raw, err := json.Marshal(event)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE rest_request_logs SET webhook_events = jsonb_set(webhook_events, ARRAY[$3::int::text], $4::jsonb, false)
-		WHERE project_id=$1 AND webhook_trace=$2 AND $3::int >= 0 AND $3::int < jsonb_array_length(webhook_events)`, project, trace, index, raw)
+	_, err = s.db.ExecContext(ctx, `UPDATE rest_request_logs SET webhook_events = jsonb_set(webhook_events, ARRAY[$3::int::text], $4::jsonb, false),
+        webhook_messages = CASE WHEN $5::jsonb IS NULL THEN webhook_messages ELSE jsonb_set(COALESCE(webhook_messages,'{}'::jsonb),ARRAY[$3::int::text],$5::jsonb) END
+		WHERE project_id=$1 AND webhook_trace=$2 AND $3::int >= 0 AND $3::int < jsonb_array_length(webhook_events)`, project, trace, index, raw, messages)
 	return err
 }

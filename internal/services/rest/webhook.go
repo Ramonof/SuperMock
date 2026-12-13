@@ -53,6 +53,8 @@ func (l webhookJournal) RecordRestRequest(ctx context.Context, entry models.Rest
 }
 
 type webhookDelivery struct {
+	capture *models.JournalSettings
+	message *models.WebhookMessage
 	request *http.Request
 	delay   time.Duration
 	index   int
@@ -159,6 +161,17 @@ func (d *webhookDispatcher) prepare(hook models.Webhook, source *templateRendere
 		req.Header.Set(key, value)
 	}
 	req.Header.Set(webhookHop, "1")
+	if incoming := source.request.request; incoming != nil {
+		data, _ := incoming.Context().Value(journalCaptureKey{}).(journalCapture)
+		if data.webhook != nil {
+			delivery.capture = data.webhook
+			msg := captureWebhookMessage(req.Header, strings.NewReader(body), *data.webhook)
+			if data.webhook.RecordURL {
+				msg.URL = req.URL.String()
+			}
+			delivery.message = &msg
+		}
+	}
 	delivery.request = req
 	delivery.delay = time.Duration(hook.Delay.SampleMilliseconds()) * time.Millisecond
 	return delivery, nil
@@ -195,8 +208,16 @@ func (d *webhookDispatcher) dispatch(batch webhookBatch, project, stub int) {
 				resp, err := recordingClient.Do(item.request)
 				if err != nil {
 					event.Result = "delivery failed"
+					if item.message != nil {
+						event.Messages = &models.WebhookExchange{Request: *item.message}
+					}
 				} else {
-					_, _ = io.CopyN(io.Discard, resp.Body, 4096)
+					if item.capture != nil {
+						message := captureWebhookMessage(resp.Header, resp.Body, *item.capture)
+						event.Messages = &models.WebhookExchange{Request: *item.message, Response: &message}
+					} else {
+						_, _ = io.CopyN(io.Discard, resp.Body, 4096)
+					}
 					resp.Body.Close()
 					event.Status, event.Result = resp.StatusCode, "response received"
 				}
