@@ -79,7 +79,7 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 					if token == "Y" {
 						field = "[0-9]{1,4}"
 					}
-				case 'w', 'W', 'F':
+				case 'w', 'W', 'F', 'k', 'K':
 					field = "[0-9]{1,2}"
 				case 'E':
 					if len(token) >= 4 {
@@ -189,11 +189,10 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	var layout, values strings.Builder
 	loc := time.UTC
 	var offset *int
-	var period string
+	clock := dateClock{hour24: -1, hour12: -1}
 	week := templateWeekDate{weekday: -1}
-	hour24 := -1
 	seen := map[string]string{}
-	var hasYear, hasMonth, hasDay, hasOrdinal, hasZone, twelveHour, ampm bool
+	var hasYear, hasMonth, hasDay, hasOrdinal, hasZone bool
 	for i, token := range p.fields {
 		v := match[i+1]
 		if v == "" {
@@ -243,24 +242,15 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			field = "002"
 			hasOrdinal = true
 			v = strings.Repeat("0", 3-len(v)) + v
-		case 'H':
-			field = "15"
-			hour24, _ = strconv.Atoi(v)
-		case 'h':
-			field = "3"
-			twelveHour = true
-			hour, _ := strconv.Atoi(v)
-			if hour < 1 || hour > 12 {
-				return time.Time{}, false, errors.New("invalid 12-hour clock time")
+		case 'H', 'h', 'k', 'K', 'a':
+			if err := clock.set(token[0], v); err != nil {
+				return time.Time{}, false, err
 			}
+			continue
 		case 'm':
 			field = "4"
 		case 's':
 			field = "5"
-		case 'a':
-			field = "PM"
-			ampm = true
-			period = v
 		case 'S':
 			if p.template {
 				v = strings.Repeat("0", 3-len(v)) + v
@@ -321,12 +311,12 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		layout.WriteString("2006|01|02|")
 		values.WriteString(inferred.Format("2006|01|02|"))
 	}
-	if twelveHour && !ampm {
-		return time.Time{}, false, errors.New("12-hour clock time requires AM or PM")
+	hour, err := clock.resolve(p.template)
+	if err != nil {
+		return time.Time{}, false, err
 	}
-	if hour24 >= 0 && ampm && (hour24 < 12) != (period == "AM") {
-		return time.Time{}, false, errors.New("hour conflicts with AM/PM")
-	}
+	layout.WriteString("15|")
+	values.WriteString(strconv.Itoa(hour) + "|")
 	zone := loc
 	if offset != nil {
 		zone = time.FixedZone("", *offset)

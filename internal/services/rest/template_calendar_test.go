@@ -187,3 +187,32 @@ func TestParseMonthlyScheduleFromRequest(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestParseClockHoursInResponse(t *testing.T) {
+	for _, tc := range []struct{ pattern, text, want string }{
+		{"kk:mm", "24:15", "00:15"}, {"K:mm a", "0:15 PM", "12:15"}, {"K:mm", "0:15", "00:15"}, {"h:mm", "12:15", "00:15"},
+		{"HH K a:mm", "23 11 PM:37", "23:37"}, {"a k:mm", "AM 24:57", "00:57"},
+	} {
+		req := httptest.NewRequest("GET", "/projects/1/clock", nil)
+		req.Header.Set("Stamp", "2024-02-29 "+tc.text)
+		req.Header.Set("Pattern", "yyyy-MM-dd "+tc.pattern)
+		stub := models.RestStub{Name: "clock", Path: "/clock", Method: "GET", Type: "template",
+			ResponseBody: `{{dateFormat (parseDate request.headers.Stamp format=request.headers.Pattern.first) 'yyyy-MM-dd HH:mm'}}`}
+		w := httptest.NewRecorder()
+		newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, req)
+		if w.Code != 200 || w.Body.String() != "2024-02-29 "+tc.want {
+			t.Errorf("%s: %d %s", tc.pattern, w.Code, w.Body.String())
+		}
+	}
+	for _, tc := range []struct{ pattern, input string }{
+		{"k", "0"}, {"k", "25"}, {"K a", "12 PM"}, {"H K", "23 10"}, {"k a", "24 PM"}, {"K h", "0 1"},
+	} {
+		p, err := models.NewTemplateDateParser("yyyy-MM-dd " + tc.pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stamp, err := p.Parse("2024-02-29 " + tc.input); err == nil {
+			t.Errorf("accepted %s %s -> %s", tc.pattern, tc.input, stamp)
+		}
+	}
+}
