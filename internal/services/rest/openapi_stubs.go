@@ -99,7 +99,11 @@ func compileOpenAPIStubs(specBytes []byte, projectID int, generate, contractGene
 					candidates = append(candidates, stub)
 				}
 			} else {
-				candidates, err = doc.Components.operationStubs(projectID, method, path, operations["parameters"], operation, &exampleBytes)
+				build := doc.Components.operationStubs
+				if contractGeneration {
+					build = doc.Components.contractOperationStubs
+				}
+				candidates, err = build(projectID, method, path, operations["parameters"], operation, &exampleBytes)
 				if err != nil {
 					return nil, fmt.Errorf("%s %s: %w", method, path, err)
 				}

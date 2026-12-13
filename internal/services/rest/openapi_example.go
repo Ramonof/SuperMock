@@ -100,18 +100,23 @@ func (c *importComponents) responseExamples(raw json.RawMessage, path, method st
 	}
 	sort.Strings(mediaTypes)
 	media := mediaTypes[0]
-	entry := response.Content[media]
+	examples, err := c.mediaExamples(response.Content[media], path, method, status, media)
+	return media, examples, err
+}
+
+func (c *importComponents) mediaExamples(entry importMedia, path, method string, status int, media string) ([]namedImportExample, error) {
+	var err error
 	if len(entry.Examples) == 0 {
 		if len(entry.Example) == 0 && len(entry.Schema) > 0 {
 			entry.Example, err = c.generateResponseExample(path, method, status, media)
 			if err != nil {
-				return "", nil, err
+				return nil, err
 			}
 		}
-		return media, []namedImportExample{{importExample: &importExample{Value: entry.Example}}}, nil
+		return []namedImportExample{{importExample: &importExample{Value: entry.Example}}}, nil
 	}
 	if len(entry.Example) > 0 {
-		return "", nil, errors.New("provide either example or examples for a media type")
+		return nil, errors.New("provide either example or examples for a media type")
 	}
 	names := make([]string, 0, len(entry.Examples))
 	for name := range entry.Examples {
@@ -123,18 +128,18 @@ func (c *importComponents) responseExamples(raw json.RawMessage, path, method st
 	for _, name := range names {
 		example, err := readImportComponent(entry.Examples[name], "examples", c.Examples, &c.resolvedExamples)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
-		if len(example.ParameterValues) == 0 && fallback && !c.generateParameters {
+		if len(example.ParameterValues) == 0 && fallback && !c.generateParameters && !c.contractGeneration {
 			continue
 		}
 		if example.Value == nil {
-			return "", nil, fmt.Errorf("example %q requires an inline value", name)
+			return nil, fmt.Errorf("example %q requires an inline value", name)
 		}
 		if len(example.ParameterValues) == 0 {
 			fallback = true
 		}
 		selected = append(selected, namedImportExample{name, example})
 	}
-	return media, selected, nil
+	return selected, nil
 }

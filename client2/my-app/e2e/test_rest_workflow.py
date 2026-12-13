@@ -163,18 +163,24 @@ class RestWorkflow(unittest.TestCase):
         expect(page.get_by_text("generatedStock", exact=True)).to_be_visible()
         mock = f"{api}/projects/{project}" + route
         self.assertEqual(page.request.get(mock).text(), "initial stock")
+        responses = doc["paths"][route]["get"]["responses"]
+        responses["200"]["content"]["application/json"] = {"example": {"qty": 3}}
+        responses["304"] = {"description": "Not modified"}
         save(json.dumps(doc).replace("initial stock", "revised stock"))
-        self.assertEqual(page.request.get(mock).text(), "revised stock")
+        self.assertEqual(page.request.get(mock, headers={"Accept": "text/plain"}).text(), "revised stock")
+        self.assertEqual(page.request.get(mock).json(), {"qty": 3})
+        cached = page.request.get(mock, headers={"If-None-Match": "12345"})
+        self.assertEqual((cached.status, cached.body()), (304, b""))
         moved = route + "-v2"
         doc["paths"][moved] = doc["paths"].pop(route)
         save(json.dumps(doc))
-        self.assertEqual(page.request.get(f"{api}/projects/{project}" + moved).text(), "initial stock")
+        self.assertEqual(page.request.get(f"{api}/projects/{project}" + moved, headers={"Accept":"text/plain"}).text(), "initial stock")
         doc["paths"] = {}
         save(json.dumps(doc))
-        expect(page.get_by_text("generatedStock", exact=True)).to_be_visible()
+        expect(page.get_by_text(re.compile("^generatedStock")).first).to_be_visible()
         self.assertEqual(page.request.delete(endpoint, headers=auth).status, 204)
-        self.assertEqual(page.request.get(mock).text(), "revised stock")
-        self.assertEqual(page.request.get(f"{api}/projects/{project}" + moved).text(), "initial stock")
+        self.assertEqual(page.request.get(mock, headers={"Accept": "text/plain"}).text(), "revised stock")
+        self.assertEqual(page.request.get(f"{api}/projects/{project}" + moved, headers={"Accept":"text/plain"}).text(), "initial stock")
 
     def check_typed_csv(self, page, api, project, auth, recipient):
         name = "stock-values"

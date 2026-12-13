@@ -205,6 +205,10 @@ func (c *importComponents) operationStubs(project int, method, path string, inhe
 			return nil, err
 		}
 	}
+	return c.exampleStubs(project, method, path, inherited, op, status, media, examples, exampleBytes)
+}
+
+func (c *importComponents) exampleStubs(project int, method, path string, inherited json.RawMessage, op importOperation, status int, media string, examples []namedImportExample, exampleBytes *int) ([]models.RestStub, error) {
 	name := op.OperationID
 	if name == "" {
 		name = method + " " + path
@@ -239,6 +243,9 @@ func (c *importComponents) operationStubs(project int, method, path string, inhe
 				key := importRouteKey(stub)
 				if !generatedRoutes[key] {
 					generatedRoutes[key] = true
+					break
+				}
+				if c.contractGeneration && (len(parameters) == 0 || attempt == 15) {
 					break
 				}
 				if attempt == 15 {

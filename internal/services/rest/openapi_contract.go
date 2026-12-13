@@ -170,7 +170,7 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 		var buildErr error
 		generation := models.OpenAPIStubGeneration{Enabled: option, Build: func() ([]models.RestStub, error) {
 			var stubs []models.RestStub
-			stubs, buildErr = compileOpenAPIStubs(data, project, false, true)
+			stubs, buildErr = compileOpenAPIStubs(data, project, true, true)
 			return stubs, buildErr
 		}}
 		err = store.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses", Mode: mode}, revision, generation)
