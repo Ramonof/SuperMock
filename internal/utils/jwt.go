@@ -2,6 +2,7 @@ package utils
 
 import (
 	"SuperStub/internal/audit"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -96,13 +97,22 @@ func AuthMiddleware(next http.Handler) http.Handler {
 			w.Write([]byte("Error verifying JWT token: " + err.Error()))
 			return
 		}
-		name := claims.(jwt.MapClaims)["name"].(string)
-		role := claims.(jwt.MapClaims)["role"].(string)
+		name, nameOK := claims.(jwt.MapClaims)["name"].(string)
+		role, roleOK := claims.(jwt.MapClaims)["role"].(string)
+		if !nameOK || !roleOK || name == "" {
+			http.Error(w, "invalid token claims", http.StatusUnauthorized)
+			return
+		}
 
 		r.Header.Set("name", name)
 		r.Header.Set("role", role)
 
-		next.ServeHTTP(w, r.WithContext(audit.WithActor(r.Context(), name)))
+		ctx := audit.WithActor(r.Context(), name)
+		// The configured operator is the administrator in single-account mode.
+		if authUser != "" && name == authUser && role == "redpill" {
+			ctx = context.WithValue(ctx, principalKey{}, Principal{Username: name, Role: "admin"})
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

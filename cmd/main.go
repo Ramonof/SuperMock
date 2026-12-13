@@ -264,6 +264,9 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	stubsSubRouter := router.PathPrefix("").Subrouter()
 	subRouter.Use(utils.AuthMiddleware)
 
+	subRouter.Handle("/database-connections", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseConnections))).Methods("GET", "POST", "OPTIONS")
+	subRouter.Handle("/database-connections/test", utils.AdminOnly(http.HandlerFunc(restService.TestDatabaseConnection))).Methods("POST", "OPTIONS")
+	subRouter.Handle("/database-connections/{connection_id}", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseConnections))).Methods("PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects", projectService.GetAll).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}", projectService.GetById).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects", projectService.Create).Methods("POST", "OPTIONS")
