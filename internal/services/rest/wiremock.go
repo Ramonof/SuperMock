@@ -27,19 +27,20 @@ func (u *wireURL) UnmarshalJSON(data []byte) error {
 }
 
 type wireRequest struct {
-	BodyPatterns      []models.BodyMatcher            `json:"bodyPatterns,omitempty"`
-	Headers           map[string]models.StringMatcher `json:"headers,omitempty"`
-	Cookies           map[string]models.StringMatcher `json:"cookies,omitempty"`
-	Method            string                          `json:"method"`
-	URL               wireURL                         `json:"url,omitempty"`
-	Path              wireURL                         `json:"urlPath,omitempty"`
-	Template          wireURL                         `json:"urlPathTemplate,omitempty"`
-	Pattern           wireURL                         `json:"urlPattern,omitempty"`
-	PathParameters    map[string]models.StringMatcher `json:"pathParameters,omitempty"`
-	PathPattern       wireURL                         `json:"urlPathPattern,omitempty"`
-	Query             map[string]models.StringMatcher `json:"queryParameters,omitempty"`
-	FormParameters    map[string]models.StringMatcher `json:"formParameters,omitempty"`
-	MultipartPatterns []models.MultipartPattern       `json:"multipartPatterns,omitempty"`
+	BasicAuthCredentials json.RawMessage                 `json:"basicAuthCredentials,omitempty"`
+	BodyPatterns         []models.BodyMatcher            `json:"bodyPatterns,omitempty"`
+	Headers              map[string]models.StringMatcher `json:"headers,omitempty"`
+	Cookies              map[string]models.StringMatcher `json:"cookies,omitempty"`
+	Method               string                          `json:"method"`
+	URL                  wireURL                         `json:"url,omitempty"`
+	Path                 wireURL                         `json:"urlPath,omitempty"`
+	Template             wireURL                         `json:"urlPathTemplate,omitempty"`
+	Pattern              wireURL                         `json:"urlPattern,omitempty"`
+	PathParameters       map[string]models.StringMatcher `json:"pathParameters,omitempty"`
+	PathPattern          wireURL                         `json:"urlPathPattern,omitempty"`
+	Query                map[string]models.StringMatcher `json:"queryParameters,omitempty"`
+	FormParameters       map[string]models.StringMatcher `json:"formParameters,omitempty"`
+	MultipartPatterns    []models.MultipartPattern       `json:"multipartPatterns,omitempty"`
 }
 
 func (req wireRequest) route() (string, *models.URLCondition, error) {
@@ -127,6 +128,12 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		}
 		if len(s.RequestConditions.FoldedQueryParameters)+len(s.RequestConditions.FoldedFormParameters) > 0 {
 			return wireMapping{}, errors.New("WireMock mappings require case-sensitive query and form field names")
+		}
+		if credentials := s.RequestConditions.BasicAuthCredentials; credentials != nil {
+			req.BasicAuthCredentials, err = json.Marshal(credentials)
+			if err != nil {
+				return wireMapping{}, err
+			}
 		}
 		req.Headers = s.RequestConditions.Headers
 		req.Cookies = s.RequestConditions.Cookies
@@ -257,8 +264,12 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	rawBinding := metadata["supermockDataSource"]
 	rawOps := metadata["supermockStateOperations"]
 	rawRules := metadata["supermockStateMatchers"]
-	if rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	if req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
+		if err != nil {
+			return s, err
+		}
+		conditions.BasicAuthCredentials, err = models.ParseBasicAuthCredentials(req.BasicAuthCredentials)
 		if err != nil {
 			return s, err
 		}

@@ -208,6 +208,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
+	BasicAuthCredentials  *BasicAuthCredentials    `json:"basicAuthCredentials,omitempty"`
 	StateMatchers         []StateMatcher           `json:"stateMatchers,omitempty"`
 	StateOperations       []StateOperation         `json:"stateOperations,omitempty"`
 	GraphQLQuery          *graphql.Matcher         `json:"graphqlQuery,omitempty"`
@@ -226,7 +227,10 @@ type RequestConditions struct {
 
 func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	type fields RequestConditions
-	var parsed fields
+	var parsed struct {
+		fields
+		Credentials json.RawMessage `json:"basicAuthCredentials"`
+	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&parsed); err != nil {
@@ -237,6 +241,10 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if err := parsed.Scenario.Validate(); err != nil {
+		return err
+	}
+	normalized.BasicAuthCredentials, err = ParseBasicAuthCredentials(parsed.Credentials)
+	if err != nil {
 		return err
 	}
 	normalized.StateMatchers = parsed.StateMatchers
@@ -296,6 +304,9 @@ func (c *RequestConditions) Count() int {
 	}
 	count := len(c.StateMatchers) + len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters) + len(c.MultipartPatterns)
 	count += len(c.FoldedQueryParameters) + len(c.FoldedFormParameters)
+	if c.BasicAuthCredentials != nil {
+		count++
+	}
 	if c.GraphQLQuery != nil {
 		count++
 	}
@@ -329,6 +340,12 @@ func (c *RequestConditions) MismatchedRequestFields(r *http.Request) []string {
 func (c *RequestConditions) checkRequestFields(r *http.Request, differences *[]string) bool {
 	if c == nil {
 		return true
+	}
+	if c.BasicAuthCredentials != nil && !c.BasicAuthCredentials.MatchesRequest(r) {
+		if differences == nil {
+			return false
+		}
+		*differences = append(*differences, "basic authentication")
 	}
 	if len(c.QueryParameters)+len(c.FoldedQueryParameters) > 0 {
 		query := r.URL.Query()
