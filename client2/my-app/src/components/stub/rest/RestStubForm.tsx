@@ -1,3 +1,4 @@
+import WebhookFields from "./WebhookFields";
 import { RateLimitField } from "./RateLimitsPanel";
 import ResponseDelayFields, { type DelayDistribution, type ChunkedDelay } from "./ResponseDelayFields";
 import { UrlMatchMode, writeUrlMatch, type UrlMode } from "./UrlMatchMode";
@@ -118,6 +119,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 					value={newRestStubResponseBody}
 					onChange={(e) => setNewRestStubResponseBody(e.target.value)}
 				/>
+				<WebhookFields conditions={conditions} onChange={setConditions} />
 				<Button
 					mx={2}
 					type='submit'

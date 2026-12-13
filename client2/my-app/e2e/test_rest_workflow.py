@@ -23,6 +23,66 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
+    def check_webhook_editor(self, page, ui, api, project):
+        origin = os.environ.get("SUPERMOCK_E2E_WEBHOOK_ORIGIN")
+        registry = f"{api}/api/v1/projects/{project}/stub"
+        auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+        key = uuid.uuid4().hex
+        target = "/callback/" + key
+        if origin:
+            receiver = {"name": "Receive callback", "method": "PATCH", "type": "text", "path": target,
+                        "response_status": 204, "request_conditions": {"stateOperations": [
+                            {"operation": "SET", "context": key, "key": "received", "value": "{{request.headers.X-Label}}/{{request.body}}"}]}}
+            reader = {"name": "Read callback", "method": "GET", "type": "template", "path": target,
+                      "response_body": "{{state 'received' context='" + key + "'}}"}
+            for stub in (receiver, reader):
+                result = page.request.post(registry, headers=auth, data=stub)
+                self.assertTrue(result.ok, result.text())
+        page.goto(f"{ui}/project/{project}/rest/stubs/create")
+        page.get_by_label("Stub name").fill("Webhook editor workflow")
+        page.get_by_label("Request path", exact=True).fill("/notify")
+        page.get_by_label("Response body", exact=True).fill('{"accepted":true}')
+        page.get_by_label(re.compile("^Request conditions")).fill(json.dumps({"stateOperations": [
+            {"operation": "SET_VARIABLE", "key": "label", "value": "booked"},
+            {"operation": "SET", "key": "status", "context": key, "value": "{{request.query.item}}"}]}))
+        page.get_by_role("button", name="Add webhook", exact=True).click()
+        hook = page.get_by_role("group", name="Webhook 1", exact=True)
+        hook.get_by_label("Webhook method").fill("PATCH")
+        url = (origin or "https://callbacks.example.test") + f"/projects/{project}" + target
+        hook.get_by_label("Webhook URL").fill(url)
+        hook.get_by_role("button", name="Add webhook header").click()
+        hook.get_by_label("Header name").fill("X-Label")
+        hook.get_by_label("Header value").fill("{{label}}")
+        hook.get_by_label("Webhook body").fill("{{originalRequest.method}}/{{state 'status' context='" + key + "'}}")
+        hook.get_by_label("Webhook delay").select_option("fixed")
+        hook.get_by_label("Fixed distribution delay (ms)").fill("25")
+        with page.expect_response(lambda r: r.url == registry and r.request.method == "POST") as saved:
+            page.locator('form.stub-form button[type="submit"]').click()
+        self.assertTrue(saved.value.ok, saved.value.text())
+        stub_id = saved.value.json()["id"]
+        page.wait_for_url(f"**/rest/stubs/{stub_id}")
+        page.reload()
+        expect(hook.get_by_label("Webhook URL")).to_have_value(url)
+        expect(hook.get_by_label("Header value")).to_have_value("{{label}}")
+        if origin:
+            result = page.request.get(f"{api}/projects/{project}/notify?item=pen")
+            self.assertEqual(result.json(), {"accepted": True})
+            received = ""
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                received = page.request.get(f"{api}/projects/{project}" + target).text()
+                if received == "booked/GET/pen":
+                    break
+                time.sleep(.05)
+            self.assertEqual(received, "booked/GET/pen")
+        hook.get_by_role("button", name="Remove webhook 1").click()
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url == f"{registry}/{stub_id}") as removed:
+            page.get_by_role("button", name="Save", exact=True).click()
+        self.assertTrue(removed.value.ok, removed.value.text())
+        conditions = page.request.get(f"{registry}/{stub_id}", headers=auth).json()["request_conditions"]
+        self.assertNotIn("webhooks", conditions)
+        self.assertEqual(len(conditions["stateOperations"]), 2)
+
     def check_typed_csv(self, page, api, project, auth, recipient):
         name = "stock-values"
         target = f"{api}/api/v1/projects/{project}/csv-sources/{name}"
@@ -886,6 +946,7 @@ class RestWorkflow(unittest.TestCase):
                 response = page.request.get(f"{api}/projects/{project}/from-zip")
                 self.assertEqual((response.status, response.body()), (203, binary))
                 self.check_stateful_set(page, api, project)
+                self.check_webhook_editor(page, ui, api, project)
             finally:
                 browser.close()
 
