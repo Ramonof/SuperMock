@@ -1,0 +1,85 @@
+import { useState } from "react";
+import { Button, Text } from "@chakra-ui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isAxiosError } from "axios";
+import { BASE_URL } from "@/main";
+import apiClient from "@/utils/request";
+import type { DatabaseConnection } from "@/components/project/DatabaseConnections";
+import { databaseSourcesQuery, type DatabaseSource } from "./csvSourceCatalog";
+
+const emptySource: DatabaseSource = {name: "", schema: "public", relation: "", connectionId: ""};
+type Change = {method: "POST" | "PUT" | "DELETE"; source: DatabaseSource};
+
+export default function DatabaseSourcesPanel({project}: {project: string}) {
+    const sources = useQuery(databaseSourcesQuery(project));
+    const connections = useQuery<DatabaseConnection[]>({
+        queryKey: ["databaseConnections"],
+        queryFn: async () => (await apiClient.get(BASE_URL + "/database-connections")).data,
+        retry: false, gcTime: 0,
+    });
+    const client = useQueryClient();
+    const [draft, setDraft] = useState(emptySource);
+    const [editing, setEditing] = useState(false);
+    const change = useMutation({
+        mutationFn: async ({method, source}: Change) => {
+            const url = BASE_URL + "/projects/" + project + "/database-sources/" + encodeURIComponent(source.name);
+            await apiClient({url, method, data: method === "DELETE" ? undefined : source});
+        },
+        onSuccess: async (_, {method, source}) => {
+            if (method !== "DELETE" || draft.name === source.name) reset();
+            await client.invalidateQueries({queryKey: databaseSourcesQuery(project).queryKey});
+        },
+    });
+    function reset() {
+        setDraft(emptySource);
+        setEditing(false);
+    }
+    const canManage = connections.isSuccess;
+    return <section className="request-log" aria-label="Project database sources">
+        {sources.isError && <Text role="alert">Could not load project database sources.</Text>}
+        {sources.isPending && <Text>Loading database sources…</Text>}
+        {sources.data?.length === 0 && <Text>No database sources in this project.</Text>}
+        {sources.data?.map(source => <div key={source.name}>
+            <strong>{source.name}</strong> · {source.schema}.{source.relation}
+            {canManage && <>
+                <Button disabled={change.isPending} onClick={() => {
+                    change.reset();
+                    setDraft(source);
+                    setEditing(true);
+                }}>Edit source {source.name}</Button>
+                <Button disabled={change.isPending} onClick={() => {
+                    if (window.confirm("Delete source " + source.name + "? Stubs using it will lose access.")) {
+                        change.mutate({method: "DELETE", source});
+                    }
+                }}>Delete source {source.name}</Button>
+            </>}
+        </div>)}
+        {connections.isError && <Text>{isAxiosError(connections.error) && connections.error.response?.status === 403
+            ? "Administrator access is required to change database sources." : "Could not load database connections."}</Text>}
+        {canManage && (connections.data.length === 0
+            ? <Text>Add a database connection on the Projects page to attach a table or view.</Text>
+            : <form onSubmit={event => {
+                event.preventDefault();
+                change.mutate({method: editing ? "PUT" : "POST", source: draft});
+            }}>
+                <fieldset disabled={change.isPending}>
+                    <legend>{editing ? "Edit database source" : "Attach a table or view"}</legend>
+                    <label>Database source name <input required readOnly={editing} maxLength={128} value={draft.name}
+                        onChange={e => setDraft({...draft, name: e.target.value})}/></label>
+                    <label>Source connection <select required value={draft.connectionId}
+                        onChange={e => setDraft({...draft, connectionId: e.target.value})}>
+                        <option value="">Select a connection</option>
+                        {connections.data.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select></label>
+                    <label>Database schema <input required value={draft.schema}
+                        onChange={e => setDraft({...draft, schema: e.target.value})}/></label>
+                    <label>Table or view <input required value={draft.relation}
+                        onChange={e => setDraft({...draft, relation: e.target.value})}/></label>
+                    <Button type="submit">{editing ? "Update database source" : "Add database source"}</Button>
+                    {editing && <Button type="button" onClick={() => {reset(); change.reset();}}>Cancel edit</Button>}
+                </fieldset>
+            </form>)}
+        {change.isError && <Text role="alert">{isAxiosError(change.error) && typeof change.error.response?.data === "string"
+            ? change.error.response.data.trim() : "Database source operation failed."}</Text>}
+    </section>;
+}

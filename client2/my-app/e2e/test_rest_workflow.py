@@ -163,8 +163,20 @@ class RestWorkflow(unittest.TestCase):
             admin.get_by_role("button", name="Save connection").click()
         self.assertTrue(renamed.value.ok, renamed.value.text())
         target = f"{api}/api/v1/projects/{project}/database-sources/inventory"
-        saved = page.request.post(target, headers=auth, data={"connectionId": cid, "schema": "public", "relation": "available_stock"})
-        self.assertEqual(saved.status, 201, saved.text())
+        page.get_by_role("button", name="Database sources", exact=True).click()
+        panel = page.get_by_role("region", name="Project database sources")
+        panel.get_by_label("Database source name").fill("inventory")
+        panel.get_by_label("Source connection").select_option(label=config["name"])
+        panel.get_by_label("Table or view").fill("stock_draft")
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url == target) as saved:
+            panel.get_by_role("button", name="Add database source").click()
+        self.assertEqual(saved.value.status, 201, saved.value.text())
+        panel.get_by_role("button", name="Edit source inventory").click()
+        expect(panel.get_by_label("Source connection")).to_have_value(cid)
+        panel.get_by_label("Table or view").fill("available_stock")
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url == target) as updated:
+            panel.get_by_role("button", name="Update database source").click()
+        self.assertTrue(updated.value.ok, updated.value.text())
         self.assertEqual(page.request.delete(f"{registry}/{cid}", headers=auth).status, 409)
         editor = page.context.new_page()
         origin = page.url.split("/project/")[0]
@@ -182,7 +194,12 @@ class RestWorkflow(unittest.TestCase):
         mock = f"{api}/projects/{project}/external-stock"
         self.assertEqual(page.request.get(mock, params={"sku": "box"}).json(), [{"sku": "box", "price": 7.25, "note": None}])
         editor.close()
-        self.assertEqual(page.request.delete(target, headers=auth).status, 204)
+        page.once("dialog", lambda dialog: dialog.accept())
+        with page.expect_response(lambda r: r.request.method == "DELETE" and r.url == target) as removed:
+            panel.get_by_role("button", name="Delete source inventory").click()
+        self.assertEqual(removed.value.status, 204)
+        expect(panel.get_by_text("No database sources in this project.")).to_be_visible()
+        self.assertEqual(page.request.get(mock, params={"sku": "box"}).json(), {"fallback": True})
         admin.once("dialog", lambda dialog: dialog.accept())
         admin.get_by_role("button", name=f"Delete {config['name']}").click()
         expect(admin.get_by_text("Connection deleted.")).to_be_visible()
