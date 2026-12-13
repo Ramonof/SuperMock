@@ -7,9 +7,11 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"SuperStub/internal/uripath"
 )
 
-// PathTemplate compares decoded values within the original URL segment boundaries.
+// PathTemplate compares URI literals and exposes decoded parameter values.
 type PathTemplate struct {
 	Template   string                   `json:"template"`
 	Parameters map[string]StringMatcher `json:"parameters,omitempty"`
@@ -35,12 +37,12 @@ func NewPathTemplateURL(template string, parameters map[string]StringMatcher) (*
 		expression.WriteString("^(?s:")
 		for {
 			literal, tail, found := strings.Cut(part, "{")
-			decoded, err := url.PathUnescape(literal)
+			encoded, err := uripath.CanonicalSegment(literal)
 			if err != nil || strings.Contains(literal, "}") {
 				return nil, errors.New("invalid literal in path template")
 			}
-			segment.literal = decoded
-			expression.WriteString(regexp.QuoteMeta(decoded))
+			segment.literal = encoded
+			expression.WriteString(regexp.QuoteMeta(encoded))
 			if !found {
 				break
 			}
@@ -50,7 +52,7 @@ func NewPathTemplateURL(template string, parameters map[string]StringMatcher) (*
 			}
 			names[name] = true
 			segment.names = append(segment.names, name)
-			expression.WriteString("(.+?)")
+			expression.WriteString("((?:%[0-9A-F]{2}|[^%])+?)")
 			part = rest
 		}
 		if len(segment.names) > 0 {
@@ -90,7 +92,7 @@ func (t *PathTemplate) match(path string, out map[string]string) bool {
 		if more != (i+1 < len(t.segments)) {
 			return false
 		}
-		value, err := url.PathUnescape(raw)
+		value, err := uripath.CanonicalSegment(raw)
 		if err != nil {
 			return false
 		}
@@ -104,11 +106,12 @@ func (t *PathTemplate) match(path string, out map[string]string) bool {
 				return false
 			}
 			for j, name := range segment.names {
+				decoded, _ := url.PathUnescape(matches[j+1])
 				if out != nil {
-					out[name] = matches[j+1]
+					out[name] = decoded
 					continue
 				}
-				if rule, ok := t.Parameters[name]; ok && !rule.accepts([]string{matches[j+1]}) {
+				if rule, ok := t.Parameters[name]; ok && !rule.accepts([]string{decoded}) {
 					return false
 				}
 			}
