@@ -42,7 +42,7 @@ func (s RestStub) ScenarioRule() *ScenarioRule {
 }
 
 func (s RestStub) HasBodyPatterns() bool {
-	return (s.RequestConditions != nil && s.RequestConditions.GraphQLQuery != nil) || s.MatchesRawBody()
+	return (s.RequestConditions != nil && (s.RequestConditions.GraphQLQuery != nil || s.RequestConditions.Expression != nil)) || s.MatchesRawBody()
 }
 
 func (s RestStub) MatchesRawBody() bool {

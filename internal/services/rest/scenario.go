@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
+	"sync"
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/graphql"
@@ -42,7 +45,7 @@ func (s *Rest) chooseCandidate(ctx context.Context, project int, candidates []mo
 	return first, true, nil
 }
 
-func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project int, candidates []models.RestStub) (models.RestStub, bool, map[int]string, error) {
+func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string, candidates []models.RestStub) (models.RestStub, bool, map[int]string, error) {
 	selected, found, err := s.chooseCandidate(r.Context(), project, candidates, false)
 	if err != nil || !found || !selected.HasBodyPatterns() {
 		return selected, found, nil, err
@@ -50,6 +53,15 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 	// Read outside the database transaction. Another request may advance a
 	// scenario meanwhile, so select again against the current states.
 	var body []byte
+	readBody := sync.OnceValues(func() ([]byte, error) {
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		if err != nil {
+			return nil, errors.Join(errReadingBody, err)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(data))
+		return data, nil
+	})
+	var meta *requestMetadata
 	var input *models.RequestBody
 	var operation *graphql.Request
 	var parsedGraphQL bool
@@ -59,11 +71,10 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 		conditions := stub.RequestConditions
 		hasGraphQL := conditions != nil && conditions.GraphQLQuery != nil
 		if input == nil && (stub.MatchesRawBody() || hasGraphQL && r.Method != http.MethodGet) {
-			body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+			body, err = readBody()
 			if err != nil {
-				return selected, false, nil, errors.Join(errReadingBody, err)
+				return selected, false, nil, err
 			}
-			r.Body = io.NopCloser(bytes.NewReader(body))
 			input = models.NewRequestBody(body, r.Header.Get("Content-Type"))
 		}
 		if hasGraphQL && !parsedGraphQL {
@@ -76,6 +87,19 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 			difference = "GraphQL operation"
 		case stub.MatchesRawBody() && !input.Matches(conditions):
 			difference = "request body"
+		case conditions != nil && conditions.Expression != nil:
+			if meta == nil {
+				m := newRequestMetadata(r, path)
+				meta = &m
+			}
+			renderer := templateRenderer{request: meta.withStubPath(stub, escapedPath), plainText: true, readBody: readBody}
+			output, err := renderer.render(*conditions.Expression, maxTemplateOutput)
+			if errors.Is(err, errReadingBody) {
+				return selected, false, nil, err
+			}
+			if err != nil || output != "true" {
+				difference = "request expression"
+			}
 		}
 		if difference != "" {
 			if rejectedBodies == nil {
@@ -91,6 +115,16 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 	}
 	selected, found, err = s.chooseCandidate(r.Context(), project, eligible, true)
 	return selected, found, rejectedBodies, err
+}
+
+func validateMatchExpression(source string) error {
+	if strings.TrimSpace(source) == "" || len(source) > 64<<10 {
+		return errors.New("request expression must contain 1 to 65536 bytes of template text")
+	}
+	if err := ValidateMessageTemplate(source); err != nil {
+		return fmt.Errorf("request expression: %w", err)
+	}
+	return nil
 }
 
 var errReadingBody = errors.New("cannot read request body")

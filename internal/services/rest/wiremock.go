@@ -231,6 +231,9 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		m.Listeners = append(m.Listeners, wireEventListener{Name: "webhook", Parameters: hook})
 	}
 	metadata := map[string]any{}
+	if c := s.RequestConditions; c != nil && c.Expression != nil {
+		metadata["supermockExpression"] = *c.Expression
+	}
 	if binding := s.CSVBinding(); binding != nil {
 		metadata["supermockDataSource"] = binding
 	}
@@ -272,8 +275,9 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	_ = json.Unmarshal(m.Metadata, &metadata)
 	rawBinding := metadata["supermockDataSource"]
 	rawOps := metadata["supermockStateOperations"]
+	expr := metadata["supermockExpression"]
 	rawRules := metadata["supermockStateMatchers"]
-	if len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	if expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
@@ -283,6 +287,11 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 			return s, err
 		}
 		s.RequestConditions = &conditions
+		if expr != nil {
+			if err := json.Unmarshal(expr, &conditions.Expression); err != nil || conditions.Expression == nil {
+				return s, errors.New("expected a request expression string")
+			}
+		}
 		if rawRules != nil {
 			dec := json.NewDecoder(bytes.NewReader(rawRules))
 			dec.DisallowUnknownFields()

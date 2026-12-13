@@ -45,6 +45,8 @@ class RestWorkflow(unittest.TestCase):
         page.get_by_label(re.compile("^Request conditions")).fill(json.dumps({"stateOperations": [
             {"operation": "SET_VARIABLE", "key": "label", "value": "booked"},
             {"operation": "SET", "key": "status", "context": key, "value": "{{request.query.item}}"}]}))
+        expression = "{{neq request.query.item.[0] 'skip'}}"
+        page.get_by_label("Request match expression").fill(expression)
         page.get_by_role("button", name="Add webhook", exact=True).click()
         hook = page.get_by_role("group", name="Webhook 1", exact=True)
         hook.get_by_label("Webhook method").fill("PATCH")
@@ -63,6 +65,8 @@ class RestWorkflow(unittest.TestCase):
         page.wait_for_url(f"**/rest/stubs/{stub_id}")
         page.reload()
         expect(hook.get_by_label("Webhook URL")).to_have_value(url)
+        expect(page.get_by_label("Request match expression")).to_have_value(expression)
+        self.assertEqual(page.request.get(f"{api}/projects/{project}/notify?item=skip").status, 404)
         expect(hook.get_by_label("Header value")).to_have_value("{{label}}")
         if origin:
             result = page.request.get(f"{api}/projects/{project}/notify?item=pen")
@@ -104,6 +108,7 @@ class RestWorkflow(unittest.TestCase):
         self.assertTrue(removed.value.ok, removed.value.text())
         conditions = page.request.get(f"{registry}/{stub_id}", headers=auth).json()["request_conditions"]
         self.assertNotIn("webhooks", conditions)
+        self.assertEqual(conditions["expression"], expression)
         self.assertEqual(len(conditions["stateOperations"]), 2)
 
     def check_typed_csv(self, page, api, project, auth, recipient):

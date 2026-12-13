@@ -1,3 +1,4 @@
+import ExpressionMatcherField from "./ExpressionMatcherField";
 import WebhookFields from "./WebhookFields";
 import { RateLimitField } from "./RateLimitsPanel";
 import ResponseDelayFields, { type DelayDistribution, type ChunkedDelay } from "./ResponseDelayFields";
@@ -119,6 +120,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 					value={newRestStubResponseBody}
 					onChange={(e) => setNewRestStubResponseBody(e.target.value)}
 				/>
+				<ExpressionMatcherField conditions={conditions} onChange={setConditions} />
 				<WebhookFields conditions={conditions} onChange={setConditions} />
 				<Button
 					mx={2}

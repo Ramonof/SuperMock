@@ -202,6 +202,11 @@ func writeStorageError(w http.ResponseWriter, err error) {
 }
 
 func validateRestStub(stub models.RestStub) error {
+	if c := stub.RequestConditions; c != nil && c.Expression != nil {
+		if err := validateMatchExpression(*c.Expression); err != nil {
+			return err
+		}
+	}
 	if err := validateStateMatchers(stub.StateMatchers()); err != nil {
 		return err
 	}
@@ -476,7 +481,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		projectDelay = &d
 	}
-	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, matching)
+	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, path, target.path, matching)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		var limited *models.RateLimitExceeded

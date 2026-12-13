@@ -208,6 +208,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
+	Expression            *string                  `json:"expression,omitempty"`
 	Webhooks              []Webhook                `json:"webhooks,omitempty"`
 	BasicAuthCredentials  *BasicAuthCredentials    `json:"basicAuthCredentials,omitempty"`
 	StateMatchers         []StateMatcher           `json:"stateMatchers,omitempty"`
@@ -248,6 +249,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
+	normalized.Expression = parsed.Expression
 	normalized.StateMatchers = parsed.StateMatchers
 	normalized.StateOperations = parsed.StateOperations
 	normalized.Webhooks = parsed.Webhooks
@@ -306,6 +308,9 @@ func (c *RequestConditions) Count() int {
 	}
 	count := len(c.StateMatchers) + len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters) + len(c.MultipartPatterns)
 	count += len(c.FoldedQueryParameters) + len(c.FoldedFormParameters)
+	if c.Expression != nil {
+		count++
+	}
 	if c.BasicAuthCredentials != nil {
 		count++
 	}

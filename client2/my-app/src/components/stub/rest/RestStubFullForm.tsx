@@ -1,3 +1,4 @@
+import ExpressionMatcherField from "./ExpressionMatcherField";
 import WebhookFields from "./WebhookFields";
 import { RateLimitField } from "./RateLimitsPanel";
 import ResponseDelayFields, { type DelayDistribution, type ChunkedDelay } from "./ResponseDelayFields";
@@ -214,6 +215,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 {newRestStubType === "template" && <Text fontSize="sm">Use {'{{request.method}}'}, {'{{request.path.[0]}}'} or {'{{request.query.name}}'}. Triple braces insert the raw value.</Text>}
                 {/* <CodeMirror value={newRestStubResponseBody} height="200px" extensions={[json(), linter(jsonParseLinter()), javascript()]} onChange={onChange} /> */}
                 <div ref={editor} />
+                <ExpressionMatcherField conditions={conditions} onChange={setConditions} />
                 <WebhookFields conditions={conditions} onChange={setConditions} />
                 <Button
                     mx={2}
