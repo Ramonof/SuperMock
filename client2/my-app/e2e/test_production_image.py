@@ -1,11 +1,12 @@
 """Build the frontend Dockerfile, then set SUPERMOCK_UI_IMAGE to its local image tag."""
+import gzip
 import os
 import re
 import subprocess
 import time
 import unittest
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 @unittest.skipUnless(os.environ.get("SUPERMOCK_UI_IMAGE"), "set SUPERMOCK_UI_IMAGE to a built image")
@@ -39,9 +40,16 @@ class ProductionImage(unittest.TestCase):
         self.assertNotIn("<!--app-html-->", html)
         script = re.search(r'<script[^>]+src="(/assets/[^"]+\.js)"', html)
         self.assertIsNotNone(script)
-        with urlopen(base + script.group(1), timeout=10) as response:
+        asset = base + script.group(1)
+        with urlopen(asset, timeout=10) as response:
             self.assertIn("javascript", response.headers.get_content_type())
-            self.assertGreater(len(response.read()), 0)
+            contents = response.read()
+            self.assertGreater(len(contents), 0)
+        compressed = Request(asset, headers={"Accept-Encoding": "gzip"})
+        with urlopen(compressed, timeout=10) as response:
+            self.assertEqual(response.headers.get("Content-Encoding"), "gzip")
+            self.assertIn("accept-encoding", response.headers.get("Vary", "").lower())
+            self.assertEqual(gzip.decompress(response.read()), contents)
 
         verify_modules = """
             import fs from 'node:fs';
