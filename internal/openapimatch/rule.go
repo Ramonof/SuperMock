@@ -20,9 +20,11 @@ import (
 )
 
 type Rule struct {
-	Document        json.RawMessage `json:"document"`
-	CheckParameters bool            `json:"checkParameters,omitempty"`
-	compiled        *cachedRouter
+	// PreviousExampleKeys is used during contract synchronization only.
+	PreviousExampleKeys []string        `json:"-"`
+	Document            json.RawMessage `json:"document"`
+	CheckParameters     bool            `json:"checkParameters,omitempty"`
+	compiled            *cachedRouter
 }
 
 type cachedRouter struct {

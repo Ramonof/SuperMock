@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -24,16 +25,17 @@ func openAPIStubWriteError(err error) error {
 	return err
 }
 
+type ownedStub struct {
+	ID   int    `db:"id"`
+	Key  string `db:"openapi_source_key"`
+	Name string `db:"name"`
+	Hash string `db:"openapi_source_hash"`
+}
+
 func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document string, stubs []models.RestStub) error {
 	// Two generated operations may exchange routes in a single document edit.
 	if _, err := tx.ExecContext(ctx, "SET CONSTRAINTS reststubs_project_name_unique,reststubs_project_route_unique DEFERRED"); err != nil {
 		return err
-	}
-	type ownedStub struct {
-		ID   int    `db:"id"`
-		Key  string `db:"openapi_source_key"`
-		Name string `db:"name"`
-		Hash string `db:"openapi_source_hash"`
 	}
 	var owned []ownedStub
 	if err := tx.SelectContext(ctx, &owned, "SELECT id,name,openapi_source_key,openapi_source_hash FROM reststubs WHERE project_id=$1 AND openapi_source_key IS NOT NULL FOR UPDATE", project); err != nil {
@@ -45,26 +47,41 @@ func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document st
 		current[row.Key] = row
 		usedNames[row.Name] = row.Key
 	}
-	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(document)))
+	documentHash := fmt.Sprintf("%x", sha256.Sum256([]byte(document)))
 	for _, stub := range stubs {
 		if stub.OpenAPISourceKey == nil {
 			return errors.New("generated OpenAPI stub missing its source key")
 		}
+		stub.ProjectId = project
 		key := *stub.OpenAPISourceKey
-		source, exists := current[key]
-		if exists && source.Hash == hash {
+		source := current[key]
+		hash := documentHash
+		if stub.RequestConditions != nil && stub.RequestConditions.OpenAPIRequestError != nil {
+			// An unchanged document written by the former generator can still have
+			// ordinary, unconditional error responses. Upgrade it on the next save.
+			hash = "request-error-v1:" + documentHash
+			var err error
+			source, err = reconcileErrorExamples(ctx, tx, current, source, &stub, hash)
+			if err != nil {
+				return err
+			}
+			if source.ID != 0 {
+				usedNames[source.Name] = key
+			}
+		}
+		if source.ID != 0 && source.Key == key && source.Hash == hash {
 			continue
 		}
 		if owner, used := usedNames[stub.Name]; used && owner != key {
 			stub.Name = fmt.Sprintf("%s [%.12s]", stub.Name, key)
 		}
 		usedNames[stub.Name] = key
-		stub.ProjectId = project
+		stub.ID = source.ID
 		// Retained operations may already serve these exact request conditions.
 		// Only generated rows participate. A manual route collision fails the save.
 		query, args, err := tx.BindNamed(`SELECT priority FROM reststubs WHERE project_id=:project_id AND path=:path AND method=:method
 			AND query_params=:query_params AND request_conditions=COALESCE(:request_conditions,CAST('{}' AS jsonb))
-			AND openapi_source_key IS NOT NULL AND openapi_source_key<>:openapi_source_key AND priority>=COALESCE(:priority,5) ORDER BY priority`, &stub)
+			AND openapi_source_key IS NOT NULL AND id<>:id AND priority>=COALESCE(:priority,5) ORDER BY priority`, &stub)
 		if err != nil {
 			return err
 		}
@@ -84,9 +101,8 @@ func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document st
 		}
 		stub.Priority = &priority
 		stub.OpenAPISourceHash = &hash
-		if exists {
-			stub.ID = source.ID
-			_, err := tx.NamedExecContext(ctx, updateRestStub+`, openapi_source_hash=:openapi_source_hash, response_sequence_index=CASE WHEN response_sequence IS DISTINCT FROM :response_sequence THEN 0 ELSE response_sequence_index END
+		if source.ID != 0 {
+			_, err := tx.NamedExecContext(ctx, updateRestStub+`, openapi_source_key=:openapi_source_key, openapi_source_hash=:openapi_source_hash, response_sequence_index=CASE WHEN response_sequence IS DISTINCT FROM :response_sequence THEN 0 ELSE response_sequence_index END
 				WHERE project_id=:project_id AND id=:id`, &stub)
 			if err != nil {
 				return err
@@ -99,4 +115,32 @@ func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document st
 		}
 	}
 	return nil
+}
+
+// Reuse a previously generated row when several named examples now map to one
+// error outcome. Other historical examples keep their IDs and contents, but
+// must no longer serve requests that satisfy the updated request schema.
+func reconcileErrorExamples(ctx context.Context, tx *sqlx.Tx, owned map[string]ownedStub, source ownedStub, stub *models.RestStub, hash string) (ownedStub, error) {
+	var historical []int
+	for _, key := range stub.RequestConditions.OpenAPIRequestError.PreviousExampleKeys {
+		row, ok := owned[key]
+		if !ok || row.ID == source.ID {
+			continue
+		}
+		if source.ID == 0 {
+			source = row
+		} else if row.Hash != hash {
+			historical = append(historical, row.ID)
+		}
+	}
+	if len(historical) == 0 {
+		return source, nil
+	}
+	rule, err := json.Marshal(stub.RequestConditions.OpenAPIRequestError)
+	if err != nil {
+		return source, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE reststubs SET request_conditions=jsonb_set(request_conditions,'{openAPIRequestError}',$1::jsonb),
+		openapi_source_hash=$2 WHERE project_id=$3 AND id=ANY($4) AND openapi_source_key IS NOT NULL`, string(rule), hash, stub.ProjectId, pq.Array(historical))
+	return source, err
 }

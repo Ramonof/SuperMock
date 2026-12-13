@@ -2,7 +2,9 @@ package postgresql
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"testing"
 
 	"SuperStub/internal/domain/models"
@@ -99,5 +101,75 @@ func TestSyncOpenAPIStubsAtomically(t *testing.T) {
 	check(err)
 	if len(others) != 1 || others[0].ResponseBody != "one" {
 		t.Fatal(others)
+	}
+}
+
+func TestResaveUpgradesExistingOpenAPIErrorExamples(t *testing.T) {
+	s := auditTestStorage(t, 66)
+	ctx := context.Background()
+	keyA, keyB, keyCanonical := "previous-a", "previous-b", "canonical"
+	first := models.RestStub{OpenAPISourceKey: &keyA, Name: "invalid A", Path: "/orders", Method: "POST", Type: "text", QueryParams: "{}", ResponseStatus: 422, ResponseBody: "a", ResponseSequence: "[]"}
+	second := first
+	second.OpenAPISourceKey, second.Name, second.ResponseBody = &keyB, "invalid B", "b"
+	priority := int32(6)
+	second.Priority = &priority
+	save := func(rows ...models.RestStub) error {
+		on := true
+		return s.PutOpenAPIContract(ctx, 1, models.OpenAPIContract{Document: "same specification", Mode: "soft"}, nil,
+			models.OpenAPIStubGeneration{Enabled: &on, Build: func() ([]models.RestStub, error) { return rows, nil }})
+	}
+	if err := save(first, second); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Stubs(ctx, "1")
+	if err != nil || len(before) != 2 {
+		t.Fatal(before, err)
+	}
+	wantedIDs := map[string]int{}
+	for _, row := range before {
+		wantedIDs[*row.OpenAPISourceKey] = row.ID
+	}
+	next := first
+	next.OpenAPISourceKey = &keyCanonical
+	next.Name, next.ResponseBody = "canonical", "chosen"
+	const conditions = `{"openAPIRequestError":{"document":{"openapi":"3.0.3","info":{"title":"x","version":"1"},"paths":{"/orders":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"integer"}}}},"responses":{"422":{"description":"bad"}}}}}}}}`
+	if err := json.Unmarshal([]byte(conditions), &next.RequestConditions); err != nil {
+		t.Fatal(err)
+	}
+	next.RequestConditions.OpenAPIRequestError.PreviousExampleKeys = []string{keyA, keyB}
+	if err := save(next); err != nil {
+		t.Fatal(err)
+	}
+	next.ResponseBody = "random on retry"
+	if err := save(next); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.Stubs(ctx, "1")
+	if err != nil || len(rows) != 2 {
+		t.Fatal(rows, err)
+	}
+	for _, row := range rows {
+		key := *row.OpenAPISourceKey
+		switch key {
+		case keyCanonical:
+			if row.ID != wantedIDs[keyA] || row.ResponseBody != "chosen" {
+				t.Fatal(row)
+			}
+		case keyB:
+			if row.ID != wantedIDs[keyB] || row.ResponseBody != "b" || row.Name != "invalid B" {
+				t.Fatal(row)
+			}
+		default:
+			t.Fatal(key)
+		}
+		if row.RequestConditions == nil || row.RequestConditions.OpenAPIRequestError == nil {
+			t.Fatal("missing upgraded rule", key)
+		}
+		rule := row.RequestConditions.OpenAPIRequestError
+		r := httptest.NewRequest("POST", "/projects/1/orders", nil)
+		r.Header.Set("Content-Type", "application/json")
+		if rule.Matches(r, "/orders", "/orders", []byte("3")) || !rule.Matches(r, "/orders", "/orders", []byte("{}")) {
+			t.Fatal("wrong upgraded rule", key)
+		}
 	}
 }

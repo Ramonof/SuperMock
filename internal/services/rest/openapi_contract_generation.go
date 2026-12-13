@@ -3,7 +3,9 @@ package rest
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -48,6 +50,15 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 				return nil, err
 			}
 			*budget += len(requestError.Document)
+			for _, previousMedia := range mediaTypes {
+				named := response.Content[previousMedia].Examples
+				if len(named) == 0 {
+					requestError.PreviousExampleKeys = append(requestError.PreviousExampleKeys, *openAPISourceKey(path, method, outcome.key, previousMedia, ""))
+				}
+				for _, name := range slices.Sorted(maps.Keys(named)) {
+					requestError.PreviousExampleKeys = append(requestError.PreviousExampleKeys, *openAPISourceKey(path, method, outcome.key, previousMedia, name))
+				}
+			}
 			mediaTypes = mediaTypes[:1]
 		}
 		for index, media := range mediaTypes {

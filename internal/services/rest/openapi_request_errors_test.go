@@ -50,6 +50,9 @@ func TestContract422MatchesStoredRequestShape(t *testing.T) {
 		t.Fatal(stubs, err)
 	}
 	failure := stubs[1]
+	if keys := failure.RequestConditions.OpenAPIRequestError.PreviousExampleKeys; len(keys) != 2 || keys[0] != *openAPISourceKey("/orders/{id}", "POST", "422", "text/plain", "first") || keys[1] != *openAPISourceKey("/orders/{id}", "POST", "422", "text/plain", "second") {
+		t.Fatal("missing source identities of earlier examples", keys)
+	}
 	if failure.ResponseStatus != 422 || (failure.ResponseBody != "invalid" && failure.ResponseBody != "rejected") {
 		t.Fatal(failure)
 	}
