@@ -115,3 +115,12 @@ func TestStringljust(t *testing.T) {
 		{`{{ljust request.query.name size=request.query.start}}`, "кот"},
 	}, `{{ljust 'a'}}`, `{{ljust 'a' size=2147483647}}`)
 }
+
+func TestStringrjust(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{rjust 'x' size=6 pad='ab'}}`, "ababax"},
+		{`{{rjust '😀' size=2}}`, "😀"},
+		{`{{rjust 'a' size=2 pad=''}}`, " a"},
+		{`{{rjust request.query.name size=request.query.start}}`, "кот"},
+	}, `{{rjust 'a'}}`, `{{rjust 'a' size=2147483647}}`)
+}

@@ -16,6 +16,8 @@ type stringHelperSpec struct {
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "rjust":
+		return stringHelperSpec{1, 1, []string{"size", "pad"}, (*templateRenderer).alignText}, true
 	case "ljust":
 		return stringHelperSpec{1, 1, []string{"size", "pad"}, (*templateRenderer).alignText}, true
 	case "center":
@@ -287,6 +289,9 @@ func (r *templateRenderer) alignText(call *templateHelperCall, scope []loopItem,
 	}
 	space := size - width
 	leftWidth := space / 2
+	if call.name == "rjust" {
+		leftWidth = space
+	}
 	if call.name == "ljust" {
 		leftWidth = 0
 	}
