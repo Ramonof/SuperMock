@@ -56,7 +56,8 @@ function validMatcherJSON(text: string, kind: "array" | "object") {
 	}
 }
 type ValidationIssue = { httpMessage: "request" | "response"; within: string; rule: string; field?: string };
-type RequestLog = { grpc_code?: number; grpc_reason?: string; request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean };
+type WebhookEvent = {result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
+type RequestLog = { webhook_events?: WebhookEvent[]; grpc_code?: number; grpc_reason?: string; request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean };
 
 const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const { sourceWarning } = useCSVSourceCatalog(ProjectId, !!restStubs?.some(stub => stub.request_conditions?.dataSource));
@@ -139,6 +140,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 	const { data: requestLogs, error: logError, isLoading: loadingLog } = useQuery<RequestLog[]>({
 		queryKey: ["restRequestLogs", ProjectId, filters.toString()],
 		enabled: showLogs && validFilters,
+		refetchInterval: query => query.state.data?.some(entry => Date.now() - Date.parse(entry.created_at) < 120000 &&
+			entry.webhook_events?.some(event => event.result === "scheduled" || event.result === "sending")) ? 1000 : false,
 		retry: (attempt, error) => !(isAxiosError(error) && error.response?.status === 400) && attempt < 3,
 		queryFn: async ({signal}) => (await apiClient({
 			url: BASE_URL + `/projects/${ProjectId}/stub-requests`,
@@ -294,6 +297,13 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					{loadingLog && <Spinner aria-label="Loading request log" />}
 					{requestLogs?.map((entry) => <Box key={entry.request_id}>
 						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.grpc_code !== undefined ? `gRPC ${entry.grpc_code} ${entry.grpc_reason ?? ""}` : entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>
+						 {!!entry.webhook_events?.length && <details>
+							<summary>Webhook deliveries</summary>
+							<ol>{entry.webhook_events.map((event, index) => <li key={index}>
+								{[event.method, event.origin, event.result, event.status && "HTTP " + event.status].filter(Boolean).join(" · ")}
+								{event.finished && <time dateTime={event.finished}> · {new Date(event.finished).toLocaleTimeString()}</time>}
+							</li>)}</ol>
+						</details>}
 						{(entry.has_request_body || entry.has_request_fields) && <RecordedRequestData project={ProjectId} id={entry.request_id} hasFields={entry.has_request_fields} />}
 						{entry.can_convert && <Button size="xs" disabled={convert.isPending}
 							onClick={() => convert.mutate({project:ProjectId,id:entry.request_id})}>Convert to stub</Button>}

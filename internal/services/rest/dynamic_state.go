@@ -188,7 +188,7 @@ func (r *templateRenderer) applyState(tx models.DynamicState, ops []models.State
 	return nil
 }
 
-func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, project int, stub *models.RestStub, path, escapedPath string, rows models.CSVTable) error {
+func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, project int, stub *models.RestStub, path, escapedPath string, rows models.CSVTable, batch *webhookBatch) error {
 	ops := stub.StateOperations()
 	hooks := stub.Webhooks()
 	if req.Header.Get(webhookHop) == "1" {
@@ -210,7 +210,6 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		}}
 	readDefault := s.defaultContextSource(req.Context(), project)
 	r.setDefaultContext(readDefault)
-	var deliveries []webhookDelivery
 	render := func() error {
 		if renderResponse {
 			if err := renderTemplateResponse(stub, &r); err != nil {
@@ -219,13 +218,16 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		}
 		// Snapshot callback values while this request's state transaction is still open.
 		for i, hook := range hooks {
+			batch.trace = r.request.id
 			delivery, err := s.webhooks.prepare(hook, &r)
 			if err != nil {
+				batch.events = append(batch.events, models.WebhookEvent{Result: err.Error()})
 				s.webhooks.event(r.request.id, project, stub.ID, i, err.Error(), 0)
 				continue
 			}
 			delivery.index = i
-			deliveries = append(deliveries, delivery)
+			batch.deliveries = append(batch.deliveries, delivery)
+			batch.events = append(batch.events, models.WebhookEvent{Result: "scheduled", Method: delivery.request.Method, Origin: recordingOrigin(delivery.request.URL)})
 		}
 		return nil
 	}
@@ -247,7 +249,6 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		if err := render(); err != nil {
 			return err
 		}
-		s.webhooks.dispatch(r.request.id, project, stub.ID, deliveries)
 		return nil
 	}
 	if !ok {
@@ -288,9 +289,6 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		}
 		return render()
 	})
-	if err == nil {
-		s.webhooks.dispatch(r.request.id, project, stub.ID, deliveries)
-	}
 	return err
 }
 

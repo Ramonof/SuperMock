@@ -104,7 +104,7 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 	return result.RowsAffected()
 }
 
-var journalEntryColumns = []string{"id", "project_id", "stub_id", "grpc_code", "grpc_stub_id", "COALESCE(grpc_reason,'') AS grpc_reason", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert", "(request_body IS NOT NULL OR binary_body IS NOT NULL) AS has_request_body", "request_fields IS NOT NULL AS has_request_fields"}
+var journalEntryColumns = []string{"id", "webhook_events", "project_id", "stub_id", "grpc_code", "grpc_stub_id", "COALESCE(grpc_reason,'') AS grpc_reason", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert", "(request_body IS NOT NULL OR binary_body IS NOT NULL) AS has_request_body", "request_fields IS NOT NULL AS has_request_fields"}
 
 func (storage *Storage) ReadGraphQLCapture(ctx context.Context, project int, id int64) (models.RestRequestLog, *models.GraphQLCapture, error) {
 	entry := models.RestRequestLog{ID: id, ProjectID: project}
@@ -171,4 +171,14 @@ func (storage *Storage) CountRestRequests(ctx context.Context, projectID string,
 	}
 	err = storage.db.GetContext(ctx, &count, query, args...)
 	return count, err
+}
+
+func (s *Storage) UpdateWebhookEvent(ctx context.Context, project int, trace string, index int, event models.WebhookEvent) error {
+	raw, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE rest_request_logs SET webhook_events = jsonb_set(webhook_events, ARRAY[$3::int::text], $4::jsonb, false)
+		WHERE project_id=$1 AND webhook_trace=$2 AND $3::int >= 0 AND $3::int < jsonb_array_length(webhook_events)`, project, trace, index, raw)
+	return err
 }

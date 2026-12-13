@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -17,9 +18,38 @@ import (
 const webhookHop = "X-Supermock-Webhook-Hop"
 
 type webhookDispatcher struct {
+	history webhookHistory
 	origins map[string]bool
 	slots   chan struct{}
 	log     *slog.Logger
+}
+
+type webhookHistory interface {
+	UpdateWebhookEvent(context.Context, int, string, int, models.WebhookEvent) error
+}
+
+type webhookBatch struct {
+	trace      string
+	events     models.WebhookEvents
+	deliveries []webhookDelivery
+}
+
+type webhookJournal struct {
+	requestLogger
+	batch *webhookBatch
+}
+
+func (b *webhookBatch) journal(logger requestLogger) requestLogger {
+	if len(b.events) == 0 {
+		return logger
+	}
+	return webhookJournal{logger, b}
+}
+
+func (l webhookJournal) RecordRestRequest(ctx context.Context, entry models.RestRequestLog) error {
+	entry.WebhookTrace = &l.batch.trace
+	entry.WebhookEvents = l.batch.events
+	return l.requestLogger.RecordRestRequest(ctx, entry)
 }
 
 type webhookDelivery struct {
@@ -28,11 +58,12 @@ type webhookDelivery struct {
 	index   int
 }
 
-func newWebhookDispatcher(log *slog.Logger) webhookDispatcher {
+func newWebhookDispatcher(log *slog.Logger, provider StubProvider) webhookDispatcher {
 	if log == nil {
 		log = slog.Default()
 	}
-	return webhookDispatcher{origins: configuredOrigins(os.Getenv("SUPERMOCK_WEBHOOK_ORIGINS")), slots: make(chan struct{}, 64), log: log}
+	history, _ := provider.(webhookHistory)
+	return webhookDispatcher{origins: configuredOrigins(os.Getenv("SUPERMOCK_WEBHOOK_ORIGINS")), slots: make(chan struct{}, 64), log: log, history: history}
 }
 
 func webhookURL(raw string) (*url.URL, bool) {
@@ -137,25 +168,47 @@ func (d *webhookDispatcher) event(requestID string, project, stub, index int, re
 	d.log.Info("webhook", "request_id", requestID, "project", project, "stub", stub, "index", index, "result", result, "status", status)
 }
 
-func (d *webhookDispatcher) dispatch(requestID string, project, stub int, deliveries []webhookDelivery) {
-	for _, item := range deliveries {
+func (d *webhookDispatcher) persist(project int, trace string, index int, event models.WebhookEvent) {
+	if d.history == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := d.history.UpdateWebhookEvent(ctx, project, trace, index, event); err != nil {
+		d.log.Error("could not persist webhook event", "project", project, "request_id", trace, "index", index)
+	}
+}
+
+func (d *webhookDispatcher) dispatch(batch webhookBatch, project, stub int) {
+	trace := batch.trace
+	for _, item := range batch.deliveries {
+		event := batch.events[item.index]
 		select {
 		case d.slots <- struct{}{}:
-			go func(item webhookDelivery) {
+			go func(item webhookDelivery, event models.WebhookEvent) {
 				defer func() { <-d.slots }()
 				time.Sleep(item.delay)
+				start := time.Now().UTC()
+				event.Started, event.Result = &start, "sending"
+				d.persist(project, trace, item.index, event)
 				// The snapshotted request outlives the inbound request context.
 				resp, err := recordingClient.Do(item.request)
 				if err != nil {
-					d.event(requestID, project, stub, item.index, "delivery failed", 0)
-					return
+					event.Result = "delivery failed"
+				} else {
+					_, _ = io.CopyN(io.Discard, resp.Body, 4096)
+					resp.Body.Close()
+					event.Status, event.Result = resp.StatusCode, "response received"
 				}
-				defer resp.Body.Close()
-				_, _ = io.CopyN(io.Discard, resp.Body, 4096)
-				d.event(requestID, project, stub, item.index, "response received", resp.StatusCode)
-			}(item)
+				end := time.Now().UTC()
+				event.Finished = &end
+				d.persist(project, trace, item.index, event)
+				d.event(trace, project, stub, item.index, event.Result, event.Status)
+			}(item, event)
 		default:
-			d.event(requestID, project, stub, item.index, "delivery capacity reached", 0)
+			event.Result = "delivery capacity reached"
+			d.persist(project, trace, item.index, event)
+			d.event(trace, project, stub, item.index, event.Result, 0)
 		}
 	}
 }

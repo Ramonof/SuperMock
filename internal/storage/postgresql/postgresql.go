@@ -168,6 +168,6 @@ func (storage *Storage) DeleteStub(ctx context.Context, projectId string, stubId
 }
 
 func (storage *Storage) RecordRestRequest(ctx context.Context, entry models.RestRequestLog) error {
-	_, err := storage.db.ExecContext(ctx, `INSERT INTO rest_request_logs (project_id, stub_id, method, path, status, matched, near_misses, validation_issues, graphql_capture, request_body, request_fields, binary_body) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, entry.ProjectID, entry.StubID, entry.Method, entry.Path, entry.Status, entry.Matched, entry.NearMisses, entry.ValidationIssues, entry.GraphQLCapture, entry.RequestBody, entry.RequestFields, entry.BinaryBody)
+	_, err := storage.db.ExecContext(ctx, `INSERT INTO rest_request_logs (project_id, stub_id, method, path, status, matched, near_misses, validation_issues, graphql_capture, request_body, request_fields, binary_body, webhook_trace, webhook_events) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (webhook_trace) WHERE webhook_trace IS NOT NULL DO NOTHING`, entry.ProjectID, entry.StubID, entry.Method, entry.Path, entry.Status, entry.Matched, entry.NearMisses, entry.ValidationIssues, entry.GraphQLCapture, entry.RequestBody, entry.RequestFields, entry.BinaryBody, entry.WebhookTrace, entry.WebhookEvents)
 	return err
 }

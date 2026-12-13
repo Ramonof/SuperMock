@@ -75,6 +75,11 @@ class RestWorkflow(unittest.TestCase):
                     break
                 time.sleep(.05)
             self.assertEqual(received, "booked/GET/pen")
+            page.goto(f"{ui}/project/{project}/rest/stubs")
+            page.get_by_role("button", name="Show request log").click()
+            page.get_by_text("Webhook deliveries", exact=True).click()
+            expect(page.get_by_text(re.compile("PATCH .*response received .*HTTP 204"))).to_be_visible()
+            page.goto(f"{ui}/project/{project}/rest/stubs/{stub_id}")
         hook.get_by_role("button", name="Remove webhook 1").click()
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url == f"{registry}/{stub_id}") as removed:
             page.get_by_role("button", name="Save", exact=True).click()

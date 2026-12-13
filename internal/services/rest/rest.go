@@ -81,7 +81,7 @@ type responseSequencer interface {
 }
 
 func New(log *slog.Logger, stubSaver StubSaver, stubProvider StubProvider, updater StubUpdater, deleter StubDeleter) *Rest {
-	return &Rest{log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recording: loadRecordingConfig(log), webhooks: newWebhookDispatcher(log)}
+	return &Rest{log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recording: loadRecordingConfig(log), webhooks: newWebhookDispatcher(log, stubProvider)}
 }
 
 func (service *Rest) GetAllRestStubs(w http.ResponseWriter, r *http.Request) {
@@ -503,8 +503,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 	if found {
 		response := &responseStatusWriter{ResponseWriter: w, validation: validation}
 		abortStream := false
-		err := service.prepareStubResponse(response, r, projectNumber, &stub, path, target.path, dataRows[stub.ID])
+		var callbacks webhookBatch
+		err := service.prepareStubResponse(response, r, projectNumber, &stub, path, target.path, dataRows[stub.ID], &callbacks)
 		if err != nil {
+			callbacks = webhookBatch{}
 			writeTemplateError(response, err)
 		} else if stub.Fault != "" {
 			abortStream = sendResponseFault(response, stub.Fault)
@@ -522,8 +524,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			service.handleGoroovyResponse(response, r, stub)
 		}
 		if logger, ok := service.journalLogger(r); ok {
+			logger = callbacks.journal(logger)
 			_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: projectNumber, StubID: &stub.ID, Method: method, Path: path, Status: response.finalStatus(), Matched: true, GraphQLCapture: response.validation.graph.capture, ValidationIssues: response.validation.issues})
 		}
+		service.webhooks.dispatch(callbacks, projectNumber, stub.ID)
 		if abortStream {
 			panic(http.ErrAbortHandler)
 		}
