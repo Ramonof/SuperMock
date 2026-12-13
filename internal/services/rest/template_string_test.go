@@ -95,3 +95,14 @@ func TestStringAbbreviate(t *testing.T) {
 		{`{{abbreviate request.query.name 8}}`, "кот"},
 	}, `{{abbreviate 'x' 3}}`, `{{abbreviate 'hello' 'NaN'}}`)
 }
+
+func TestStringCenter(t *testing.T) {
+	checkStringHelper(t, []stringHelperExample{
+		{`{{center 'hi' size=7}}`, "  hi   "}, {`{{center 'a' size=6 pad='xy'}}`, "xyaxyx"},
+		{`{{center '😀' size=4 pad='+'}}`, "+😀+"}, {`{{center 'abc' size=-1}}`, "abc"},
+		{`{{center request.query.name size=5 pad=request.query.pad}}`, "xкотx"},
+	}, `{{center 'a'}}`, `{{center 'a' size=2147483647}}`, `{{center 'a' size='x'}}`)
+	if ValidateMessageTemplate(`{{center 'a'}}`) == nil {
+		t.Fatal("accepted missing size")
+	}
+}

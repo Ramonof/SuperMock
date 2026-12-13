@@ -43,6 +43,11 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 	}
 	call, tail, err := p.parseHelperArguments(name, args, close, depth, nil)
 	if spec, ok := stringHelper(name); ok && err == nil {
+		if slices.Contains(spec.options, "size") {
+			if _, ok := call.options["size"]; !ok {
+				return nil, "", fmt.Errorf("%s requires size", name)
+			}
+		}
 		if len(call.args) < spec.minArgs || len(call.args) > spec.maxArgs {
 			return nil, "", fmt.Errorf("invalid number of arguments for %s", name)
 		}

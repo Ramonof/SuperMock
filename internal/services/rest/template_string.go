@@ -16,6 +16,8 @@ type stringHelperSpec struct {
 
 func stringHelper(name string) (stringHelperSpec, bool) {
 	switch name {
+	case "center":
+		return stringHelperSpec{1, 1, []string{"size", "pad"}, (*templateRenderer).alignText}, true
 	case "abbreviate":
 		return stringHelperSpec{2, 2, nil, (*templateRenderer).abbreviate}, true
 	case "cut":
@@ -242,4 +244,55 @@ func (r *templateRenderer) abbreviate(call *templateHelperCall, scope []loopItem
 		return text, nil
 	}
 	return utf16Prefix(text, width-3) + "...", nil
+}
+
+func tilePadding(pad string, padWidth, units, limit int) (string, error) {
+	repeats := units / padWidth
+	if repeats > limit/len(pad) {
+		return "", errors.New("padding exceeds output limit")
+	}
+	tail := utf16Prefix(pad, units%padWidth)
+	if len(tail) > limit-repeats*len(pad) {
+		return "", errors.New("padding exceeds output limit")
+	}
+	return strings.Repeat(pad, repeats) + tail, nil
+}
+func (r *templateRenderer) alignText(call *templateHelperCall, scope []loopItem, value any, limit int) (any, error) {
+	text, err := jsonTemplateText(value)
+	if err != nil {
+		return nil, err
+	}
+	size, err := r.stringIndex(call.options["size"], scope)
+	if err != nil {
+		return nil, err
+	}
+	if len(text) > limit {
+		return nil, errors.New("aligned text exceeds output limit")
+	}
+	width := utf16Width(text)
+	if size <= width {
+		return text, nil
+	}
+	pad := " "
+	if part, ok := call.options["pad"]; ok {
+		pad, err = r.textArgument(part, scope)
+		if err != nil {
+			return nil, err
+		}
+		if pad == "" {
+			pad = " "
+		}
+	}
+	space := size - width
+	leftWidth := space / 2
+	padWidth := utf16Width(pad)
+	left, err := tilePadding(pad, padWidth, leftWidth, limit-len(text))
+	if err != nil {
+		return nil, err
+	}
+	right, err := tilePadding(pad, padWidth, space-leftWidth, limit-len(text)-len(left))
+	if err != nil {
+		return nil, err
+	}
+	return left + text + right, nil
 }
