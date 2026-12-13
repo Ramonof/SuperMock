@@ -103,3 +103,16 @@ func TestOpenAPIExpandedExampleLimitIsAtomic(t *testing.T) {
 		t.Fatal(status, store.batchCalls)
 	}
 }
+
+func TestImportOpenAPIUnquotedYAMLResponseCodes(t *testing.T) {
+	spec := strings.ReplaceAll(strings.ReplaceAll(referencedExamples, "'201':", "201:"), "'202':", "202:")
+	store, status := importExampleDocument(t, spec)
+	if status != 200 || len(store.saved) != 2 || store.saved[0].ResponseStatus != 201 || store.saved[1].ResponseStatus != 202 || store.saved[0].ResponseBody != `{"serial":"001"}` {
+		t.Fatal(status, store.saved)
+	}
+	duplicate := strings.Replace(spec, "201: {$ref", "'201': {}\n        201: {$ref", 1)
+	store, status = importExampleDocument(t, duplicate)
+	if status != 400 || store.batchCalls != 0 {
+		t.Fatalf("ambiguous response keys: %d %+v", status, store.saved)
+	}
+}

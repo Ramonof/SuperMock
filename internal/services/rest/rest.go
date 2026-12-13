@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/gorilla/mux"
-	"gopkg.in/yaml.v3"
 	"io"
 	"log/slog"
 	"net/http"
@@ -622,107 +621,18 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "OpenAPI document is too large or unreadable", http.StatusBadRequest)
 		return
 	}
-	if !json.Valid(specBytes) {
-		var yamlValue interface{}
-		if err := yaml.Unmarshal(specBytes, &yamlValue); err != nil {
-			http.Error(w, "invalid OpenAPI JSON or YAML", http.StatusBadRequest)
-			return
-		}
-		specBytes, err = json.Marshal(yamlValue)
-		if err != nil {
-			http.Error(w, "invalid OpenAPI YAML", http.StatusBadRequest)
-			return
-		}
-	}
-	var doc struct {
-		Components importComponents                      `json:"components"`
-		OpenAPI    string                                `json:"openapi"`
-		Paths      map[string]map[string]json.RawMessage `json:"paths"`
-	}
-	if err := json.Unmarshal(specBytes, &doc); err != nil {
-		http.Error(w, "invalid OpenAPI JSON", http.StatusBadRequest)
-		return
-	}
-	if !strings.HasPrefix(doc.OpenAPI, "3.") || doc.Paths == nil {
-		http.Error(w, "an OpenAPI 3 document with paths is required", http.StatusBadRequest)
-		return
-	}
+	generate := false
 	if values, supplied := r.URL.Query()["generateParameters"]; supplied {
 		if len(values) != 1 || (values[0] != "false" && values[0] != "true") {
 			http.Error(w, "generateParameters must be true or false", http.StatusBadRequest)
 			return
 		}
-		doc.Components.generateParameters = values[0] == "true"
+		generate = values[0] == "true"
 	}
-	doc.Components.document = specBytes
-	paths := make([]string, 0, len(doc.Paths))
-	for path := range doc.Paths {
-		paths = append(paths, path)
-	}
-	sort.Strings(paths)
-	stubs := make([]models.RestStub, 0)
-	exampleBytes := 0
-	seenNames, seenRoutes := map[string]bool{}, map[string]bool{}
-	for _, path := range paths {
-		operations := doc.Paths[path]
-		if path == "x-supermock-any-url" {
-			path = anyURL
-		} else if path == anyURL {
-			http.Error(w, "use x-supermock-any-url for an any-URL route", http.StatusBadRequest)
-			return
-		}
-		methods := make([]string, 0, len(operations))
-		for method := range operations {
-			methods = append(methods, method)
-		}
-		sort.Strings(methods)
-		for _, method := range methods {
-			rawOperation := operations[method]
-			method = strings.ToUpper(method)
-			if method == "X-SUPERMOCK-ANY" {
-				method = "ANY"
-			} else if !map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}[method] {
-				continue
-			}
-			var operation importOperation
-			if err := json.Unmarshal(rawOperation, &operation); err != nil {
-				http.Error(w, "invalid operation in OpenAPI document", http.StatusBadRequest)
-				return
-			}
-			var candidates []models.RestStub
-			if operation.Variants != nil || method == "ANY" {
-				if len(operation.Variants) == 0 {
-					http.Error(w, "expected nonempty x-supermock-variants", 400)
-					return
-				}
-				for _, v := range operation.Variants {
-					candidates = append(candidates, v.stub(projectID, path, method))
-				}
-			} else {
-				candidates, err = doc.Components.operationStubs(projectID, method, path, operations["parameters"], operation, &exampleBytes)
-				if err != nil {
-					status := http.StatusBadRequest
-					if errors.Is(err, errExpandedExamples) {
-						status = http.StatusRequestEntityTooLarge
-					}
-					http.Error(w, method+" "+path+": "+err.Error(), status)
-					return
-				}
-			}
-			for _, stub := range candidates {
-				if err := validateRestStub(stub); err != nil {
-					http.Error(w, "invalid operation: "+err.Error(), 400)
-					return
-				}
-				route := importRouteKey(stub)
-				if seenNames[stub.Name] || seenRoutes[route] {
-					http.Error(w, "OpenAPI document contains duplicate names or routes", 400)
-					return
-				}
-				seenNames[stub.Name], seenRoutes[route] = true, true
-				stubs = append(stubs, stub)
-			}
-		}
+	stubs, err := openAPIStubs(specBytes, projectID, generate)
+	if err != nil {
+		writeOpenAPIGenerationError(w, err)
+		return
 	}
 	batchSaver, ok := service.stubSaver.(StubBatchSaver)
 	if !ok {
