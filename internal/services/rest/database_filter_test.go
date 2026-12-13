@@ -1,11 +1,15 @@
 package rest
 
 import (
+	"database/sql"
 	"net/http/httptest"
+	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
+	"SuperStub/internal/dbsource"
 	"SuperStub/internal/domain/models"
 )
 
@@ -17,7 +21,7 @@ func TestExternalFilterBindsRequestValuesAndQuotesColumns(t *testing.T) {
 	}
 	meta := newRequestMetadata(httptest.NewRequest("GET", "/?max=7%27%2C8", nil), "/")
 	sql := filter.databaseSelection(meta, "postgresql")
-	if strings.Contains(sql.Clause, "7'") || !strings.Contains(sql.Clause, `"Odd""Name" = $5`) || !strings.HasSuffix(sql.Clause, ` ORDER BY "Unit Price" DESC,"id" LIMIT 2 OFFSET 1`) || !reflect.DeepEqual(sql.Args, []any{"1", "7',8", "2", nil, "a'b"}) {
+	if strings.Contains(sql.Clause, "7'") || !strings.Contains(sql.Clause, `"Odd""Name" = $5`) || !strings.HasSuffix(sql.Clause, ` ORDER BY t."Unit Price" DESC,t."id" LIMIT 2 OFFSET 1`) || !reflect.DeepEqual(sql.Args, []any{"1", "7',8", "2", nil, "a'b"}) {
 		t.Fatal(sql)
 	}
 	mysql := filter.databaseSelection(meta, "mysql")
@@ -26,5 +30,46 @@ func TestExternalFilterBindsRequestValuesAndQuotesColumns(t *testing.T) {
 	}
 	if _, err := parseCSVFilter(&models.CSVBinding{Kind: "database", SourceProjectID: 8, Name: "catalog"}); err == nil {
 		t.Fatal("cross-project reference accepted")
+	}
+}
+
+func TestExternalOrderingUsesSourceColumnWhenProjectionSharesItsName(t *testing.T) {
+	filter, err := parseCSVFilter(&models.CSVBinding{Kind: "database", Name: "catalog", Where: "ORDER BY j LIMIT 1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, driver := range []string{"postgresql", "mysql"} {
+		t.Run(driver, func(t *testing.T) {
+			var db *sql.DB
+			var err error
+			if driver == "mysql" {
+				password := os.Getenv("SUPERMOCK_TEST_MYSQL_PASSWORD")
+				if password == "" {
+					t.Skip("requires a disposable MySQL database")
+				}
+				port, errPort := strconv.Atoi(os.Getenv("SUPERMOCK_TEST_MYSQL_PORT"))
+				if errPort != nil {
+					t.Fatal(errPort)
+				}
+				cfg := dbsource.Config{Name: "sort", Driver: "mysql", Host: "127.0.0.1", Port: port, Username: "reader", Database: "stock", SSLMode: "disable"}
+				db, err = cfg.Open(password)
+			} else {
+				url := os.Getenv("SUPERMOCK_TEST_DATABASE_URL")
+				if url == "" {
+					t.Skip("requires a disposable PostgreSQL database")
+				}
+				db, err = sql.Open("postgres", url)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var id int
+			selection := filter.databaseSelection(requestMetadata{}, driver)
+			err = db.QueryRow("SELECT id AS j FROM (SELECT 1 AS id, 2 AS j UNION ALL SELECT 2,1) AS t"+selection.Clause, selection.Args...).Scan(&id)
+			if err != nil || id != 2 {
+				t.Fatalf("first source row = %d, err = %v", id, err)
+			}
+		})
 	}
 }

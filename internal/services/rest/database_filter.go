@@ -44,7 +44,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 			sql.WriteByte(')')
 			return
 		}
-		sql.WriteString(dbsource.QuoteIdentifier(driver, p.column))
+		sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column))
 		op := p.op
 		if op == "==" {
 			op = "="
@@ -76,7 +76,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 		} else {
 			sql.WriteByte(',')
 		}
-		sql.WriteString(dbsource.QuoteIdentifier(driver, key.column))
+		sql.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column))
 		if key.desc {
 			sql.WriteString(" DESC")
 		}
