@@ -1,8 +1,10 @@
 package rest
 
 import (
+	"SuperStub/internal/openapimatch"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"sort"
 	"strconv"
 
@@ -35,10 +37,27 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 		if len(mediaTypes) == 0 {
 			mediaTypes = []string{"application/json"}
 		}
+		var requestError *openapimatch.Rule
+		if outcome.key == "422" {
+			item, err := c.schemaPath(path)
+			if err != nil {
+				return nil, err
+			}
+			requestError, err = openapimatch.New(path, method, item)
+			if err != nil {
+				return nil, err
+			}
+			*budget += len(requestError.Document)
+			mediaTypes = mediaTypes[:1]
+		}
 		for index, media := range mediaTypes {
 			examples, err := c.mediaExamples(response.Content[media], path, method, outcome.key, media)
 			if err != nil {
 				return nil, err
+			}
+			if requestError != nil {
+				chosen := examples[rand.IntN(len(examples))]
+				examples = []namedImportExample{{importExample: &importExample{Value: chosen.Value}}}
 			}
 			stubs, err := c.exampleStubs(project, method, path, inherited, op, status, outcome.key, media, examples, budget)
 			if err != nil {
@@ -66,6 +85,11 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 			for _, stub := range stubs {
 				if outcome != statuses[0] || index > 0 {
 					stub.Name += fmt.Sprintf(" [%s %s]", outcome.key, media)
+				}
+				if requestError != nil {
+					priority := int32(4)
+					stub.Priority = &priority
+					stub.RequestConditions = &models.RequestConditions{OpenAPIRequestError: requestError}
 				}
 				if index > 0 {
 					setContractHeader(&stub, "Accept", models.StringMatcher{EqualTo: &media, CaseInsensitive: true})

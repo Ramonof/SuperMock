@@ -234,6 +234,9 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if c := s.RequestConditions; c != nil && c.Expression != nil {
 		metadata["supermockExpression"] = *c.Expression
 	}
+	if c := s.RequestConditions; c != nil && c.OpenAPIRequestError != nil {
+		metadata["supermockOpenAPIRequestError"] = c.OpenAPIRequestError
+	}
 	if binding := s.CSVBinding(); binding != nil {
 		metadata["supermockDataSource"] = binding
 	}
@@ -277,7 +280,8 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	rawOps := metadata["supermockStateOperations"]
 	expr := metadata["supermockExpression"]
 	rawRules := metadata["supermockStateMatchers"]
-	if expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	rawError := metadata["supermockOpenAPIRequestError"]
+	if rawError != nil || expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
@@ -287,6 +291,11 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 			return s, err
 		}
 		s.RequestConditions = &conditions
+		if rawError != nil {
+			if err := json.Unmarshal(rawError, &conditions.OpenAPIRequestError); err != nil || conditions.OpenAPIRequestError == nil {
+				return s, errors.New("invalid OpenAPI request error condition")
+			}
+		}
 		if expr != nil {
 			if err := json.Unmarshal(expr, &conditions.Expression); err != nil || conditions.Expression == nil {
 				return s, errors.New("expected a request expression string")

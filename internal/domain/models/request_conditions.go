@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"SuperStub/internal/graphql"
+	"SuperStub/internal/openapimatch"
 
 	"golang.org/x/net/http/httpguts"
 )
@@ -208,6 +209,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
+	OpenAPIRequestError   *openapimatch.Rule       `json:"openAPIRequestError,omitempty"`
 	Expression            *string                  `json:"expression,omitempty"`
 	Webhooks              []Webhook                `json:"webhooks,omitempty"`
 	BasicAuthCredentials  *BasicAuthCredentials    `json:"basicAuthCredentials,omitempty"`
@@ -249,6 +251,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
+	normalized.OpenAPIRequestError = parsed.OpenAPIRequestError
 	normalized.Expression = parsed.Expression
 	normalized.StateMatchers = parsed.StateMatchers
 	normalized.StateOperations = parsed.StateOperations
@@ -308,6 +311,9 @@ func (c *RequestConditions) Count() int {
 	}
 	count := len(c.StateMatchers) + len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters) + len(c.MultipartPatterns)
 	count += len(c.FoldedQueryParameters) + len(c.FoldedFormParameters)
+	if c.OpenAPIRequestError != nil {
+		count++
+	}
 	if c.Expression != nil {
 		count++
 	}

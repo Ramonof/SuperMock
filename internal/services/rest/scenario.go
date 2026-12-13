@@ -69,8 +69,9 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 	eligible := candidates[:0]
 	for _, stub := range candidates {
 		conditions := stub.RequestConditions
+		hasRequestError := conditions != nil && conditions.OpenAPIRequestError != nil
 		hasGraphQL := conditions != nil && conditions.GraphQLQuery != nil
-		if input == nil && (stub.MatchesRawBody() || hasGraphQL && r.Method != http.MethodGet) {
+		if input == nil && (hasRequestError || stub.MatchesRawBody() || hasGraphQL && r.Method != http.MethodGet) {
 			body, err = readBody()
 			if err != nil {
 				return selected, false, nil, err
@@ -87,6 +88,8 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 			difference = "GraphQL operation"
 		case stub.MatchesRawBody() && !input.Matches(conditions):
 			difference = "request body"
+		case hasRequestError && !conditions.OpenAPIRequestError.Matches(r, path, escapedPath, body):
+			difference = "OpenAPI request error"
 		case conditions != nil && conditions.Expression != nil:
 			if meta == nil {
 				m := newRequestMetadata(r, path)
