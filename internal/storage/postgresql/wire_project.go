@@ -6,24 +6,30 @@ import (
 	"SuperStub/internal/domain/models"
 )
 
-func (s *Storage) CreateWireProject(ctx context.Context, name string, owner int, stubs []models.RestStub) (int, error) {
+func (s *Storage) CreateWireProject(ctx context.Context, name string, owner int, stubs []models.RestStub) (int, []models.RestStub, error) {
 	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer tx.Rollback()
 	id, err := insertOwnedProject(ctx, tx, name, owner)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	for _, stub := range stubs {
 		stub.ProjectId = id
 		if _, err := tx.NamedExecContext(ctx, insertRestStub, &stub); err != nil {
-			return 0, wireWriteError(err)
+			return 0, nil, wireWriteError(err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return 0, wireWriteError(err)
+	// Capture PostgreSQL defaults and IDs before any other writer can
+	// change them. This snapshot is the version the first push must pin.
+	var saved []models.RestStub
+	if err = tx.SelectContext(ctx, &saved, "SELECT * FROM reststubs WHERE project_id=$1 ORDER BY id", id); err != nil {
+		return 0, nil, err
 	}
-	return id, nil
+	if err := tx.Commit(); err != nil {
+		return 0, nil, wireWriteError(err)
+	}
+	return id, saved, nil
 }

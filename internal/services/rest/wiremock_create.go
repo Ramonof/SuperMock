@@ -14,7 +14,7 @@ import (
 )
 
 type wireProjectCreator interface {
-	CreateWireProject(context.Context, string, int, []models.RestStub) (int, error)
+	CreateWireProject(context.Context, string, int, []models.RestStub) (int, []models.RestStub, error)
 }
 
 func (service *Rest) CreateWireProject(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +42,7 @@ func (service *Rest) CreateWireProject(w http.ResponseWriter, r *http.Request) {
 	if principal.Role == "user" {
 		owner = principal.UserID
 	}
-	id, err := writer.CreateWireProject(r.Context(), name, owner, stubs)
+	id, saved, err := writer.CreateWireProject(r.Context(), name, owner, stubs)
 	switch {
 	case errors.Is(err, storage.ErrConflict):
 		http.Error(w, "project name or mappings conflict", 409)
@@ -51,6 +51,9 @@ func (service *Rest) CreateWireProject(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		http.Error(w, "could not create project with mappings", 500)
 	default:
+		if _, tag, err := wireSnapshot(saved); err == nil {
+			w.Header().Set("X-SuperMock-Mappings-Version", tag)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "name": name, "imported": len(stubs)})
