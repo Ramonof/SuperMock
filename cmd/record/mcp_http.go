@@ -1,0 +1,127 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+const mcpBodyLimit = 2 << 20
+
+type httpOrigins map[string]bool
+
+func (o httpOrigins) add(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || !validHTTPURL(u) || u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.ForceQuery {
+		return errors.New("expected an HTTP(S) origin without credentials, path, query or fragment")
+	}
+	o[originKey(u)] = true
+	return nil
+}
+
+func validHTTPURL(u *url.URL) bool {
+	return (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && u.Fragment == "" && u.Opaque == ""
+}
+func originKey(u *url.URL) string { return u.Scheme + "://" + strings.ToLower(u.Host) }
+
+func (o httpOrigins) permits(api, target *url.URL) bool {
+	if !validHTTPURL(target) {
+		return false
+	}
+	if o[originKey(target)] {
+		return true
+	}
+	if originKey(api) != originKey(target) {
+		return false
+	}
+	// Restrict implicit access to the public mock routes. Reject ambiguous
+	// paths which a reverse proxy might normalize into a management request.
+	prefix := strings.TrimSuffix(api.Path, "/api/v1") + "/projects/"
+	if !strings.HasPrefix(target.Path, prefix) || strings.ContainsAny(target.Path, "\\%\x00") || path.Clean(target.Path) != strings.TrimSuffix(target.Path, "/") {
+		return false
+	}
+	project, _, ok := strings.Cut(strings.TrimPrefix(target.Path, prefix), "/")
+	id, err := strconv.ParseInt(project, 10, 32)
+	return ok && err == nil && id > 0 && strconv.FormatInt(id, 10) == project
+}
+
+type httpToolInput struct {
+	Method  string            `json:"method"`
+	URL     string            `json:"absoluteUrl"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Body    *string           `json:"body,omitempty"`
+	Base64  *string           `json:"bodyAsBase64,omitempty"`
+}
+
+func (t *mcpTools) httpRequests(origins httpOrigins) {
+	api, _ := url.Parse(t.admin.base)
+	// This client has no admin authentication, cookie jar or redirect handling.
+	client := &http.Client{Timeout: t.admin.client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	registerTool(t, "make_http_request", "Call a mock route or an explicitly allowed HTTP origin. No automatic auth or redirects. Responses include status, headers and body or bodyAsBase64.", changeTool, func(ctx context.Context, in httpToolInput) (any, error) {
+		u, err := url.Parse(in.URL)
+		if err != nil || !origins.permits(api, u) {
+			return nil, errors.New("expected a configured mock URL or an explicitly allowed HTTP origin")
+		}
+		if in.Method == "" || strings.EqualFold(in.Method, "CONNECT") {
+			return nil, errors.New("expected an HTTP method other than CONNECT")
+		}
+		if in.Body != nil && in.Base64 != nil {
+			return nil, errors.New("choose body or bodyAsBase64")
+		}
+		var data []byte
+		if in.Body != nil {
+			data = []byte(*in.Body)
+		}
+		if in.Base64 != nil {
+			if len(*in.Base64) > base64.StdEncoding.EncodedLen(mcpBodyLimit) {
+				return nil, errors.New("encoded body exceeds limit")
+			}
+			data, err = base64.StdEncoding.Strict().DecodeString(*in.Base64)
+			if err != nil {
+				return nil, errors.New("invalid bodyAsBase64")
+			}
+		}
+		if len(data) > mcpBodyLimit {
+			return nil, errors.New("request body exceeds 2 MiB")
+		}
+		req, err := http.NewRequestWithContext(ctx, in.Method, in.URL, bytes.NewReader(data))
+		if err != nil {
+			return nil, errors.New("invalid HTTP request")
+		}
+		for name, value := range in.Headers {
+			key := http.CanonicalHeaderKey(name)
+			switch key {
+			case "Host", "Content-Length", "Transfer-Encoding", "Connection", "Upgrade", "Proxy-Authorization", "Proxy-Connection", "Trailer":
+				return nil, errors.New("routing or transport header not allowed")
+			}
+			if _, ok := req.Header[key]; ok {
+				return nil, errors.New("duplicate HTTP header")
+			}
+			req.Header.Set(key, value)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, errors.New("HTTP request failed")
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(resp.Body, mcpBodyLimit+1))
+		if err != nil || len(body) > mcpBodyLimit {
+			return nil, errors.New("unreadable response or body exceeds 2 MiB")
+		}
+		out := map[string]any{"status": resp.StatusCode, "headers": resp.Header}
+		if utf8.Valid(body) && !bytes.ContainsRune(body, 0) {
+			out["body"] = string(body)
+		} else {
+			out["bodyAsBase64"] = base64.StdEncoding.EncodeToString(body)
+		}
+		return out, nil
+	})
+}

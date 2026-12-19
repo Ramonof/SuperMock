@@ -46,6 +46,8 @@ func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
 	flags.SetOutput(stderr)
 	api := flags.String("api", "", "SuperMock server URL, using SUPERMOCK_TOKEN")
 	readOnly := flags.Bool("read-only", false, "expose only read operations")
+	origins := httpOrigins{}
+	flags.Func("allow-http-origin", "additional HTTP(S) origin for make_http_request (repeatable)", origins.add)
 	disabled := map[string]bool{}
 	flags.Func("disabled-tools", "comma-separated MCP tools to disable", func(s string) error {
 		for _, name := range strings.Split(s, ",") {
@@ -76,6 +78,7 @@ func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
 	tools.sourceChanges()
 	tools.settings()
 	tools.documentation()
+	tools.httpRequests(origins)
 	for name := range disabled {
 		return nil, fmt.Errorf("unknown disabled tool %q", name)
 	}

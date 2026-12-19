@@ -317,6 +317,10 @@ func checkMCPExamples(t *testing.T, api string, admin *mcpTestSession) {
 		article := mcpArticles[name]
 		admin.call("import_stubs_to_mock_api", map[string]any{"mockApiId": project.ID, "stubsJson": "[" + strings.Join(article.Mappings, ",") + "]"}, false)
 	}
+	probe := admin.call("make_http_request", map[string]any{"method": "GET", "absoluteUrl": api + "/projects/" + project.ID + "/orders/42"}, false)
+	if !strings.Contains(probe, `"status":200`) || !strings.Contains(probe, `"body":"ready"`) {
+		t.Fatal(probe)
+	}
 	for _, example := range []struct {
 		path   string
 		status int
