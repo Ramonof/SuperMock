@@ -103,3 +103,5 @@ mappings:
 Команды `serve` и `run` принимают `WMC_RUN_WIREMOCK_DIR`, `WMC_RUN_CONFIG`, `WMC_RUN_PROFILE` и `WMC_RUN_WATCH`. Для `serve` можно задать `WMC_ADMIN_PORT`. Параметры командной строки имеют приоритет над переменными окружения, включая `-w=false` и выбор файла вместо каталога.
 
 Запись принимает `--max-batch-bytes` в байтах или с единицей размера. Например, `128MB` и `"128 MB"` задают 128 000 000 байт, а `128MiB` — 134 217 728 байт. При отправке в проект действует дополнительный лимит HTTP-импорта в 5 МиБ.
+
+Для `record-many` используйте префикс `WMC_RECORD_MANY_` и имена `WIREMOCK_DIR`, `CONFIG`, `PROFILE`, `LOCAL`, `INCLUDE_SERVICES`, `IMPORT_CONFIG_FILE`, `MAX_BATCH_REQUESTS` и `MAX_BATCH_BYTES`. Например, `WMC_RECORD_MANY_INCLUDE_SERVICES=orders,cart` включает запись двух сервисов и оставляет остальные в режиме пересылки. Команда `many` по-прежнему читает только свои параметры.

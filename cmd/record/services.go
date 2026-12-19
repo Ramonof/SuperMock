@@ -64,6 +64,11 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	if err := flags.Parse(args[1:]); err != nil {
 		return nil, err
 	}
+	if args[0] == "record-many" {
+		if err := runnerDefaults(flags, "WMC_RECORD_MANY_", "wiremock-dir", "config", "local", "profile", "include-services", "max-batch-bytes", "max-batch-requests", "import-config-file"); err != nil {
+			return nil, err
+		}
+	}
 	if flags.NArg() != 0 {
 		return nil, errors.New("unexpected record many arguments")
 	}

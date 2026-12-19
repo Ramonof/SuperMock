@@ -60,3 +60,33 @@ func TestRunnerServeEnvironment(t *testing.T) {
 		t.Fatal(cfg, err)
 	}
 }
+
+func TestRunnerRecordManyEnvironment(t *testing.T) {
+	cfg := writeManifest(t, "services:\n  orders: {out: orders, target: 'https://prod.example'}\n  cart: {out: cart, target: 'https://cart.example'}\n")
+	writeProfile(t, cfg, "services:\n  orders: {target: 'https://stage.example'}\n  cart: {}\n")
+	t.Setenv("WMC_RECORD_MANY_CONFIG", cfg)
+	t.Setenv("WMC_RECORD_MANY_WIREMOCK_DIR", "")
+	t.Setenv("WMC_RECORD_MANY_PROFILE", "staging")
+	t.Setenv("WMC_RECORD_MANY_INCLUDE_SERVICES", "orders")
+	t.Setenv("WMC_RECORD_MANY_MAX_BATCH_BYTES", "128MB")
+	t.Setenv("WMC_RECORD_MANY_MAX_BATCH_REQUESTS", "20")
+	t.Setenv("WMC_RECORD_MANY_LOCAL", "true")
+	t.Setenv("WMC_RECORD_MANY_IMPORT_CONFIG_FILE", "")
+	opts, err := parseServices([]string{"record-many"}, io.Discard)
+	if err != nil || len(opts) != 2 || !opts[0].forwardOnly || opts[1].forwardOnly || !opts[1].bundle || opts[1].bytes != 128000000 || opts[1].requests != 20 || opts[1].target.URL != "https://stage.example" {
+		t.Fatal(opts, err)
+	}
+	t.Setenv("WMC_RECORD_MANY_MAX_BATCH_BYTES", "broken")
+	if _, err := parseServices([]string{"record-many"}, io.Discard); err == nil || !strings.Contains(err.Error(), "WMC_RECORD_MANY_MAX_BATCH_BYTES") {
+		t.Fatal(err)
+	}
+	opts, err = parseServices([]string{"record-many", "--max-batch-bytes", "8 KiB", "--local=false", "--include-services", "cart"}, io.Discard)
+	if err != nil || len(opts) != 2 || opts[0].forwardOnly || !opts[1].forwardOnly || opts[0].bytes != 8192 || opts[0].bundle {
+		t.Fatal(opts, err)
+	}
+	// The original 'many' command remains independent of Runner deployment settings.
+	opts, err = parseServices([]string{"many", "--config", cfg}, io.Discard)
+	if err != nil || len(opts) != 2 || opts[0].forwardOnly || opts[1].bytes != 0 || opts[1].target.URL != "https://prod.example" {
+		t.Fatal(opts, err)
+	}
+}
