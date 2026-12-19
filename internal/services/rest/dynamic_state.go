@@ -208,6 +208,7 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 			}
 			return peekRequestBody(req, 1<<20)
 		}}
+	r.bindMockKeys(req.Context(), project, s.stubProvider)
 	readDefault := s.defaultContextSource(req.Context(), project)
 	r.setDefaultContext(readDefault)
 	render := func() error {
@@ -282,6 +283,7 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		r.readBody = readBody
 	}
 	err = store.WithDynamicState(req.Context(), project, func(tx models.DynamicState) error {
+		r.bindMockKeys(req.Context(), project, tx)
 		r.stateList = tx.List
 		r.stateLookup = tx.Get
 		if err := r.applyState(tx, ops); err != nil {

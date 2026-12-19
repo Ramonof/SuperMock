@@ -23,6 +23,9 @@ func passwordCipher() (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
+// CheckEncryptionKey validates the local key before expensive provisioning.
+func CheckEncryptionKey() error { _, err := passwordCipher(); return err }
+
 func SealPassword(id, password string) ([]byte, error) {
 	gcm, err := passwordCipher()
 	if err != nil {

@@ -268,6 +268,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 
 	teams.Register(subRouter, storage)
 	restService.RegisterSourceAccess(subRouter)
+	subRouter.Handle("/projects/{project_id}/jwt-settings", utils.AdminOnly(http.HandlerFunc(restService.MockJWTSettings))).Methods("GET", "OPTIONS")
 	subRouter.Handle("/database-connections", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseConnections))).Methods("GET", "POST", "OPTIONS")
 	subRouter.Handle("/database-connections/test", utils.AdminOnly(http.HandlerFunc(restService.TestDatabaseConnection))).Methods("POST", "OPTIONS")
 	subRouter.Handle("/database-connections/{connection_id}", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseConnections))).Methods("GET", "PUT", "PATCH", "DELETE", "OPTIONS")

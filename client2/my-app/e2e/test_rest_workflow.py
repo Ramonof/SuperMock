@@ -23,6 +23,41 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MOCK_JWT"), "requires configured credential encryption")
+    def test_project_mock_tokens(self):
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        root = api + "/api/v1"
+        with sync_playwright() as playwright:
+            client = playwright.request.new_context()
+            try:
+                login = client.post(root + "/login", data={"user": os.environ["SUPERMOCK_E2E_USER"],
+                                                           "pwd": os.environ["SUPERMOCK_E2E_PASSWORD"]})
+                auth = {"Authorization": "Bearer " + login.json()["accessToken"]}
+                project = client.post(root + "/projects", headers=auth, data={"name": "tokens-" + uuid.uuid4().hex}).json()["id"]
+                base = f"{root}/projects/{project}"
+                settings = base + "/jwt-settings"
+                self.assertEqual(client.get(settings).status, 401)
+                for name, body in [("token", "{{{jwt alg='RS256' sub=request.query.user maxAge='5 minutes'}}}"),
+                                   ("keys", "{{{jwks}}}")]:
+                    stub = {"name": name, "method": "GET", "type": "template", "path": "/" + name, "response_body": body}
+                    self.assertTrue(client.post(base + "/stub", headers=auth, data=stub).ok)
+                mock = f"{api}/projects/{project}"
+                token = client.get(mock + "/token?user=reader").text()
+                header, claims, _ = token.split(".")
+                decode = lambda s: json.loads(base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)))
+                self.assertEqual(decode(claims)["sub"], "reader")
+                jwk = client.get(mock + "/keys").json()["keys"][0]
+                self.assertEqual(decode(header)["kid"], jwk["kid"])
+                info = client.get(settings, headers=auth)
+                self.assertEqual(info.json()["rs256PublicKeyId"], jwk["kid"])
+                self.assertNotIn("hs256Secret", info.json())
+                secret = client.get(settings + "?includeSecret=true", headers=auth)
+                self.assertEqual(secret.headers["cache-control"], "no-store")
+                self.assertTrue(secret.json().get("hs256Secret"))
+                self.assertEqual(client.get(settings, headers={"Authorization": "Bearer " + token}).status, 401)
+            finally:
+                client.dispose()
+
     def check_source_access(self, page, ui, api, project, auth):
         if not os.environ.get("SUPERMOCK_E2E_MULTI_USER"):
             return
@@ -33,6 +68,7 @@ class RestWorkflow(unittest.TestCase):
         login = page.request.post(root + "/login", data={"user": username, "pwd": password})
         user = {"Authorization": "Bearer " + login.json()["accessToken"]}
         self.assertEqual(page.request.get(root + "/teams", headers=user).status, 403)
+        self.assertEqual(page.request.get(f"{root}/projects/{project}/jwt-settings?includeSecret=true", headers=user).status, 403)
         self.assertEqual(page.request.get(root + "/projects/" + str(project), headers=user).status, 403)
         url = root + "/data-sources"
         self.assertEqual(page.request.get(url, headers=user).json(), [])

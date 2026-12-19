@@ -12,9 +12,12 @@ import (
 	"time"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/mockjwt"
 )
 
 type templateRenderer struct {
+	mockKeys             func() (*mockjwt.Keys, error)
+	signedTokens         int
 	multipartParts       *templateJSONObject
 	scopedState          *string
 	defaultStateContext  func() (string, error)

@@ -28,7 +28,7 @@ func templateHelperStart(source string) (string, string) {
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	switch source[:i] {
-	case "hash", "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "formatXml", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "jwt", "jwks", "hash", "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "formatXml", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -42,6 +42,9 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 		return p.parseFaker(args, close, depth)
 	}
 	call, tail, err := p.parseHelperArguments(name, args, close, depth, nil)
+	if err == nil && name == "jwt" {
+		err = validateJWTOptions(call)
+	}
 	if spec, ok := stringHelper(name); ok && err == nil {
 		if slices.Contains(spec.options, "size") {
 			if _, ok := call.options["size"]; !ok {
@@ -167,7 +170,7 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 				return nil, "", err
 			}
 		}
-		if key == "count" && part.field == "constant" {
+		if name == "pickRandom" && key == "count" && part.field == "constant" {
 			if _, err := sampleCount(part.constant); err != nil {
 				return nil, "", err
 			}
@@ -177,12 +180,12 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 				return nil, "", err
 			}
 		}
-		if key == "position" && part.field == "constant" {
+		if name != "jwt" && key == "position" && part.field == "constant" {
 			if _, err := arrayPosition(part.constant, math.MaxInt32); err != nil {
 				return nil, "", err
 			}
 		}
-		if (key == "padding" || key == "decode" || key == "urlDecode" || key == "fully" || key == "removeNulls" || key == "flatten") && part.field == "constant" {
+		if name != "jwt" && (key == "padding" || key == "decode" || key == "urlDecode" || key == "fully" || key == "removeNulls" || key == "flatten") && part.field == "constant" {
 			if _, err := booleanValue(part.constant); err != nil {
 				return nil, "", err
 			}
@@ -204,6 +207,10 @@ func validHelperOption(name, key string) bool {
 		return key == "" || slices.Contains(spec.options, key)
 	}
 	switch name {
+	case "jwt":
+		return key != "" && len(key) <= 256
+	case "jwks":
+		return false
 	case "hash":
 		return key == "algorithm" || key == "encoding"
 	case "numberFormat":
@@ -259,6 +266,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "jwt", "jwks":
+		return r.jwtValue(call, scope, limit)
 	case "hash":
 		return r.hashText(call, scope)
 	case "base64Inflate":
