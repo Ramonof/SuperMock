@@ -57,7 +57,11 @@ func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte)
 		target := requestTarget{path: r.URL.EscapedPath(), full: r.URL.RequestURI()}
 		var rewrite *originRewrite
 		if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && !t.NoRewriteOriginHostname {
-			rewrite = newOriginRewrite(base, addr.String())
+			scheme := "http"
+			if r.TLS != nil {
+				scheme = "https"
+			}
+			rewrite = newOriginRewrite(base, addr.String(), scheme)
 		}
 		var saveMapping func(context.Context, models.RestStub, []byte) (string, error)
 		if save != nil {

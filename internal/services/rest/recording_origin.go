@@ -18,7 +18,7 @@ type originRewrite struct {
 	basePath  string
 }
 
-func newOriginRewrite(base *url.URL, local string) *originRewrite {
+func newOriginRewrite(base *url.URL, local, scheme string) *originRewrite {
 	result := &originRewrite{basePath: strings.TrimRight(base.EscapedPath(), "/")}
 	hosts := []string{base.Host}
 	defaultPort := "80"
@@ -32,7 +32,7 @@ func newOriginRewrite(base *url.URL, local string) *originRewrite {
 	}
 	for _, host := range hosts {
 		result.spellings = append(result.spellings,
-			originSpelling{base.Scheme + "://" + host, "http://" + local},
+			originSpelling{base.Scheme + "://" + host, scheme + "://" + local},
 			originSpelling{"//" + host, "//" + local},
 			originSpelling{host, local})
 	}

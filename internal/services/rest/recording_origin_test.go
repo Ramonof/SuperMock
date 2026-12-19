@@ -11,7 +11,7 @@ import (
 
 func TestRecordingOriginAcrossReadBoundaries(t *testing.T) {
 	base, _ := url.Parse("https://api.example/v2")
-	r := newOriginRewrite(base, "127.0.0.1:12345")
+	r := newOriginRewrite(base, "127.0.0.1:12345", "http")
 	for _, tc := range []struct{ input, want string }{
 		{`{"next":"HTTPS://API.EXAMPLE:443/v2/a?q=1#next"}`, `{"next":"http://127.0.0.1:12345/a?q=1#next"}`},
 		{"<//api.example/v2?q>", "<//127.0.0.1:12345?q>"},
@@ -30,7 +30,7 @@ func TestRecordingOriginAcrossReadBoundaries(t *testing.T) {
 
 func TestRecordingOriginOpaqueBodies(t *testing.T) {
 	base, _ := url.Parse("https://api.example")
-	r := newOriginRewrite(base, "localhost:8000")
+	r := newOriginRewrite(base, "localhost:8000", "http")
 	for _, tc := range []struct {
 		media, coding string
 		status        int

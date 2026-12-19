@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -122,6 +123,13 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		default:
 			return nil, fmt.Errorf("service %s: unknown type %q", name, s.Type)
 		}
+		if s.HTTPS != nil {
+			if o.descriptor != "" || s.HTTPS.Port < -1 || s.HTTPS.Port > 65535 || strings.TrimSpace(s.HTTPS.Certificate.PEM) == "" {
+				return nil, fmt.Errorf("service %s: https requires HTTP, a valid port and certificate.pem", name)
+			}
+			o.serverPEM = resolve(s.HTTPS.Certificate.PEM)
+			o.httpsPort = max(0, s.HTTPS.Port)
+		}
 		if *local && !o.forwardOnly {
 			if o.descriptor != "" {
 				return nil, fmt.Errorf("service %s: --local requires HTTP mappings, not gRPC", name)
@@ -159,11 +167,14 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		if err := o.validate(); err != nil {
 			return nil, fmt.Errorf("service %s: %w", name, err)
 		}
-		if o.port != 0 {
-			if other, ok := ports[o.port]; ok {
-				return nil, fmt.Errorf("services %s and %s both use port %d", other, name, o.port)
+		for _, port := range []int{o.port, o.httpsPort} {
+			if port == 0 {
+				continue
 			}
-			ports[o.port] = name
+			if other, ok := ports[port]; ok {
+				return nil, fmt.Errorf("services %s and %s both use port %d", other, name, port)
+			}
+			ports[port] = name
 		}
 		services = append(services, o)
 	}
@@ -190,13 +201,23 @@ func (o options) prepare(stderr io.Writer) (recorderServer, error) {
 
 func run(ctx context.Context, services []options, stdout, stderr io.Writer) error {
 	type endpoint struct {
-		label    string
-		listener net.Listener
-		scheme   string
+		label     string
+		listener  net.Listener
+		port      int
+		tlsConfig *tls.Config
+		scheme    string
 		recorderServer
 	}
 	endpoints := make([]endpoint, 0, len(services))
 	for _, o := range services {
+		var cfg *tls.Config
+		if o.serverPEM != "" {
+			cert, err := tls.LoadX509KeyPair(o.serverPEM, o.serverPEM)
+			if err != nil {
+				return fmt.Errorf("load HTTPS certificate for %s: %w", o.name, err)
+			}
+			cfg = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		}
 		server, err := o.prepare(stderr)
 		if err != nil {
 			return fmt.Errorf("prepare recorder %q: %w", o.name, err)
@@ -204,11 +225,6 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 		if server.close != nil {
 			defer server.close()
 		}
-		listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(o.port)))
-		if err != nil {
-			return fmt.Errorf("bind recorder %q: %w", o.name, err)
-		}
-		defer listener.Close()
 		label := "Recording"
 		if o.forwardOnly {
 			label = "Forwarding"
@@ -220,7 +236,29 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 		if o.descriptor != "" {
 			scheme = "grpc"
 		}
-		endpoints = append(endpoints, endpoint{label, listener, scheme, server})
+		if cfg != nil {
+			endpoints = append(endpoints, endpoint{label: label, scheme: "https", port: o.httpsPort, tlsConfig: cfg, recorderServer: server})
+			// No plaintext fallback unless a separate fixed port was requested.
+			if o.port == 0 {
+				continue
+			}
+			server.flush = nil // Both listeners share the same batch.
+		}
+		endpoints = append(endpoints, endpoint{label: label, scheme: scheme, port: o.port, recorderServer: server})
+	}
+	// Reserve fixed HTTP and HTTPS ports before assigning any dynamic ports.
+	sort.SliceStable(endpoints, func(i, j int) bool { return endpoints[i].port != 0 && endpoints[j].port == 0 })
+	for i := range endpoints {
+		e := &endpoints[i]
+		listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(e.port)))
+		if err != nil {
+			return fmt.Errorf("bind recorder %q: %w", e.label, err)
+		}
+		defer listener.Close()
+		e.listener = listener
+		if e.tlsConfig != nil {
+			e.listener = tls.NewListener(listener, e.tlsConfig)
+		}
 	}
 	group, stop := context.WithCancel(ctx)
 	defer stop()

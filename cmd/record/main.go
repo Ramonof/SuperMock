@@ -25,7 +25,9 @@ import (
 )
 
 type options struct {
-	policy duplicatePolicy
+	httpsPort int
+	serverPEM string
+	policy    duplicatePolicy
 	batchLimits
 	forwardOnly    bool
 	bundle         bool

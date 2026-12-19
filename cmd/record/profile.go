@@ -23,7 +23,15 @@ type recorderManifest struct {
 	Services map[string]recorderService `yaml:"services"`
 }
 
+type recordingHTTPS struct {
+	Port        int `yaml:"port"`
+	Certificate struct {
+		PEM string `yaml:"pem"`
+	} `yaml:"certificate"`
+}
+
 type recorderService struct {
+	HTTPS                 *recordingHTTPS   `yaml:"https"`
 	Name                  string            `yaml:"name"`
 	Type                  string            `yaml:"type"`
 	Target                string            `yaml:"target"`
@@ -47,6 +55,7 @@ type recorderProfile struct {
 }
 
 type serviceOverrides struct {
+	HTTPS                 *recordingHTTPS   `yaml:"https"`
 	Target                *string           `yaml:"target"`
 	Originals             map[string]string `yaml:"originals"`
 	Port                  *int              `yaml:"port"`
@@ -174,6 +183,9 @@ func (p serviceOverrides) apply(s *recorderService) error {
 	maps.Copy(s.Originals, p.Originals)
 	if p.Target != nil {
 		s.Originals["default"] = *p.Target
+	}
+	if p.HTTPS != nil {
+		s.HTTPS = p.HTTPS
 	}
 	if p.Port != nil {
 		s.Port = *p.Port
