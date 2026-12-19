@@ -1449,14 +1449,18 @@ class RestWorkflow(unittest.TestCase):
                        "response":{"status":201,"body":"from upstream","headers":{"X-Recorded":"yes"}}}
             self.assertTrue(page.request.post(upstream + "/wiremock", data=mapping, headers=auth).ok)
             target.fill(f"{origin}/projects/{other_project}")
+            page.get_by_label("Duplicate requests").select_option("ignore")
             page.get_by_role("button", name="Start recording").click()
             stop = page.get_by_role("button", name="Stop recording")
             expect(stop).to_be_visible()
             url = f"{api}/projects/{project}{path}?tag=one&tag=two"
             live = page.request.post(url, data={"sku":"tea","qty":1})
             self.assertEqual((live.status, live.text(), live.headers.get("x-supermock-recording")), (201,"from upstream","created"))
+            duplicate = page.request.post(url, data={"sku":"tea","qty":1})
+            self.assertEqual(duplicate.headers.get("x-supermock-recording"), "ignored")
             page.reload()
             page.get_by_role("button", name="Record traffic").click()
+            expect(page.get_by_text("Duplicate requests · Keep the first response")).to_be_visible()
             stop.click()
             expect(target).to_be_visible()
             stubs = page.request.get(upstream + "/stub", headers=auth).json()
