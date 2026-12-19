@@ -7,6 +7,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
+	"github.com/lib/pq"
 )
 
 // CreateMockAPI reserves the name and optional host in the transaction that
@@ -25,7 +26,8 @@ func (s *Storage) CreateMockAPI(ctx context.Context, name, hostname string, owne
 	if hostname != "" {
 		err = tx.QueryRowContext(ctx, `INSERT INTO mock_hostnames(project_id,hostname)
 			VALUES($1,$2) ON CONFLICT(hostname) DO NOTHING RETURNING hostname`, id, hostname).Scan(&api.Hostname)
-		if errors.Is(err, sql.ErrNoRows) {
+		var pg *pq.Error
+		if errors.Is(err, sql.ErrNoRows) || (errors.As(err, &pg) && pg.Constraint == "workspace_project_routes_hostname_key") {
 			return models.MockAPI{}, storage.ErrConflict
 		}
 		if err != nil {

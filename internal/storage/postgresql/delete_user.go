@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"SuperStub/internal/storage"
+	"github.com/jmoiron/sqlx"
 )
 
 func (s *Storage) DeleteRegularUser(ctx context.Context, id int) error {
@@ -21,6 +22,13 @@ func (s *Storage) DeleteRegularUser(ctx context.Context, id int) error {
 		return storage.ErrConflict
 	}
 
+	if err := deleteWorkspaceLogin(ctx, tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func deleteWorkspaceLogin(ctx context.Context, tx *sqlx.Tx, id int) error {
 	// The original role_models FK predates cascading deletes. Team membership
 	// and personal source and key grants already cascade from users.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM role_models WHERE user_id=$1`, id); err != nil {
@@ -29,5 +37,5 @@ func (s *Storage) DeleteRegularUser(ctx context.Context, id int) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id=$1`, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
