@@ -139,6 +139,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(revoked.value.status, 204)
                 self.assertEqual(page.request.get(sources, headers=automation).status, 401)
                 expect(operator.get_by_label("OIDC subject")).to_be_visible()
+                self.check_mock_auth_ui(operator, ui, project, project_url, headers)
                 page.reload()
                 expect(page.get_by_label("Username", exact=True)).to_be_visible()
                 self.assertIsNone(page.evaluate("localStorage.getItem('auth-token')"))
@@ -539,6 +540,23 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(copied_url, headers=member).status, 401)
             finally:
                 client.dispose()
+
+    def check_mock_auth_ui(self, operator, ui, project, project_url, headers):
+        operator.goto(ui + "/project/" + str(project))
+        operator.get_by_role("button", name="Project access", exact=True).click()
+        operator.get_by_role("button", name="HTTP mock authentication").click()
+        operator.get_by_label("Mock username").fill("robot")
+        password = operator.get_by_label("New mock password")
+        password.fill(uuid.uuid4().hex)
+        operator.get_by_role("button", name="Enable HTTP Basic").click()
+        expect(operator.get_by_text("HTTP Basic enabled for robot")).to_be_visible()
+        expect(password).to_have_value("")
+        settings = project_url + "/settings/mock-auth"
+        self.assertEqual(operator.request.get(settings, headers=headers).json(), {"type": "basic", "username": "robot"})
+        operator.once("dialog", lambda dialog: dialog.accept())
+        operator.get_by_role("button", name="Disable authentication").click()
+        expect(operator.get_by_role("button", name="Enable HTTP Basic")).to_be_visible()
+        self.assertEqual(operator.request.get(settings, headers=headers).json(), {"type": "none"})
 
     def check_mock_auth(self, client, project_url, member):
         settings = project_url + "/settings/mock-auth"

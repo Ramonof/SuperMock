@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
+import MockAuthentication from "./MockAuthentication";
 
 type Role = "read" | "write" | "admin";
 type Recipient = {kind: "workspace" | "user" | "team"; id: number; name: string; role?: Role};
@@ -43,6 +44,7 @@ function AccessList({project}: {project: string}) {
         <legend>Your access · {labels[query.data.role]}</legend>
         <p>The highest role applies across personal, team and workspace grants. Workspace admins always have access.</p>
         {editable && <p>Read lets people view this project. Write also lets them edit stubs and settings. Admin lets them share the project.</p>}
+        {editable && <MockAuthentication project={project}/>}
         <label>Find recipient <input type="search" value={filter} onChange={e => setFilter(e.target.value)}/></label>
         {message && <p role="alert">{message}</p>}
         {!recipients.length && <p>{filter ? "No matching recipients." : "No explicit grants."}</p>}

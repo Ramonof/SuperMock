@@ -53,6 +53,7 @@ it.each(["read", "write"])("shows existing assignments without edit controls for
     request.mockResolvedValue({data: {role, subjects: [{kind: "team", id: 1, name: "Staff", role: "read"}]}});
     open();
     await screen.findByText("team · Staff · Read");
+    expect(screen.queryByText("HTTP mock authentication")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
 });
 
@@ -62,4 +63,49 @@ it("removes editing controls after the current user loses access", async () => {
     fireEvent.change(await screen.findByLabelText("user · alice"), {target: {value: "admin"}});
     await screen.findByText("Could not load project access. Check your permissions.");
     expect(screen.queryByRole("combobox")).toBeNull();
+});
+
+async function openAuth() {
+    request.mockResolvedValueOnce(directory()).mockResolvedValueOnce({data: {type: "none"}});
+    open();
+    fireEvent.click(await screen.findByRole("button", {name: "HTTP mock authentication"}));
+    await screen.findByText("Enable HTTP Basic");
+}
+const settings = "/api/v1/projects/41/settings/mock-auth";
+const basic = {type: "basic", username: "robot"};
+function submit(password: string, button = "Enable HTTP Basic") {
+    fireEvent.change(screen.getByLabelText("Mock username"), {target: {value: "robot"}});
+    fireEvent.change(screen.getByLabelText("New mock password"), {target: {value: password}});
+    fireEvent.click(screen.getByText(button));
+}
+
+it("saves and rotates credentials without retaining passwords, and confirms public access", async () => {
+    await openAuth();
+    request.mockResolvedValueOnce({data: basic}).mockResolvedValueOnce({data: basic}).mockResolvedValueOnce({});
+    submit("first");
+    await screen.findByText("HTTP Basic enabled for robot");
+    expect(request).toHaveBeenLastCalledWith({url: settings, method: "PUT", data: {...basic, password: "first"}});
+    expect((screen.getByLabelText("New mock password") as HTMLInputElement).value).toBe("");
+    submit("second", "Replace credentials");
+    await screen.findByText("Credentials saved.");
+    expect(request).toHaveBeenLastCalledWith({url: settings, method: "PUT", data: {...basic, password: "second"}});
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByText("Disable authentication"));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(4);
+    fireEvent.click(screen.getByText("Disable authentication"));
+    await screen.findByText("Enable HTTP Basic");
+    expect(request).toHaveBeenLastCalledWith({url: settings, method: "DELETE"});
+});
+
+it("checks the UTF-8 password limit and clears the input even on failure", async () => {
+    await openAuth();
+    submit("я".repeat(37));
+    await screen.findByText("Password must be at most 72 bytes.");
+    expect(request).toHaveBeenCalledTimes(2);
+    request.mockRejectedValueOnce(new Error("sensitive details"));
+    submit("try-again");
+    await screen.findByText(/Could not save HTTP mock/);
+    expect(screen.queryByText(/sensitive details/)).toBeNull();
+    expect((screen.getByLabelText("New mock password") as HTMLInputElement).value).toBe("");
 });
