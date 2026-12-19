@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"mime"
@@ -53,13 +54,15 @@ func (m modeRequest) prepare(stderr io.Writer) (*runnerPlan, error) {
 			if recording {
 				prefix = "WMC_RECORD_MANY_"
 			}
-			dir := os.Getenv(prefix + "WIREMOCK_DIR")
-			if dir == "" {
-				dir = ".wiremock"
+			defaults := flag.NewFlagSet("configured directory", flag.ContinueOnError)
+			dir := defaults.String("wiremock-dir", ".wiremock", "")
+			config := defaults.String("config", "", "")
+			if err := runnerDefaults(defaults, prefix, "wiremock-dir", "config"); err != nil {
+				return nil, err
 			}
-			want, err := filepath.Abs(dir)
+			want, err := filepath.Abs(*dir)
 			got, e := filepath.Abs(value)
-			if value == "" || err != nil || e != nil || want != got || os.Getenv(prefix+"CONFIG") != "" {
+			if value == "" || err != nil || e != nil || want != got || *config != "" || *dir == "" {
 				return nil, errors.New("unconfigured runner directory")
 			}
 		case "watch":

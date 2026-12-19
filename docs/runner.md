@@ -273,3 +273,26 @@ curl.exe --cacert .\local-public.pem https://127.0.0.1:8443/orders/42
 ```
 
 Для `record-many` путь и имя ключа также принимают `WMC_RECORD_MANY_CLIENT_CERTIFICATE_STORE` и `WMC_RECORD_MANY_CLIENT_CERTIFICATE_STORE_ALIAS`. Для `record` при явном выборе хранилища доступен `WMC_RECORD_CLIENT_CERTIFICATE_STORE_ALIAS`. Общий ключ используется только для HTTPS-целей без собственного `cert` или `key`. Проверка сервера использует системные корневые сертификаты или отдельно заданный `ca`.
+
+## Файл значений команд
+
+По [правилам WireMock CLI](https://docs.wiremock.io/cli/overview) приоритет у аргументов команды, затем у непустых переменных окружения, затем у YAML. Путь по умолчанию — `.wiremock/config.yaml` в текущем рабочем каталоге. Флаги `--wiremock-dir` и `--config` меняют только выбор манифеста. Для отдельного файла задайте [`WMC_VALUES_CONFIG_FILE`](https://docs.wiremock.io/runner/environment-variables). Отсутствующий файл по умолчанию допускается. Если путь задан явно, файл должен существовать. Допускается один документ размером до 1 МиБ.
+
+```yaml
+run:
+  wiremock_dir: ./fixtures
+  request_log_level: summary
+  watch: true
+record_many:
+  include_services: orders,cart
+  max_batch_requests: 20
+  local: true
+record:
+  reverse_proxy_port: random
+  request_log_level: off
+import:
+  to: 42
+  import_config_file: ./rules.yaml
+```
+
+Команды `run` и `serve` используют раздел `run`. В нём работают параметры `WMC_RUN_*`, перечисленные выше. Раздел `record_many` соответствует параметрам `WMC_RECORD_MANY_*`. Для `record` доступны порт, уровень журнала, настройка подмены имени хоста, манифест, лимиты пакета, правила импорта и параметры клиентского сертификата. Для `import` поддерживаются `to` и `import_config_file`. Дефисы в длинных названиях заменяются подчёркиваниями. Настройки процесса `WMC_ADMIN_PORT`, `WMC_DEFAULT_MODE` и `WMC_RUNNER_ENABLED` задаются отдельно. Для паролей используйте окружение или защищённый файл за пределами репозитория.

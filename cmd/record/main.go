@@ -119,6 +119,9 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	if err != nil {
 		return o, err
 	}
+	if err = runnerDefaults(flags, "WMC_RECORD_", "request-log-level", "reverse-proxy-port", "no-rewrite-origin-hostname", "config", "wiremock-dir", "max-batch-requests", "max-batch-bytes", "import-config-file", "client-certificate", "client-certificate-store", "client-certificate-store-password", "client-certificate-store-alias"); err != nil {
+		return o, err
+	}
 	explicit := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
 	if len(operands) > 1 || len(operands) == 1 && explicit["target"] {
@@ -129,11 +132,6 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	}
 	if to != "" && (explicit["project"] || explicit["out"]) {
 		return o, errors.New("choose one of --to, --project or --out")
-	}
-	if store.file != "" {
-		if err = runnerDefaults(flags, "WMC_RECORD_", "client-certificate-store-password", "client-certificate-store-alias"); err != nil {
-			return o, err
-		}
 	}
 	if err = store.validate(o.target.CertFile, o.target.KeyFile); err != nil {
 		return o, err

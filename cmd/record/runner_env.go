@@ -35,17 +35,31 @@ func runnerMode() (string, error) {
 // Apply defaults through the flag validators after parsing. In particular an
 // explicit --config replaces a directory from the environment and vice versa.
 func runnerDefaults(fs *flag.FlagSet, prefix string, names ...string) error {
+	var sections []string
+	if prefix != "WMC_" {
+		sections = []string{strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(prefix, "WMC_"), "_"))}
+	}
+	return commandDefaults(fs, sections, prefix, names...)
+}
+
+func commandDefaults(fs *flag.FlagSet, sections []string, prefix string, names ...string) error {
 	set := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) {
-		set[f.Name] = true
-		switch f.Name {
+	mark := func(name string) {
+		set[name] = true
+		switch name {
 		case "q", "v":
 			set["request-log-level"] = true
 		case "p":
-			set["profile"] = true
+			if fs.Lookup("profile") != nil {
+				set["profile"] = true
+			} else {
+				set["reverse-proxy-port"] = true
+			}
+		case "port":
+			set["reverse-proxy-port"] = true
 		case "w":
 			set["watch"] = true
-		case "c", "client-certificate":
+		case "c", "cert", "client-certificate":
 			set["client-certificate"] = true
 			set["client-certificate-store"] = true
 			set["client-certificate-store-password"] = true
@@ -59,17 +73,49 @@ func runnerDefaults(fs *flag.FlagSet, prefix string, names ...string) error {
 		case "wiremock-dir":
 			set["config"] = true
 		}
-	})
+	}
+	fs.Visit(func(f *flag.Flag) { mark(f.Name) })
+	var env []string
 	for _, name := range names {
 		if set[name] {
 			continue
 		}
 		key := prefix + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
 		if value := os.Getenv(key); value != "" {
+			env = append(env, name)
 			if err := fs.Set(name, value); err != nil {
 				return fmt.Errorf("invalid %s: %w", key, err)
 			}
 		}
+	}
+	if len(sections) == 0 {
+		return nil
+	}
+	// Mask mutually exclusive alternatives from the lower-priority source
+	// only after applying all defaults from this source.
+	for _, name := range env {
+		mark(name)
+	}
+	fields, err := commandValues(sections...)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if set[name] {
+			continue
+		}
+		key := strings.ReplaceAll(name, "-", "_")
+		node, ok := fields[key]
+		if !ok {
+			continue
+		}
+		switch node.ShortTag() {
+		case "!!str", "!!int", "!!bool", "!!float":
+			if fs.Set(name, node.Value) == nil {
+				continue
+			}
+		}
+		return fmt.Errorf("invalid value for %s.%s in WMC_VALUES_CONFIG_FILE", strings.Join(sections, "."), key)
 	}
 	return nil
 }

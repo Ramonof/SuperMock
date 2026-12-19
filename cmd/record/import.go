@@ -36,6 +36,9 @@ func importCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return err
 	}
+	if err = runnerDefaults(flags, "WMC_IMPORT_", "to", "import-config-file"); err != nil {
+		return err
+	}
 	if len(paths) != 1 || paths[0] == "" || o.project == 0 {
 		return errors.New("usage: import FILE_OR_DIRECTORY --to PROJECT_ID [--api URL] [--import-config-file FILE]")
 	}
