@@ -334,10 +334,7 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		if mode != "" {
-			args = []string{mode}
-			if mode == "record-many" && os.Getenv("WMC_ADMIN_PORT") == "" {
-				args = append(args, "--admin-port=-1")
-			}
+			return runManaged(ctx, mode, stdout, stderr)
 		}
 	}
 	if len(args) > 0 {

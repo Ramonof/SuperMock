@@ -75,14 +75,25 @@ func runPlaybackMode(ctx context.Context, args []string, stdout, stderr io.Write
 	if err != nil {
 		return err
 	}
-	manifest, err := loadRecorderManifest(cfg.manifest, cfg.profile)
+	plan, err := preparePlayback(cfg, stderr)
 	if err != nil {
 		return err
+	}
+	if cfg.adminPort != 0 {
+		plan.services = append(plan.services, options{name: "Runner admin", port: cfg.adminPort, playback: plan.group})
+	}
+	return plan.run(ctx, stdout, stderr, nil, nil)
+}
+
+func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) {
+	manifest, err := loadRecorderManifest(cfg.manifest, cfg.profile)
+	if err != nil {
+		return nil, err
 	}
 	logger := log.New(stderr, "", 0)
 	sources, err := loadPlaybackSources(cfg.manifest, manifest.DataSources, logger)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	names := make([]string, 0, len(manifest.Services))
 	for key := range manifest.Services {
@@ -95,26 +106,17 @@ func runPlaybackMode(ctx context.Context, args []string, stdout, stderr io.Write
 		svc := manifest.Services[key]
 		opt, err := playbackOptions(cfg.manifest, key, svc)
 		if err != nil {
-			return fmt.Errorf("service %q: %w", key, err)
+			return nil, fmt.Errorf("service %q: %w", key, err)
 		}
 		instance := &playbackService{config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
 		if _, err := instance.reload(); err != nil {
-			return fmt.Errorf("service %q: %w", key, err)
+			return nil, fmt.Errorf("service %q: %w", key, err)
 		}
 		group.services = append(group.services, instance)
 		opt.playback = instance
 		services = append(services, opt)
 	}
-	if cfg.adminPort != 0 {
-		services = append(services, options{name: "Runner admin", port: cfg.adminPort, playback: &group})
-	}
-	if cfg.watch {
-		watchCtx, cancel := context.WithCancel(ctx)
-		done := make(chan struct{})
-		go func() { defer close(done); group.watch(watchCtx) }()
-		defer func() { cancel(); <-done }()
-	}
-	return run(ctx, services, stdout, stderr)
+	return &runnerPlan{services: services, group: &group, watch: cfg.watch}, nil
 }
 
 func playbackOptions(config, key string, s recorderService) (options, error) {

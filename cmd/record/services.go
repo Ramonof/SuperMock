@@ -224,6 +224,10 @@ func serviceHandler(handler http.Handler, flush func(context.Context) error) rec
 }
 
 func run(ctx context.Context, services []options, stdout, stderr io.Writer) error {
+	return runBound(ctx, services, stdout, stderr, nil, nil)
+}
+
+func runBound(ctx context.Context, services []options, stdout, stderr io.Writer, control *recordingAdmin, ready func()) error {
 	type endpoint struct {
 		label     string
 		listener  net.Listener
@@ -232,7 +236,6 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 		scheme    string
 		recorderServer
 	}
-	var control *recordingAdmin
 	if len(services) > 0 && services[0].adminPort != 0 {
 		control = &recordingAdmin{}
 		services = append(services[:len(services):len(services)], options{name: "Runner admin", port: services[0].adminPort, playback: control})
@@ -301,6 +304,9 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 	}
 	for _, e := range endpoints {
 		fmt.Fprintf(stdout, "%s at %s://%s\n", e.label, e.scheme, e.listener.Addr())
+	}
+	if ready != nil {
+		ready()
 	}
 	var result error
 	for range endpoints {
