@@ -27,6 +27,7 @@ func (u *wireURL) UnmarshalJSON(data []byte) error {
 }
 
 type wireRequest struct {
+	CustomMatcher        json.RawMessage                 `json:"customMatcher,omitempty"`
 	BasicAuthCredentials json.RawMessage                 `json:"basicAuthCredentials,omitempty"`
 	BodyPatterns         []models.BodyMatcher            `json:"bodyPatterns,omitempty"`
 	Headers              map[string]models.StringMatcher `json:"headers,omitempty"`
@@ -76,6 +77,44 @@ func (req wireRequest) route() (string, *models.URLCondition, error) {
 		return "", nil, errors.New("expected an absolute path")
 	}
 	return path, rule, err
+}
+
+type wireDataExists struct {
+	Name       string          `json:"name"`
+	Parameters wireSourceQuery `json:"parameters"`
+}
+
+type wireDataQuery string
+
+func (q *wireDataQuery) UnmarshalJSON(raw []byte) error {
+	var value *string
+	if err := json.Unmarshal(raw, &value); err != nil || value == nil {
+		return errors.New("expected a query string")
+	}
+	*q = wireDataQuery(*value)
+	return nil
+}
+
+type wireSourceQuery struct {
+	ID    string        `json:"id"`
+	Query wireDataQuery `json:"query"`
+}
+
+func decodeWireDataExists(raw json.RawMessage, binding *models.CSVBinding) (*models.CSVBinding, error) {
+	var matcher wireDataExists
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&matcher) != nil || matcher.Name != "data-exists" || !models.ValidCSVSourceName(matcher.Parameters.ID) {
+		return nil, errors.New("expected a data-exists customMatcher with a local source ID and optional query")
+	}
+	params := matcher.Parameters
+	if binding == nil {
+		return &models.CSVBinding{Name: params.ID, Where: string(params.Query)}, nil
+	}
+	if binding.Name != params.ID || binding.Where != string(params.Query) || binding.SourceProjectID != 0 || binding.AllowEmpty {
+		return nil, errors.New("data-exists conflicts with the SuperMock data source binding")
+	}
+	return binding, nil
 }
 
 type wireTransformerParameters struct {
@@ -244,7 +283,14 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		metadata["supermockOpenAPIRequestError"] = c.OpenAPIRequestError
 	}
 	if binding := s.CSVBinding(); binding != nil {
+		// Preserve the native binding for older readers and engine selection.
 		metadata["supermockDataSource"] = binding
+		if !binding.AllowEmpty && binding.SourceProjectID == 0 {
+			req.CustomMatcher, err = json.Marshal(wireDataExists{Name: "data-exists", Parameters: wireSourceQuery{ID: binding.Name, Query: wireDataQuery(binding.Where)}})
+			if err != nil {
+				return wireMapping{}, err
+			}
+		}
 	}
 	if rules := s.StateMatchers(); len(rules) > 0 {
 		metadata["supermockStateMatchers"] = rules
@@ -289,7 +335,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	rawBodyRule := metadata["supermockOpenAPIValidBody"]
 	rawError := metadata["supermockOpenAPIRequestError"]
 	rawMedia := metadata["supermockPreferredMedia"]
-	if rawBodyRule != nil || rawMedia != nil || rawError != nil || expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	if req.CustomMatcher != nil || rawBodyRule != nil || rawMedia != nil || rawError != nil || expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
@@ -347,6 +393,12 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&conditions.DataSource); err != nil || conditions.DataSource == nil {
 				return s, errors.New("invalid CSV data source binding")
+			}
+		}
+		if req.CustomMatcher != nil {
+			conditions.DataSource, err = decodeWireDataExists(req.CustomMatcher, conditions.DataSource)
+			if err != nil {
+				return s, err
 			}
 		}
 		conditions.URL = urlRule
