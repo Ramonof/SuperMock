@@ -122,7 +122,7 @@ func (c *adminClient) pushDocument(ctx context.Context, doc apiDocument, data, p
 }
 
 // A plain PUT otherwise resets validation settings and GraphQL federation.
-// Read the project settings first and use the existing OpenAPI revision guard.
+// Use the revision read with the settings for the conditional write.
 func (c *adminClient) documentSettings(ctx context.Context, doc apiDocument, previous []byte) (url.Values, error) {
 	q := url.Values{}
 	if doc.graphql {
@@ -132,12 +132,19 @@ func (c *adminClient) documentSettings(ctx context.Context, doc apiDocument, pre
 		}
 		var settings struct {
 			Federated *bool  `json:"federated"`
+			Revision  string `json:"revision"`
 			Document  string `json:"document"`
 		}
+		q.Set("revision", "0")
 		if raw != nil {
 			if json.Unmarshal(raw, &settings) != nil || settings.Federated == nil {
 				return nil, errors.New("invalid GraphQL settings")
 			}
+			rev, err := strconv.ParseInt(settings.Revision, 10, 64)
+			if err != nil || rev < 1 {
+				return nil, errors.New("invalid GraphQL revision")
+			}
+			q.Set("revision", settings.Revision)
 			q.Set("federation", strconv.FormatBool(*settings.Federated))
 		}
 		if previous != nil && settings.Document != string(previous) {

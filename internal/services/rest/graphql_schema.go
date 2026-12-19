@@ -11,6 +11,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/graphql"
+	"SuperStub/internal/storage"
 	"github.com/gorilla/mux"
 )
 
@@ -19,9 +20,9 @@ type graphqlSchemaStore interface {
 	PutGraphQLRecording(context.Context, int, bool) error
 	PutGraphQLValidation(context.Context, int, string) error
 	PutGraphQLGeneration(context.Context, int, string) error
-	GraphQLSchema(context.Context, int) (string, bool, error)
-	PutGraphQLSchema(context.Context, int, string, bool) error
-	DeleteGraphQLSchema(context.Context, int) error
+	GraphQLSchema(context.Context, int) (models.GraphQLRuntime, error)
+	PutGraphQLSchemaAtRevision(context.Context, int, string, bool, *int64) error
+	DeleteGraphQLSchemaAtRevision(context.Context, int, *int64) error
 }
 
 func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +41,15 @@ func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	var revision *int64
+	if values, ok := r.URL.Query()["revision"]; ok {
+		value, parseErr := strconv.ParseInt(values[0], 10, 64)
+		if len(values) != 1 || parseErr != nil || value < 0 || (value == 0 && r.Method == http.MethodDelete) || (r.Method != http.MethodPut && r.Method != http.MethodDelete) || r.URL.Query().Get("view") != "" {
+			http.Error(w, "invalid schema revision", 400)
+			return
+		}
+		revision = &value
+	}
 	switch r.URL.Query().Get("view") {
 	case "":
 	case "configuration":
@@ -62,17 +72,17 @@ func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		var document string
-		var federated bool
-		document, federated, err = store.GraphQLSchema(ctx, project)
+		var state models.GraphQLRuntime
+		state, err = store.GraphQLSchema(ctx, project)
 		if err == nil {
 			if r.URL.Query().Get("view") == "configuration" {
-				writeJSON(w, map[string]any{"document": document, "federated": federated})
+				w.Header().Set("Cache-Control", "no-store")
+				writeJSON(w, map[string]any{"document": state.Document, "federated": state.Federated, "revision": strconv.FormatInt(state.Revision, 10)})
 				return
 			}
 			w.Header().Set("Content-Type", "application/graphql; charset=utf-8")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
-			_, _ = io.WriteString(w, document)
+			_, _ = io.WriteString(w, state.Document)
 			return
 		}
 		if errors.Is(err, sql.ErrNoRows) {
@@ -97,11 +107,15 @@ func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, validationErr.Error(), 400)
 			return
 		}
-		err = store.PutGraphQLSchema(ctx, project, document, federated)
+		err = store.PutGraphQLSchemaAtRevision(ctx, project, document, federated, revision)
 	case http.MethodDelete:
-		err = store.DeleteGraphQLSchema(ctx, project)
+		err = store.DeleteGraphQLSchemaAtRevision(ctx, project, revision)
 	default:
 		http.Error(w, "unsupported method", 405)
+		return
+	}
+	if errors.Is(err, storage.ErrConflict) {
+		http.Error(w, "schema changed; reload before saving", http.StatusConflict)
 		return
 	}
 	if err != nil {

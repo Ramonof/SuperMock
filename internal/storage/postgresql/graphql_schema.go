@@ -5,18 +5,43 @@ import (
 	"database/sql"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
 )
 
-func (s *Storage) GraphQLSchema(ctx context.Context, project int) (string, bool, error) {
-	var federated bool
-	var document string
-	err := s.db.QueryRowContext(ctx, "SELECT document,federated FROM project_graphql_schemas WHERE project_id=$1", project).Scan(&document, &federated)
-	return document, federated, err
+func (s *Storage) GraphQLSchema(ctx context.Context, project int) (models.GraphQLRuntime, error) {
+	var state models.GraphQLRuntime
+	err := s.db.QueryRowContext(ctx, "SELECT document,federated,revision FROM project_graphql_schemas WHERE project_id=$1", project).Scan(&state.Document, &state.Federated, &state.Revision)
+	return state, err
 }
 
 func (s *Storage) PutGraphQLSchema(ctx context.Context, project int, document string, federated bool) error {
-	_, err := s.execAuditedChange(ctx, `INSERT INTO project_graphql_schemas(project_id,document,federated) VALUES($1,$2,$3)
-		ON CONFLICT(project_id) DO UPDATE SET document=EXCLUDED.document, revision=EXCLUDED.revision,federated=EXCLUDED.federated`, project, document, federated)
+	return s.PutGraphQLSchemaAtRevision(ctx, project, document, federated, nil)
+}
+
+func (s *Storage) PutGraphQLSchemaAtRevision(ctx context.Context, project int, document string, federated bool, revision *int64) error {
+	const insert = `INSERT INTO project_graphql_schemas(project_id,document,federated) VALUES($1,$2,$3)`
+	query := insert + ` ON CONFLICT(project_id) DO UPDATE SET document=EXCLUDED.document, revision=EXCLUDED.revision,federated=EXCLUDED.federated`
+	args := []any{project, document, federated}
+	if revision != nil {
+		if *revision == 0 {
+			query = insert + " ON CONFLICT(project_id) DO NOTHING"
+		} else {
+			query = `UPDATE project_graphql_schemas SET document=$2,federated=$3,revision=DEFAULT WHERE project_id=$1 AND revision=$4`
+			args = append(args, *revision)
+		}
+	}
+	return s.writeSchemaRevision(ctx, query, args...)
+}
+
+func (s *Storage) writeSchemaRevision(ctx context.Context, query string, args ...any) error {
+	result, err := s.execAuditedChange(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return storage.ErrConflict
+	}
 	return err
 }
 
@@ -55,6 +80,14 @@ func (s *Storage) updateGraphQLSetting(ctx context.Context, query string, projec
 }
 
 func (s *Storage) DeleteGraphQLSchema(ctx context.Context, project int) error {
-	_, err := s.execAuditedChange(ctx, "DELETE FROM project_graphql_schemas WHERE project_id=$1", project)
+	return s.DeleteGraphQLSchemaAtRevision(ctx, project, nil)
+}
+
+func (s *Storage) DeleteGraphQLSchemaAtRevision(ctx context.Context, project int, revision *int64) error {
+	const query = "DELETE FROM project_graphql_schemas WHERE project_id=$1"
+	if revision != nil {
+		return s.writeSchemaRevision(ctx, query+" AND revision=$2", project, *revision)
+	}
+	_, err := s.execAuditedChange(ctx, query, project)
 	return err
 }

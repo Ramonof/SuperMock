@@ -1703,8 +1703,19 @@ class RestWorkflow(unittest.TestCase):
                 expect(rows.first).to_contain_text(f"Request journal · Project setting · updated by {username}")
                 expect(rows.first).to_contain_text("record_url")
                 schema = f"{api}/api/v1/projects/{project}/graphql-schema"
-                uploaded = page.request.put(schema, headers={**headers, "Content-Type": "application/graphql"}, data="type Query { hello: String }")
+                original = "type Query { hello: String }"
+                uploaded = page.request.put(schema + "?revision=0", headers={**headers, "Content-Type": "application/graphql"}, data=original)
                 self.assertTrue(uploaded.ok, uploaded.text())
+                snapshot = page.request.get(schema + "?view=configuration", headers=headers).json()
+                self.assertEqual(snapshot["document"], original)
+                revision = int(snapshot["revision"])
+                self.assertGreater(revision, 0)
+                for invalid in ("-1", "abc", "1&revision=2", ""):
+                    self.assertEqual(page.request.put(schema + "?revision=" + invalid, headers=headers, data=original).status, 400)
+                self.assertEqual(page.request.put(schema + "?revision=0", headers=headers, data=original).status, 409)
+                self.assertEqual(page.request.delete(schema + "?revision=0", headers=headers).status, 400)
+                self.assertEqual(page.request.delete(schema + "?revision=" + str(revision + 1), headers=headers).status, 409)
+                self.assertEqual(page.request.get(schema, headers=headers).text(), original)
                 page.get_by_role("button", name="Refresh history").click()
                 expect(rows).to_have_count(7)
                 expect(rows.first).to_contain_text(f"GraphQL · API contract · created by {username}")
