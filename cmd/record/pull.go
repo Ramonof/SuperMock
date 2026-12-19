@@ -60,16 +60,9 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		})
 		flags.BoolVar(&overwrite, "overwrite", false, "replace existing mapping and contract files")
 	}
-	var keys []string
-	for rest := args[1:]; len(rest) > 0; {
-		if err := flags.Parse(rest); err != nil {
-			return err
-		}
-		if flags.NArg() == 0 {
-			break
-		}
-		keys = append(keys, flags.Arg(0))
-		rest = flags.Args()[1:]
+	keys, err := commandOperands(flags, args[1:])
+	if err != nil {
+		return err
 	}
 	if (*all && len(keys) != 0) || (!*all && len(keys) == 0) {
 		return errors.New("choose --all or one or more service keys")
@@ -260,4 +253,19 @@ func (p pullFile) publish(overwrite bool) error {
 	}
 	defer os.Remove(f.Name())
 	return publishTemp(f, p.path, p.body, overwrite)
+}
+
+func commandOperands(flags *flag.FlagSet, args []string) ([]string, error) {
+	var keys []string
+	for rest := args; len(rest) > 0; {
+		if err := flags.Parse(rest); err != nil {
+			return nil, err
+		}
+		if flags.NArg() == 0 {
+			break
+		}
+		keys = append(keys, flags.Arg(0))
+		rest = flags.Args()[1:]
+	}
+	return keys, nil
 }

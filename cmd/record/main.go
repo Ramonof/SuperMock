@@ -238,20 +238,22 @@ func main() {
 }
 
 func runCommand(args []string, stdout, stderr io.Writer) error {
-	if len(args) > 0 && (args[0] == "environments" || args[0] == "mock-apis") {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		if args[0] == "mock-apis" {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if len(args) > 0 {
+		switch args[0] {
+		case "open-api", "graphql":
+			return documentCommand(ctx, args, os.Stdin, stdout, stderr)
+		case "environments":
+			return createEnvironment(ctx, args[1:], stdout, stderr)
+		case "mock-apis":
 			return syncAPIs(ctx, args[1:], stdout, stderr)
 		}
-		return createEnvironment(ctx, args[1:], stdout, stderr)
 	}
 	services, err := parseServices(args, stderr)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if input, statErr := os.Stdin.Stat(); statErr == nil && input.Mode()&os.ModeCharDevice != 0 {
 		fmt.Fprintln(stderr, "Press Enter or Ctrl+C to stop recording.")
 		go func() {
