@@ -5,21 +5,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"SuperStub/internal/domain/models/datelocale"
 )
 
-// The existing English (US) formatter starts weeks on Sunday.
-// Week 1 contains January 1, including days from the preceding December.
-func templateWeekOfYear(t time.Time) (year, week int) {
-	year = t.Year()
-	start := time.Date(year, 1, 1, 0, 0, 0, 0, t.Location())
-	week = (t.YearDay()-1+int(start.Weekday()))/7 + 1
-	if t.Month() == time.December && t.Day()+6-int(t.Weekday()) > 31 {
-		return year + 1, 1
-	}
-	return year, week
-}
-
 type templateWeekDate struct {
+	locale                *datelocale.Locale
 	year, number          int
 	monthWeek, occurrence int
 	weekday               time.Weekday // -1 when absent
@@ -34,7 +25,7 @@ func (w *templateWeekDate) setNumber(field byte, n int, template bool) error {
 	case 'W':
 		slot, maxValue = &w.monthWeek, 6
 		unset = -1
-		if !template {
+		if !template || w.locale.MinimumDays() > 1 {
 			minValue = 0
 		}
 	case 'F':
@@ -77,12 +68,15 @@ func (w templateWeekDate) infer(fields map[string]string) (time.Time, error) {
 		return time.Time{}, errors.New("invalid calendar year or month")
 	}
 	first := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
-	weekday := max(w.weekday, time.Sunday)
+	weekday := w.weekday
+	if weekday < 0 {
+		weekday = w.locale.FirstDay()
+	}
 	offset := int(weekday - first.Weekday())
 	var date time.Time
 	switch {
 	case w.monthWeek >= 0:
-		date = first.AddDate(0, 0, 7*(w.monthWeek-1)+offset)
+		date = w.locale.ResolveWeek(year, time.Month(month), w.monthWeek, weekday)
 	case w.occurrence != 0:
 		date = first.AddDate(0, 0, 7*(w.occurrence-1)+(offset+7)%7)
 	case w.year != 0 || w.number != 0:
@@ -90,8 +84,7 @@ func (w templateWeekDate) infer(fields map[string]string) (time.Time, error) {
 		if weekYear == 0 {
 			weekYear = year
 		}
-		start := time.Date(weekYear, 1, 1, 0, 0, 0, 0, time.UTC)
-		date = start.AddDate(0, 0, 7*(max(w.number, 1)-1)+int(weekday-start.Weekday()))
+		date = w.locale.ResolveWeek(weekYear, 1, max(w.number, 1), weekday)
 	case fields["002"] != "":
 		date = time.Date(year, 1, dateFieldOr(fields, "002", 1), 0, 0, 0, 0, time.UTC)
 	case w.weekday >= 0 && fields["2"] == "":
@@ -125,10 +118,7 @@ func (w *templateWeekDate) resolveMatcher(fields map[string]string) (time.Time, 
 	}
 	if w.year != 0 && w.number != 0 {
 		if w.number == 53 {
-			// The Saturday before next year's week 1 ends this week-year.
-			jan := time.Date(w.year+1, 1, 1, 0, 0, 0, 0, time.UTC)
-			_, last := templateWeekOfYear(jan.AddDate(0, 0, -int(jan.Weekday())-1))
-			w.number = last
+			w.number = w.locale.WeeksInYear(w.year)
 		}
 		basis := *w
 		basis.monthWeek = -1
@@ -139,8 +129,7 @@ func (w *templateWeekDate) resolveMatcher(fields map[string]string) (time.Time, 
 	if w.monthWeek < 0 || year < 1 || month < 1 || month > 12 {
 		return time.Time{}, errors.New("incomplete calendar date")
 	}
-	first := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
-	date := first.AddDate(0, 0, 7*(w.monthWeek-1)+int(w.weekday-first.Weekday()))
+	date := w.locale.ResolveWeek(year, time.Month(month), w.monthWeek, w.weekday)
 	// The source week belongs to the input month, even if the resulting
 	// date falls outside it. Other explicit fields are still validated.
 	w.monthWeek = -1
@@ -155,20 +144,15 @@ func dateFieldOr(fields map[string]string, layout string, fallback int) int {
 	return fallback
 }
 
-func templateMonthWeek(t time.Time) int {
-	first := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
-	return (t.Day()-1+int(first.Weekday()))/7 + 1
-}
-
 func (w templateWeekDate) validate(t time.Time) error {
 	if w.weekday != -1 && t.Weekday() != w.weekday {
 		return errors.New("weekday does not match calendar date")
 	}
-	if w.monthWeek >= 0 && w.monthWeek != templateMonthWeek(t) || w.occurrence != 0 && w.occurrence != (t.Day()-1)/7+1 {
+	if w.monthWeek >= 0 && w.monthWeek != w.locale.MonthWeek(t) || w.occurrence != 0 && w.occurrence != (t.Day()-1)/7+1 {
 		return errors.New("week of month does not match calendar date")
 	}
 	if w.year != 0 || w.number != 0 {
-		year, week := templateWeekOfYear(t)
+		year, week := w.locale.Week(t)
 		if (w.year != 0 && w.year != year) || (w.number != 0 && w.number != week) {
 			return errors.New("week does not match calendar date")
 		}

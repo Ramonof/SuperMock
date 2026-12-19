@@ -90,7 +90,7 @@ func dateTextField(t time.Time, field byte, width int, locale *datelocale.Locale
 	case 'y', 'Y', 'w':
 		y := t.Year()
 		if field != 'y' {
-			y, n = templateWeekOfYear(t)
+			y, n = locale.Week(t)
 		}
 		if field != 'w' {
 			n = y
@@ -107,7 +107,7 @@ func dateTextField(t time.Time, field byte, width int, locale *datelocale.Locale
 		}
 		n = int(t.Month())
 	case 'W':
-		n = templateMonthWeek(t)
+		n = locale.MonthWeek(t)
 	case 'D':
 		n = t.YearDay()
 	case 'd':

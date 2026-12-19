@@ -46,3 +46,33 @@ func TestLocalizedDateValidation(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestLocalizedWeekParsing(t *testing.T) {
+	for _, tc := range []struct {
+		tag, pattern, value, want string
+		template                  bool
+	}{
+		{"en-US", "YYYY-ww-e", "2021-01-1", "2020-12-27", false},
+		{"de-DE", "YYYY-ww-e", "2021-01-1", "2021-01-04", false},
+		{"de-DE", "YYYY-ww-eee", "2020-53-Fr.", "2021-01-01", false},
+		{"en-GB", "YYYY-ww-e", "2021-53-7", "2022-01-02", false},
+		{"fr-FR", "yyyy-MM-W EEEE", "2021-01-0 vendredi", "2021-01-01", true},
+		{"fr-FR", "YYYY ww EEEE", "2020 53 vendredi", "2021-01-01", true},
+		{"ar-EG", "YYYY-ww-e", "2021-01-1", "2020-12-26", false},
+	} {
+		locale, _ := datelocale.Lookup(tc.tag)
+		p, err := compileLocalePattern(tc.pattern, tc.template, locale)
+		if err != nil {
+			t.Fatal(err)
+		}
+		day, _, err := p.parse(tc.value)
+		if err != nil || day.Format(time.DateOnly) != tc.want {
+			t.Fatal(tc, day, err)
+		}
+		if tc.template {
+			if got, err := FormatTemplateDateLocale(day, tc.pattern, locale); err != nil || got != tc.value {
+				t.Fatal(tc, got, err)
+			}
+		}
+	}
+}

@@ -307,7 +307,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	loc := time.UTC
 	var offset *int
 	clock := dateClock{hour24: -1, hour12: -1}
-	week := templateWeekDate{weekday: -1, monthWeek: -1}
+	week := templateWeekDate{locale: p.locale, weekday: -1, monthWeek: -1}
 	seen := map[string]string{}
 	var hasYear, hasMonth, hasDay, hasOrdinal, hasZone bool
 	for i, token := range p.fields {
@@ -404,7 +404,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 				if n < 1 || n > 7 {
 					return time.Time{}, false, errors.New("localized weekday must be 1 to 7")
 				}
-				if err := week.setWeekday(time.Weekday(n - 1)); err != nil {
+				if err := week.setWeekday((p.locale.FirstDay() + time.Weekday(n-1)) % 7); err != nil {
 					return time.Time{}, false, err
 				}
 				continue
