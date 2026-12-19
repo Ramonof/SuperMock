@@ -136,14 +136,31 @@ func AuthMiddleware(next http.Handler) http.Handler {
 
 func currentPrincipal(ctx context.Context, claims jwt.Claims) (Principal, bool) {
 	principal, ok := principalFromClaims(claims)
-	if !ok || authenticator == nil {
-		return principal, ok
-	}
-	provider, ok := authenticator.(CurrentUserProvider)
 	if !ok {
 		return Principal{}, false
 	}
-	user, err := provider.UserByID(ctx, principal.UserID)
+	var user models.User
+	var err error
+	if raw, linked := claims.(jwt.MapClaims)["oidc_link"]; linked {
+		provider, supported := authenticator.(interface {
+			UserByOIDCLink(context.Context, int, int64) (models.User, error)
+		})
+		value, _ := raw.(string)
+		linkID, parseErr := strconv.ParseInt(value, 10, 64)
+		if !supported || parseErr != nil || linkID < 1 {
+			return Principal{}, false
+		}
+		user, err = provider.UserByOIDCLink(ctx, principal.UserID, linkID)
+	} else {
+		if authenticator == nil {
+			return principal, true
+		}
+		provider, ok := authenticator.(CurrentUserProvider)
+		if !ok {
+			return Principal{}, false
+		}
+		user, err = provider.UserByID(ctx, principal.UserID)
+	}
 	if err != nil || user.ID != principal.UserID || user.Username != principal.Username || user.Role != "admin" && user.Role != "user" {
 		return Principal{}, false
 	}
@@ -234,15 +251,36 @@ func getToken(name string) (string, error) {
 }
 
 func getIdentityToken(user models.User) (string, error) {
+	return signSession(user, 0, time.Time{})
+}
+
+// OIDCSession issues a local session only after the caller verifies the ID
+// token and resolves its issuer and subject to an existing account.
+func OIDCSession(user models.User, linkID int64, expiry time.Time) (AuthResponse, error) {
+	if linkID < 1 || expiry.Unix() <= time.Now().Unix() {
+		return AuthResponse{}, errors.New("invalid OIDC session")
+	}
+	token, err := signSession(user, linkID, expiry)
+	if err != nil {
+		return AuthResponse{}, err
+	}
+	return responseFor(user, token), nil
+}
+
+func signSession(user models.User, linkID int64, expiry time.Time) (string, error) {
 	if user.ID < 1 || user.Username == "" || user.Role != "admin" && user.Role != "user" || jwtSecret == "" {
 		return "", errors.New("invalid user identity or JWT configuration")
 	}
 	now := time.Now()
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+	claims := jwt.MapClaims{
 		"sub": strconv.Itoa(user.ID), "name": user.Username, "role": user.Role,
 		"iat": now.Unix(), "exp": now.Add(12 * time.Hour).Unix(),
-	})
-	return token.SignedString([]byte(jwtSecret))
+	}
+	if linkID > 0 {
+		claims["oidc_link"] = strconv.FormatInt(linkID, 10)
+		claims["exp"] = min(expiry.Unix(), now.Add(12*time.Hour).Unix())
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(jwtSecret))
 }
 
 // The issuer and verifier can briefly disagree after a VM clock correction.

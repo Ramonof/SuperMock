@@ -173,3 +173,74 @@ func TestProjectAccessFailsClosedOnStorageError(t *testing.T) {
 		t.Fatalf("status=%d, want %d", res.Code, http.StatusInternalServerError)
 	}
 }
+
+type linkedUser struct {
+	currentUser
+	linkID int64
+}
+
+func (s *linkedUser) UserByOIDCLink(_ context.Context, id int, linkID int64) (models.User, error) {
+	if id != s.user.ID || linkID != s.linkID {
+		return models.User{}, errors.New("unlinked")
+	}
+	return s.user, nil
+}
+
+func TestOIDCSessionRequiresLiveLinkAndCurrentRole(t *testing.T) {
+	const linkID int64 = 9007199254740993
+	store := &linkedUser{currentUser: currentUser{user: models.User{ID: 13, Username: "reader", Role: "admin"}}, linkID: linkID}
+	ConfigureIdentityAuth("test-secret", store)
+	t.Cleanup(func() { ConfigureAuth("", "", "") })
+	deadline := time.Now().Add(30 * time.Minute)
+	session, err := OIDCSession(store.user, linkID, deadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := session.AccessToken
+	claims, err := verifyToken(token)
+	if err != nil || int64(claims.(jwt.MapClaims)["exp"].(float64)) != deadline.Unix() {
+		t.Fatal("provider expiry not honored", err)
+	}
+	verify := func(raw string, status int) {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/validate-token", nil)
+		req.Header.Set("Authorization", "Bearer "+raw)
+		w := httptest.NewRecorder()
+		ValidateToken(w, req)
+		if w.Code != status {
+			t.Fatalf("status %d, want %d", w.Code, status)
+		}
+	}
+	verify(token, 200)
+	store.user.Role = "user"
+	if p, ok := currentPrincipal(context.Background(), claims); !ok || p.Role != "user" {
+		t.Fatal("stale role")
+	}
+	local, err := getIdentityToken(store.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.linkID++
+	verify(token, 401)
+	verify(local, 200)
+	ConfigureAuth("reader", "password", "test-secret")
+	verify(token, 401)
+	if _, err := OIDCSession(store.user, linkID, time.Now().Add(-time.Second)); err == nil {
+		t.Fatal("expired ID token")
+	}
+	if _, err := OIDCSession(store.user, 0, deadline); err == nil {
+		t.Fatal("missing binding")
+	}
+	extended, err := OIDCSession(store.user, linkID, time.Now().Add(48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := verifyToken(extended.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := c.(jwt.MapClaims)
+	if m["exp"].(float64)-m["iat"].(float64) != 43200 {
+		t.Fatal("local session limit exceeded")
+	}
+}
