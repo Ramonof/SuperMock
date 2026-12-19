@@ -245,6 +245,16 @@ func (t *mcpTools) projects() {
 		}
 		return map[string]any{"mockApis": apis[start:end], "total": len(apis)}, nil
 	})
+	registerTool(t, "delete_mock_api", "Permanently delete a mock API including its stubs, request journal, contracts, settings and grants. Requires project administrator access.", changeTool, func(ctx context.Context, in apiTarget) (any, error) {
+		id, err := in.projectID()
+		if err != nil {
+			return nil, err
+		}
+		if err := t.request(ctx, "DELETE", "/mock-apis/"+id, nil, nil); err != nil {
+			return nil, err
+		}
+		return map[string]string{"deleted": id}, nil
+	})
 	registerTool(t, "create_mock_api", "Create a SuperMock project. Mock endpoints use /projects/{id}, without a custom hostname.", addTool, func(ctx context.Context, in projectCreate) (any, error) {
 		name := strings.TrimSpace(in.Name)
 		if name == "" || strings.ContainsRune(name, 0) {

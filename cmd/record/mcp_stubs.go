@@ -18,12 +18,20 @@ type apiTarget struct {
 	MockAPIID string `json:"mockApiId" jsonschema:"Positive SuperMock project ID as a string"`
 }
 
-func (a apiTarget) path() (string, error) {
+func (a apiTarget) projectID() (string, error) {
 	n, err := strconv.ParseInt(a.MockAPIID, 10, 32)
 	if err != nil || n < 1 {
 		return "", errors.New("invalid mockApiId")
 	}
-	return "/projects/" + strconv.FormatInt(n, 10), nil
+	return strconv.FormatInt(n, 10), nil
+}
+
+func (a apiTarget) path() (string, error) {
+	id, err := a.projectID()
+	if err != nil {
+		return "", err
+	}
+	return "/projects/" + id, nil
 }
 
 type stubTarget struct {

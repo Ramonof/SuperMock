@@ -130,7 +130,7 @@ func TestMCPDisabledToolsAndErrors(t *testing.T) {
 	if got := s.call("who_am_i", map[string]any{}, true); !strings.Contains(got, "403") {
 		t.Fatal(got)
 	}
-	for _, tool := range []string{"search_my_mock_apis", "create_mock_api"} {
+	for _, tool := range []string{"search_my_mock_apis", "create_mock_api", "delete_mock_api"} {
 		if _, err := s.CallTool(s.ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]any{}}); err == nil {
 			t.Fatal("disabled tool callable", tool)
 		}
@@ -181,5 +181,37 @@ func TestMCPStdio(t *testing.T) {
 	s := mcpTestSession{t, ctx, session}
 	if got := s.call("search_my_mock_apis", map[string]any{}, false); !strings.Contains(got, "Live") {
 		t.Fatal(got)
+	}
+}
+
+func TestMCPDeleteMockAPI(t *testing.T) {
+	s := connectMCP(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "DELETE" || r.URL.RawQuery != "" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+		switch r.URL.Path {
+		case "/api/v1/mock-apis/17":
+			w.WriteHeader(204)
+		case "/api/v1/mock-apis/18":
+			http.Error(w, "private-token", 403)
+		default:
+			t.Error("unexpected deletion", r.URL.Path)
+			w.WriteHeader(500)
+		}
+	})
+	for _, bad := range []string{"", "0", "-2", "2147483648", "17/../18", "17?all=true", "/projects/17"} {
+		if got := s.call("delete_mock_api", map[string]any{"mockApiId": bad}, true); !strings.Contains(got, "invalid mockApiId") {
+			t.Fatal(got)
+		}
+	}
+	if got := s.call("delete_mock_api", map[string]any{"mockApiId": "18"}, true); !strings.Contains(got, "403") {
+		t.Fatal(got)
+	}
+	if got := s.call("delete_mock_api", map[string]any{"mockApiId": "17"}, false); got != `{"deleted":"17"}` {
+		t.Fatal(got)
+	}
+	disabled := connectMCP(t, func(w http.ResponseWriter, r *http.Request) { t.Error("disabled tool contacted server") }, "--disabled-tools=delete_mock_api")
+	if _, err := disabled.CallTool(disabled.ctx, &mcp.CallToolParams{Name: "delete_mock_api", Arguments: map[string]any{"mockApiId": "17"}}); err == nil {
+		t.Fatal("disabled deletion callable")
 	}
 }

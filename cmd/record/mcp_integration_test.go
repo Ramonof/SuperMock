@@ -95,7 +95,7 @@ func TestMCPProjectPermissions(t *testing.T) {
 	id := result.Mappings[0].ID
 	update := map[string]any{"mockApiId": p.ID, "stubId": id, "stubJson": mapping("two")}
 	remove := map[string]any{"mockApiId": p.ID, "stubId": id}
-	for tool, args := range map[string]map[string]any{"update_stub_mapping": update, "delete_stub_mapping": remove, "clear_mock_api": search} {
+	for tool, args := range map[string]map[string]any{"update_stub_mapping": update, "delete_stub_mapping": remove, "clear_mock_api": search, "delete_mock_api": search} {
 		if got := member.call(tool, args, true); !strings.Contains(got, "403") {
 			t.Fatal(tool, got)
 		}
@@ -126,6 +126,18 @@ func TestMCPProjectPermissions(t *testing.T) {
 	t.Setenv("SUPERMOCK_TOKEN", management.admin.token)
 	checkMCPRecording(t, api)
 	checkMCPFiles(t, api)
+	if err := management.request(ctx, "PUT", "/projects/"+p.ID+"/roles/user/"+strconv.Itoa(reader.ID), []byte(`{"role":"admin"}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := member.call("delete_mock_api", search, false); got != `{"deleted":"`+p.ID+`"}` {
+		t.Fatal(got)
+	}
+	if got := admin.call("delete_mock_api", search, true); !strings.Contains(got, "404") {
+		t.Fatal(got)
+	}
+	if got := admin.call("search_my_mock_apis", map[string]any{"query": name}, false); !strings.Contains(got, `"total":0`) {
+		t.Fatal(got)
+	}
 }
 
 func checkMCPJournal(t *testing.T, api, id string, admin, member *mcpTestSession, management *mcpTools) {

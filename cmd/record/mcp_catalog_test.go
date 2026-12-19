@@ -14,7 +14,7 @@ func TestMCPToolInventory(t *testing.T) {
  get_recording_status list_data_sources get_data_source get_data_source_data
  get_mock_api_settings look_up_documentation`)
 	add := strings.Fields(`create_mock_api import_stubs_to_mock_api create_data_source pull`)
-	change := strings.Fields(`reset_state clear_mock_api update_stub_mapping delete_stub_mapping
+	change := strings.Fields(`delete_mock_api reset_state clear_mock_api update_stub_mapping delete_stub_mapping
  push reset_request_journal start_recording stop_recording capture_record_event
  update_data_source update_data_source_data delete_data_source make_http_request update_mock_api_settings`)
 	all := slices.Concat(read, add, change)
