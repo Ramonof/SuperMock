@@ -1,5 +1,10 @@
 package models
 
+type TeamSummary struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
 type Team struct {
 	ID      int    `json:"id"`
 	Name    string `json:"name"`

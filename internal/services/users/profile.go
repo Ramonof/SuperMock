@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"SuperStub/internal/directory"
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/utils"
 	"github.com/gorilla/mux"
@@ -23,11 +24,15 @@ func (s *Service) Profile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "authentication required", http.StatusUnauthorized)
 		return
 	}
-	raw := mux.Vars(r)["user_id"]
-	if raw == "self" {
+	vars := mux.Vars(r)
+	raw := vars["user_id"]
+	if raw == "self" && vars["collection"] == "" {
 		w.Header().Set("Location", "/api/v1/users/"+strconv.Itoa(principal.UserID))
 		w.WriteHeader(http.StatusTemporaryRedirect)
 		return
+	}
+	if raw == "self" {
+		raw = strconv.Itoa(principal.UserID)
 	}
 	id, err := strconv.ParseInt(raw, 10, 32)
 	if err != nil || id < 1 {
@@ -51,5 +56,19 @@ func (s *Service) Profile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if vars["collection"] == "teams" {
+		page, err := directory.Parse(r.URL)
+		if err != nil || r.URL.Query().Has("page") || r.URL.Query().Has("limit") {
+			http.Error(w, "expected an optional team name filter", http.StatusBadRequest)
+			return
+		}
+		teams, err := s.store.UserTeams(r.Context(), user.ID, page.Filter)
+		if err != nil {
+			http.Error(w, "failed to read team memberships", http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"teams": teams})
+		return
+	}
 	_ = json.NewEncoder(w).Encode(user)
 }

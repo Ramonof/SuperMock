@@ -129,7 +129,15 @@ class RestWorkflow(unittest.TestCase):
                 group = roles + "/team/" + str(team)
                 team_member = f"{root}/teams/{team}/members/" + str(account.json()["id"])
                 self.assertEqual(client.put(group, headers=admin, data={"role": "write"}).status, 204)
+                my_teams = root + "/users/self/teams"
+                self.assertEqual(client.get(my_teams, headers=member).json()["teams"], [])
                 self.assertEqual(client.put(team_member, headers=admin).status, 204)
+                summary = [{"id": team, "name": username}]
+                self.assertEqual(client.get(my_teams + "?q=MEMBER-", headers=member).json()["teams"], summary)
+                self.assertEqual(client.get(profile + "/teams", headers=admin).json()["teams"], summary)
+                self.assertEqual(client.get(my_teams + "?q=unknown", headers=member).json()["teams"], [])
+                self.assertEqual(client.get(my_teams + "?q=a&q=b", headers=member).status, 400)
+                self.assertEqual(client.get(root + "/users/" + str(admin_id) + "/teams", headers=member).status, 403)
                 self.assertEqual(client.get(roles, headers=member).json()["role"], "write")
                 self.assertEqual(client.delete(direct, headers=member).status, 403)
                 self.assertEqual(client.delete(target + "/stub-requests", headers=member).status, 204)
@@ -138,6 +146,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(target + "/jwt-settings", headers=member).status, 403)
                 self.assertEqual(client.get(root + "/users", headers=member).status, 403)
                 self.assertEqual(client.delete(team_member, headers=admin).status, 204)
+                self.assertEqual(client.get(my_teams, headers=member).json()["teams"], [])
                 self.assertEqual(client.get(target, headers=member).status, 403)
                 self.assertEqual(client.delete(root + "/teams/" + str(team), headers=admin).status, 204)
                 self.assertEqual([p["id"] for p in client.get(root + "/projects", headers=member).json()], [own])

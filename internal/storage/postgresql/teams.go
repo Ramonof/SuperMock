@@ -10,6 +10,15 @@ import (
 	"github.com/lib/pq"
 )
 
+func (s *Storage) UserTeams(ctx context.Context, user int, filter string) ([]models.TeamSummary, error) {
+	teams := []models.TeamSummary{}
+	err := s.db.SelectContext(ctx, &teams, `SELECT t.id,t.name FROM teams t
+		JOIN team_members m ON m.team_id=t.id
+		WHERE m.user_id=$1 AND strpos(lower(t.name),lower($2))>0
+		ORDER BY lower(t.name),t.id`, user, filter)
+	return teams, err
+}
+
 func (s *Storage) TeamDirectory(ctx context.Context) (models.TeamDirectory, error) {
 	d := models.TeamDirectory{Teams: []models.Team{}, Users: []models.DirectoryUser{}}
 	tx, err := s.db.BeginTxx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
