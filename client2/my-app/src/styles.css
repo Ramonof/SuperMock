@@ -260,3 +260,19 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
   .about-layout { width: calc(100% - 28px); grid-template-columns: 1fr; padding: 32px 0 52px; gap: 12px; }.about-nav { display: flex; overflow-x: auto; }.about-nav a { flex: 0 0 auto; }.about-content { padding: 20px 16px; overflow-x: auto; }.comparison-table { min-width: 590px; }
   .site-footer { width: calc(100% - 28px); }
 }
+
+.page-title .gradient-text { overflow-wrap: anywhere; }
+.profile-link { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 6px; border-radius: 10px; color: var(--muted); }
+.profile-link:hover, .profile-link.active { color: var(--primary); background: var(--panel-muted); }
+.profile-link .site-user { max-width: 16ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dashboard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); gap: 20px; align-items: start; }
+.contact-preferences form { display: grid; gap: 16px; }
+.contact-preferences label { display: grid; gap: 8px; font-size: 14px; font-weight: 600; }
+.contact-preferences input[type=email] { width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-solid); color: var(--ink); }
+.contact-preferences .contact-opt-in { display: flex; align-items: center; }
+.contact-preferences .primary-action { justify-self: start; }
+.contact-preferences .primary-action:disabled { opacity: .6; cursor: default; }
+@media (max-width: 520px) {
+  .site-header__inner { flex-wrap: wrap; padding-block: 8px; }
+  .site-nav { order: 3; flex-basis: 100%; justify-content: center; }
+}

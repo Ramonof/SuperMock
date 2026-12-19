@@ -65,6 +65,50 @@ class RestWorkflow(unittest.TestCase):
                 client.dispose()
 
     @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
+    def test_contact_preferences(self):
+        root = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                admin = page.request.post(root + "/login", data={
+                    "user": os.environ["SUPERMOCK_E2E_USER"], "pwd": os.environ["SUPERMOCK_E2E_PASSWORD"]})
+                username, password = "profile-" + uuid.uuid4().hex, uuid.uuid4().hex
+                account = page.request.post(root + "/users", data={"username": username, "password": password},
+                                            headers={"Authorization": "Bearer " + admin.json()["accessToken"]})
+                self.assertEqual(account.status, 201)
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(username)
+                page.get_by_label("Password", exact=True).fill(password)
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                page.get_by_role("link", name="My profile").click()
+                email = page.get_by_label("Contact email")
+                consent = page.get_by_role("checkbox", name="I agree to receive marketing emails")
+                save = page.get_by_role("button", name="Save profile")
+                expect(email).to_have_value("")
+                expect(consent).not_to_be_checked()
+                email.fill("me@example.org")
+                consent.check()
+                save.click()
+                expect(page.get_by_text("Profile saved.")).to_be_visible()
+                page.set_viewport_size({"width": 375, "height": 760})
+                page.reload()
+                expect(email).to_have_value("me@example.org")
+                expect(consent).to_be_checked()
+                expect(page.get_by_role("link", name="My profile")).to_be_visible()
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+                consent.uncheck()
+                email.fill("")
+                save.click()
+                expect(page.get_by_text("Profile saved.")).to_be_visible()
+                page.reload()
+                expect(email).to_have_value("")
+                expect(consent).not_to_be_checked()
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
     def test_project_membership(self):
         root = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
         with sync_playwright() as playwright:

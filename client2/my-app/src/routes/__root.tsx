@@ -1,7 +1,7 @@
 import { useColorMode } from '@chakra-ui/react'
 import { createRootRouteWithContext, Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { IoMoon } from 'react-icons/io5'
-import { LuSun } from 'react-icons/lu'
+import { LuSun, LuUserRound } from 'react-icons/lu'
 
 import type { AuthState } from '@/context/auth'
 
@@ -32,7 +32,9 @@ function RootLayout() {
             <Link to="/projects" activeProps={{ className: 'active' }}>Projects</Link>
           </div>
           <div className="site-actions">
-            {auth.isAuthenticated && <span className="site-user">{auth.user?.user}</span>}
+            {auth.isAuthenticated && <Link to="/dashboard" className="profile-link" aria-label="My profile">
+              <LuUserRound aria-hidden="true" /><span className="site-user">{auth.user?.user}</span>
+            </Link>}
             <button
               className="theme-toggle"
               type="button"
