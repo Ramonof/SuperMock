@@ -264,6 +264,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	router.Use(CORSMiddleware(log))
 	router.Use(ContentTypeMiddleware())
 	router.HandleFunc("/api/v1/login", utils.Authenticate).Methods("POST", "OPTIONS")
+	usersvc.RegisterSSO(router, storage)
 	router.HandleFunc("/api/v1/validate-token", utils.ValidateToken).Methods("GET", "OPTIONS")
 
 	router.HandleFunc("/api/v1/public/openapi/{project_id}", restService.PublicOpenAPIDocumentation).Methods("GET", "HEAD")
