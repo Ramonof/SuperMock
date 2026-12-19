@@ -986,6 +986,16 @@ class RestWorkflow(unittest.TestCase):
         sample = panel.get_by_label("Database row preview")
         expect(sample).to_contain_text("box")
         self.assertEqual(json.loads(sample.inner_text()), [{"sku": "box", "price": 7.25, "note": None}])
+        directory = f"{api}/api/v1/data-sources"
+        entries = page.request.get(directory, headers=auth).json()
+        source = next(e for e in entries if str(e["projectId"]) == str(project)
+                      and e["name"] == "inventory" and e["kind"] == "database")
+        export = f"{directory}/{source['id']}/data"
+        self.assertEqual(page.request.get(export).status, 401)
+        download = page.request.get(export, headers=auth)
+        self.assertEqual(download.status, 200, download.text())
+        self.assertEqual(download.headers.get("cache-control"), "no-store")
+        self.assertEqual(download.text(), "note,price,sku\n,7.25,box\n")
         self.assertEqual(page.request.delete(f"{registry}/{cid}", headers=auth).status, 409)
         editor = page.context.new_page()
         origin = page.url.split("/project/")[0]

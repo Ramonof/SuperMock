@@ -27,7 +27,7 @@ type sourceAccessStore interface {
 func (s *Rest) RegisterSourceAccess(r *mux.Router) {
 	r.HandleFunc("/data-sources", s.sourceAccess).Methods("GET", "OPTIONS")
 	r.HandleFunc("/data-sources/{source_id}", s.sourceAccess).Methods("GET", "PUT", "DELETE", "OPTIONS")
-	r.HandleFunc("/data-sources/{source_id}/{action:roles|metadata}", s.sourceAccess).Methods("GET", "OPTIONS")
+	r.HandleFunc("/data-sources/{source_id}/{action:roles|metadata|data}", s.sourceAccess).Methods("GET", "OPTIONS")
 	r.HandleFunc("/data-sources/{source_id}/{action:roles}/{kind:user|team}/{subject_id}", s.sourceAccess).Methods("PUT", "DELETE", "OPTIONS")
 }
 
@@ -89,7 +89,15 @@ func (s *Rest) accessAs(w http.ResponseWriter, r *http.Request, p utils.Principa
 		return
 	}
 	ctx := models.WithSourceScope(r.Context(), entry.ID)
-	if r.Method == "GET" {
+	if vars["action"] == "data" && entry.Kind == "database" {
+		if entry.Role != "admin" {
+			http.Error(w, "database export requires source administrator", 403)
+			return
+		}
+		s.exportDatabaseCSV(w, r.WithContext(ctx), entry)
+		return
+	}
+	if r.Method == "GET" && vars["action"] != "data" {
 		q, parseErr := url.ParseQuery(r.URL.RawQuery)
 		if parseErr != nil {
 			http.Error(w, "invalid query", 400)
