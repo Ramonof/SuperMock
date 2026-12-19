@@ -25,6 +25,8 @@
 
 ### Журнал изменений проекта
 
+**19 декабря 2026. [Камеры, книги и музыка в Faker](https://docs.wiremock.io/response-templating/random-faker).** Добавлены 22 строковых поля `Camera`, `Photography`, `Music`, `Book`, `Artist` и `RockBand`. `{{random 'Camera.brandWithModel'}}` и `{{random 'Photography.camera'}}` выбирают марку вместе с моделью. Независимые вызовы не сохраняют общий выбор.
+
 **19 декабря 2026. [Техника и строительство в Faker](https://docs.wiremock.io/response-templating/random-faker).** Добавлены 17 строковых ключей `Device`, `ElectricalComponents`, `Appliance`, `House` и `Construction`. Примеры для шаблона ответа — `{{random 'Device.serial'}}` и `{{random 'Construction.materials'}}`. Серийные номера и коды сметы синтетические. Поля генерируются независимо.
 
 **19 декабря 2026. [Авторизация HTTP-запросов MCP](https://docs.wiremock.io/ai-mcp/http-request-authentication).** Для явно разрешённых адресов поддерживается `header_token` с префиксом или без него и `--no-http-auth-injection`. Настройки загружаются только из указанного файла `--http-auth-config`. Секрет можно получить из переменной окружения через `tokenEnv`.
