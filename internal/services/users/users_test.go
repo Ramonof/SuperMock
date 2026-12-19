@@ -70,3 +70,28 @@ func TestAssignmentErrors(t *testing.T) {
 		}
 	}
 }
+
+func (d *userDirectory) DeleteRegularUser(_ context.Context, id int) error {
+	d.user.ID = id
+	return d.err
+}
+
+func TestDeleteUserStatusAndValidation(t *testing.T) {
+	for _, tc := range []struct {
+		id   string
+		err  error
+		want int
+	}{
+		{"self", nil, 400}, {"0", nil, 400}, {"4294967296", nil, 400},
+		{"46", sql.ErrNoRows, 404}, {"46", storage.ErrConflict, 409}, {"46", errors.New("private query"), 500}, {"46", nil, 204},
+	} {
+		db := &userDirectory{err: tc.err}
+		w := httptest.NewRecorder()
+		req := mux.SetURLVars(httptest.NewRequest("DELETE", "/users/"+tc.id, nil), map[string]string{"user_id": tc.id})
+		New(db).Delete(w, req)
+		if w.Code != tc.want || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "private") ||
+			tc.want == 400 && db.user.ID != 0 || tc.want != 400 && db.user.ID != 46 || tc.want == 204 && w.Body.Len() != 0 {
+			t.Fatal(tc, w.Code, w.Body, db.user.ID)
+		}
+	}
+}

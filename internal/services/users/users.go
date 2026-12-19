@@ -26,6 +26,7 @@ type Store interface {
 	UserProfile(context.Context, int) (models.UserProfile, error)
 	UpdateUserProfile(context.Context, int, string, bool) (models.UserProfile, error)
 	UserPage(context.Context, string, int, int) ([]models.User, int, error)
+	DeleteRegularUser(context.Context, int) error
 	CreateUser(context.Context, string, string, string) (models.User, error)
 	AddProjectMember(context.Context, int, int) error
 	RemoveProjectMember(context.Context, int, int) (int64, error)
@@ -132,4 +133,26 @@ func (service *Service) RemoveProjectMember(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// Delete is registered under AdminOnly. The storage layer checks the target
+// role while holding a row lock, before removing any memberships.
+func (service *Service) Delete(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id, err := strconv.ParseInt(mux.Vars(r)["user_id"], 10, 32)
+	if err != nil || id < 1 {
+		http.Error(w, "invalid user ID", http.StatusBadRequest)
+		return
+	}
+	err = service.store.DeleteRegularUser(r.Context(), int(id))
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		http.NotFound(w, r)
+	case errors.Is(err, storageerrors.ErrConflict):
+		http.Error(w, "administrator accounts cannot be deleted", http.StatusConflict)
+	case err != nil:
+		http.Error(w, "failed to delete user", http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
