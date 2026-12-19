@@ -1,6 +1,14 @@
 package models
 
+import "context"
+
+// JournalMatcher runs against the captured input before pagination or deletion.
+type JournalMatcher interface {
+	MatchRecord(context.Context, RestRequestLog) (bool, error)
+}
+
 type RequestLogFilter struct {
+	Custom       JournalMatcher
 	Protocol     string
 	GrpcCode     *int
 	Scheme       string

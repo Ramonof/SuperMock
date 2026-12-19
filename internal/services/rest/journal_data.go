@@ -1,0 +1,119 @@
+package rest
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"SuperStub/internal/domain/models"
+	"github.com/gorilla/mux"
+)
+
+type journalCSV struct {
+	table    models.CSVTable
+	filter   csvFilter
+	template *models.PathTemplate
+}
+
+// Resolve one local CSV snapshot before opening a journal cursor. In particular,
+// a missing source must never silently turn a filtered removal into a reset.
+func (s *Rest) journalDataExists(r *http.Request, binding *models.CSVBinding, rules *models.RequestConditions) (*journalCSV, error) {
+	project, err := strconv.Atoi(mux.Vars(r)["project_id"])
+	if err != nil || project < 1 {
+		return nil, errors.New("expected a valid project ID")
+	}
+	filter, err := parseCSVFilter(binding)
+	if err != nil {
+		return nil, err
+	}
+	data, err := s.readBoundCSV(r.Context(), project, project, binding.Name)
+	if err != nil {
+		return nil, errors.New("local CSV source unavailable")
+	}
+	table, err := data.Table()
+	if err != nil {
+		return nil, errors.New("invalid CSV source")
+	}
+	for _, key := range filter.order {
+		if !slices.Contains(table.Columns, key.column) {
+			return nil, errors.New("unknown order column in data-exists")
+		}
+	}
+	match := &journalCSV{table: table, filter: filter}
+	if rules != nil && rules.URL != nil {
+		match.template = rules.URL.PathTemplate
+	}
+	return match, nil
+}
+
+func (m *journalCSV) MatchRecord(ctx context.Context, entry models.RestRequestLog) (bool, error) {
+	if m.filter.limit == 0 || m.filter.offset >= len(m.table.Rows) {
+		return false, nil
+	}
+	if m.filter.predicate == nil {
+		return true, nil
+	}
+	fields := entry.RequestFields
+	if fields == nil {
+		fields = &models.JournalFields{}
+	}
+	meta := requestMetadata{
+		recorded: fields, request: &http.Request{Method: entry.Method, Header: http.Header(fields.Headers)},
+		path: entry.Path, segments: strings.Split(strings.TrimPrefix(entry.Path, "/"), "/"),
+		query: fields.Query, cookies: fields.Cookies,
+	}
+	if m.template != nil {
+		path, _, _ := strings.Cut(fields.URL, "?")
+		meta.pathParameters = m.template.Values(path)
+	}
+	// Ordering cannot change existence after OFFSET. Stop at the first
+	// qualifying row rather than sorting or copying all the matching rows.
+	evaluate := m.filter.predicate.bind(m.table, meta)
+	skip := m.filter.offset
+	for i, row := range m.table.Rows {
+		if i%256 == 0 && ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if evaluate(row) == csvTrue {
+			if skip == 0 {
+				return true, nil
+			}
+			skip--
+		}
+	}
+	return false, nil
+}
+
+// Do not invent a default scheme, port or query string for unrecorded fields.
+func recordedOriginOrURL(f *models.JournalFields, field string) (string, bool) {
+	switch field {
+	case "url":
+		path, query, hasQuery := strings.Cut(f.URL, "?")
+		decoded, err := url.PathUnescape(path)
+		if hasQuery {
+			decoded += "?" + query
+		}
+		return decoded, f.URL != "" && err == nil
+	case "host":
+		return f.Host, f.Host != ""
+	case "scheme":
+		return f.Scheme, f.Scheme != ""
+	case "port":
+		return strconv.Itoa(f.Port), f.Port != 0
+	case "baseUrl":
+		if f.Host == "" || f.Port == 0 || f.Scheme == "" {
+			return "", false
+		}
+		host := net.JoinHostPort(f.Host, strconv.Itoa(f.Port))
+		if f.Scheme == "http" && f.Port == 80 || f.Scheme == "https" && f.Port == 443 {
+			host = strings.TrimSuffix(host, ":"+strconv.Itoa(f.Port))
+		}
+		return (&url.URL{Scheme: f.Scheme, Host: host}).String(), true
+	}
+	return "", false
+}

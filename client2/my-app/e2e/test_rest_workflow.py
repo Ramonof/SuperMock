@@ -1585,6 +1585,24 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 browser.close()
 
+    def check_journal_data_exists(self, client, api, project, headers):
+        endpoint = f"{api}/api/v1/projects/{project}/stub-requests"
+        for sku in ("private-sample", "not-in-catalog"):
+            self.assertEqual(client.get(f"{api}/projects/{project}/stock/{sku}").status, 404)
+        criteria = {"urlPathTemplate": "/stock/{sku}", "customMatcher": {"name": "data-exists",
+                    "parameters": {"id": "inventory", "query": "item = '{{request.path.sku}}'"}}}
+        listed = client.post(endpoint + "?limit=1", headers=headers, data=criteria)
+        self.assertEqual(listed.status, 200)
+        self.assertEqual([r["path"] for r in listed.json()], ["/stock/private-sample"])
+        self.assertNotIn("request_fields", listed.json()[0])
+        invalid = {"customMatcher": {"name": "data-exists", "parameters": {"id": "missing"}}}
+        self.assertEqual(client.post(endpoint + "/remove", headers=headers, data=invalid).status, 400)
+        self.assertEqual(client.post(endpoint + "?view=count", headers=headers, data=criteria).json()["count"], 1)
+        self.assertEqual(client.post(endpoint + "/remove", headers=headers, data=criteria).json()["deleted"], 1)
+        self.assertEqual(client.post(endpoint + "?view=count", headers=headers, data=criteria).json()["count"], 0)
+        remaining = client.post(endpoint, headers=headers, data={"urlPathTemplate": "/stock/{sku}"}).json()
+        self.assertEqual([r["path"] for r in remaining], ["/stock/not-in-catalog"])
+
     def test_stub_audit_history(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
@@ -1630,6 +1648,7 @@ class RestWorkflow(unittest.TestCase):
                 self.check_source_access(page, ui, api, project, headers)
                 journal = f"{api}/api/v1/projects/{project}/journal-settings"
                 self.assertTrue(page.request.put(journal, headers=headers, data={"recordUrl": True}).ok)
+                self.check_journal_data_exists(page.request, api, project, headers)
                 self.assertTrue(page.request.put(journal, headers=headers, data={"recordUrl": False}).ok)
                 page.get_by_role("button", name="Refresh history").click()
                 expect(rows).to_have_count(6)

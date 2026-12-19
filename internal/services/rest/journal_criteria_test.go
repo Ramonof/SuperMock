@@ -10,7 +10,7 @@ import (
 func TestJournalJSONCriteriaComposeWithReadOptions(t *testing.T) {
 	const body = `{"urlPathTemplate":"/parcel/{id}","pathParameters":{"id":{"equalTo":"42"}},"headers":{"x-tag":{"equalTo":"west"}},"basicAuthCredentials":{"username":"a","password":"b:c"},"port":443,"method":"GET"}`
 	r := httptest.NewRequest("POST", "/?limit=12&view=count", strings.NewReader(body))
-	options, err := requestJournalOptions(httptest.NewRecorder(), r, false)
+	options, err := (&Rest{}).requestJournalOptions(httptest.NewRecorder(), r, false)
 	if err != nil {
 		t.Fatal(err)
 	}

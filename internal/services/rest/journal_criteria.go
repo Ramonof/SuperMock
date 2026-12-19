@@ -11,7 +11,7 @@ import (
 )
 
 // Reading accepts pagination in the URL. Criteria come from exactly one source.
-func requestJournalOptions(w http.ResponseWriter, r *http.Request, filtersOnly bool) (journalOptions, error) {
+func (s *Rest) requestJournalOptions(w http.ResponseWriter, r *http.Request, filtersOnly bool) (journalOptions, error) {
 	if r.Method != http.MethodPost || r.ContentLength == 0 {
 		return parseJournalQuery(r.URL.RawQuery, filtersOnly)
 	}
@@ -31,6 +31,7 @@ func requestJournalOptions(w http.ResponseWriter, r *http.Request, filtersOnly b
 	}
 	seen := map[string]bool{}
 	var credentials *models.BasicAuthCredentials
+	var binding *models.CSVBinding
 	for dec.More() {
 		token, err = dec.Token()
 		key, ok := token.(string)
@@ -43,6 +44,11 @@ func requestJournalOptions(w http.ResponseWriter, r *http.Request, filtersOnly b
 			return journalOptions{}, errors.New("invalid request criterion")
 		}
 		switch key {
+		case "customMatcher":
+			binding, err = decodeWireDataExists(raw, nil)
+			if err != nil {
+				return journalOptions{}, err
+			}
 		case "basicAuthCredentials":
 			credentials, err = models.ParseBasicAuthCredentials(raw)
 			if err != nil {
@@ -77,6 +83,9 @@ func requestJournalOptions(w http.ResponseWriter, r *http.Request, filtersOnly b
 			options.filter.Rules = &models.RequestConditions{}
 		}
 		options.filter.Rules.BasicAuthCredentials = credentials
+	}
+	if err == nil && binding != nil {
+		options.filter.Custom, err = s.journalDataExists(r, binding, options.filter.Rules)
 	}
 	return options, err
 }

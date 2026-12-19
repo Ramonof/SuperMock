@@ -10,19 +10,28 @@ import (
 	"github.com/lib/pq"
 )
 
-func recordedFieldsQuery(selection squirrel.SelectBuilder, rules *models.RequestConditions) (string, []any, error) {
+func recordedFieldsQuery(selection squirrel.SelectBuilder, filter models.RequestLogFilter) (string, []any, error) {
+	rules := filter.Rules
+	if rules == nil {
+		rules = &models.RequestConditions{}
+	}
+	if filter.Custom != nil {
+		selection = selection.Where("grpc_code IS NULL")
+	}
 	needsContentType := len(rules.FormParameters)+len(rules.MultipartPatterns) > 0
 	if needsContentType || len(rules.BodyPatterns) > 0 {
 		selection = selection.Columns("request_body", "binary_body").Where("(request_body IS NOT NULL OR binary_body IS NOT NULL)")
 	}
 	if needsContentType || rules.BasicAuthCredentials != nil || rules.URL != nil || len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0 {
 		selection = selection.Column("request_fields").Where("request_fields IS NOT NULL")
+	} else if filter.Custom != nil {
+		selection = selection.Column("request_fields")
 	}
 	return selection.ToSql()
 }
 
-func (s *Storage) readMatchingRecords(ctx context.Context, selection squirrel.SelectBuilder, rules *models.RequestConditions, visit func(models.RestRequestLog) bool) error {
-	query, args, err := recordedFieldsQuery(selection, rules)
+func (s *Storage) readMatchingRecords(ctx context.Context, selection squirrel.SelectBuilder, filter models.RequestLogFilter, visit func(models.RestRequestLog) bool) error {
+	query, args, err := recordedFieldsQuery(selection, filter)
 	if err != nil {
 		return err
 	}
@@ -30,14 +39,15 @@ func (s *Storage) readMatchingRecords(ctx context.Context, selection squirrel.Se
 	if err != nil {
 		return err
 	}
-	_, err = visitMatchingRecords(ctx, rows, rules, visit)
+	_, err = visitMatchingRecords(ctx, rows, filter, visit)
 	return err
 }
 
 // The caller can stop at the requested result limit. Full bodies stay out
 // of the returned summaries and are released as each row is processed.
-func visitMatchingRecords(ctx context.Context, rows *sqlx.Rows, rules *models.RequestConditions, visit func(models.RestRequestLog) bool) (int, error) {
+func visitMatchingRecords(ctx context.Context, rows *sqlx.Rows, filter models.RequestLogFilter, visit func(models.RestRequestLog) bool) (int, error) {
 	defer rows.Close()
+	rules := filter.Rules
 	scanned := 0
 	for rows.Next() {
 		if err := ctx.Err(); err != nil {
@@ -48,7 +58,7 @@ func visitMatchingRecords(ctx context.Context, rows *sqlx.Rows, rules *models.Re
 			return scanned, err
 		}
 		scanned++
-		if entry.RequestFields != nil && !entry.RequestFields.Matches(rules) {
+		if rules != nil && entry.RequestFields != nil && !entry.RequestFields.Matches(rules) {
 			continue
 		}
 		var body []byte
@@ -57,12 +67,21 @@ func visitMatchingRecords(ctx context.Context, rows *sqlx.Rows, rules *models.Re
 		} else if entry.RequestBody != nil {
 			body = []byte(*entry.RequestBody)
 		}
-		if body != nil {
+		if body != nil && rules != nil {
 			var contentType string
 			if entry.RequestFields != nil {
 				contentType = http.Header(entry.RequestFields.Headers).Get("Content-Type")
 			}
 			if !models.NewRequestBody(body, contentType).Matches(rules) {
+				continue
+			}
+		}
+		if filter.Custom != nil {
+			matched, err := filter.Custom.MatchRecord(ctx, entry)
+			if err != nil {
+				return scanned, err
+			}
+			if !matched {
 				continue
 			}
 		}
@@ -75,7 +94,7 @@ func visitMatchingRecords(ctx context.Context, rows *sqlx.Rows, rules *models.Re
 }
 
 func (s *Storage) deleteMatchingRecords(ctx context.Context, projectID string, filter models.RequestLogFilter) (int64, error) {
-	query, args, err := recordedFieldsQuery(journalQuery(projectID, filter, "id").OrderBy("id"), filter.Rules)
+	query, args, err := recordedFieldsQuery(journalQuery(projectID, filter, "id", "method", "path").OrderBy("id"), filter)
 	if err != nil {
 		return 0, err
 	}
@@ -96,7 +115,7 @@ func (s *Storage) deleteMatchingRecords(ctx context.Context, projectID string, f
 			return 0, err
 		}
 		var ids []int64
-		scanned, err := visitMatchingRecords(ctx, rows, filter.Rules, func(entry models.RestRequestLog) bool {
+		scanned, err := visitMatchingRecords(ctx, rows, filter, func(entry models.RestRequestLog) bool {
 			ids = append(ids, entry.ID)
 			return true
 		})

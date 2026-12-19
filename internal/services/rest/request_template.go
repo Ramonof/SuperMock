@@ -170,6 +170,7 @@ func withRequestIdentity(r *http.Request) *http.Request {
 }
 
 type requestMetadata struct {
+	recorded       *models.JournalFields
 	id             string
 	request        *http.Request
 	path           string
@@ -226,6 +227,12 @@ func effectivePort(authority url.URL, standardPort string) string {
 }
 
 func (m requestMetadata) lookup(part templatePart) (string, bool) {
+	if m.recorded != nil {
+		switch part.field {
+		case "scheme", "host", "port", "baseUrl", "url":
+			return recordedOriginOrURL(m.recorded, part.field)
+		}
+	}
 	switch part.field {
 	case "scheme", "host", "port", "baseUrl":
 		authority, standardPort := requestAuthority(m.request)

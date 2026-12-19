@@ -87,8 +87,8 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 	if filter == (models.RequestLogFilter{}) {
 		return 0, errors.New("request filter required")
 	}
-	if filter.Rules != nil {
-		if filter.Rules.BasicAuthCredentials == nil && filter.Rules.URL == nil && len(filter.Rules.BodyPatterns)+len(filter.Rules.Headers)+len(filter.Rules.QueryParameters)+len(filter.Rules.Cookies)+len(filter.Rules.FormParameters)+len(filter.Rules.MultipartPatterns) == 0 {
+	if filter.Rules != nil || filter.Custom != nil {
+		if filter.Custom == nil && filter.Rules.BasicAuthCredentials == nil && filter.Rules.URL == nil && len(filter.Rules.BodyPatterns)+len(filter.Rules.Headers)+len(filter.Rules.QueryParameters)+len(filter.Rules.Cookies)+len(filter.Rules.FormParameters)+len(filter.Rules.MultipartPatterns) == 0 {
 			return 0, errors.New("recorded request matcher required")
 		}
 		return storage.deleteMatchingRecords(ctx, projectID, filter)
@@ -138,11 +138,11 @@ func (storage *Storage) GetRestRequest(ctx context.Context, project int, id int6
 func (storage *Storage) FindRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter, limit int) ([]models.RestRequestLog, error) {
 	selection := journalQuery(projectID, filter, journalEntryColumns...).OrderBy("rest_request_logs.created_at DESC", "id DESC")
 	logs := []models.RestRequestLog{}
-	if filter.Rules != nil {
+	if filter.Rules != nil || filter.Custom != nil {
 		if limit <= 0 {
 			return logs, nil
 		}
-		err := storage.readMatchingRecords(ctx, selection, filter.Rules, func(entry models.RestRequestLog) bool {
+		err := storage.readMatchingRecords(ctx, selection, filter, func(entry models.RestRequestLog) bool {
 			logs = append(logs, entry)
 			return len(logs) < limit
 		})
@@ -158,8 +158,8 @@ func (storage *Storage) FindRestRequests(ctx context.Context, projectID string, 
 
 func (storage *Storage) CountRestRequests(ctx context.Context, projectID string, filter models.RequestLogFilter) (int64, error) {
 	var count int64
-	if filter.Rules != nil {
-		err := storage.readMatchingRecords(ctx, journalQuery(projectID, filter, "id"), filter.Rules, func(models.RestRequestLog) bool {
+	if filter.Rules != nil || filter.Custom != nil {
+		err := storage.readMatchingRecords(ctx, journalQuery(projectID, filter, "id", "method", "path"), filter, func(models.RestRequestLog) bool {
 			count++
 			return true
 		})

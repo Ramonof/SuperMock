@@ -43,7 +43,7 @@ func (service *Rest) DeleteFilteredRestRequests(w http.ResponseWriter, r *http.R
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	options, err := requestJournalOptions(w, r, true)
+	options, err := service.requestJournalOptions(w, r, true)
 	if err != nil || options.filter == (models.RequestLogFilter{}) {
 		http.Error(w, "provide one or more valid request filters in the URL or a JSON object", http.StatusBadRequest)
 		return
@@ -362,7 +362,7 @@ func (service *Rest) GetRestRequestLogs(w http.ResponseWriter, r *http.Request) 
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	options, err := requestJournalOptions(w, r, false)
+	options, err := service.requestJournalOptions(w, r, false)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
