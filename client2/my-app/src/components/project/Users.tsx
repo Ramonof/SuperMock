@@ -16,6 +16,7 @@ const url = BASE_URL + "/users";
 const organisation = BASE_URL + "/organisations/self";
 
 function Accounts() {
+    const {user: current} = useAuth();
     const client = useQueryClient();
     const [filter, setFilter] = useState("");
     const [q, setQuery] = useState("");
@@ -27,12 +28,41 @@ function Accounts() {
         queryKey: ["users", "organisation", q, page], retry: false, gcTime: 0,
         queryFn: async ({signal}) => (await apiClient({url: organisation + "/users", params: {q, page, limit: 20}, signal})).data,
     });
-    const refresh = () => Promise.all(["users", "teams", "projectRoles", "sourceRoles", "gitKeyRoles"].map(key =>
+    const refresh = () => Promise.all(["users", "teams", "projectRoles", "sourceRoles", "gitKeyRoles", "invitations"].map(key =>
         client.invalidateQueries({queryKey: [key]})));
 
     async function refreshAfterRemoval() {
         if (directory.data?.users.length === 1 && page > 1) setPage(page - 1);
         await refresh();
+    }
+
+    async function changeRole(account: UserPage["users"][number]) {
+        if (busy) return;
+        const self = Number(account.id) === current?.id;
+        const grant = account.role === "user";
+        const question = grant
+            ? "Give " + account.username + " administrator access to all projects and accounts, including through existing API tokens?"
+            : (self ? "Give up your own administrator access?" : "Remove administrator access from " + account.username + "?")
+                + " Pending invitations sent by this account will be revoked. Project grants will be kept.";
+        if (!window.confirm(question)) return;
+        setBusy(true); setError(""); setMessage("");
+        try {
+            await apiClient({method: "PUT", url: organisation + "/members/" + account.id + "/role",
+                data: {role: grant ? "organisation_admin" : "organisation_member"}});
+            if (self) {
+                // Revalidate the existing session and discard any cached administrator data.
+                window.location.replace("/projects");
+                return;
+            }
+            setMessage(account.username + (grant ? " is now an administrator." : " is now a member."));
+            await refresh();
+        } catch (cause) {
+            const status = isAxiosError(cause) ? cause.response?.status : undefined;
+            if (status === 409) setError("Make another member an administrator before removing the last administrator.");
+            else if (status === 404) setError("This account no longer exists.");
+            else setError("Could not change this role. Check your administrator access.");
+            if (status === 404 || status === 409) await refresh();
+        } finally { setBusy(false); }
     }
 
     async function remove(account: UserPage["users"][number]) {
@@ -93,9 +123,9 @@ function Accounts() {
                 <p>Passwords must be 12 to 72 bytes. Administrators can manage every project and account.</p>
                 <button>Create account</button>
             </form>
-            {error && <p role="alert">{error}</p>}
-            {message && <p role="status">{message}</p>}
         </fieldset>
+        {error && <p role="alert">{error}</p>}
+        {message && <p role="status">{message}</p>}
         <form onSubmit={e => {e.preventDefault(); setPage(1); setQuery(filter.trim());}}>
             <label>Username or shared email contains <input type="search" maxLength={254} value={filter} onChange={e => setFilter(e.target.value)}/></label>
             <button disabled={busy}>Find users</button>
@@ -105,6 +135,10 @@ function Accounts() {
             <ul>{directory.data.users.map(user => <li key={user.id}>
                 <span>{user.username} · {user.role}</span>{" "}
                 {user.emailAddress && <span>{user.emailAddress} </span>}
+                <button type="button" disabled={busy} onClick={() => void changeRole(user)}
+                    aria-label={(user.role === "user" ? "Make administrator " : "Make member ") + user.username}>
+                    {user.role === "user" ? "Make administrator" : "Make member"}
+                </button>{" "}
                 <OIDCLinkEditor account={{id: Number(user.id), user: user.username, role: user.role}} />{" "}
                 {user.role === "user" && <button type="button" disabled={busy}
                     aria-label={"Delete account " + user.username} onClick={() => void remove(user)}>Delete account</button>}

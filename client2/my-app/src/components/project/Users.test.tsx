@@ -10,7 +10,7 @@ vi.mock("@/context/auth", () => ({useAuth: auth}));
 afterEach(() => { cleanup(); request.mockReset(); vi.restoreAllMocks(); });
 
 function renderUsers(role = "admin") {
-    auth.mockReturnValue({user: {role}});
+    auth.mockReturnValue({user: {id: 8, role}});
     render(<QueryClientProvider client={new QueryClient()}><Users/></QueryClientProvider>);
     expect(request).not.toHaveBeenCalled();
 }
@@ -146,4 +146,33 @@ it("displays shared addresses and searches only the organisation directory", asy
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
         url: "/api/v1/organisations/self/users", params: {q: "@example.org", page: 1, limit: 20},
     })));
+});
+
+it("confirms elevation, then refreshes the exact member and offers demotion", async () => {
+    await openWithMember();
+    const grant = screen.getByRole("button", {name: "Make administrator alex"});
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    fireEvent.click(grant);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("existing API tokens"));
+    expect(request).toHaveBeenCalledTimes(1);
+    request.mockResolvedValueOnce({status: 204}).mockResolvedValue({data: {
+        users: [{id: "7", username: "alex", role: "admin", emailAddress: ""}],
+        meta: {total: 1, totalPages: 1, page: 1},
+    }});
+    fireEvent.click(grant);
+    await screen.findByRole("button", {name: "Make member alex"});
+    expect(request).toHaveBeenCalledWith({method: "PUT", url: "/api/v1/organisations/self/members/7/role",
+        data: {role: "organisation_admin"}});
+    expect(screen.queryByRole("button", {name: "Delete account alex"})).toBeNull();
+});
+
+it("explains why the last administrator cannot give up access", async () => {
+    await open();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    request.mockRejectedValueOnce({isAxiosError: true, response: {status: 409}});
+    fireEvent.click(screen.getByRole("button", {name: "Make member operator"}));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("your own administrator access"));
+    await screen.findByText(/before removing the last administrator/);
+    expect(request).toHaveBeenCalledWith({method: "PUT", url: "/api/v1/organisations/self/members/8/role",
+        data: {role: "organisation_member"}});
 });
