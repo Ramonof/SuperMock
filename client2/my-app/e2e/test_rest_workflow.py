@@ -151,6 +151,23 @@ class RestWorkflow(unittest.TestCase):
         page.get_by_role("button", name="OpenAPI validation", exact=True).click()
         page.get_by_role("button", name="Edit saved document").click()
         editor = page.get_by_label("OpenAPI document", exact=True)
+        if os.environ.get("SUPERMOCK_E2E_GIT_SETTINGS"):
+            page.get_by_text("Git repository settings", exact=True).click()
+            page.get_by_label("SSH repository").fill("git@example.invalid:team/api.git")
+            page.get_by_label("OpenAPI file in repository").fill("specs/billing.yaml")
+            with page.expect_response(lambda r: r.request.method == "PUT" and "/openapi-git" in r.url) as git_saved:
+                page.get_by_role("button", name="Save Git settings").click()
+            self.assertEqual(git_saved.value.status, 200, git_saved.value.text())
+            self.assertEqual(set(git_saved.value.json()), {"repository", "branch", "file", "revision", "publicKey"})
+            expect(page.get_by_label("Public deploy key")).to_have_value(re.compile("^ssh-ed25519 "))
+            with page.expect_response(lambda r: r.request.method == "POST" and "/openapi-git" in r.url) as probe:
+                page.get_by_role("button", name="Test Git connection").click()
+            self.assertEqual(probe.value.status, 422)
+            self.assertIn("SUPERMOCK_GIT_KNOWN_HOSTS", probe.value.text())
+            page.once("dialog", lambda d: d.accept())
+            page.get_by_role("button", name="Disconnect Git").click()
+            expect(page.get_by_text("Git disconnected.", exact=True)).to_be_visible()
+            expect(page.get_by_label("SSH repository")).to_have_value("")
         toggle = page.get_by_label("Update generated stubs when saving this contract")
         expect(toggle).not_to_be_checked()
         toggle.check()

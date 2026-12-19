@@ -285,6 +285,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	subRouter.HandleFunc("/projects/{project_id}/stub-requests/{request_id}", restService.GetRestRequest).Methods("GET")
 	subRouter.HandleFunc("/projects/{project_id}/stub-requests/{request_id}", restService.DeleteRestRequest).Methods("DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/scenarios", restService.ManageRestScenarios).Methods("GET", "PUT", "OPTIONS")
+	subRouter.HandleFunc("/projects/{project_id}/openapi-git", restService.ManageOpenAPIGit).Methods("GET", "PUT", "DELETE", "POST", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/openapi-contract", restService.ManageOpenAPIContract).Methods("GET", "PUT", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/chaos", restService.ManageChaos).Methods("GET", "PUT", "OPTIONS")
 	subRouter.HandleFunc("/projects/{project_id}/delay-distribution", restService.ManageProjectDelay).Methods("GET", "PUT", "OPTIONS")

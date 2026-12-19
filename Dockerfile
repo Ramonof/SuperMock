@@ -6,6 +6,7 @@ COPY . .
 RUN go build -o app .
 
 FROM alpine:latest
+RUN apk add --no-cache git openssh-client
 WORKDIR /root/
 COPY --from=builder /app/app .
 CMD ["./app"]

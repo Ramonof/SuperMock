@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
+import OpenAPIGitPanel from "./OpenAPIGitPanel";
 
 type ValidationMode = "hard" | "soft" | "hard-spec";
 
@@ -108,5 +109,6 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
         }}>Discard draft and reload saved version</Button>}
         {change.isError && <Text role="alert">{typeof failure?.data === "string"
             ? failure.data.trim() : failure?.data?.message ?? "Could not update the contract."}</Text>}
+        <OpenAPIGitPanel key={project} project={project}/>
     </Box>;
 }
