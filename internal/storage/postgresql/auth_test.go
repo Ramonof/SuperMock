@@ -14,7 +14,7 @@ import (
 
 func TestLocalIdentityAndMembership(t *testing.T) {
 	ctx := context.Background()
-	s := auditTestStorage(t, 78)
+	s := auditTestStorage(t, 79)
 	must := func(err error) {
 		t.Helper()
 		if err != nil {

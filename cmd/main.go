@@ -288,11 +288,12 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 		return utils.ProjectAccess(storage, utils.AdminOnly(handler))
 	}
 	subRouter.Handle("/projects/{project_id}", projectHandler(projectService.GetById)).Methods("GET", "OPTIONS")
+	usersvc.RegisterProjectRoles(subRouter, storage)
 	subRouter.Handle("/projects/{project_id}/users/{user_id}", adminProjectHandler(userService.AddProjectMember)).Methods("PUT", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/users/{user_id}", adminProjectHandler(userService.RemoveProjectMember)).Methods("DELETE", "OPTIONS")
 
 	subRouter.Handle("/projects/{project_id}/stub", projectHandler(restService.GetAllRestStubs)).Methods("GET", "OPTIONS")
-	subRouter.Handle("/projects/{project_id}/stub-requests", projectHandler(restService.GetRestRequestLogs)).Methods("GET", "POST", "OPTIONS")
+	subRouter.Handle("/projects/{project_id}/stub-requests", utils.ProjectReadAccess(storage, http.HandlerFunc(restService.GetRestRequestLogs))).Methods("GET", "POST", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/audit-events", projectHandler(restService.GetStubAuditEvents)).Methods("GET", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/versions", projectHandler(restService.GetProjectVersions)).Methods("GET", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/versions/{version_id}", projectHandler(restService.GetProjectVersions)).Methods("GET", "OPTIONS")

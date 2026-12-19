@@ -78,9 +78,9 @@ func TestBearerTokenRequiresBearerSchemeAndSingleToken(t *testing.T) {
 	}
 }
 
-type projectAccess map[int]bool
+type projectAccess map[int]string
 
-func (access projectAccess) HasProjectAccess(_ context.Context, _, projectID int) (bool, error) {
+func (access projectAccess) ProjectRole(_ context.Context, _, projectID int) (string, error) {
 	return access[projectID], nil
 }
 
@@ -102,7 +102,7 @@ func TestProjectAccessAndAdminOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	endpoint := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	guarded := AuthMiddleware(ProjectAccess(projectAccess{4: true}, endpoint))
+	guarded := AuthMiddleware(ProjectAccess(projectAccess{4: "write"}, endpoint))
 	for _, tc := range []struct {
 		name, token string
 		projectID   string
@@ -153,8 +153,8 @@ func TestMiddlewareUsesCurrentDatabaseRole(t *testing.T) {
 
 type failingAccess struct{}
 
-func (failingAccess) HasProjectAccess(context.Context, int, int) (bool, error) {
-	return false, errors.New("database unavailable")
+func (failingAccess) ProjectRole(context.Context, int, int) (string, error) {
+	return "", errors.New("database unavailable")
 }
 
 func TestProjectAccessFailsClosedOnStorageError(t *testing.T) {

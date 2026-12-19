@@ -29,7 +29,7 @@ type CurrentUserProvider interface {
 }
 
 type ProjectAuthorizer interface {
-	HasProjectAccess(context.Context, int, int) (bool, error)
+	ProjectRole(context.Context, int, int) (string, error)
 }
 
 func ConfigureAuth(user, password, secret string) {
@@ -150,7 +150,23 @@ func currentPrincipal(ctx context.Context, claims jwt.Claims) (Principal, bool) 
 	return Principal{UserID: user.ID, Username: user.Username, Role: user.Role}, true
 }
 
+type projectRoleKey struct{}
+
+func ProjectRoleFromContext(ctx context.Context) string {
+	role, _ := ctx.Value(projectRoleKey{}).(string)
+	return role
+}
+
 func ProjectAccess(authorizer ProjectAuthorizer, next http.Handler) http.Handler {
+	return projectAccessHandler(authorizer, next, false)
+}
+
+// ProjectReadAccess is reserved for read-only handlers that also accept POST searches.
+func ProjectReadAccess(authorizer ProjectAuthorizer, next http.Handler) http.Handler {
+	return projectAccessHandler(authorizer, next, true)
+}
+
+func projectAccessHandler(authorizer ProjectAuthorizer, next http.Handler, readOnly bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := PrincipalFromContext(r.Context())
 		if !ok {
@@ -158,7 +174,7 @@ func ProjectAccess(authorizer ProjectAuthorizer, next http.Handler) http.Handler
 			return
 		}
 		if principal.Role == "admin" {
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), projectRoleKey{}, "admin")))
 			return
 		}
 		if principal.Role != "user" {
@@ -170,16 +186,17 @@ func ProjectAccess(authorizer ProjectAuthorizer, next http.Handler) http.Handler
 			http.Error(w, "invalid project id", http.StatusBadRequest)
 			return
 		}
-		allowed, err := authorizer.HasProjectAccess(r.Context(), principal.UserID, projectID)
+		role, err := authorizer.ProjectRole(r.Context(), principal.UserID, projectID)
 		if err != nil {
 			http.Error(w, "failed to verify project access", http.StatusInternalServerError)
 			return
 		}
-		if !allowed {
+		canRead := (readOnly && r.Method == http.MethodPost) || r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
+		if role != "admin" && role != "write" && !(role == "read" && canRead) {
 			http.Error(w, "project access denied", http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), projectRoleKey{}, role)))
 	})
 }
 

@@ -80,7 +80,7 @@ func (storage *Storage) ListUsers(ctx context.Context) ([]models.User, error) {
 
 func (storage *Storage) AddProjectMember(ctx context.Context, projectID, userID int) error {
 	_, err := storage.db.ExecContext(ctx, `INSERT INTO role_models (user_id, project_id, role)
-		VALUES ($1, $2, 'user') ON CONFLICT (user_id, project_id) DO UPDATE SET role='user'`, userID, projectID)
+		VALUES ($1, $2, 'write') ON CONFLICT (user_id, project_id) DO NOTHING`, userID, projectID)
 	var pg *pq.Error
 	if errors.As(err, &pg) && pg.Code == "23503" {
 		return sql.ErrNoRows
@@ -97,18 +97,15 @@ func (storage *Storage) RemoveProjectMember(ctx context.Context, projectID, user
 }
 
 func (storage *Storage) HasProjectAccess(ctx context.Context, userID, projectID int) (bool, error) {
-	var allowed bool
-	err := storage.db.GetContext(ctx, &allowed, `SELECT EXISTS (
-		SELECT 1 FROM role_models WHERE user_id=$1 AND project_id=$2 AND role='user'
-	)`, userID, projectID)
-	return allowed, err
+	role, err := storage.ProjectRole(ctx, userID, projectID)
+	return role != "", err
 }
 
 func (storage *Storage) GetProjectsForUser(ctx context.Context, userID int) ([]models.Project, error) {
 	projects := []models.Project{}
 	err := storage.db.SelectContext(ctx, &projects, `SELECT p.id, p.name, p.created_at
-		FROM projects p JOIN role_models rm ON rm.project_id=p.id
-		WHERE rm.user_id=$1 AND rm.role='user' ORDER BY p.id`, userID)
+		FROM projects p JOIN effective_project_roles rm ON rm.project_id=p.id
+		WHERE rm.user_id=$1 ORDER BY p.id`, userID)
 	return projects, err
 }
 
@@ -123,7 +120,7 @@ func (storage *Storage) CreateProjectForUser(ctx context.Context, project models
 	if err != nil {
 		return models.Project{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO role_models (user_id, project_id, role) VALUES ($1, $2, 'user')`, userID, project.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO role_models (user_id, project_id, role) VALUES ($1, $2, 'admin')`, userID, project.ID); err != nil {
 		return models.Project{}, err
 	}
 	if err := tx.Commit(); err != nil {
