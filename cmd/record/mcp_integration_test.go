@@ -110,6 +110,7 @@ func TestMCPProjectPermissions(t *testing.T) {
 		t.Fatal(resp.StatusCode, string(data), err)
 	}
 	checkMCPJournal(t, api, p.ID, admin, member, &management)
+	checkMCPSourceAccess(t, p.ID, reader.ID, admin, member, &management)
 	admin.call("delete_stub_mapping", remove, false)
 	admin.call("import_stubs_to_mock_api", input, false)
 	if got := admin.call("clear_mock_api", search, false); got != `{"deleted":1}` {
@@ -164,4 +165,43 @@ func checkMCPJournal(t *testing.T, api, id string, admin, member *mcpTestSession
 	if got := find(); got != `{"requests":[]}` {
 		t.Fatal(got)
 	}
+}
+
+func checkMCPSourceAccess(t *testing.T, project string, user int, admin, member *mcpTestSession, management *mcpTools) {
+	t.Helper()
+	ctx := context.Background()
+	name := "stock-" + uuid.NewString()
+	if err := management.request(ctx, "POST", "/projects/"+project+"/csv-sources/"+name, []byte(`{"contents":"sku,qty\nbox,4\n"}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	query := map[string]any{"q": strings.ToUpper(name)}
+	got := admin.call("list_data_sources", query, false)
+	var result struct{ DataSources []struct{ ID string } }
+	if json.Unmarshal([]byte(got), &result) != nil || len(result.DataSources) != 1 || result.DataSources[0].ID == "" {
+		t.Fatal(got)
+	}
+	id := result.DataSources[0].ID
+	input := map[string]any{"dataSourceId": id}
+	if got := member.call("list_data_sources", query, false); !strings.Contains(got, `"total":0`) {
+		t.Fatal(got)
+	}
+	for _, tool := range []string{"get_data_source", "get_data_source_data"} {
+		if got := member.call(tool, input, true); !strings.Contains(got, "404") {
+			t.Fatal(got)
+		}
+	}
+	grant := "/data-sources/" + id + "/roles/user/" + strconv.Itoa(user)
+	if err := management.request(ctx, "PUT", grant, []byte(`{"role":"viewer"}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := member.call("get_data_source", input, false); !strings.Contains(got, `"rowCount":1`) || strings.Contains(got, "box") {
+		t.Fatal(got)
+	}
+	if got := member.call("get_data_source_data", input, false); got != `{"csvData":"sku,qty\nbox,4\n"}` {
+		t.Fatal(got)
+	}
+	if err := management.request(ctx, "DELETE", grant, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	member.call("get_data_source_data", input, true)
 }

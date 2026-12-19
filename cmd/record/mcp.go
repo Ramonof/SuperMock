@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"sort"
 	"strconv"
@@ -71,6 +72,7 @@ func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
 	tools.projects()
 	tools.stubs()
 	tools.journal()
+	tools.sources()
 	for name := range disabled {
 		return nil, fmt.Errorf("unknown disabled tool %q", name)
 	}
@@ -120,6 +122,18 @@ func (t *mcpTools) request(ctx context.Context, method, path string, body []byte
 		return fmt.Errorf("SuperMock API returned HTTP %d", resp.StatusCode)
 	}
 	if dst == nil {
+		return nil
+	}
+	if csvData, ok := dst.(*[]byte); ok {
+		media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+		if err != nil || media != "text/csv" {
+			return errors.New("expected a CSV download")
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, models.MaxCSVBytes+1))
+		if err != nil || len(data) > models.MaxCSVBytes {
+			return errors.New("invalid or oversized CSV download")
+		}
+		*csvData = data
 		return nil
 	}
 	const limit = 20 << 20
