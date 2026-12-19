@@ -1,14 +1,38 @@
 package rest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 
 	"SuperStub/internal/domain/models"
 )
+
+// Match the always-recorded route before pagination, even if optional
+// request URL capture is off. Combine with any data-exists predicate.
+type journalRoute struct {
+	method, path *regexp.Regexp
+	next         models.JournalMatcher
+}
+
+func (m *journalRoute) NeedsRequestBody() bool {
+	reader, ok := m.next.(interface{ NeedsRequestBody() bool })
+	return ok && reader.NeedsRequestBody()
+}
+
+func (m *journalRoute) MatchRecord(ctx context.Context, row models.RestRequestLog) (bool, error) {
+	if m.method != nil && !m.method.MatchString(row.Method) || m.path != nil && !m.path.MatchString(row.Path) {
+		return false, nil
+	}
+	if m.next != nil {
+		return m.next.MatchRecord(ctx, row)
+	}
+	return true, nil
+}
 
 // Reading accepts pagination in the URL. Criteria come from exactly one source.
 func (s *Rest) requestJournalOptions(w http.ResponseWriter, r *http.Request, filtersOnly bool) (journalOptions, error) {
@@ -32,6 +56,7 @@ func (s *Rest) requestJournalOptions(w http.ResponseWriter, r *http.Request, fil
 	seen := map[string]bool{}
 	var credentials *models.BasicAuthCredentials
 	var binding *models.CSVBinding
+	var route journalRoute
 	for dec.More() {
 		token, err = dec.Token()
 		key, ok := token.(string)
@@ -44,6 +69,20 @@ func (s *Rest) requestJournalOptions(w http.ResponseWriter, r *http.Request, fil
 			return journalOptions{}, errors.New("invalid request criterion")
 		}
 		switch key {
+		case "methodPattern", "pathPattern":
+			var pattern string
+			if filtersOnly || json.Unmarshal(raw, &pattern) != nil || pattern == "" || len(pattern) > 4096 {
+				return journalOptions{}, errors.New("expected a nonempty journal search pattern up to 4096 bytes")
+			}
+			compiled, err := regexp.Compile(pattern)
+			if err != nil {
+				return journalOptions{}, errors.New("invalid journal regular expression")
+			}
+			if key == "methodPattern" {
+				route.method = compiled
+			} else {
+				route.path = compiled
+			}
 		case "customMatcher":
 			binding, err = decodeWireDataExists(raw, nil)
 			if err != nil {
@@ -86,6 +125,10 @@ func (s *Rest) requestJournalOptions(w http.ResponseWriter, r *http.Request, fil
 	}
 	if err == nil && binding != nil {
 		options.filter.Custom, err = s.journalDataExists(r, binding, options.filter.Rules)
+	}
+	if err == nil && (route.method != nil || route.path != nil) {
+		route.next = options.filter.Custom
+		options.filter.Custom = &route
 	}
 	return options, err
 }
