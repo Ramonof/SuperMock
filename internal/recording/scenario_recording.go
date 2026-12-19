@@ -1,4 +1,4 @@
-package main
+package recording
 
 import (
 	"crypto/sha256"
@@ -10,7 +10,7 @@ import (
 
 // Reconstruct the tail from committed mappings on each flush. A failed write
 // must never advance the scenario or leave a transition to a missing step.
-func (bundle *recordedBundle) addScenarios(group []json.RawMessage, session string) (map[int]bool, error) {
+func (bundle *Bundle) addScenarios(group []json.RawMessage, session string) (map[int]bool, error) {
 	start := len(bundle.Mappings)
 	changed, err := bundle.addNew(group)
 	if err != nil {

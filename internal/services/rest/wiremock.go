@@ -158,26 +158,20 @@ type wireBundle struct {
 	Mappings []wireMapping `json:"mappings"`
 }
 
-func mappingFromStub(s models.RestStub) (wireMapping, error) {
-	if err := validateRestStub(s); err != nil {
-		return wireMapping{}, err
-	}
-	steps, err := models.ParseResponseSteps(s.ResponseSequence)
-	if err != nil || len(steps) > 0 {
-		return wireMapping{}, errors.New("response sequences cannot be exported as a static mapping")
-	}
+func wireRequestFromStub(s models.RestStub) (wireRequest, error) {
+	var err error
 	req := wireRequest{Method: s.Method, Path: wireURL(s.Path)}
 	if s.RequestConditions != nil {
 		if s.RequestConditions.GraphQLQuery != nil {
-			return wireMapping{}, errors.New("GraphQL query conditions cannot be exported as static WireMock mappings")
+			return wireRequest{}, errors.New("GraphQL query conditions cannot be exported as static WireMock mappings")
 		}
 		if len(s.RequestConditions.FoldedQueryParameters)+len(s.RequestConditions.FoldedFormParameters) > 0 {
-			return wireMapping{}, errors.New("WireMock mappings require case-sensitive query and form field names")
+			return wireRequest{}, errors.New("WireMock mappings require case-sensitive query and form field names")
 		}
 		if credentials := s.RequestConditions.BasicAuthCredentials; credentials != nil {
 			req.BasicAuthCredentials, err = json.Marshal(credentials)
 			if err != nil {
-				return wireMapping{}, err
+				return wireRequest{}, err
 			}
 		}
 		req.Headers = s.RequestConditions.Headers
@@ -211,7 +205,7 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if s.QueryParams != "" {
 		var query map[string]string
 		if err := json.Unmarshal([]byte(s.QueryParams), &query); err != nil {
-			return wireMapping{}, err
+			return wireRequest{}, err
 		}
 		req.Query = make(map[string]models.StringMatcher, len(query))
 		for k, v := range query {
@@ -225,6 +219,21 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		for k, matcher := range s.RequestConditions.QueryParameters {
 			req.Query[k] = matcher
 		}
+	}
+	return req, nil
+}
+
+func mappingFromStub(s models.RestStub) (wireMapping, error) {
+	if err := validateRestStub(s); err != nil {
+		return wireMapping{}, err
+	}
+	steps, err := models.ParseResponseSteps(s.ResponseSequence)
+	if err != nil || len(steps) > 0 {
+		return wireMapping{}, errors.New("response sequences cannot be exported as a static mapping")
+	}
+	req, err := wireRequestFromStub(s)
+	if err != nil {
+		return wireMapping{}, err
 	}
 	res := wireResponse{Fault: s.Fault, ChunkedDelay: s.ChunkedDelay, Status: s.ResponseStatus, Delay: s.ResponseDelayMs, Distribution: s.DelayDistribution, Headers: map[string]string{}}
 	if res.Status == 0 {

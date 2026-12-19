@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"SuperStub/internal/recording"
 	"SuperStub/internal/storage"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
@@ -19,8 +20,8 @@ const bundleLimit = 20 << 20
 
 // Keep comments and scalar types in an existing YAML document. Reject
 // unexpected document shapes before making any changes to the service file.
-func localBundleDocument(data []byte) (*yaml.Node, recordedBundle, error) {
-	var bundle recordedBundle
+func localBundleDocument(data []byte) (*yaml.Node, recording.Bundle, error) {
+	var bundle recording.Bundle
 	raw, err := parseMappingBundle(data, true)
 	if err != nil {
 		return nil, bundle, err
@@ -44,7 +45,7 @@ func localBundleDocument(data []byte) (*yaml.Node, recordedBundle, error) {
 	return &doc, bundle, nil
 }
 
-func encodeRecordedBundle(doc *yaml.Node, bundle recordedBundle, changed map[int]bool, isJSON bool) ([]byte, error) {
+func encodeRecordedBundle(doc *yaml.Node, bundle recording.Bundle, changed map[int]bool, isJSON bool) ([]byte, error) {
 	if isJSON {
 		return json.Marshal(bundle)
 	}
@@ -89,6 +90,9 @@ func localMappingSinkWithPolicy(dir string, policy duplicatePolicy) (mappingSink
 	if _, _, err := localBundleDocument(initial); err != nil {
 		return nil, err
 	}
+	if policy == "" {
+		policy = ignoreDuplicates
+	}
 	var session string
 	if policy == createScenarios {
 		id, e := uuid.NewRandom()
@@ -132,12 +136,7 @@ func localMappingSinkWithPolicy(dir string, policy duplicatePolicy) (mappingSink
 			}
 			group = batch.Mappings
 		}
-		var changed map[int]bool
-		if policy == createScenarios {
-			changed, err = bundle.addScenarios(group, session)
-		} else {
-			changed, err = bundle.merge(group, policy)
-		}
+		changed, err := bundle.Merge(group, policy, session)
 		if err != nil {
 			return err
 		}

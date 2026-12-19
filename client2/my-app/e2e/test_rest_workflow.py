@@ -177,6 +177,9 @@ class RestWorkflow(unittest.TestCase):
                 replacement = {"mappings": [{"name": "scheduled", "request": {"urlPath": "/scheduled"},
                                               "response": {"body": "ok"}}]}
                 self.assertEqual(client.put(mappings, headers={**member, **version}, data=replacement).status, 403)
+                record_url = mappings + "/recordings?duplicatePolicy=overwrite"
+                self.assertEqual(client.post(record_url, data=replacement).status, 401)
+                self.assertEqual(client.post(record_url, headers=member, data=replacement).status, 403)
                 self.assertEqual(client.put(mappings, headers=admin, data=replacement).status, 428)
                 saved = client.put(mappings, headers={**admin, **version}, data=replacement)
                 self.assertEqual(saved.status, 204)
@@ -283,8 +286,42 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(copied_url + "/roles", headers=member).json()["role"], "admin")
                 self.assertEqual(client.get(copied_url + "/wiremock", headers=member).json()["mappings"][0]["name"], "scheduled")
                 self.assertEqual(client.post(create_url, headers=admin, data=replacement).status, 409)
+                self.check_recorded_mappings(client, copied_url + "/wiremock", member)
             finally:
                 client.dispose()
+
+    def check_recorded_mappings(self, client, url, auth):
+        def record(policy, name, path, body, expected=200):
+            payload = {"name": name, "request": {"method": "GET", "urlPath": path},
+                       "response": {"status": 200, "body": body}}
+            result = client.post(url + "/recordings?duplicatePolicy=" + policy, headers=auth, data=payload)
+            self.assertEqual(result.status, expected, result.text())
+            if expected == 200:
+                return result.json()["changed"]
+
+        def read():
+            result = client.get(url, headers=auth)
+            self.assertEqual(result.status, 200, result.text())
+            return {item["name"]: item for item in result.json()["mappings"]}
+
+        original = read()["scheduled"]
+        self.assertEqual(record("ignore", "first", "/a", "1"), 1)
+        self.assertEqual(record("ignore", "second", "/a", "2"), 0)
+        self.assertEqual(read()["first"]["response"]["body"], "1")
+        self.assertEqual(record("overwrite", "second", "/a", "2"), 1)
+        self.assertEqual(record("create_new", "second", "/a", "3"), 1)
+        saved = read()
+        self.assertEqual(saved["first"]["response"]["body"], "2")
+        self.assertLess(saved["second"]["priority"], saved["first"]["priority"])
+        record("overwrite", "ambiguous", "/a", "4", 409)
+        self.assertEqual(read(), saved)
+        policy = "create_scenarios&session=" + str(uuid.uuid4())
+        self.assertEqual(record(policy, "start", "/b", "start"), 1)
+        self.assertEqual(record(policy, "end", "/b", "end"), 2)
+        saved = read()
+        self.assertEqual(saved["scheduled"], original)
+        self.assertEqual(saved["start"]["scenarioName"], saved["end"]["scenarioName"])
+        self.assertEqual(saved["start"]["newScenarioState"], saved["end"]["requiredScenarioState"])
 
     def check_source_access(self, page, ui, api, project, auth):
         if not os.environ.get("SUPERMOCK_E2E_MULTI_USER"):

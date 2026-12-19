@@ -7,19 +7,13 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
-// The project lock blocks new FK references while the current stub rows are
-// locked and checked. Keep IDs for matching names, including route swaps.
-func (s *Storage) ReplaceWireMappings(ctx context.Context, project int, stubs []models.RestStub, check func([]models.RestStub) error) ([]models.RestStub, error) {
-	tx, err := s.beginAuditedChange(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
+func lockWireProject(ctx context.Context, tx *sqlx.Tx, project int) ([]models.RestStub, error) {
 	var id int
-	err = tx.GetContext(ctx, &id, "SELECT id FROM projects WHERE id=$1 FOR UPDATE", project)
+	err := tx.GetContext(ctx, &id, "SELECT id FROM projects WHERE id=$1 FOR UPDATE", project)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, storage.ErrAppNotFound
 	}
@@ -38,17 +32,34 @@ func (s *Storage) ReplaceWireMappings(ctx context.Context, project int, stubs []
 	if err := tx.SelectContext(ctx, &current, "SELECT * FROM reststubs WHERE project_id=$1 ORDER BY id FOR UPDATE", project); err != nil {
 		return nil, err
 	}
-	existing := make(map[string]int, len(current))
 	for _, stub := range current {
 		if stub.OpenAPISourceKey != nil {
 			return nil, storage.ErrConflict
 		}
+	}
+	if _, err := tx.ExecContext(ctx, "SET CONSTRAINTS reststubs_project_name_unique,reststubs_project_route_unique DEFERRED"); err != nil {
+		return nil, err
+	}
+	return current, nil
+}
+
+// The project lock blocks new FK references while the current stub rows are
+// locked and checked. Keep IDs for matching names, including route swaps.
+func (s *Storage) ReplaceWireMappings(ctx context.Context, project int, stubs []models.RestStub, check func([]models.RestStub) error) ([]models.RestStub, error) {
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	current, err := lockWireProject(ctx, tx, project)
+	if err != nil {
+		return nil, err
+	}
+	existing := make(map[string]int, len(current))
+	for _, stub := range current {
 		existing[stub.Name] = stub.ID
 	}
 	if err := check(current); err != nil {
-		return nil, err
-	}
-	if _, err := tx.ExecContext(ctx, "SET CONSTRAINTS reststubs_project_name_unique,reststubs_project_route_unique DEFERRED"); err != nil {
 		return nil, err
 	}
 	for _, stub := range stubs {
@@ -89,4 +100,44 @@ func wireWriteError(err error) error {
 		return storage.ErrConflict
 	}
 	return err
+}
+
+// ApplyRecordedMappings plans against locked rows so simultaneous flushes
+// cannot lose a priority change or link two steps to the same predecessor.
+func (s *Storage) ApplyRecordedMappings(ctx context.Context, project int, plan func([]models.RestStub) ([]models.RestStub, error)) (int, error) {
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	current, err := lockWireProject(ctx, tx, project)
+	if err != nil {
+		return 0, err
+	}
+	ids := make(map[int]string, len(current))
+	for _, row := range current {
+		ids[row.ID] = row.Name
+	}
+	changes, err := plan(current)
+	if err != nil {
+		return 0, err
+	}
+	for _, row := range changes {
+		row.ProjectId = project
+		query := insertRestStub
+		if row.ID != 0 {
+			if name, ok := ids[row.ID]; !ok || name != row.Name {
+				return 0, storage.ErrConflict
+			}
+			delete(ids, row.ID)
+			query = updateRestStub + ", response_sequence_index=:response_sequence_index WHERE project_id=:project_id AND id=:id"
+		}
+		if _, err := tx.NamedExecContext(ctx, query, &row); err != nil {
+			return 0, wireWriteError(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, wireWriteError(err)
+	}
+	return len(changes), nil
 }

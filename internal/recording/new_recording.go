@@ -1,4 +1,4 @@
-package main
+package recording
 
 import (
 	"encoding/json"
@@ -30,7 +30,7 @@ func setRecordingField(raw *json.RawMessage, key string, value any) error {
 
 // Reserve enough priority slots for the entire batch in one pass. Only
 // identical request patterns are moved, and only when priority 1 is reached.
-func (bundle *recordedBundle) addNew(group []json.RawMessage) (map[int]bool, error) {
+func (bundle *Bundle) addNew(group []json.RawMessage) (map[int]bool, error) {
 	changed := map[int]bool{}
 	byPattern := map[string]*recordingOrder{}
 	names := map[string]bool{}
