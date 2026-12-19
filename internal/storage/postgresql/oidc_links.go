@@ -18,7 +18,7 @@ func (s *Storage) OIDCLink(ctx context.Context, userID int) (models.OIDCLink, er
 
 func (s *Storage) LinkOIDC(ctx context.Context, userID int, issuer, subject string) (models.OIDCLink, error) {
 	var link models.OIDCLink
-	err := s.db.GetContext(ctx, &link, `INSERT INTO oidc_links(user_id,issuer,subject) VALUES ($1,$2,$3)
+	err := s.getAuditedChange(ctx, &link, `INSERT INTO oidc_links(user_id,issuer,subject) VALUES ($1,$2,$3)
 		ON CONFLICT (user_id) DO UPDATE SET subject=EXCLUDED.subject
 		WHERE oidc_links.issuer=EXCLUDED.issuer AND oidc_links.subject=EXCLUDED.subject
 		RETURNING id,issuer,subject`, userID, issuer, subject)
@@ -34,7 +34,7 @@ func (s *Storage) LinkOIDC(ctx context.Context, userID int, issuer, subject stri
 
 func (s *Storage) UnlinkOIDC(ctx context.Context, userID int, linkID int64) error {
 	var deleted int64
-	return s.db.QueryRowContext(ctx, `DELETE FROM oidc_links WHERE user_id=$1 AND id=$2 RETURNING id`, userID, linkID).Scan(&deleted)
+	return s.getAuditedChange(ctx, &deleted, `DELETE FROM oidc_links WHERE user_id=$1 AND id=$2 RETURNING id`, userID, linkID)
 }
 
 func (s *Storage) UserByOIDC(ctx context.Context, issuer, subject string) (models.User, int64, error) {

@@ -59,9 +59,8 @@ func (storage *Storage) CreateUser(ctx context.Context, username, password, role
 		return models.User{}, fmt.Errorf("hash user password: %w", err)
 	}
 	var user models.User
-	err = storage.db.QueryRowxContext(ctx, `INSERT INTO users (username, password_hash, role)
-		VALUES ($1, $2, $3) RETURNING id, username, role`, username, string(hash), role).
-		Scan(&user.ID, &user.Username, &user.Role)
+	err = storage.getAuditedChange(ctx, &user, `INSERT INTO users (username, password_hash, role)
+		VALUES ($1, $2, $3) RETURNING id, username, role`, username, string(hash), role)
 	if err != nil {
 		var pqErr *pq.Error
 		if errors.As(err, &pqErr) && pqErr.Code == "23505" {

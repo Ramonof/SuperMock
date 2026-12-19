@@ -7,7 +7,7 @@ import (
 )
 
 func (s *Storage) DeleteRegularUser(ctx context.Context, id int) error {
-	tx, err := s.db.BeginTxx(ctx, nil)
+	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return err
 	}

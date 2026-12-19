@@ -28,10 +28,10 @@ func (s *Storage) RotateAPIToken(ctx context.Context, userID int, linkID, tokenI
 	if tokenID != 0 {
 		// Rotation with an API token must never recreate an already revoked key
 		// or detach it from the original SSO link.
-		err = s.db.GetContext(ctx, &status, `UPDATE user_api_tokens SET id=DEFAULT,token_hash=$3,created_at=now()
+		err = s.getAuditedChange(ctx, &status, `UPDATE user_api_tokens SET id=DEFAULT,token_hash=$3,created_at=now()
 			WHERE user_id=$1 AND id=$2 RETURNING id,created_at,oidc_link_id IS NOT NULL AS linked`, userID, tokenID, digest[:])
 	} else {
-		err = s.db.GetContext(ctx, &status, `INSERT INTO user_api_tokens(user_id,oidc_link_id,token_hash)
+		err = s.getAuditedChange(ctx, &status, `INSERT INTO user_api_tokens(user_id,oidc_link_id,token_hash)
 			SELECT $1,NULLIF($2::bigint,0),$3 WHERE $2=0 OR EXISTS(SELECT 1 FROM oidc_links WHERE id=$2 AND user_id=$1)
 			ON CONFLICT(user_id) DO UPDATE SET id=excluded.id, token_hash=excluded.token_hash,
 				created_at=excluded.created_at,oidc_link_id=excluded.oidc_link_id
@@ -45,5 +45,5 @@ func (s *Storage) RotateAPIToken(ctx context.Context, userID int, linkID, tokenI
 
 func (s *Storage) RevokeAPIToken(ctx context.Context, userID int, tokenID int64) error {
 	var deleted int64
-	return s.db.QueryRowContext(ctx, `DELETE FROM user_api_tokens WHERE user_id=$1 AND id=$2 RETURNING id`, userID, tokenID).Scan(&deleted)
+	return s.getAuditedChange(ctx, &deleted, `DELETE FROM user_api_tokens WHERE user_id=$1 AND id=$2 RETURNING id`, userID, tokenID)
 }

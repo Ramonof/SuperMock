@@ -22,9 +22,15 @@ import (
 )
 
 type loginMemory struct {
+	logins []models.User
 	login  models.OIDCLogin
 	issuer string
 	link   int64
+}
+
+func (s *loginMemory) RecordLogin(_ context.Context, id int, name string) error {
+	s.logins = append(s.logins, models.User{ID: id, Username: name})
+	return nil
 }
 
 func (s *loginMemory) StartOIDCLogin(_ context.Context, v models.OIDCLogin) error {
@@ -176,7 +182,13 @@ func TestOIDCCodeExchangeWithHTTPSProvider(t *testing.T) {
 		}
 		out := request("complete", payload, origin, want)
 		request("complete", payload, origin, 401)
+		if want != 200 && len(store.logins) != 0 {
+			t.Fatal("rejected login was recorded")
+		}
 		if want == 200 {
+			if len(store.logins) != 1 || store.logins[0].ID != 42 || store.logins[0].Username != "local" {
+				t.Fatal("expected one authenticated local identity")
+			}
 			var auth utils.AuthResponse
 			if json.Unmarshal([]byte(out), &auth) != nil || auth.Role != "user" || auth.User != "local" || auth.ID != 42 || auth.AccessToken == "" {
 				t.Fatal("wrong local identity")

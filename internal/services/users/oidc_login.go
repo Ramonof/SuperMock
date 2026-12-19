@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"SuperStub/internal/audit"
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
 	"SuperStub/internal/utils"
@@ -200,6 +201,7 @@ func (s *singleSignOn) complete(ctx context.Context, w http.ResponseWriter, r *h
 		http.Error(w, "could not start session", 500)
 		return
 	}
+	audit.Login(ctx, s.store, user.ID, user.Username)
 	_ = json.NewEncoder(w).Encode(session)
 }
 

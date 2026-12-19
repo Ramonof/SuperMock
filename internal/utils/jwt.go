@@ -106,6 +106,7 @@ func Authenticate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to create access token", http.StatusInternalServerError)
 		return
 	}
+	audit.Login(r.Context(), authenticator, user.ID, user.Username)
 	w.Header().Set("Authorization", "Bearer "+token)
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(responseFor(user, token))
