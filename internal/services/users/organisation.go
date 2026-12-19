@@ -17,6 +17,7 @@ import (
 )
 
 type organisationStore interface {
+	SetWorkspaceRole(context.Context, int, int, string) error
 	OrganisationMembers(context.Context, string, int, int) ([]models.OrganisationMember, int, error)
 	DeleteRegularUser(context.Context, int) error
 	Organisation(context.Context, string) (models.Organisation, error)

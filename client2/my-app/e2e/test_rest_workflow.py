@@ -376,6 +376,17 @@ class RestWorkflow(unittest.TestCase):
                 self.assertFalse(first["linked"])
                 token_headers = {"Authorization": "Token " + first["apiToken"]}
                 self.assertEqual(client.get(root + "/users", headers=token_headers).status, 403)
+                role_url = root + "/organisations/self/members/" + str(account.json()["id"]) + "/role"
+                grant = {"role": "organisation_admin"}
+                self.assertEqual(client.put(role_url, data=grant).status, 401)
+                self.assertEqual(client.put(role_url, headers=member, data=grant).status, 403)
+                self.assertEqual(client.put(role_url, headers=admin, data=grant).status, 204)
+                for session in (member, token_headers):
+                    self.assertEqual(client.get(root + "/users", headers=session).status, 200)
+                self.assertEqual(client.put(role_url, headers=member, data={"role": "organisation_member"}).status, 204)
+                for session in (member, token_headers):
+                    self.assertEqual(client.get(root + "/users", headers=session).status, 403)
+                self.assertEqual(client.put(role_url, headers=token_headers, data=grant).status, 403)
                 status = client.get(token_url, headers=token_headers).json()
                 self.assertEqual(status, {k: v for k, v in first.items() if k != "apiToken"})
                 self.assertNotIn(first["apiToken"], json.dumps(status))

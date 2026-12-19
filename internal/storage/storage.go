@@ -3,6 +3,8 @@ package storage
 import "errors"
 
 var (
+	ErrNotWorkspaceAdmin   = errors.New("workspace administrator required")
+	ErrLastWorkspaceAdmin  = errors.New("at least one workspace administrator must remain")
 	ErrProjectSort         = errors.New("sort by name or createdDate, optionally prefixed with -")
 	ErrUserExists          = errors.New("stub already exists")
 	ErrUserNotFound        = errors.New("stub not found")

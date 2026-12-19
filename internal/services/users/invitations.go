@@ -131,6 +131,10 @@ func (s invitationService) manage(w http.ResponseWriter, r *http.Request) {
 		token := base64.RawURLEncoding.EncodeToString(key[:])
 		user, _ := utils.PrincipalFromContext(r.Context())
 		inv, err := s.store.InviteMember(r.Context(), user.UserID, address, role, sha256.Sum256(key[:]))
+		if errors.Is(err, storage.ErrNotWorkspaceAdmin) {
+			http.Error(w, err.Error(), 403)
+			return
+		}
 		if errors.Is(err, storage.ErrConflict) {
 			http.Error(w, "invitation already pending", 409)
 			return

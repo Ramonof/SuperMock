@@ -15,23 +15,39 @@ import (
 var ErrInvalidCredentials = errors.New("invalid credentials")
 
 func (storage *Storage) BootstrapAdmin(ctx context.Context, username, password string) error {
+	tx, err := storage.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Provision each configured name once. Retain the marker even if that
+	// account is later demoted or deleted by another administrator.
+	var claimed string
+	err = tx.GetContext(ctx, &claimed, `INSERT INTO workspace_bootstrap(username) VALUES ($1)
+		ON CONFLICT DO NOTHING RETURNING username`, username)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("claim bootstrap account: %w", err)
+	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return fmt.Errorf("hash bootstrap admin password: %w", err)
 	}
-	_, err = storage.db.ExecContext(ctx, `INSERT INTO users (username, password_hash, role)
+	_, err = tx.ExecContext(ctx, `INSERT INTO users (username, password_hash, role)
 		VALUES ($1, $2, 'admin') ON CONFLICT (username) DO NOTHING`, username, string(hash))
 	if err != nil {
 		return fmt.Errorf("create bootstrap admin: %w", err)
 	}
 	var role string
-	if err := storage.db.GetContext(ctx, &role, `SELECT role FROM users WHERE username=$1`, username); err != nil {
+	if err := tx.GetContext(ctx, &role, `SELECT role FROM users WHERE username=$1`, username); err != nil {
 		return fmt.Errorf("verify bootstrap admin: %w", err)
 	}
 	if role != "admin" {
 		return fmt.Errorf("configured bootstrap account %q exists without admin role", username)
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (storage *Storage) AuthenticateUser(ctx context.Context, username, password string) (models.User, error) {

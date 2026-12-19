@@ -22,12 +22,20 @@ func (s *Storage) InviteMember(ctx context.Context, sender int, address, role st
 		return inv, err
 	}
 	defer tx.Rollback()
+	var adminID int
+	err = tx.GetContext(ctx, &adminID, `SELECT id FROM users WHERE id=$1 AND role='admin' FOR SHARE`, sender)
+	if errors.Is(err, sql.ErrNoRows) {
+		return inv, storage.ErrNotWorkspaceAdmin
+	}
+	if err != nil {
+		return inv, err
+	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_invitations WHERE expires_at<=now()`); err != nil {
 		return inv, err
 	}
 	err = tx.GetContext(ctx, &inv, `INSERT INTO workspace_invitations(sender_id,recipient,role,token_hash)
- SELECT id,$2,$3,$4 FROM users WHERE id=$1 AND role='admin'
- ON CONFLICT DO NOTHING RETURNING `+invitationColumns, sender, address, role, digest[:])
+ VALUES($1,$2,$3,$4)
+ ON CONFLICT DO NOTHING RETURNING `+invitationColumns, adminID, address, role, digest[:])
 	if errors.Is(err, sql.ErrNoRows) {
 		return inv, storage.ErrConflict
 	}

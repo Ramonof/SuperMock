@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
 	"SuperStub/internal/utils"
 	"github.com/gorilla/mux"
 )
@@ -63,6 +64,9 @@ func TestOrganisationDirectory(t *testing.T) {
 	call("GET", "unknown", "", 404)
 	valid := `{"organisation":{"name":"  Новый проект  "}}`
 	call("PUT", "abc", valid, 403)
+	grant := `{"role":"organisation_admin"}`
+	demote := `{"role":"organisation_member"}`
+	call("PUT", "self/members/8/role", grant, 403)
 	call("GET", "self/users", "", 403)
 	call("DELETE", "abc/members/8", "", 403)
 	s.role = "admin"
@@ -79,6 +83,15 @@ func TestOrganisationDirectory(t *testing.T) {
 			t.Fatal(page)
 		}
 	}
+	for _, bad := range []string{`{}`, `{"role":"admin"}`, grant + `{}`, `{"role":"organisation_member","id":2}`, strings.Repeat(" ", 1025) + grant} {
+		call("PUT", "abc/members/8/role", bad, 400)
+	}
+	call("PUT", "self/members/0/role", grant, 400)
+	call("PUT", "other/members/8/role", grant, 404)
+	call("PUT", "self/members/7/role", demote, 409)
+	call("PUT", "abc/members/12/role", grant, 404)
+	call("PUT", "abc/members/8/role", grant, 204)
+	call("PUT", "self/members/8/role", demote, 204)
 	call("DELETE", "abc/members/8", "", 204)
 	if s.listedID != 8 {
 		t.Fatal("wrong member")
@@ -105,5 +118,18 @@ func (s *organisationFixture) OrganisationMembers(_ context.Context, q string, l
 
 func (s *organisationFixture) DeleteRegularUser(_ context.Context, id int) error {
 	s.listedID = id
+	return nil
+}
+
+func (s *organisationFixture) SetWorkspaceRole(_ context.Context, actor, target int, role string) error {
+	if actor != 7 || role != "admin" && role != "user" {
+		return storage.ErrNotWorkspaceAdmin
+	}
+	if target == 7 && role == "user" {
+		return storage.ErrLastWorkspaceAdmin
+	}
+	if target != 8 {
+		return sql.ErrNoRows
+	}
 	return nil
 }
