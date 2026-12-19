@@ -4,6 +4,7 @@ import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import { useAuth } from "@/context/auth";
 import apiClient from "@/utils/request";
+import Invitations from "./Invitations";
 import OIDCLinkEditor from "./OIDCLinkEditor";
 
 type UserPage = {
@@ -79,6 +80,7 @@ function Accounts() {
     }
     if (directory.isError) return <p role="alert">Could not load users. Check your administrator access.</p>;
     return <section aria-label="Workspace users" className="request-log">
+        <Invitations/>
         <fieldset disabled={busy || !directory.data}>
             <legend>Create a local account</legend>
             <form onSubmit={e => {e.preventDefault(); void create(e.currentTarget);}}>

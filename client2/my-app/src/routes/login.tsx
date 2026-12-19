@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
+import AcceptInvitation, { takeInvitation } from '@/components/generic/AcceptInvitation'
 import { BASE_URL } from '@/main'
 import { completeSSO, loginTarget, startSSO, UnlinkedIdentity } from '@/utils/oidc'
 
@@ -21,12 +22,19 @@ function LoginComponent() {
 
   const [enabled, setEnabled] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
+  const [invitation, setInvitation] = useState<string>()
+  const [registered, setRegistered] = useState(false)
   const initialized = useRef(false)
 
   useEffect(() => {
     // React StrictMode mounts effects twice. The authorization code is single-use.
     if (initialized.current) return
     initialized.current = true
+    const token = takeInvitation()
+    if (token !== undefined) {
+      setInvitation(token)
+      return
+    }
     const query = new URLSearchParams(window.location.search)
     if (query.has('code') || query.has('error') || query.has('state')) {
       window.history.replaceState(window.history.state, '', '/login')
@@ -48,6 +56,15 @@ function LoginComponent() {
       .then(config => setEnabled(config?.enabled === true))
       .catch(() => setEnabled(false))
   }, [auth])
+
+  if (invitation !== undefined) return <AcceptInvitation token={invitation} onDone={() => {
+    setInvitation(undefined)
+    setRegistered(true)
+  }}/>
+  if (registered) return <section className="auth-page"><div className="auth-card">
+    <h1>Account created</h1>
+    <a href="/login?redirect=/projects">Sign in to your workspace</a>
+  </div></section>
 
   const begin = async () => {
     setError('')

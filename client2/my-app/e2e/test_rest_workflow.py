@@ -158,6 +158,64 @@ class RestWorkflow(unittest.TestCase):
                 browser.close()
 
     @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
+    def test_workspace_invitations(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                admin = browser.new_page()
+                admin.goto(f"{ui}/login?redirect=/projects")
+                admin.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                admin.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                admin.get_by_role("button", name="Sign in", exact=True).click()
+                admin.get_by_role("button", name="Users", exact=True).click()
+                admin.get_by_role("button", name="Invite members").click()
+                username, password = "invited-" + uuid.uuid4().hex, uuid.uuid4().hex
+                address = username + "@example.org"
+
+                def invite():
+                    admin.get_by_label("Recipient email").fill(address)
+                    admin.get_by_role("button", name="Create invitation").click()
+                    link = admin.get_by_label("Invitation link").input_value()
+                    self.assertTrue(link.startswith(ui + "/login#invite="))
+                    admin.get_by_role("button", name="Hide link").click()
+                    return link
+
+                def register(page, link):
+                    page.goto(link)
+                    page.get_by_label("Choose username").fill(username)
+                    expect(page).to_have_url(ui + "/login")
+                    self.assertTrue(page.evaluate("""() => !JSON.stringify([sessionStorage, localStorage]).includes('#invite=')"""))
+                    page.get_by_label("Create password").fill(password)
+                    page.get_by_role("button", name="Join workspace").click()
+
+                link = invite()
+                recipient = browser.new_page()
+                register(recipient, link)
+                recipient.get_by_role("link", name="Sign in to your workspace").click()
+                recipient.get_by_label("Username", exact=True).fill(username)
+                recipient.get_by_label("Password", exact=True).fill(password)
+                recipient.get_by_role("button", name="Sign in", exact=True).click()
+                expect(recipient).to_have_url(ui + "/projects")
+                expect(recipient.get_by_role("button", name="Users", exact=True)).to_have_count(0)
+                replay = browser.new_page()
+                register(replay, link)
+                expect(replay.get_by_role("alert")).to_contain_text("already used")
+                second = invite()
+                admin.get_by_label("Email contains").fill(username)
+                admin.get_by_role("button", name="Find invitations").click()
+                revoke = admin.get_by_role("button", name="Revoke invitation for " + address)
+                admin.once("dialog", lambda dialog: dialog.accept())
+                revoke.click()
+                expect(admin.get_by_text("Invitation revoked.", exact=True)).to_be_visible()
+                expect(revoke).to_have_count(0)
+                revoked = browser.new_page()
+                register(revoked, second)
+                expect(revoked.get_by_role("alert")).to_contain_text("already used")
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
     def test_admin_removes_regular_user(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         with sync_playwright() as playwright:
