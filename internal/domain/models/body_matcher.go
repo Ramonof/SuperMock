@@ -163,14 +163,14 @@ func (m BodyMatcher) MarshalJSON() ([]byte, error) {
 }
 
 type bodyMatchInput struct {
-	body                              []byte
-	jsonParsed, pathParsed, xmlParsed bool
-	jsonValue, pathValue              any
-	jsonErr, pathErr                  error
-	xmlDoc                            *xmlquery.Node
-	xmlBodies                         map[xmlNormalization]xmlValue
-	exactPathValue                    any
-	exactPathParsed                   bool
+	body                   []byte
+	jsonParsed, pathParsed bool
+	jsonValue, pathValue   any
+	jsonErr, pathErr       error
+	xmlDocs                map[bool]*xmlquery.Node
+	xmlBodies              map[xmlNormalization]xmlValue
+	exactPathValue         any
+	exactPathParsed        bool
 }
 
 func (c *RequestConditions) MatchesBody(body []byte) bool {
@@ -201,18 +201,20 @@ func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
 	}
 	switch {
 	case m.xmlBody != nil || m.xmlPath != nil:
-		if !input.xmlParsed {
-			input.xmlParsed = true
-			doc, err := parseXMLDocument(input.body)
-			if err == nil {
-				input.xmlDoc = doc
-			}
+		relaxed := m.xmlBody != nil && m.xmlBody.allowUnbound()
+		if input.xmlDocs == nil {
+			input.xmlDocs = make(map[bool]*xmlquery.Node)
 		}
-		if input.xmlDoc == nil {
+		doc, parsed := input.xmlDocs[relaxed]
+		if !parsed {
+			doc, _ = readXMLWithPrefixes(input.body, 0, relaxed)
+			input.xmlDocs[relaxed] = doc
+		}
+		if doc == nil {
 			return false
 		}
 		if m.xmlPath != nil {
-			return m.xmlPath.matches(input.xmlDoc)
+			return m.xmlPath.matches(doc)
 		}
 		mode := m.xmlBody.normalization()
 		if input.xmlBodies == nil {
@@ -220,7 +222,11 @@ func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
 		}
 		value, ok := input.xmlBodies[mode]
 		if !ok {
-			value = mode.normalize(input.xmlDoc)
+			// Keep at most two normalized trees even when many stubs use different modes.
+			if len(input.xmlBodies) >= 2 {
+				clear(input.xmlBodies)
+			}
+			value = mode.normalize(doc)
 			input.xmlBodies[mode] = value
 		}
 		return m.xmlBody.matches(value)

@@ -24,6 +24,12 @@ func parseXMLDocument(data []byte) (*xmlquery.Node, error) {
 
 // Formatting retains CDATA and bounds the tree built from a template expression.
 func readXMLDocument(data []byte, formatTokenLimit int) (*xmlquery.Node, error) {
+	return readXMLWithPrefixes(data, formatTokenLimit, false)
+}
+
+// Only explicit WireMock NONE and LEGACY equality patterns may use unbound
+// prefixes. XPath, recording, formatting and all default comparisons stay strict.
+func readXMLWithPrefixes(data []byte, formatTokenLimit int, allowUnbound bool) (*xmlquery.Node, error) {
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	doc := &xmlquery.Node{Type: xmlquery.DocumentNode}
@@ -69,7 +75,7 @@ func readXMLDocument(data []byte, formatTokenLimit int) (*xmlquery.Node, error) 
 			}
 			frames = append(frames, frame)
 			uri := bindings[t.Name.Space]
-			if t.Name.Space != "" && uri == "" {
+			if t.Name.Space != "" && uri == "" && !allowUnbound {
 				return nil, errors.New("unbound XML element prefix")
 			}
 			element := &xmlquery.Node{Type: xmlquery.ElementNode, Data: t.Name.Local, Prefix: t.Name.Space, NamespaceURI: uri}
@@ -80,11 +86,14 @@ func readXMLDocument(data []byte, formatTokenLimit int) (*xmlquery.Node, error) 
 					uri = xmlnsNamespace
 				} else if a.Name.Space != "" {
 					uri = bindings[a.Name.Space]
-					if uri == "" {
+					if uri == "" && !allowUnbound {
 						return nil, errors.New("unbound XML attribute prefix")
 					}
 				}
 				name := xml.Name{Space: uri, Local: a.Name.Local}
+				if allowUnbound {
+					name = a.Name
+				}
 				if seen[name] {
 					return nil, fmt.Errorf("duplicate XML attribute %s", name.Local)
 				}

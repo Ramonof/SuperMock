@@ -21,6 +21,7 @@ type xmlBodyPattern struct {
 
 type xmlBodyOptions struct {
 	Source      string   `json:"equalToXml"`
+	Namespaces  string   `json:"namespaceAwareness,omitempty"`
 	Enable      bool     `json:"enablePlaceholders,omitempty"`
 	Opening     string   `json:"placeholderOpeningDelimiterRegex,omitempty"`
 	Closing     string   `json:"placeholderClosingDelimiterRegex,omitempty"`
@@ -56,7 +57,12 @@ func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, erro
 			return nil, fmt.Errorf("unsupported XML comparison exemption %q", comparison)
 		}
 	}
-	doc, err := parseXMLDocument([]byte(p.options.Source))
+	switch p.options.Namespaces {
+	case "", "STRICT", "NONE", "LEGACY":
+	default:
+		return nil, errors.New("namespaceAwareness must be STRICT, NONE or LEGACY")
+	}
+	doc, err := readXMLWithPrefixes([]byte(p.options.Source), 0, p.allowUnbound())
 	if err != nil {
 		return nil, err
 	}
@@ -82,11 +88,24 @@ type xmlValue struct {
 // Remove exempt element fields before sorting siblings. Prefix spelling is
 // already ignored because the parser resolves names to namespace URIs.
 type xmlNormalization struct {
+	namespaces                                      string
 	orderByText, ignoreNamespace, ignoreElementName bool
 }
 
+func (p *xmlBodyPattern) allowUnbound() bool {
+	return p.options.Namespaces == "NONE" || p.options.Namespaces == "LEGACY"
+}
+
 func (p *xmlBodyPattern) normalization() xmlNormalization {
-	return xmlNormalization{orderByText: p.options.IgnoreOrder, ignoreNamespace: p.exempt["NAMESPACE_URI"], ignoreElementName: p.exempt["ELEMENT_TAG_NAME"]}
+	mode := xmlNormalization{
+		orderByText:       p.options.IgnoreOrder,
+		ignoreNamespace:   p.exempt["NAMESPACE_URI"],
+		ignoreElementName: p.exempt["ELEMENT_TAG_NAME"],
+	}
+	if p.allowUnbound() {
+		mode.namespaces = p.options.Namespaces
+	}
+	return mode
 }
 
 func (mode xmlNormalization) normalize(n *xmlquery.Node) xmlValue {
@@ -106,6 +125,17 @@ func (mode xmlNormalization) normalizeNode(n *xmlquery.Node, content *strings.Bu
 	}
 	v := xmlValue{kind: n.Type, name: xml.Name{Space: n.NamespaceURI, Local: n.Data}}
 	if n.Type == xmlquery.ElementNode {
+		switch mode.namespaces {
+		case "NONE":
+			v.name.Space = ""
+			if n.Prefix != "" {
+				v.name.Local = n.Prefix + ":" + n.Data
+			}
+		case "LEGACY":
+			if n.Prefix != "" {
+				v.name.Space = ""
+			}
+		}
 		if mode.ignoreNamespace {
 			v.name.Space = ""
 		}
@@ -117,13 +147,17 @@ func (mode xmlNormalization) normalizeNode(n *xmlquery.Node, content *strings.Bu
 		v.text = n.ProcInst.Inst
 	}
 	for _, a := range n.Attr {
-		if a.NamespaceURI == xmlnsNamespace {
+		if a.NamespaceURI == xmlnsNamespace && mode.namespaces != "NONE" {
 			continue
 		}
 		if v.attrs == nil {
 			v.attrs = make(map[xml.Name]string)
 		}
-		v.attrs[xml.Name{Space: a.NamespaceURI, Local: a.Name.Local}] = a.Value
+		key := xml.Name{Space: a.NamespaceURI, Local: a.Name.Local}
+		if mode.namespaces != "" {
+			key = a.Name
+		}
+		v.attrs[key] = a.Value
 	}
 	var text strings.Builder
 	elementsOnly := true
