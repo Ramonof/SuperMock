@@ -10,6 +10,7 @@ type OpenAPIContract struct {
 
 type OpenAPIStubGeneration struct {
 	// A nil setting retains the project's current choice.
-	Enabled *bool
-	Build   func() ([]RestStub, error)
+	PreviousGroups func(string) (map[string]string, error)
+	Enabled        *bool
+	Build          func() ([]RestStub, error)
 }

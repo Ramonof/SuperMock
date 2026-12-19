@@ -191,6 +191,20 @@ class RestWorkflow(unittest.TestCase):
         for suffix, value in (("class", "from 2XX"), ("default", "from default")):
             response = page.request.get(f"{api}/projects/{project}{route}-{suffix}")
             self.assertEqual((response.status, response.text()), (200, value))
+        examples_path = route + "-examples"
+        examples = {"blue": {"value": "blue stock"}, "green": {"value": "green stock"}}
+        doc["paths"][examples_path] = {"get": {"operationId": "stockExamples", "responses": {"200": {
+            "description": "Samples", "content": {"text/plain": {"examples": examples}}}}}}
+        save(json.dumps(doc))
+        registry = f"{api}/api/v1/projects/{project}/stub"
+        def example_ids():
+            rows = page.request.get(registry, headers=auth).json()
+            return {row["name"]: row["id"] for row in rows if row["path"] == examples_path}
+        before = example_ids()
+        examples["azure"] = examples.pop("blue")
+        save(json.dumps(doc))
+        self.assertEqual(example_ids(), {"stockExamples_azure": before["stockExamples_blue"],
+                                         "stockExamples_green": before["stockExamples_green"]})
         error_route = route + "-order"
         doc["paths"][error_route] = {"post": {
             "requestBody": {"required": True, "content": {"application/json": {"schema": {

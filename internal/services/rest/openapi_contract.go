@@ -168,7 +168,7 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			option = &enabled
 		}
 		var buildErr error
-		generation := models.OpenAPIStubGeneration{Enabled: option, Build: func() ([]models.RestStub, error) {
+		generation := models.OpenAPIStubGeneration{PreviousGroups: previousOpenAPIGroups, Enabled: option, Build: func() ([]models.RestStub, error) {
 			var stubs []models.RestStub
 			stubs, buildErr = compileOpenAPIStubs(data, project, true, true)
 			return stubs, buildErr

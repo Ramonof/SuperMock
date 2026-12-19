@@ -26,10 +26,11 @@ func openAPIStubWriteError(err error) error {
 }
 
 type ownedStub struct {
-	ID   int    `db:"id"`
-	Key  string `db:"openapi_source_key"`
-	Name string `db:"name"`
-	Hash string `db:"openapi_source_hash"`
+	Group string `db:"example_group"`
+	ID    int    `db:"id"`
+	Key   string `db:"openapi_source_key"`
+	Name  string `db:"name"`
+	Hash  string `db:"openapi_source_hash"`
 }
 
 func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document string, stubs []models.RestStub) error {
@@ -38,7 +39,7 @@ func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document st
 		return err
 	}
 	var owned []ownedStub
-	if err := tx.SelectContext(ctx, &owned, "SELECT id,name,openapi_source_key,openapi_source_hash FROM reststubs WHERE project_id=$1 AND openapi_source_key IS NOT NULL FOR UPDATE", project); err != nil {
+	if err := tx.SelectContext(ctx, &owned, "SELECT id,name,openapi_source_key,openapi_source_hash,COALESCE(openapi_group_key,'') AS example_group FROM reststubs WHERE project_id=$1 AND openapi_source_key IS NOT NULL FOR UPDATE", project); err != nil {
 		return err
 	}
 	current := make(map[string]ownedStub, len(owned))
@@ -46,6 +47,10 @@ func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document st
 	for _, row := range owned {
 		current[row.Key] = row
 		usedNames[row.Name] = row.Key
+	}
+	renamed, err := renamedOpenAPIExamples(ctx, tx, current, stubs)
+	if err != nil {
+		return err
 	}
 	documentHash := fmt.Sprintf("%x", sha256.Sum256([]byte(document)))
 	for _, stub := range stubs {
@@ -55,6 +60,10 @@ func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document st
 		stub.ProjectId = project
 		key := *stub.OpenAPISourceKey
 		source := current[key]
+		if previous, ok := renamed[key]; ok {
+			source = previous
+			usedNames[source.Name] = key
+		}
 		hash := documentHash
 		if stub.RequestConditions != nil && stub.RequestConditions.PreferredMedia != nil {
 			hash = "preferred-media-v1:" + documentHash
@@ -73,6 +82,11 @@ func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document st
 			}
 		}
 		if source.ID != 0 && source.Key == key && source.Hash == hash {
+			if stub.OpenAPIGroupKey != nil && source.Group != *stub.OpenAPIGroupKey {
+				if _, err := tx.ExecContext(ctx, "UPDATE reststubs SET openapi_group_key=$1 WHERE id=$2", *stub.OpenAPIGroupKey, source.ID); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if owner, used := usedNames[stub.Name]; used && owner != key {
@@ -105,14 +119,14 @@ func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document st
 		stub.Priority = &priority
 		stub.OpenAPISourceHash = &hash
 		if source.ID != 0 {
-			_, err := tx.NamedExecContext(ctx, updateRestStub+`, openapi_source_key=:openapi_source_key, openapi_source_hash=:openapi_source_hash, response_sequence_index=CASE WHEN response_sequence IS DISTINCT FROM :response_sequence THEN 0 ELSE response_sequence_index END
+			_, err := tx.NamedExecContext(ctx, updateRestStub+`, openapi_source_key=:openapi_source_key, openapi_source_hash=:openapi_source_hash, openapi_group_key=:openapi_group_key, response_sequence_index=CASE WHEN response_sequence IS DISTINCT FROM :response_sequence THEN 0 ELSE response_sequence_index END
 				WHERE project_id=:project_id AND id=:id`, &stub)
 			if err != nil {
 				return err
 			}
 			continue
 		}
-		const insertGenerated = "INSERT INTO reststubs (" + restStubColumns + ",openapi_source_key,openapi_source_hash) VALUES (" + restStubValues + ",:openapi_source_key,:openapi_source_hash)"
+		const insertGenerated = "INSERT INTO reststubs (" + restStubColumns + ",openapi_source_key,openapi_source_hash,openapi_group_key) VALUES (" + restStubValues + ",:openapi_source_key,:openapi_source_hash,:openapi_group_key)"
 		if _, err := tx.NamedExecContext(ctx, insertGenerated, &stub); err != nil {
 			return err
 		}

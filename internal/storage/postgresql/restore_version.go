@@ -12,7 +12,7 @@ import (
 )
 
 const restVersionFields = `name,created_at,path,method,type,response_body,response_status,response_headers,
-	response_sequence,query_params,response_delay_ms,delay_distribution,chunked_delay,fault,rate_limit_name,priority,request_conditions,openapi_source_key,openapi_source_hash`
+	response_sequence,query_params,response_delay_ms,delay_distribution,chunked_delay,fault,rate_limit_name,priority,request_conditions,openapi_source_key,openapi_source_hash,openapi_group_key`
 
 // Populate only editable fields from the stored snapshot. PostgreSQL defaults
 // initialize a recreated sequence, and existing rows retain their request-log links.

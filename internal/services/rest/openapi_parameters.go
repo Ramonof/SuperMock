@@ -252,6 +252,9 @@ func (c *importComponents) exampleStubs(project int, method, path string, inheri
 		stub := base
 		if c.contractGeneration {
 			stub.OpenAPISourceKey = openAPISourceKey(path, method, statusKey, media, example.name)
+			if statusKey != "400" && statusKey != "422" {
+				stub.OpenAPIGroupKey = openAPISourceKey(path, method, statusKey, media, "")
+			}
 		}
 		if !(c.contractGeneration && (statusKey == "422" || statusKey == "400")) && (len(example.ParameterValues) > 0 || c.generateParameters) {
 			var err error

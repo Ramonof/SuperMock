@@ -37,6 +37,11 @@ func (s *Storage) PutOpenAPIContract(ctx context.Context, project int, contract 
 		return err
 	}
 	defer tx.Rollback()
+	if generation.PreviousGroups != nil && (generation.Enabled == nil || *generation.Enabled) {
+		if err := backfillOpenAPIExampleGroups(ctx, tx, project, generation.PreviousGroups); err != nil {
+			return err
+		}
+	}
 	var enabled bool
 	err = tx.GetContext(ctx, &enabled, query+" RETURNING generate_stubs", args...)
 	if errors.Is(err, sql.ErrNoRows) {
