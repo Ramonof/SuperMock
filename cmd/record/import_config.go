@@ -14,6 +14,7 @@ import (
 type duplicatePolicy string
 
 const (
+	createNewDuplicates duplicatePolicy = "create_new"
 	ignoreDuplicates    duplicatePolicy = "ignore"
 	overwriteDuplicates duplicatePolicy = "overwrite"
 )
@@ -41,11 +42,11 @@ func importConfigFlag(flags *flag.FlagSet, policy *duplicatePolicy) {
 			return errors.New("expected one import configuration document")
 		}
 		switch config.Import.Policy {
-		case ignoreDuplicates, overwriteDuplicates:
+		case ignoreDuplicates, overwriteDuplicates, createNewDuplicates:
 			*policy = config.Import.Policy
 			return nil
 		default:
-			return errors.New("expected import.duplicatePolicy: ignore or overwrite")
+			return errors.New("expected import.duplicatePolicy: ignore, overwrite or create_new")
 		}
 	})
 }
@@ -73,6 +74,9 @@ type recordedBundle struct {
 }
 
 func (bundle *recordedBundle) merge(group []json.RawMessage, policy duplicatePolicy) (map[int]bool, error) {
+	if policy == createNewDuplicates {
+		return bundle.addNew(group)
+	}
 	names := map[string]bool{}
 	routes := map[string]int{}
 	changed := map[int]bool{}
