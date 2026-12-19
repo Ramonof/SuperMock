@@ -19,10 +19,11 @@ import (
 )
 
 type mcpTools struct {
-	server   *mcp.Server
-	admin    *adminClient
-	disabled map[string]bool
-	readOnly bool
+	*mcp.Server
+	recording mcpRecorder
+	admin     *adminClient
+	disabled  map[string]bool
+	readOnly  bool
 }
 
 type toolAccess int
@@ -38,10 +39,11 @@ func runMCP(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	defer server.recording.close()
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
 
-func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
+func newMCPServer(args []string, stderr io.Writer) (*mcpTools, error) {
 	flags := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	api := flags.String("api", "", "SuperMock server URL, using SUPERMOCK_TOKEN")
@@ -70,7 +72,7 @@ func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
 		return nil, err
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "supermock", Version: "1.0.0"}, nil)
-	tools := &mcpTools{server: server, admin: client, disabled: disabled, readOnly: *readOnly}
+	tools := &mcpTools{Server: server, admin: client, disabled: disabled, readOnly: *readOnly}
 	tools.projects()
 	tools.stubs()
 	tools.journal()
@@ -79,10 +81,11 @@ func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
 	tools.settings()
 	tools.documentation()
 	tools.httpRequests(origins)
+	tools.recordingTools(origins)
 	for name := range disabled {
 		return nil, fmt.Errorf("unknown disabled tool %q", name)
 	}
-	return server, nil
+	return tools, nil
 }
 
 func registerTool[I any](t *mcpTools, name, description string, access toolAccess, call func(context.Context, I) (any, error)) {
@@ -95,7 +98,7 @@ func registerTool[I any](t *mcpTools, name, description string, access toolAcces
 	}
 	destructive := access == changeTool
 	tool := &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: access == readTool, DestructiveHint: &destructive}}
-	mcp.AddTool(t.server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in I) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(t.Server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in I) (*mcp.CallToolResult, any, error) {
 		out, err := call(ctx, in)
 		if err != nil {
 			return nil, nil, err

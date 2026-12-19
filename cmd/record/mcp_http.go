@@ -67,30 +67,15 @@ func (t *mcpTools) httpRequests(origins httpOrigins) {
 	client := &http.Client{Timeout: t.admin.client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	registerTool(t, "make_http_request", "Call a mock route or an explicitly allowed HTTP origin. No automatic auth or redirects. Responses include status, headers and body or bodyAsBase64.", changeTool, func(ctx context.Context, in httpToolInput) (any, error) {
 		u, err := url.Parse(in.URL)
-		if err != nil || !origins.permits(api, u) {
+		if err != nil || !origins.permits(api, u) && !t.recording.permits(u) {
 			return nil, errors.New("expected a configured mock URL or an explicitly allowed HTTP origin")
 		}
 		if in.Method == "" || strings.EqualFold(in.Method, "CONNECT") {
 			return nil, errors.New("expected an HTTP method other than CONNECT")
 		}
-		if in.Body != nil && in.Base64 != nil {
-			return nil, errors.New("choose body or bodyAsBase64")
-		}
-		var data []byte
-		if in.Body != nil {
-			data = []byte(*in.Body)
-		}
-		if in.Base64 != nil {
-			if len(*in.Base64) > base64.StdEncoding.EncodedLen(mcpBodyLimit) {
-				return nil, errors.New("encoded body exceeds limit")
-			}
-			data, err = base64.StdEncoding.Strict().DecodeString(*in.Base64)
-			if err != nil {
-				return nil, errors.New("invalid bodyAsBase64")
-			}
-		}
-		if len(data) > mcpBodyLimit {
-			return nil, errors.New("request body exceeds 2 MiB")
+		data, err := toolBody(in.Body, in.Base64, mcpBodyLimit)
+		if err != nil {
+			return nil, err
 		}
 		req, err := http.NewRequestWithContext(ctx, in.Method, in.URL, bytes.NewReader(data))
 		if err != nil {
@@ -124,4 +109,28 @@ func (t *mcpTools) httpRequests(origins httpOrigins) {
 		}
 		return out, nil
 	})
+}
+
+func toolBody(body, encoded *string, limit int) ([]byte, error) {
+	var err error
+	if body != nil && encoded != nil {
+		return nil, errors.New("choose body or bodyAsBase64")
+	}
+	var data []byte
+	if body != nil {
+		data = []byte(*body)
+	}
+	if encoded != nil {
+		if len(*encoded) > base64.StdEncoding.EncodedLen(limit) {
+			return nil, errors.New("encoded body exceeds limit")
+		}
+		data, err = base64.StdEncoding.Strict().DecodeString(*encoded)
+		if err != nil {
+			return nil, errors.New("invalid bodyAsBase64")
+		}
+	}
+	if len(data) > limit {
+		return nil, errors.New("request body exceeds size limit")
+	}
+	return data, nil
 }
