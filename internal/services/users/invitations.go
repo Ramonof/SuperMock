@@ -24,7 +24,7 @@ import (
 
 type invitationStore interface {
 	Organisation(context.Context, string) (models.Organisation, error)
-	InviteMember(context.Context, int, string, string, [32]byte) (models.Invitation, error)
+	InviteMember(context.Context, int, string, string, models.InvitationAccess, [32]byte) (models.Invitation, error)
 	PendingInvitations(context.Context, string, int, int) ([]models.Invitation, int, error)
 	CancelInvitation(context.Context, string) error
 	AcceptInvitation(context.Context, [32]byte, string, string) (models.User, error)
@@ -102,6 +102,7 @@ func (s invitationService) manage(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var body struct {
 			Invitation struct {
+				models.InvitationAccess
 				Recipient string `json:"recipientEmailAddress"`
 				Role      string `json:"role"`
 			} `json:"invitation"`
@@ -115,8 +116,8 @@ func (s invitationService) manage(w http.ResponseWriter, r *http.Request) {
 		if role == "" {
 			role = "organisation_member"
 		}
-		if !validContactAddress(address) || (role != "organisation_member" && role != "organisation_admin") {
-			http.Error(w, "invalid email or role", 400)
+		if !body.Invitation.InvitationAccess.Valid() || !validContactAddress(address) || (role != "organisation_member" && role != "organisation_admin") {
+			http.Error(w, "invalid email, role or resource access", 400)
 			return
 		}
 		if s.mailConfigError != nil {
@@ -130,7 +131,11 @@ func (s invitationService) manage(w http.ResponseWriter, r *http.Request) {
 		}
 		token := base64.RawURLEncoding.EncodeToString(key[:])
 		user, _ := utils.PrincipalFromContext(r.Context())
-		inv, err := s.store.InviteMember(r.Context(), user.UserID, address, role, sha256.Sum256(key[:]))
+		inv, err := s.store.InviteMember(r.Context(), user.UserID, address, role, body.Invitation.InvitationAccess, sha256.Sum256(key[:]))
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "team or project not found", 404)
+			return
+		}
 		if errors.Is(err, storage.ErrNotWorkspaceAdmin) {
 			http.Error(w, err.Error(), 403)
 			return

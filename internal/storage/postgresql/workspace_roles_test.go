@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"SuperStub/internal/audit"
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
 	"github.com/lib/pq"
 )
 
 func TestWorkspaceRoleTransferAndBootstrap(t *testing.T) {
-	s := auditTestStorage(t, 99)
+	s := auditTestStorage(t, 101)
 	ctx, cancel := context.WithTimeout(audit.WithActor(context.Background(), "operator"), 15*time.Second)
 	defer cancel()
 	must := func(err error) {
@@ -38,7 +39,7 @@ func TestWorkspaceRoleTransferAndBootstrap(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := [32]byte{42}
-	_, err = s.InviteMember(ctx, admin.ID, "test@example.org", "organisation_admin", digest)
+	_, err = s.InviteMember(ctx, admin.ID, "test@example.org", "organisation_admin", models.InvitationAccess{}, digest)
 	must(err)
 	_, err = s.RotateAPIToken(ctx, admin.ID, 0, 0, digest)
 	must(err)
@@ -50,7 +51,7 @@ func TestWorkspaceRoleTransferAndBootstrap(t *testing.T) {
 	if err != nil || owner.Role != "user" {
 		t.Fatal(owner.Role, err)
 	}
-	if _, err = s.InviteMember(ctx, admin.ID, "test@example.org", "organisation_admin", digest); !errors.Is(err, storage.ErrNotWorkspaceAdmin) {
+	if _, err = s.InviteMember(ctx, admin.ID, "test@example.org", "organisation_admin", models.InvitationAccess{}, digest); !errors.Is(err, storage.ErrNotWorkspaceAdmin) {
 		t.Fatal(err)
 	}
 	var perms []string
@@ -74,7 +75,7 @@ func TestWorkspaceRoleTransferAndBootstrap(t *testing.T) {
 }
 
 func TestWorkspaceRoleConcurrentSelfDemotions(t *testing.T) {
-	s := auditTestStorage(t, 99)
+	s := auditTestStorage(t, 101)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if _, err := s.db.Exec(`INSERT INTO users(id,username,role,password_hash) VALUES (81,'a','admin',''),(82,'b','admin','')`); err != nil {

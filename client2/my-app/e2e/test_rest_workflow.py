@@ -819,6 +819,13 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(client.post(url, headers=member, data=payload).status, 403)
         for invalid in [{"recipientEmailAddress": "bad"}, {**payload["invitation"], "role": "root"}]:
             self.assertEqual(client.post(url, headers=admin, data={"invitation": invalid}).status, 400)
+        for access in [{"teamId": -1, "teamRole": "member"}, {"teamRole": "admin"}, {"teamId": 1},
+                       {"projectId": 2, "projectRole": "owner"}, {"projectId": 9999999999}, {"projectRole": "admin"}]:
+            invalid = {**payload["invitation"], **access}
+            self.assertEqual(client.post(url, headers=admin, data={"invitation": invalid}).status, 400)
+        team = client.post(root + "/teams", headers=admin, data={"name": name}).json()["id"]
+        project = client.post(root + "/projects", headers=admin, data={"name": name}).json()["id"]
+        payload["invitation"].update({"teamId": team, "teamRole": "member", "projectId": project, "projectRole": "read"})
         created = client.post(url, headers=admin, data=payload)
         self.assertEqual(created.status, 201)
         self.assertEqual(created.headers["cache-control"], "no-store")
@@ -833,6 +840,8 @@ class RestWorkflow(unittest.TestCase):
         signup = {"invitationToken": token, "username": name, "password": uuid.uuid4().hex}
         self.assertEqual(client.post(accept, data={**signup, "role": "admin"}).status, 400)
         self.assertEqual(client.post(accept, data={**signup, "password": "short"}).status, 400)
+        self.assertEqual(client.post(accept, data={**signup, "teamRole": "admin"}).status, 400)
+        self.assertEqual(client.post(accept, data={**signup, "projectRole": "admin"}).status, 400)
         registered = client.post(accept, data=signup)
         self.assertEqual(registered.status, 201)
         self.assertEqual(registered.json()["role"], "user")
@@ -840,6 +849,11 @@ class RestWorkflow(unittest.TestCase):
         login = client.post(root + "/login", data={"user": name, "pwd": signup["password"]})
         self.assertEqual(login.status, 200)
         self.assertEqual(client.get(url + "?q=" + name, headers=admin).json()["invitations"], [])
+        invited = {"Authorization": "Bearer " + login.json()["accessToken"]}
+        self.assertEqual(client.get(root + "/users/self/teams", headers=invited).json()["teams"], [{"id": team, "name": name}])
+        self.assertEqual(client.get(f"{root}/projects/{project}/roles", headers=invited).json()["role"], "read")
+        self.assertEqual(client.delete(f"{root}/teams/{team}", headers=invited).status, 403)
+        self.assertEqual(client.delete(f"{root}/projects/{project}/stub-requests", headers=invited).status, 403)
         payload["invitation"]["recipientEmailAddress"] = "revoked-" + name + "@example.org"
         pending = client.post(url, headers=admin, data=payload).json()
         self.assertEqual(client.delete(url + "/" + pending["invitation"]["id"], headers=admin).status, 204)

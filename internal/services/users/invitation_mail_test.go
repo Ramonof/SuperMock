@@ -171,7 +171,7 @@ type inviteMailStore struct {
 func (*inviteMailStore) Organisation(context.Context, string) (models.Organisation, error) {
 	return models.Organisation{}, nil
 }
-func (s *inviteMailStore) InviteMember(_ context.Context, _ int, address, role string, digest [32]byte) (models.Invitation, error) {
+func (s *inviteMailStore) InviteMember(_ context.Context, _ int, address, role string, _ models.InvitationAccess, digest [32]byte) (models.Invitation, error) {
 	s.digest = digest
 	return models.Invitation{ID: "one", Recipient: address, Role: role}, nil
 }
