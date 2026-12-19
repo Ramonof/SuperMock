@@ -63,6 +63,28 @@ func TestExternalDatabaseConnectionLifecycle(t *testing.T) {
 	if _, err = s.SaveDatabaseConnection(ctx, "", input); !errors.Is(err, dbsource.ErrConnectionName) {
 		t.Fatal(err)
 	}
+	newHost, newName := "other.test", "patch-rename"
+	if _, err = s.PatchDatabaseConnection(ctx, c.ID, dbsource.Patch{Host: &newHost}); !errors.Is(err, dbsource.ErrPasswordRequired) {
+		t.Fatal(err)
+	}
+	renamed, err := s.PatchDatabaseConnection(ctx, c.ID, dbsource.Patch{Name: &newName})
+	if err != nil || renamed.Name != newName || renamed.Host != c.Host {
+		t.Fatal(renamed, err)
+	}
+	var unchanged []byte
+	if err = s.db.Get(&unchanged, "SELECT password_envelope FROM external_database_connections WHERE id=$1", c.ID); err != nil || !bytes.Equal(envelope, unchanged) {
+		t.Fatal("rename changed credentials", err)
+	}
+	rotated := "replaced-in-patch"
+	if _, err = s.PatchDatabaseConnection(ctx, c.ID, dbsource.Patch{Password: &rotated}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.db.Get(&envelope, "SELECT password_envelope FROM external_database_connections WHERE id=$1", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := dbsource.OpenPassword(c.ID, envelope); err != nil || got != rotated {
+		t.Fatal("password rotation failed")
+	}
 	input.Name = "Renamed"
 	input.Password = ""
 	if _, err = s.SaveDatabaseConnection(ctx, c.ID, input); err != nil {

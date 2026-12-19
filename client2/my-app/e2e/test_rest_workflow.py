@@ -561,9 +561,15 @@ class RestWorkflow(unittest.TestCase):
         expect(admin.get_by_label("Database password")).to_have_value("")
         config["name"] += "-renamed"
         admin.get_by_label("Connection name").fill(config["name"])
-        with admin.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(cid)) as renamed:
+        with admin.expect_response(lambda r: r.request.method == "PATCH" and r.url.endswith(cid)) as renamed:
             admin.get_by_role("button", name="Save connection").click()
         self.assertTrue(renamed.value.ok, renamed.value.text())
+        self.assertEqual(renamed.value.request.post_data_json, {"name": config["name"]})
+        patch_url = registry + "/" + cid
+        self.assertEqual(page.request.patch(patch_url, headers=auth, data={"host": "other.test"}).status, 400)
+        unchanged = page.request.get(patch_url, headers=auth).json()
+        self.assertEqual(unchanged["host"], config["host"])
+        self.assertEqual(unchanged["name"], config["name"])
         target = f"{api}/api/v1/projects/{project}/database-sources/inventory"
         page.get_by_role("button", name="Database sources", exact=True).click()
         panel = page.get_by_role("region", name="Project database sources")

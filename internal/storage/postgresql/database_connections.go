@@ -51,10 +51,21 @@ func (s *Storage) DatabaseConnectionPage(ctx context.Context, filter string, lim
 }
 
 func (s *Storage) SaveDatabaseConnection(ctx context.Context, id string, input dbsource.Input) (dbsource.Connection, error) {
-	var c dbsource.Connection
 	if err := input.Config.Validate(); err != nil {
-		return c, err
+		return dbsource.Connection{}, err
 	}
+	return s.writeDatabaseConnection(ctx, id, input, nil)
+}
+
+func (s *Storage) PatchDatabaseConnection(ctx context.Context, id string, patch dbsource.Patch) (dbsource.Connection, error) {
+	if !dbsource.ValidID(id) {
+		return dbsource.Connection{}, sql.ErrNoRows
+	}
+	return s.writeDatabaseConnection(ctx, id, dbsource.Input{}, &patch)
+}
+
+func (s *Storage) writeDatabaseConnection(ctx context.Context, id string, input dbsource.Input, patch *dbsource.Patch) (dbsource.Connection, error) {
+	var c dbsource.Connection
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return c, err
@@ -73,6 +84,12 @@ func (s *Storage) SaveDatabaseConnection(ctx context.Context, id string, input d
 		old, err := scanConnection(tx.QueryRowContext(ctx, "SELECT "+connectionColumns+",password_envelope FROM external_database_connections WHERE id=$1 FOR UPDATE", id), &envelope)
 		if err != nil {
 			return c, err
+		}
+		if patch != nil {
+			input, err = patch.Apply(old.Config)
+			if err != nil {
+				return c, err
+			}
 		}
 		if input.Password == "" && !input.Config.SameDestination(old.Config) {
 			return c, dbsource.ErrPasswordRequired

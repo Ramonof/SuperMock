@@ -25,6 +25,13 @@ func (s *connectionTestStore) DatabaseConnectionPage(_ context.Context, q string
 	}
 	return []dbsource.Connection{{ID: "test", Config: s.inputs[0].Config}}, 5, s.failure
 }
+func (s *connectionTestStore) PatchDatabaseConnection(ctx context.Context, id string, p dbsource.Patch) (dbsource.Connection, error) {
+	merged, err := p.Apply(s.inputs[0].Config)
+	if err != nil {
+		return dbsource.Connection{}, err
+	}
+	return s.SaveDatabaseConnection(ctx, id, merged)
+}
 func (s *connectionTestStore) DeleteDatabaseConnection(context.Context, string) error {
 	return s.failure
 }
@@ -97,4 +104,34 @@ func TestBrowseConnectionsByNameAndID(t *testing.T) {
 	get("/database-connections?page=0", "", 400)
 	store.failure = sql.ErrNoRows
 	get("/database-connections/"+id, id, 404)
+}
+
+func TestConnectionPatchPreservesDestinationAndHidesSecrets(t *testing.T) {
+	store := &connectionTestStore{testStore: &testStore{}, inputs: []dbsource.Input{{Config: dbsource.Config{Name: "old", Driver: "postgresql", Host: "db.test", Port: 5432, Database: "test", Username: "reader", SSLMode: "verify-full"}}}}
+	service := New(nil, store, store, store, store)
+	patch := func(body string, want int) string {
+		t.Helper()
+		req := mux.SetURLVars(httptest.NewRequest("PATCH", "/", strings.NewReader(body)), map[string]string{"connection_id": "bb794157-e588-41ae-972f-cc1fa7fbe7a1"})
+		w := httptest.NewRecorder()
+		service.ManageDatabaseConnections(w, req)
+		if w.Code != want || strings.Contains(w.Body.String(), "hidden-value") || strings.Contains(w.Body.String(), `"password"`) {
+			t.Fatal(w)
+		}
+		return w.Body.String()
+	}
+	for _, bad := range []string{`{}`, `{"name":"renamed","name":"dup"}`, `{"name":null}`, `{"port":0}`, `{"host":"other.test"}`, `{"sslMode":"disable"}`, `{"password":""}`, `{"foo":"x"}`, `{"name":"x"}{}`, `{"databaseConnection":{}}`, `{"databaseConnection":{"connectionName":"new"},"name":"x"}`} {
+		patch(bad, 400)
+	}
+	if len(store.inputs) != 1 {
+		t.Fatal("invalid changes persisted")
+	}
+	if got := patch(`{"name":"local"}`, 200); !strings.Contains(got, `"name":"local"`) || !strings.Contains(got, `"host":"db.test"`) {
+		t.Fatal(got)
+	}
+	got := patch(`{"databaseConnection":{"connectionName":"remote","databaseType":"MYSQL","host":"mysql.test","port":3306,"password":"hidden-value"}}`, 200)
+	if !strings.Contains(got, `"databaseConnection"`) || !strings.Contains(got, `"connectionName":"remote"`) || store.inputs[2].Driver != "mysql" || store.inputs[2].Password != "hidden-value" {
+		t.Fatal(got)
+	}
+	store.failure = sql.ErrNoRows
+	patch(`{"name":"gone"}`, 404)
 }

@@ -22,14 +22,18 @@ function ConnectionEditor() {
     const connections = useQuery<{databaseConnections: DatabaseConnection[]; meta: {total: number; totalPages: number}}>({
         queryKey: ["databaseConnections", q, page],
         queryFn: async ({signal}) => (await apiClient({url, params: {q, page, limit: 20}, signal})).data, retry: false, gcTime: 0});
+    const [original, setOriginal] = useState<DatabaseConnection>(defaults);
     const [draft, setDraft] = useState<DatabaseConnection>(defaults);
     const [password, setPassword] = useState("");
     const [busy, setBusy] = useState(false);
     const [status, setStatus] = useState("");
     const [error, setError] = useState("");
 
-    const edit = (connection: DatabaseConnection) => {setDraft(connection); setPassword(""); setStatus(""); setError("");};
+    const edit = (connection: DatabaseConnection) => {setOriginal(connection); setDraft(connection); setPassword(""); setStatus(""); setError("");};
     const change = (fields: Partial<DatabaseConnection>) => {setDraft({...draft, ...fields}); setStatus(""); setError("");};
+    const changed = (Object.keys(defaults) as (keyof DatabaseConnection)[])
+        .filter(key => key !== "id" && draft[key] !== original[key]);
+    const passwordRequired = !draft.id || changed.some(key => key !== "name");
     const run = async (action: "test" | "save" | "delete", id = draft.id) => {
         setBusy(true); setStatus(""); setError("");
         try {
@@ -45,8 +49,11 @@ function ConnectionEditor() {
                     setStatus("Connection succeeded.");
                     return;
                 }
-                if (id) await apiClient.put(url + "/" + id, data);
-                else await apiClient.post(url, data);
+                if (id) {
+                    const patch = Object.fromEntries(changed.map(key => [key, draft[key]]));
+                    if (password) patch.password = password;
+                    await apiClient.patch(url + "/" + id, patch);
+                } else await apiClient.post(url, data);
                 edit(defaults);
                 setStatus("Connection saved.");
             }
@@ -92,14 +99,15 @@ function ConnectionEditor() {
                 <label>Database port <input required type="number" min={1} max={65535} value={draft.port || ""} onChange={e => change({port:Number(e.target.value)})}/></label>
                 <label>{draft.driver === "oracle" ? "Oracle service name" : "Database name"} <input required value={draft.database} onChange={e => change({database:e.target.value})}/></label>
                 <label>Database username <input required value={draft.username} onChange={e => change({username:e.target.value})}/></label>
-                <label>Database password <input type="password" autoComplete="new-password" required={!draft.id} value={password} onChange={e => {setPassword(e.target.value); setStatus(""); setError("");}}/></label>
-                {draft.id && <Text>Leave the password empty to keep it when only renaming a connection.</Text>}
+                <label>Database password <input type="password" autoComplete="new-password" required={passwordRequired} value={password} onChange={e => {setPassword(e.target.value); setStatus(""); setError("");}}/></label>
+                {draft.id && <Text>{passwordRequired ? "Enter a password for the changed destination."
+                    : "Leave the password empty to keep it when only renaming a connection."}</Text>}
                 <label>Transport security <select value={draft.sslMode} onChange={e => change({sslMode: e.target.value as DatabaseConnection["sslMode"]})}>
                     <option value="verify-full">TLS with server verification</option>
                     <option value="disable">No TLS</option>
                 </select></label>
                 <Button type="button" disabled={!complete || !password || busy} onClick={() => void run("test")}>Test connection</Button>
-                <Button type="submit" disabled={!complete || (!draft.id && !password) || busy}>Save connection</Button>
+                <Button type="submit" disabled={!complete || (!password && (passwordRequired || !changed.length)) || busy}>Save connection</Button>
                 {draft.id && <Button type="button" onClick={() => edit(defaults)}>Cancel edit</Button>}
             </fieldset>
         </form>

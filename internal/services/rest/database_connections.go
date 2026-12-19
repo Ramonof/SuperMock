@@ -16,6 +16,7 @@ type databaseConnectionStore interface {
 	DatabaseConnection(context.Context, string) (dbsource.Connection, error)
 	DatabaseConnectionPage(context.Context, string, int, int) ([]dbsource.Connection, int, error)
 	SaveDatabaseConnection(context.Context, string, dbsource.Input) (dbsource.Connection, error)
+	PatchDatabaseConnection(context.Context, string, dbsource.Patch) (dbsource.Connection, error)
 	DeleteDatabaseConnection(context.Context, string) error
 }
 
@@ -89,6 +90,22 @@ func (s *Rest) ManageDatabaseConnections(w http.ResponseWriter, r *http.Request)
 		if r.Method == http.MethodPost {
 			status = http.StatusCreated
 		}
+	case http.MethodPatch:
+		if !individual {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		patch, cloud, parseErr := readConnectionPatch(w, r)
+		if parseErr != nil {
+			http.Error(w, dbsource.ErrInvalidPatch.Error(), 400)
+			return
+		}
+		connection, updateErr := store.PatchDatabaseConnection(r.Context(), id, patch)
+		err = updateErr
+		result = connection
+		if cloud {
+			result = cloudConnection(connection)
+		}
 	case http.MethodDelete:
 		err = store.DeleteDatabaseConnection(r.Context(), id)
 		status = http.StatusNoContent
@@ -99,7 +116,7 @@ func (s *Rest) ManageDatabaseConnections(w http.ResponseWriter, r *http.Request)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		http.NotFound(w, r)
-	case errors.Is(err, dbsource.ErrPasswordRequired):
+	case errors.Is(err, dbsource.ErrPasswordRequired), errors.Is(err, dbsource.ErrInvalidPatch):
 		http.Error(w, err.Error(), 400)
 	case errors.Is(err, dbsource.ErrConnectionName), errors.Is(err, dbsource.ErrConnectionUsed):
 		http.Error(w, err.Error(), 409)
