@@ -207,6 +207,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_role("link", name="My profile").click()
                 expect(page.get_by_text("Workspace ID ·", exact=False)).to_be_visible()
                 expect(page.get_by_role("button", name="Rename workspace")).to_have_count(0)
+                expect(page.get_by_role("button", name="Audit events")).to_have_count(0)
                 page.get_by_role("button", name="Create API token", exact=True).click()
                 field = page.get_by_label("New API token", exact=True)
                 first = field.input_value()
@@ -561,6 +562,46 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(copied_url, headers=member).status, 401)
             finally:
                 client.dispose()
+
+    @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_AUDIT_CLI"), "requires a disposable workspace with the audit worker")
+    def test_workspace_audit(self):
+        from audit_worker import deliver
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        root = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(ui + "/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                page.get_by_role("link", name="My profile").click()
+                page.get_by_role("button", name="Audit events").click()
+                headers = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+                project = page.request.post(root + "/projects", headers=headers, data={"name": "audit-" + uuid.uuid4().hex}).json()["id"]
+                url = root + "/projects/" + str(project) + "/wiremock/recordings?duplicatePolicy=overwrite"
+                stub = {"name": "audit-example", "request": {"method": "GET", "urlPath": "/audit"}, "response": {"body": "ok"}}
+                self.assertEqual(page.request.post(url, headers=headers, data=stub).status, 200)
+                bucket, role = "test-audit-events", "arn:aws:iam::123456789012:role/workspace-audit"
+                page.get_by_label("Bucket name").fill(bucket)
+                page.get_by_label("Role ARN").fill(role)
+                page.get_by_role("button", name="Save destination").click()
+                page.get_by_role("button", name="Test destination").click()
+                expect(page.get_by_text("Test queued.", exact=False)).to_be_visible()
+                deliver(self, bucket, role)
+                page.get_by_role("button", name="Refresh status").click()
+                expect(page.get_by_text("Test file delivered", exact=False)).to_be_visible()
+                expect(page.get_by_text("Last delivery", exact=False)).to_be_visible()
+                remove = page.get_by_role("button", name="Delete destination")
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                remove.click()
+                expect(remove).to_be_visible()
+                page.once("dialog", lambda dialog: dialog.accept())
+                remove.click()
+                expect(page.get_by_role("button", name="Save destination")).to_be_visible()
+            finally:
+                browser.close()
 
     def check_audit_destination(self, client, root, admin, member):
         url = root + "/organisations/self/audit-destinations"

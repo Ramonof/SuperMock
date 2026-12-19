@@ -16,6 +16,8 @@ go run ./cmd/audit-delivery -workspace
 
 ## Управление
 
+В профиле администратора откройте **Workspace → Audit events**. Укажите имя бакета и полный ARN роли, затем нажмите **Save destination**. В разделе **Required AWS permissions** можно скопировать политику для бакета. **Test destination** ставит проверку в очередь. Результат появится автоматически. При необходимости выберите **Refresh status**. **Delete destination** запрашивает подтверждение.
+
 Администратор может отправить `POST /api/v1/organisations/self/audit-destinations` с телом
 
 ```json

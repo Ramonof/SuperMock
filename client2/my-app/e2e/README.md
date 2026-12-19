@@ -32,3 +32,5 @@ python client2/my-app/e2e/test_container_shutdown.py
 Для проверки смены HTTP Basic на проверку заголовка в сценариях `test_project_membership` и `test_oidc_login` задайте `SUPERMOCK_E2E_MOCK_HEADER=1` для тестов и `SUPERMOCK_DB_CONNECTION_KEY` для сервера (случайные 32 байта в base64).
 
 Для проверки OIDC при вызове моков задайте `SUPERMOCK_E2E_MOCK_OIDC=1` вместе с тестовым провайдером для `test_oidc_login`. На тестовом API разрешите `SUPERMOCK_MOCK_OIDC_ISSUERS=https://127.0.0.1:58443`. Одноразовый провайдер выдаёт короткоживущий JWT для аудиторий `orders` и `stock` по `/mock-client-token` и предназначен только для изолированной проверки.
+
+Для `test_workspace_audit` нужен одноразовый экземпляр без настроенного назначения. Укажите `SUPERMOCK_E2E_AUDIT_CLI` (путь к собранному `./cmd/audit-delivery`) и `SUPERMOCK_E2E_AUDIT_DATABASE_URL` (та же временная PostgreSQL, что у тестового API). AWS CLI с поддержкой `AWS_ENDPOINT_URL` должен быть в PATH. Тест создаёт синтетические события и использует локальные HTTP-имитаторы STS и S3 с фиктивными ключами.

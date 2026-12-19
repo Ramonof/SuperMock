@@ -289,3 +289,12 @@ details.recording-options textarea { font-family: monospace; resize: vertical; }
 .api-token button:not(.primary-action) { margin: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); }
 .token-secret { background: var(--panel-muted); padding: 12px; border-radius: 12px; }
 .token-secret input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-solid); color: var(--ink); font-family: monospace; }
+
+.workspace-audit { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.workspace-audit button:not(.primary-action) { padding: 8px 12px; color: var(--ink); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.workspace-audit button:disabled { opacity: .55; cursor: default; }
+.audit-settings { margin-top: 16px; font-size: 14px; overflow-wrap: anywhere; }
+.audit-settings input, .audit-settings pre { min-width: 0; width: 100%; padding: 10px; color: var(--ink); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 10px; }
+.audit-settings pre { white-space: pre-wrap; }
+.audit-settings summary { cursor: pointer; }
+.audit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }

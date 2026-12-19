@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import apiClient from "@/utils/request"
+import AuditDestination from "./AuditDestination"
 import { BASE_URL } from "@/main"
 
 type OrganisationInfo = { id: string; name: string }
@@ -53,5 +54,6 @@ export default function Organisation({ admin, userId }: { admin: boolean; userId
         {result === "failed" && <p role="alert">Could not rename the workspace. Check your permissions and try again.</p>}
       </form> : <p style={{ overflowWrap: "anywhere" }}>{data.name}</p>}
     </>}
+    {admin && <AuditDestination userId={userId} />}
   </section>
 }
