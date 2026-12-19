@@ -183,3 +183,22 @@ func TestPlaybackHTTPAndHTTPSShareScenario(t *testing.T) {
 		t.Fatal(string(data), err)
 	}
 }
+
+func TestPlaybackShortProfile(t *testing.T) {
+	t.Setenv("WMC_RUN_PROFILE", "other")
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  orders: {port: 0}\n")
+	writePlayback(t, dir, "wiremock-dev.yaml", "services:\n  orders: {port: -1}\n")
+	writePlayback(t, dir, "orders/stub-mappings.yaml", playbackYAML)
+	base := startPlayback(t, 1, "--wiremock-dir", dir, "-p", "dev")["orders"]
+	playbackRequest(t, "GET", base+"/orders/a%2Fb?q=x", "", 201)
+	cfg, err := playbackFlags([]string{"-p=dev"}, io.Discard, true)
+	if err != nil || cfg.profile != "dev" {
+		t.Fatal(cfg, err)
+	}
+	for _, args := range [][]string{{"-p="}, {"-p", "../outside"}, {"-p", "dev", "--profile", "other"}, {"--profile", "dev", "-p", "dev"}} {
+		if _, err := parsePlayback(args, io.Discard); err == nil {
+			t.Fatal(args)
+		}
+	}
+}

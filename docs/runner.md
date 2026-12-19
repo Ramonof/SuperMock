@@ -7,7 +7,7 @@ go build -o supermock.exe ./cmd/record
 .\supermock.exe run --wiremock-dir .wiremock
 ```
 
-По умолчанию CLI читает `.wiremock/wiremock.yaml`. Для другого расположения можно передать `--config путь/к/файлу.yaml`. Флаг `--profile dev` применяет соседний файл `wiremock-dev.yaml`. В профиле перечислите все ключи базовых сервисов и задайте `{}` тем, у которых ничего не меняется.
+По умолчанию CLI читает `.wiremock/wiremock.yaml`. Для другого расположения можно передать `--config путь/к/файлу.yaml`. Флаг `--profile dev` или `-p dev` имеет приоритет над `WMC_RUN_PROFILE` и применяет соседний файл `wiremock-dev.yaml`. В профиле перечислите все ключи базовых сервисов и задайте `{}` тем, у которых ничего не меняется.
 
 Пример `.wiremock/wiremock.yaml` для двух сервисов приведён ниже.
 

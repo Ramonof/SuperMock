@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -14,6 +15,18 @@ import (
 	"SuperStub/internal/domain/models"
 	"gopkg.in/yaml.v3"
 )
+
+func profileFlags(flags *flag.FlagSet, profile *string) {
+	set := func(value string) error {
+		if *profile != "" || !models.ValidProfileName(value) {
+			return errors.New("expected one profile name using letters, digits, hyphens or underscores")
+		}
+		*profile = value
+		return nil
+	}
+	flags.Func("profile", "overlay a named profile from a sibling YAML file", set)
+	flags.Func("p", "alias for --profile", set)
+}
 
 type recorderManifest struct {
 	profileRaw  []byte

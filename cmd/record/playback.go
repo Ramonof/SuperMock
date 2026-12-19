@@ -41,7 +41,7 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	fs.IntVar(&cfg.adminPort, "admin-port", defaultPort, "loopback reload endpoint (-1 selects a free port, 0 disables)")
 	dir := fs.String("wiremock-dir", ".wiremock", "directory containing wiremock.yaml")
 	fs.StringVar(&cfg.manifest, "config", "", "explicit service manifest")
-	fs.StringVar(&cfg.profile, "profile", "", "named sibling profile")
+	profileFlags(fs, &cfg.profile)
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}

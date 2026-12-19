@@ -31,15 +31,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	config := flags.String("config", "", "explicit service manifest")
 	directory := flags.String("wiremock-dir", "", "directory containing wiremock.yaml (default .wiremock)")
 	var profile, into, initialAPI string
-	setProfile := func(value string) error {
-		if value == "" || profile != "" {
-			return errors.New("expected one profile name")
-		}
-		profile = value
-		return nil
-	}
-	flags.Func("profile", "read projects from a named environment", setProfile)
-	flags.Func("p", "alias for --profile", setProfile)
+	profileFlags(flags, &profile)
 	all := flags.Bool("all", false, "select all configured services")
 	var to string
 	var overwrite, allowEmpty bool
