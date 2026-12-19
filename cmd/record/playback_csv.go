@@ -207,3 +207,21 @@ func (s *localCSV) parse(raw string) (models.CSVTable, error) {
 	w.Flush()
 	return (models.CSVSourceData{Contents: normalized.String(), ColumnTypes: s.types}).Table()
 }
+
+// The watch loop is the only writer. Each alias points to the same snapshot.
+func (c *playbackCatalog) refresh(logger *log.Logger, warnings map[*localCSV]string) {
+	for _, source := range c.sources {
+		changed, err := source.load()
+		if err != nil {
+			if warnings[source] != err.Error() {
+				logger.Printf("Warning: data source %q: %v", source.name, err)
+				warnings[source] = err.Error()
+			}
+			continue
+		}
+		delete(warnings, source)
+		if changed {
+			logger.Printf("Reloaded data source %q (%d rows)", source.name, len(source.active.Load().table.Rows))
+		}
+	}
+}

@@ -135,11 +135,17 @@ func (g *playbackGroup) watch(ctx context.Context) {
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	last := make([]string, len(g.services))
+	warnings := make(map[*localCSV]string)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// Manual reload only touches mappings. Updating a shared CSV must
+			// leave every service's scenario state intact.
+			if g.catalog != nil {
+				g.catalog.refresh(g.logger, warnings)
+			}
 			results, _ := g.reload()
 			for i, result := range results {
 				switch result.Outcome {

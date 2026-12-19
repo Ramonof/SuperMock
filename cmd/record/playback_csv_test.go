@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const localCSVManifest = `services:
@@ -137,5 +139,74 @@ func TestPlaybackCSVManifestAndLookupPriority(t *testing.T) {
 	table, ok := catalog.byID["cloudStock"]()
 	if !ok || len(table.Rows) != 1 || table.Rows[0][0] != "local" {
 		t.Fatal(table)
+	}
+}
+
+func TestPlaybackCSVWatchPreservesScenarioAndAliases(t *testing.T) {
+	dir := setupLocalCSV(t)
+	writePlayback(t, dir, "shop/stub-mappings.yaml", csvPlaybackBundle("stock")+strings.TrimPrefix(playbackYAML, "mappings:\n"))
+	urls := startPlayback(t, 2, "--wiremock-dir", dir, "--watch")
+	cart := urls["shop"] + "/cart"
+	playbackRequest(t, "POST", cart, "apple", 202)
+	writePlayback(t, dir, "data-sources/stock.csv", "sku,qty,price,note\nbox,35,2,new\n")
+	const want = `[{"note":"new","price":2,"qty":35,"sku":"box"}]`
+	for until := time.Now().Add(4 * time.Second); ; {
+		if got := playbackRequest(t, "GET", urls["shop"]+"/stock?sku=box", "", 200); got == want {
+			break
+		} else if time.Now().After(until) {
+			t.Fatal(got)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if got := playbackRequest(t, "GET", urls["other"]+"/stock?sku=box", "", 200); got != want {
+		t.Fatal(got)
+	}
+	playbackRequest(t, "GET", cart, "", 200)
+}
+
+func TestPlaybackCSVRefreshRetainsGoodRowsAndRecovers(t *testing.T) {
+	dir := setupLocalCSV(t)
+	file := filepath.Join(dir, "wiremock.yaml")
+	manifest, err := loadRecorderManifest(file, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	logger := log.New(&buf, "", 0)
+	catalog, err := loadPlaybackSources(file, manifest.DataSources, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf.Reset()
+	warnings := make(map[*localCSV]string)
+	refresh := func() { catalog.refresh(logger, warnings) }
+	check := func(qty string) {
+		t.Helper()
+		table, ok := catalog.byID["cloudStock"]()
+		if !ok || len(table.Rows) == 0 || table.Rows[0][1] != qty {
+			t.Fatal(table)
+		}
+	}
+	writePlayback(t, dir, "data-sources/stock.csv", "sku,qty,price,note\nbox,broken,7,test\n")
+	refresh()
+	refresh()
+	if strings.Count(buf.String(), `"Stock"`) != 1 {
+		t.Fatal(buf.String())
+	}
+	check("12")
+	if err := os.Remove(filepath.Join(dir, "data-sources/stock.csv")); err != nil {
+		t.Fatal(err)
+	}
+	refresh()
+	check("12")
+	writePlayback(t, dir, "data-sources/stock.csv", "sku,qty,price,note\nbox,9,7,test\n")
+	writePlayback(t, dir, "data-sources/missing.csv", "sku\nbox\n")
+	group := playbackGroup{catalog: catalog, logger: logger}
+	group.reload()
+	check("12")
+	refresh()
+	check("9")
+	if _, ok := catalog.byID["missing"](); !ok || len(warnings) != 0 {
+		t.Fatal(buf.String())
 	}
 }
