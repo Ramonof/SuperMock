@@ -59,3 +59,6 @@ def deliver(test, bucket, role):
     test.assertEqual(objects.pop("test-supermock-integration.txt"), b"SuperMock audit delivery test\n")
     events = [json.loads(line) for body in objects.values() for line in body.splitlines()]
     test.assertTrue(any(e["entity"]["name"] == "audit-example" for e in events))
+    for kind in ("MOCK_API", "S3_AUDIT_SINK"):
+        test.assertTrue(any(e["entity"]["entityType"] == kind and e["action"] == "CREATE" and
+                            e["principal"]["name"] == os.environ["SUPERMOCK_E2E_USER"] for e in events))

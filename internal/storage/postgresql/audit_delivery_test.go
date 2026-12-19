@@ -14,7 +14,7 @@ import (
 )
 
 func TestAuditDeliveryRetriesAnImmutableBatchAndDrainsBacklog(t *testing.T) {
-	s := auditTestStorage(t, 93)
+	s := auditTestStorage(t, 94)
 	ctx := context.Background()
 	exec := func(query string) {
 		t.Helper()
@@ -76,7 +76,7 @@ func TestAuditDeliveryRetriesAnImmutableBatchAndDrainsBacklog(t *testing.T) {
 }
 
 func TestAuditDeliverySerializesWorkersPerDestination(t *testing.T) {
-	s := auditTestStorage(t, 93)
+	s := auditTestStorage(t, 94)
 	second := &Storage{db: journalTestDB(t)}
 	var schema string
 	if err := s.db.Get(&schema, "SELECT current_schema()"); err != nil {

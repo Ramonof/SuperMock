@@ -14,7 +14,7 @@ import (
 )
 
 func TestWorkspaceAuditDelivery(t *testing.T) {
-	s := auditTestStorage(t, 93)
+	s := auditTestStorage(t, 94)
 	ctx := context.Background()
 	reject := func(context.Context, models.AuditTarget, string, []byte) error {
 		t.Fatal("unexpected upload")
@@ -72,21 +72,29 @@ func TestWorkspaceAuditDelivery(t *testing.T) {
 			t.Fatal("batch changed")
 		}
 		rows := bytes.Split(bytes.TrimSpace(b), []byte("\n"))
-		if len(rows) != 3 {
+		if len(rows) != 6 {
 			t.Fatal(len(rows))
 		}
-		for i, want := range []string{"demo", "second", "Project #37"} {
+		for i, want := range []string{"SuperMock", "SuperMock", "SuperMock", "demo", "second", "Project #37"} {
 			var event audit.ExportEvent
 			if json.Unmarshal(rows[i], &event) != nil || event.Parent.Name != want {
 				t.Fatal(event)
 			}
 		}
 		return nil
-	}, 3, nil)
+	}, 6, nil)
 	state = status()
 	if state.LastSuccess == nil || state.LastError != nil {
 		t.Fatal(state)
 	}
+	deliver(true, func(_ context.Context, _ models.AuditTarget, _ string, b []byte) error {
+		var event audit.ExportEvent
+		if json.Unmarshal(b, &event) != nil || event.Entity.Type != "MOCK_API" || event.Entity.Name != "changed" || event.Action != "UPDATE" {
+			t.Fatal(event)
+		}
+		return nil
+	}, 1, nil)
+	state = status()
 	deliver(true, reject, 0, nil)
 	if _, err = s.db.Exec(`INSERT INTO project_resource_audit_events(id,project_id,resource_type,resource_name,action)
   VALUES(0,2,'setting','committed late','updated')`); err != nil {
@@ -105,7 +113,7 @@ func TestWorkspaceAuditDelivery(t *testing.T) {
 }
 
 func TestWorkspaceAuditTestObject(t *testing.T) {
-	s := auditTestStorage(t, 93)
+	s := auditTestStorage(t, 94)
 	ctx := context.Background()
 	d, err := s.CreateAuditDestination(ctx, auditTarget)
 	if err != nil {

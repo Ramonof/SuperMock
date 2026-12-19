@@ -66,7 +66,7 @@ func (s *Storage) PatchDatabaseConnection(ctx context.Context, id string, patch 
 
 func (s *Storage) writeDatabaseConnection(ctx context.Context, id string, input dbsource.Input, patch *dbsource.Patch) (dbsource.Connection, error) {
 	var c dbsource.Connection
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return c, err
 	}
@@ -117,7 +117,7 @@ func (s *Storage) writeDatabaseConnection(ctx context.Context, id string, input 
 }
 
 func (s *Storage) DeleteDatabaseConnection(ctx context.Context, id string) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM external_database_connections WHERE id=$1", id)
+	result, err := s.execAuditedChange(ctx, "DELETE FROM external_database_connections WHERE id=$1", id)
 	var pg *pq.Error
 	if errors.As(err, &pg) && pg.Code == "23503" {
 		return dbsource.ErrConnectionUsed

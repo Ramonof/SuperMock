@@ -107,3 +107,27 @@ func (s *Storage) ExportProjectAudit(ctx context.Context, project int, includeRe
 	}
 	return tx.Commit()
 }
+
+func (s *Storage) scanAuditedChange(ctx context.Context, query string, args []any, dest ...any) error {
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = tx.QueryRowContext(ctx, query, args...).Scan(dest...); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Storage) getAuditedChange(ctx context.Context, dest any, query string, args ...any) error {
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = tx.GetContext(ctx, dest, query, args...); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

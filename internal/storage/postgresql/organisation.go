@@ -15,7 +15,7 @@ func (s *Storage) Organisation(ctx context.Context, id string) (models.Organisat
 
 func (s *Storage) RenameOrganisation(ctx context.Context, id, name string) (models.Organisation, error) {
 	var org models.Organisation
-	err := s.db.QueryRowContext(ctx, `UPDATE audit_export_identity SET organisation_name=$2
-   WHERE instance_id::text=$1 RETURNING instance_id::text,organisation_name`, id, name).Scan(&org.ID, &org.Name)
+	err := s.scanAuditedChange(ctx, `UPDATE audit_export_identity SET organisation_name=$2
+   WHERE instance_id::text=$1 RETURNING instance_id::text,organisation_name`, []any{id, name}, &org.ID, &org.Name)
 	return org, err
 }

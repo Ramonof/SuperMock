@@ -109,7 +109,7 @@ func (storage *Storage) GetProjectsForUser(ctx context.Context, userID int) ([]m
 }
 
 func (storage *Storage) CreateProjectForUser(ctx context.Context, project models.Project, userID int) (models.Project, error) {
-	tx, err := storage.db.BeginTxx(ctx, nil)
+	tx, err := storage.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return models.Project{}, err
 	}

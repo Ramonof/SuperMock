@@ -23,7 +23,7 @@ func (s *Storage) CreateGitKey(ctx context.Context, name, repository string) (op
 	if err != nil {
 		return openapigit.SSHKey{}, err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO git_ssh_keys(id,name,repository,public_key,key_envelope) VALUES ($1,$2,$3,$4,$5)`, key.ID, key.Name, key.Repository, key.PublicKey, sealed)
+	_, err = s.execAuditedChange(ctx, `INSERT INTO git_ssh_keys(id,name,repository,public_key,key_envelope) VALUES ($1,$2,$3,$4,$5)`, key.ID, key.Name, key.Repository, key.PublicKey, sealed)
 	return key, gitKeyError(err)
 }
 
@@ -52,11 +52,11 @@ func (s *Storage) RenameGitKey(ctx context.Context, id, name string) (openapigit
 		return openapigit.SSHKey{}, openapigit.ErrKeyName
 	}
 	var key openapigit.SSHKey
-	err := s.db.GetContext(ctx, &key, `UPDATE git_ssh_keys SET name=$2 WHERE id=$1 RETURNING id,name,repository,public_key`, id, name)
+	err := s.getAuditedChange(ctx, &key, `UPDATE git_ssh_keys SET name=$2 WHERE id=$1 RETURNING id,name,repository,public_key`, id, name)
 	return key, gitKeyError(err)
 }
 
 func (s *Storage) DeleteGitKey(ctx context.Context, id string) error {
 	var deleted string
-	return gitKeyError(s.db.GetContext(ctx, &deleted, "DELETE FROM git_ssh_keys WHERE id=$1 RETURNING id", id))
+	return gitKeyError(s.getAuditedChange(ctx, &deleted, "DELETE FROM git_ssh_keys WHERE id=$1 RETURNING id", id))
 }

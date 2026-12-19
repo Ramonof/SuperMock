@@ -1,0 +1,10 @@
+DROP TRIGGER audit_openapi_git ON project_openapi_git;
+DROP TRIGGER workspace_destination_removed ON audit_destinations;
+DROP TRIGGER workspace_destination_added ON audit_destinations;
+DROP TRIGGER workspace_connections ON external_database_connections;
+DROP TRIGGER workspace_ssh_keys ON git_ssh_keys;
+DROP TRIGGER workspace_identity ON audit_export_identity;
+DROP TRIGGER workspace_projects ON projects;
+DROP FUNCTION record_workspace_change();
+DROP VIEW audit_delivery_events;
+DROP TABLE workspace_audit_events;

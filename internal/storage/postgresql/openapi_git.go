@@ -60,7 +60,15 @@ func (s *Storage) SaveOpenAPIGit(ctx context.Context, project int, c openapigit.
             revision=DEFAULT WHERE project_id=$1 AND revision::text=$8`
 		args = append(args, revision)
 	}
-	v, err := readGitSettings(s.db.QueryRowContext(ctx, query+" RETURNING "+gitColumns, args...))
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return openapigit.Settings{}, err
+	}
+	defer tx.Rollback()
+	v, err := readGitSettings(tx.QueryRowContext(ctx, query+" RETURNING "+gitColumns, args...))
+	if err == nil {
+		err = tx.Commit()
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = storage.ErrConflict
 	}
@@ -68,7 +76,7 @@ func (s *Storage) SaveOpenAPIGit(ctx context.Context, project int, c openapigit.
 }
 
 func (s *Storage) DeleteOpenAPIGit(ctx context.Context, project int, revision string) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM project_openapi_git WHERE project_id=$1 AND revision::text=$2", project, revision)
+	result, err := s.execAuditedChange(ctx, "DELETE FROM project_openapi_git WHERE project_id=$1 AND revision::text=$2", project, revision)
 	if err != nil {
 		return err
 	}

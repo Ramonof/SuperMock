@@ -121,8 +121,8 @@ func (s *Storage) prepareAuditBatch(ctx context.Context, project int, bucket str
 	// Sequence numbers can commit out of order. A high-water mark alone
 	// would skip an event from an older, still-open transaction.
 	rows, err := tx.QueryContext(ctx, `SELECT e.id,e.occurred_at,e.resource_type,e.resource_name,COALESCE(e.protocol,''),COALESCE(e.stub_id,0),
-        COALESCE(e.stub_name,''),e.action,e.changed_fields,e.actor,e.project_id,COALESCE(p.name, 'Project #' || e.project_id)
-        FROM project_audit_events e LEFT JOIN projects p ON p.id=e.project_id
+        COALESCE(e.stub_name,''),e.action,e.changed_fields,e.actor,COALESCE(e.project_id,0),COALESCE(p.name, 'Project #' || e.project_id,''),e.workspace_entity_id
+        FROM audit_delivery_events e LEFT JOIN projects p ON p.id=e.project_id
         WHERE ($1::integer=0 OR e.project_id=$1) AND e.occurred_at >= $2 AND NOT EXISTS
         (SELECT 1 FROM delivered_audit_events d WHERE d.destination_id=$3 AND d.event_id=e.id)
         ORDER BY e.id LIMIT 250`, project, since, dest)
@@ -137,11 +137,17 @@ func (s *Storage) prepareAuditBatch(ctx context.Context, project int, bucket str
 	for rows.Next() {
 		var projectID int
 		var name string
-		e, err := readAuditRow(rows, &projectID, &name)
+		var workspaceID sql.NullString
+		e, err := readAuditRow(rows, &projectID, &name, &workspaceID)
 		if err != nil {
 			return 0, err
 		}
 		event := audit.NewExportEvent(namespace, projectID, name, org, e)
+		if workspaceID.Valid {
+			event.Entity = audit.Entity{ID: workspaceID.String, Name: e.ResourceName, Type: e.ResourceType}
+			event.Parent = event.Organisation
+			event.Action = e.Action
+		}
 		if len(ids) == 0 {
 			key = event.Timestamp.Format("2006-01/02/2006-01-02T15-04-05Z") + "-" + event.EventID
 			// An operator can use the same bucket for a project and its workspace.
