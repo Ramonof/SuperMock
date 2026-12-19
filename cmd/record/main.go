@@ -49,6 +49,21 @@ type options struct {
 	directory, api string
 }
 
+func clientCertificateFlags(flags *flag.FlagSet, file *string, single bool) {
+	set := func(value string) error {
+		if *file != "" || strings.TrimSpace(value) == "" {
+			return errors.New("choose one nonempty client certificate path")
+		}
+		*file = value
+		return nil
+	}
+	flags.Func("client-certificate", "client certificate and key in PEM format for HTTPS upstreams", set)
+	flags.Func("c", "alias for --client-certificate", set)
+	if single {
+		flags.Func("cert", "alias for --client-certificate, optionally with --key", set)
+	}
+}
+
 func parseOptions(args []string, stderr io.Writer) (options, error) {
 	if len(args) > 0 && args[0] == "record" {
 		args = args[1:]
@@ -89,14 +104,13 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	}
 	flags.Func("reverse-proxy-port", "local port (default 8000, 0, -1 or random selects a free port)", setPort)
 	flags.Func("p", "alias for --reverse-proxy-port", setPort)
-	flags.StringVar(&o.target.CertFile, "client-certificate", "", "alias for --cert")
+	clientCertificateFlags(flags, &o.target.CertFile, true)
 	flags.StringVar(&o.target.URL, "target", "", "upstream HTTP(S) base URL")
 	flags.BoolVar(&o.target.NoRewriteOriginHostname, "no-rewrite-origin-hostname", false, "keep original hostnames in live responses")
 	flags.Func("port", "alias for --reverse-proxy-port", setPort)
 	flags.StringVar(&o.directory, "out", "", "directory for WireMock JSON mappings")
 	flags.StringVar(&o.api, "api", "", "SuperMock server URL (defaults to http://127.0.0.1:8080 for a project)")
 	flags.IntVar(&o.project, "project", 0, "destination SuperMock project ID; use SUPERMOCK_TOKEN for authentication")
-	flags.StringVar(&o.target.CertFile, "cert", "", "client certificate chain or combined certificate/key PEM file")
 	flags.StringVar(&o.target.KeyFile, "key", "", "client private key when stored in a separate PEM file")
 	flags.StringVar(&o.target.CAFile, "ca", "", "trusted upstream CA bundle in PEM format")
 	operands, err := commandOperands(flags, args)
@@ -105,9 +119,6 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	}
 	explicit := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
-	if explicit["cert"] && explicit["client-certificate"] {
-		return o, errors.New("do not set both aliases for a recording option")
-	}
 	if len(operands) > 1 || len(operands) == 1 && explicit["target"] {
 		return o, errors.New("expected one upstream URL")
 	}

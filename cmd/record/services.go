@@ -28,7 +28,8 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	flags := flag.NewFlagSet("record many", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	var adminPort int
-	var level string
+	var level, clientPEM string
+	clientCertificateFlags(flags, &clientPEM, false)
 	requestLogFlags(flags, &level)
 	certOut := flags.String("tls-cert-out", "", "write the generated public localhost certificate to a new PEM file")
 	defaultConfig := "record.yaml"
@@ -70,7 +71,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		if adminPort < -1 || adminPort > 65535 {
 			return nil, errors.New("invalid admin port")
 		}
-		if err := runnerDefaults(flags, "WMC_RECORD_MANY_", "request-log-level", "wiremock-dir", "config", "local", "profile", "include-services", "max-batch-bytes", "max-batch-requests", "import-config-file"); err != nil {
+		if err := runnerDefaults(flags, "WMC_RECORD_MANY_", "client-certificate", "request-log-level", "wiremock-dir", "config", "local", "profile", "include-services", "max-batch-bytes", "max-batch-requests", "import-config-file"); err != nil {
 			return nil, err
 		}
 	}
@@ -117,6 +118,10 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		}
 		s := manifest.Services[name]
 		o := options{adminPort: adminPort, name: name, port: s.Port, project: s.Project, directory: resolve(s.Out), target: rest.LocalRecordingTarget{URL: s.Target, CertFile: resolve(s.Cert), KeyFile: resolve(s.Key), CAFile: resolve(s.CA)}}
+		// A service-specific pair stays together. Never reuse credentials on plaintext targets.
+		if clientPEM != "" && s.Cert == "" && s.Key == "" && strings.HasPrefix(strings.ToLower(s.Target), "https://") {
+			o.target.CertFile = clientPEM
+		}
 		o.forwardOnly = selected != nil && !selected[name]
 		switch strings.ToLower(s.Type) {
 		case "grpc":
