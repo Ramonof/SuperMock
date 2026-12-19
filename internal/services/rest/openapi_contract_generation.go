@@ -35,6 +35,7 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 		return nil, fmt.Errorf("operation requires an HTTP response code, class, or default")
 	}
 	var result []models.RestStub
+	fallbackIndex := -1
 	priorities := map[string]int32{}
 	for _, outcome := range statuses {
 		status := outcome.code
@@ -168,9 +169,19 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 				priority := stub.EffectivePriority() + priorities[key]
 				priorities[key]++
 				stub.Priority = &priority
+				if c.generateDefaults && fallbackIndex == -1 && status/100 == 2 && outcome.key != "default" {
+					fallbackIndex = len(result)
+				}
 				result = append(result, stub)
 			}
 		}
+	}
+	if fallbackIndex >= 0 {
+		fallback, err := c.defaultStub(path, method, result[fallbackIndex], budget)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, fallback)
 	}
 	return result, nil
 }

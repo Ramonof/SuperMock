@@ -12,7 +12,7 @@ import (
 )
 
 func TestSyncOpenAPIStubsAtomically(t *testing.T) {
-	s := auditTestStorage(t, 68)
+	s := auditTestStorage(t, 69)
 	ctx := context.Background()
 	makeStub := func(name, path, body string) models.RestStub {
 		key := name + path
@@ -27,7 +27,7 @@ func TestSyncOpenAPIStubsAtomically(t *testing.T) {
 	}
 	save := func(project int, doc string, on *bool, stubs ...models.RestStub) error {
 		return s.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Mode: "soft", Document: doc}, nil,
-			models.OpenAPIStubGeneration{Enabled: on, Build: func() ([]models.RestStub, error) { return stubs, nil }})
+			models.OpenAPIStubGeneration{Enabled: on, Build: func(bool) ([]models.RestStub, error) { return stubs, nil }})
 	}
 	check := func(err error) {
 		t.Helper()
@@ -105,7 +105,7 @@ func TestSyncOpenAPIStubsAtomically(t *testing.T) {
 }
 
 func TestResaveUpgradesExistingOpenAPIErrorExamples(t *testing.T) {
-	s := auditTestStorage(t, 68)
+	s := auditTestStorage(t, 69)
 	ctx := context.Background()
 	keyA, keyB, keyCanonical := "previous-a", "previous-b", "canonical"
 	first := models.RestStub{OpenAPISourceKey: &keyA, Name: "invalid A", Path: "/orders", Method: "POST", Type: "text", QueryParams: "{}", ResponseStatus: 422, ResponseBody: "a", ResponseSequence: "[]"}
@@ -116,7 +116,7 @@ func TestResaveUpgradesExistingOpenAPIErrorExamples(t *testing.T) {
 	save := func(rows ...models.RestStub) error {
 		on := true
 		return s.PutOpenAPIContract(ctx, 1, models.OpenAPIContract{Document: "same specification", Mode: "soft"}, nil,
-			models.OpenAPIStubGeneration{Enabled: &on, Build: func() ([]models.RestStub, error) { return rows, nil }})
+			models.OpenAPIStubGeneration{Enabled: &on, Build: func(bool) ([]models.RestStub, error) { return rows, nil }})
 	}
 	if err := save(first, second); err != nil {
 		t.Fatal(err)

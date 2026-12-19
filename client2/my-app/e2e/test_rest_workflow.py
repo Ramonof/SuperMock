@@ -233,11 +233,21 @@ class RestWorkflow(unittest.TestCase):
         reverse = page.get_by_label("Update this contract when saving REST stubs")
         expect(reverse).not_to_be_checked()
         reverse.check()
+        defaults = page.get_by_label("Generate a fallback stub for each operation with a 2xx response")
+        expect(defaults).not_to_be_checked()
+        defaults.check()
         save(json.dumps(doc))
+        regional_default = page.request.get(target, headers={"X-Region": "west"})
+        self.assertEqual((regional_default.status, regional_default.text()), (200, "east stock"))
         def snapshot():
             return page.request.get(endpoint, params={"view": "editor"}, headers=auth).json()
         stale = snapshot()
-        self.assertTrue(stale["generateDocument"] and stale["generateStubs"])
+        self.assertTrue(stale["generateDocument"] and stale["generateStubs"] and stale["generateDefaults"])
+        def order_fallback():
+            rows = page.request.get(registry, headers=auth).json()
+            return [s["id"] for s in rows if s["path"] == error_route and s["name"].endswith(" [fallback]")]
+        order_ids = order_fallback()
+        self.assertEqual(len(order_ids), 1)
         prototype = {"name": "Invoice", "path": "/invoice", "method": "GET", "type": "json",
                      "response_body": '{"qty":1}'}
         created = page.request.post(registry, headers=auth, data=prototype)
@@ -259,10 +269,14 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(resaved.status, 204, resaved.text())
         invoices = [s["id"] for s in page.request.get(registry, headers=auth).json() if s["path"] == "/invoice"]
         self.assertEqual(invoices, [stub_id])
+        self.assertTrue(snapshot()["generateDefaults"])
+        self.assertEqual(order_fallback(), order_ids)
         self.assertEqual(page.request.delete(endpoint, headers=auth).status, 204)
         order_url = f"{api}/projects/{project}{error_route}"
         good = page.request.post(order_url, data={"quantity": 1}, headers={"X-Site": "east"})
         self.assertEqual((good.status, good.text()), (201, "created"))
+        fallback = page.request.post(order_url, data={"quantity": 3}, headers={"X-Site": "west"})
+        self.assertEqual((fallback.status, fallback.text()), (201, "created"))
         bad = page.request.post(order_url)
         self.assertEqual((bad.status, bad.text()), (400, "missing site and order"))
         for response in (page.request.post(order_url, data={"quantity": 0}, headers={"X-Site": "east"}),

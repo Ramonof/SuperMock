@@ -14,6 +14,7 @@ import (
 )
 
 type importComponents struct {
+	generateDefaults   bool
 	contractGeneration bool
 	generateParameters bool
 	document           []byte

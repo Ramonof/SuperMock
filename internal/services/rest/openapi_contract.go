@@ -115,6 +115,9 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 				mode = "off"
 			}
 			reply := map[string]any{"enabled": err == nil, "validateResponses": contract.ValidateResponses, "mode": mode}
+			if editor || contract.GenerateDefaults {
+				reply["generateDefaults"] = contract.GenerateDefaults
+			}
 			if editor || contract.GenerateDocument {
 				reply["generateDocument"] = contract.GenerateDocument
 			}
@@ -161,8 +164,8 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		var option, generateDocument *bool
-		for name, target := range map[string]**bool{"generateStubs": &option, "generateDocument": &generateDocument} {
+		var option, generateDocument, generateDefaults *bool
+		for name, target := range map[string]**bool{"generateStubs": &option, "generateDocument": &generateDocument, "generateDefaults": &generateDefaults} {
 			value, ok := r.URL.Query()[name]
 			if !ok {
 				continue
@@ -175,9 +178,9 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			*target = &enabled
 		}
 		var buildErr error
-		generation := models.OpenAPIStubGeneration{PreviousGroups: previousOpenAPIGroups, Enabled: option, GenerateDocument: generateDocument, Build: func() ([]models.RestStub, error) {
+		generation := models.OpenAPIStubGeneration{PreviousGroups: previousOpenAPIGroups, Enabled: option, GenerateDocument: generateDocument, GenerateDefaults: generateDefaults, Build: func(defaults bool) ([]models.RestStub, error) {
 			var stubs []models.RestStub
-			stubs, buildErr = compileOpenAPIStubs(data, project, true, true)
+			stubs, buildErr = compileOpenAPIWithDefaults(data, project, true, true, defaults)
 			return stubs, buildErr
 		}}
 		err = store.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses", Mode: mode}, revision, generation)

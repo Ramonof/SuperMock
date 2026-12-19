@@ -1,6 +1,7 @@
 package models
 
 type OpenAPIContract struct {
+	GenerateDefaults  bool
 	GenerateDocument  bool
 	GenerateStubs     bool
 	Revision          int64
@@ -15,6 +16,7 @@ type OpenAPIStubGeneration struct {
 	PreviousGroups func(string) (map[string]string, error)
 	// Nil settings retain the project's current choices.
 	Enabled          *bool
+	GenerateDefaults *bool
 	GenerateDocument *bool
-	Build            func() ([]RestStub, error)
+	Build            func(defaults bool) ([]RestStub, error)
 }

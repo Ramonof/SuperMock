@@ -11,13 +11,13 @@ import (
 )
 
 func TestRestoreContractsWithFreshRuntimeRevision(t *testing.T) {
-	s := auditTestStorage(t, 68)
+	s := auditTestStorage(t, 69)
 	ctx := context.Background()
 	if _, err := s.db.Exec(`BEGIN;
 		INSERT INTO project_graphql_schemas(project_id,document,record_calls,federated,validation_mode,generation)
 		VALUES(1,'type Query { name: String }',true,true,'soft','{"string":{"fixed":"Archive"}}');
-		INSERT INTO project_openapi_contracts(project_id,document,mode,validate_responses,generate_document)
-		VALUES(1,'{"openapi":"3.0.3","info":{"title":"Inventory","version":"1"},"paths":{}}','hard-spec',true,true);
+		INSERT INTO project_openapi_contracts(project_id,document,mode,validate_responses,generate_document,generate_defaults)
+		VALUES(1,'{"openapi":"3.0.3","info":{"title":"Inventory","version":"1"},"paths":{}}','hard-spec',true,true,true);
 		COMMIT`); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestRestoreContractsWithFreshRuntimeRevision(t *testing.T) {
 			return g.Revision, g.Document, err
 		}
 		o, err := s.OpenAPIContract(ctx, 1, known)
-		if err == nil && o.Document != "" && (!o.GenerateDocument || !o.ValidateResponses || o.Mode != "hard-spec") {
+		if err == nil && o.Document != "" && (!o.GenerateDefaults || !o.GenerateDocument || !o.ValidateResponses || o.Mode != "hard-spec") {
 			t.Fatal(o)
 		}
 		return o.Revision, o.Document, err
@@ -54,7 +54,7 @@ func TestRestoreContractsWithFreshRuntimeRevision(t *testing.T) {
 			if asset == "graphql" {
 				update = "UPDATE project_graphql_schemas SET document='type Query { id: ID }', revision=DEFAULT, record_calls=false, federated=false, validation_mode='off', generation='{}'"
 			} else {
-				update = "UPDATE project_openapi_contracts SET document='{}',revision=DEFAULT, generate_document=false,validate_responses=false, mode='soft'"
+				update = "UPDATE project_openapi_contracts SET document='{}',revision=DEFAULT, generate_defaults=false,generate_document=false,validate_responses=false, mode='soft'"
 			}
 			if _, err = s.db.Exec(update); err != nil {
 				t.Fatal(err)

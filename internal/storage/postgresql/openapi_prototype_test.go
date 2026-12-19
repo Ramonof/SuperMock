@@ -11,7 +11,7 @@ import (
 )
 
 func TestPrototypeWritesAndRollsBackTogether(t *testing.T) {
-	s := auditTestStorage(t, 68)
+	s := auditTestStorage(t, 69)
 	ctx := context.Background()
 	on, off := true, false
 	set := func(doc string, enable *bool, revision *int64) error {

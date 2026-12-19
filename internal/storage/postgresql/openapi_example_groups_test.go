@@ -8,7 +8,7 @@ import (
 )
 
 func TestOpenAPIRenamesReserveExactNamesAndRejectAmbiguity(t *testing.T) {
-	s := auditTestStorage(t, 68)
+	s := auditTestStorage(t, 69)
 	ctx := context.Background()
 	makeStub := func(group, key, body string) models.RestStub {
 		return models.RestStub{OpenAPIGroupKey: &group, OpenAPISourceKey: &key, Name: key, Path: "/" + group, Method: "GET", Type: "json", ResponseBody: body, ResponseStatus: 200, QueryParams: "{}", ResponseSequence: "[]"}
@@ -19,7 +19,7 @@ func TestOpenAPIRenamesReserveExactNamesAndRejectAmbiguity(t *testing.T) {
 		t.Helper()
 		on := true
 		err := s.PutOpenAPIContract(ctx, 1, models.OpenAPIContract{Document: document, Mode: "soft"}, nil, models.OpenAPIStubGeneration{
-			Enabled: &on, Build: func() ([]models.RestStub, error) { return stubs, nil },
+			Enabled: &on, Build: func(bool) ([]models.RestStub, error) { return stubs, nil },
 			PreviousGroups: func(previous string) (map[string]string, error) {
 				if previous != "old" {
 					t.Fatalf("unexpected previous document %q", previous)

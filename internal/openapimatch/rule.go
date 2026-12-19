@@ -102,6 +102,16 @@ func (rule *Rule) HasParameters() bool {
 }
 
 func (rule *Rule) Matches(r *http.Request, path, escapedPath string, body []byte) bool {
+	return rule.matches(r, path, escapedPath, body, false)
+}
+
+// ValidBody checks only the operation's request body. In particular, the
+// fallback accepts arbitrary path values and never validates other parameters.
+func (rule *Rule) ValidBody(r *http.Request, path, escapedPath string, body []byte) bool {
+	return rule.matches(r, path, escapedPath, body, true)
+}
+
+func (rule *Rule) matches(r *http.Request, path, escapedPath string, body []byte, validBody bool) bool {
 	req := r.Clone(r.Context())
 	req.URL.Path, req.URL.RawPath = path, escapedPath
 	route, params, err := rule.compiled.router.FindRoute(req)
@@ -109,7 +119,7 @@ func (rule *Rule) Matches(r *http.Request, path, escapedPath string, body []byte
 		return false
 	}
 	input := &openapi3filter.RequestValidationInput{Request: req, Route: route, PathParams: params, Options: &openapi3filter.Options{SkipSettingDefaults: true}}
-	if rule.CheckParameters && rule.HasParameters() {
+	if !validBody && rule.CheckParameters && rule.HasParameters() {
 		if !missingOrInvalidParameters(input, rule.compiled.parameters) {
 			return false
 		}
@@ -117,20 +127,21 @@ func (rule *Rule) Matches(r *http.Request, path, escapedPath string, body []byte
 			return true
 		}
 	}
-	if len(body) == 0 {
-		return true
-	}
 	def := route.Operation.RequestBody
+	if len(body) == 0 {
+		return !validBody || def == nil || !def.Value.Required
+	}
 	if def == nil {
-		return false
+		return validBody
 	}
 	media, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type"))
 	if (media == "application/json" || strings.HasSuffix(media, "+json")) && !json.Valid(body) {
-		return true
+		return !validBody
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.GetBody = nil
-	return openapi3filter.ValidateRequestBody(req.Context(), input, def.Value) != nil
+	valid := openapi3filter.ValidateRequestBody(req.Context(), input, def.Value) == nil
+	return valid == validBody
 }
 
 func missingOrInvalidParameters(input *openapi3filter.RequestValidationInput, parameters openapi3.Parameters) bool {

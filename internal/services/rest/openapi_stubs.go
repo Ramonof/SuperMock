@@ -33,6 +33,10 @@ func openAPISourceKey(path, method string, status, media, example string) *strin
 }
 
 func compileOpenAPIStubs(specBytes []byte, projectID int, generate, contractGeneration bool) ([]models.RestStub, error) {
+	return compileOpenAPIWithDefaults(specBytes, projectID, generate, contractGeneration, false)
+}
+
+func compileOpenAPIWithDefaults(specBytes []byte, projectID int, generate, contractGeneration, defaults bool) ([]models.RestStub, error) {
 	var err error
 	if !json.Valid(specBytes) {
 		specBytes, err = yaml.YAMLToJSON(specBytes)
@@ -51,6 +55,7 @@ func compileOpenAPIStubs(specBytes []byte, projectID int, generate, contractGene
 	if !strings.HasPrefix(doc.OpenAPI, "3.") || doc.Paths == nil {
 		return nil, errors.New("an OpenAPI 3 document with paths is required")
 	}
+	doc.Components.generateDefaults = defaults
 	doc.Components.contractGeneration = contractGeneration
 	doc.Components.generateParameters = generate
 	doc.Components.document = specBytes

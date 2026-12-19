@@ -210,6 +210,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 
 type RequestConditions struct {
 	PreferredMedia        *PreferredMedia          `json:"preferredMedia,omitempty"`
+	OpenAPIValidBody      *openapimatch.Rule       `json:"openAPIValidBody,omitempty"`
 	OpenAPIRequestError   *openapimatch.Rule       `json:"openAPIRequestError,omitempty"`
 	Expression            *string                  `json:"expression,omitempty"`
 	Webhooks              []Webhook                `json:"webhooks,omitempty"`
@@ -257,6 +258,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	}
 	normalized.PreferredMedia = parsed.PreferredMedia
 	normalized.OpenAPIRequestError = parsed.OpenAPIRequestError
+	normalized.OpenAPIValidBody = parsed.OpenAPIValidBody
 	normalized.Expression = parsed.Expression
 	normalized.StateMatchers = parsed.StateMatchers
 	normalized.StateOperations = parsed.StateOperations
@@ -317,6 +319,9 @@ func (c *RequestConditions) Count() int {
 	count := len(c.StateMatchers) + len(c.Headers) + len(c.Cookies) + len(c.BodyPatterns) + len(c.QueryParameters) + len(c.FormParameters) + len(c.MultipartPatterns)
 	count += len(c.FoldedQueryParameters) + len(c.FoldedFormParameters)
 	if c.PreferredMedia != nil {
+		count++
+	}
+	if c.OpenAPIValidBody != nil {
 		count++
 	}
 	if c.OpenAPIRequestError != nil {

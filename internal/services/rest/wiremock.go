@@ -237,6 +237,9 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if c := s.RequestConditions; c != nil && c.PreferredMedia != nil {
 		metadata["supermockPreferredMedia"] = c.PreferredMedia
 	}
+	if c := s.RequestConditions; c != nil && c.OpenAPIValidBody != nil {
+		metadata["supermockOpenAPIValidBody"] = c.OpenAPIValidBody
+	}
 	if c := s.RequestConditions; c != nil && c.OpenAPIRequestError != nil {
 		metadata["supermockOpenAPIRequestError"] = c.OpenAPIRequestError
 	}
@@ -283,9 +286,10 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	rawOps := metadata["supermockStateOperations"]
 	expr := metadata["supermockExpression"]
 	rawRules := metadata["supermockStateMatchers"]
+	rawBodyRule := metadata["supermockOpenAPIValidBody"]
 	rawError := metadata["supermockOpenAPIRequestError"]
 	rawMedia := metadata["supermockPreferredMedia"]
-	if rawMedia != nil || rawError != nil || expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	if rawBodyRule != nil || rawMedia != nil || rawError != nil || expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
@@ -306,6 +310,11 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 				return s, err
 			}
 			conditions.PreferredMedia = &rule
+		}
+		if rawBodyRule != nil {
+			if err := json.Unmarshal(rawBodyRule, &conditions.OpenAPIValidBody); err != nil || conditions.OpenAPIValidBody == nil {
+				return s, errors.New("invalid OpenAPI request body condition")
+			}
 		}
 		if rawError != nil {
 			if err := json.Unmarshal(rawError, &conditions.OpenAPIRequestError); err != nil || conditions.OpenAPIRequestError == nil {
