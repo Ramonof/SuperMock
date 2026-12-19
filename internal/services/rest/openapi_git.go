@@ -14,6 +14,7 @@ import (
 	"SuperStub/internal/dbsource"
 	"SuperStub/internal/openapigit"
 	"SuperStub/internal/storage"
+	"SuperStub/internal/utils"
 	"github.com/gorilla/mux"
 )
 
@@ -43,6 +44,20 @@ func (s *Rest) ManageOpenAPIGit(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	revision := r.URL.Query().Get("revision")
 	var result openapigit.Settings
+	actor, _ := utils.PrincipalFromContext(ctx)
+	if (r.Method == http.MethodDelete || r.Method == http.MethodPut) && actor.Role != "admin" && revision != "" {
+		// A replacement or disconnect must also be authorized for the saved key.
+		// The revision check in storage prevents a swap after this read.
+		current, e := store.OpenAPIGit(ctx, project)
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			gitOperationError(w, e)
+			return
+		}
+		if current.KeyID != "" {
+			http.Error(w, "SSH key access required", 403)
+			return
+		}
+	}
 	switch r.Method {
 	case http.MethodGet:
 		result, err = store.OpenAPIGit(ctx, project)
@@ -64,9 +79,17 @@ func (s *Rest) ManageOpenAPIGit(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
+		if input.KeyID != "" && actor.Role != "admin" {
+			http.Error(w, "SSH key access required", 403)
+			return
+		}
 		result, err = store.SaveOpenAPIGit(ctx, project, input, revision)
 	case http.MethodPost:
 		result, err = store.OpenAPIGit(ctx, project)
+		if err == nil && result.KeyID != "" && actor.Role != "admin" {
+			http.Error(w, "SSH key access required", 403)
+			return
+		}
 		if err == nil && result.Revision != revision {
 			err = storage.ErrConflict
 		}

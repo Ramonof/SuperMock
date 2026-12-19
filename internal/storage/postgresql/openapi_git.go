@@ -10,11 +10,13 @@ import (
 	"SuperStub/internal/storage"
 )
 
-const gitColumns = `repository,branch,file_path,revision::text,public_key,key_envelope,synced_digest`
+const gitColumns = `repository,branch,file_path,revision::text,COALESCE(public_key,(SELECT k.public_key FROM git_ssh_keys k WHERE k.id=project_openapi_git.key_id)),
+    COALESCE(key_envelope,(SELECT k.key_envelope FROM git_ssh_keys k WHERE k.id=project_openapi_git.key_id)),
+    synced_digest,COALESCE(key_id::text,'')`
 
 func readGitSettings(row *sql.Row) (openapigit.Settings, error) {
 	var v openapigit.Settings
-	err := row.Scan(&v.Repository, &v.Branch, &v.File, &v.Revision, &v.PublicKey, &v.Envelope, &v.SyncedDigest)
+	err := row.Scan(&v.Repository, &v.Branch, &v.File, &v.Revision, &v.PublicKey, &v.Envelope, &v.SyncedDigest, &v.KeyID)
 	return v, err
 }
 
@@ -35,26 +37,34 @@ func (s *Storage) SaveOpenAPIGit(ctx context.Context, project int, c openapigit.
 	if revision != prev.Revision {
 		return openapigit.Settings{}, storage.ErrConflict
 	}
-	if prev.Repository != c.Repository {
-		prev, err = openapigit.NewSettings(project, c)
-		if err != nil {
-			return openapigit.Settings{}, err
+	// A shared binding contains only a foreign key. PostgreSQL verifies the
+	// repository atomically, including concurrent removal of the selected key.
+	var public, envelope, keyID any
+	if c.KeyID != "" {
+		keyID = c.KeyID
+	} else {
+		if prev.Repository != c.Repository || prev.KeyID != "" {
+			prev, err = openapigit.NewSettings(project, c)
+			if err != nil {
+				return openapigit.Settings{}, err
+			}
 		}
+		public, envelope = prev.PublicKey, prev.Envelope
 	}
-	query := `INSERT INTO project_openapi_git(project_id,repository,branch,file_path,public_key,key_envelope)
-        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(project_id) DO NOTHING`
-	args := []any{project, c.Repository, c.Branch, c.File, prev.PublicKey, prev.Envelope}
+	query := `INSERT INTO project_openapi_git(project_id,repository,branch,file_path,public_key,key_envelope,key_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(project_id) DO NOTHING`
+	args := []any{project, c.Repository, c.Branch, c.File, public, envelope, keyID}
 	if revision != "" {
-		query = `UPDATE project_openapi_git SET repository=$2,branch=$3,file_path=$4,public_key=$5,key_envelope=$6,
-            synced_digest=CASE WHEN (repository,branch,file_path)=($2,$3,$4) THEN synced_digest ELSE '' END,
-            revision=DEFAULT WHERE project_id=$1 AND revision::text=$7`
+		query = `UPDATE project_openapi_git SET repository=$2,branch=$3,file_path=$4,public_key=$5,key_envelope=$6,key_id=$7,
+            synced_digest=CASE WHEN (repository,branch,file_path)=($2,$3,$4) AND key_id IS NOT DISTINCT FROM $7 THEN synced_digest ELSE '' END,
+            revision=DEFAULT WHERE project_id=$1 AND revision::text=$8`
 		args = append(args, revision)
 	}
 	v, err := readGitSettings(s.db.QueryRowContext(ctx, query+" RETURNING "+gitColumns, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		err = storage.ErrConflict
 	}
-	return v, err
+	return v, gitKeyError(err)
 }
 
 func (s *Storage) DeleteOpenAPIGit(ctx context.Context, project int, revision string) error {

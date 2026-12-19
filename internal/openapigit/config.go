@@ -14,10 +14,12 @@ import (
 	"strings"
 
 	"SuperStub/internal/dbsource"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 )
 
 type Config struct {
+	KeyID      string `json:"keyId,omitempty"`
 	Repository string `json:"repository"`
 	Branch     string `json:"branch"`
 	File       string `json:"file"`
@@ -83,6 +85,11 @@ func (c Config) Remote() (*url.URL, error) {
 }
 
 func (c Config) Validate() error {
+	if c.KeyID != "" {
+		if id, err := uuid.Parse(c.KeyID); err != nil || id.String() != c.KeyID {
+			return errors.New("invalid SSH key ID")
+		}
+	}
 	if _, err := c.Remote(); err != nil {
 		return err
 	}
@@ -101,12 +108,18 @@ func (c Config) Validate() error {
 }
 
 func (c Config) keyID(project int) string {
+	if c.KeyID != "" {
+		return sharedScope(c.KeyID, c.Repository)
+	}
 	return fmt.Sprintf("openapi-git:%d:%s", project, c.Repository)
 }
 
 func NewSettings(project int, c Config) (Settings, error) {
 	if err := c.Validate(); err != nil {
 		return Settings{}, err
+	}
+	if c.KeyID != "" {
+		return Settings{}, errors.New("shared keys must be loaded from the directory")
 	}
 	public, envelope, err := generateDeployKey(c.keyID(project))
 	if err != nil {

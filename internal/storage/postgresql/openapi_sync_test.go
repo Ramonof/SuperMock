@@ -12,7 +12,7 @@ import (
 )
 
 func TestGitSyncGuardsBothRevisionsAndRollsBackGeneration(t *testing.T) {
-	s := auditTestStorage(t, 71)
+	s := auditTestStorage(t, 81)
 	ctx := context.Background()
 	t.Setenv("SUPERMOCK_DB_CONNECTION_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	git, err := s.SaveOpenAPIGit(ctx, 1, openapigit.Config{Repository: "git@example.org:org/api.git", Branch: "main", File: "api.yaml"}, "")

@@ -20,7 +20,7 @@ import (
 
 func TestConfigAndKeyIsolation(t *testing.T) {
 	t.Setenv("SUPERMOCK_DB_CONNECTION_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
-	c := Config{"git@example.org:team/api.git", "feature/reference", "specs/api.yaml"}
+	c := Config{Repository: "git@example.org:team/api.git", Branch: "feature/reference", File: "specs/api.yaml"}
 	s, err := NewSettings(7, c)
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +67,10 @@ func TestConfigAndKeyIsolation(t *testing.T) {
 // Exercise the real Git and OpenSSH clients against a disposable loopback
 // server. Only the two Git service names can run, always in this test's repo.
 func testRepository(t *testing.T) (Settings, string) {
+	return testRepositoryWithKey(t, false)
+}
+
+func testRepositoryWithKey(t *testing.T, shared bool) (Settings, string) {
 	t.Helper()
 	for _, tool := range []string{"git", "ssh"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -83,7 +87,18 @@ func testRepository(t *testing.T) (Settings, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { listener.Close() })
-	s, err := NewSettings(7, Config{"ssh://git@" + listener.Addr().String() + "/api.git", "main", "specs/api.yaml"})
+	config := Config{Repository: "ssh://git@" + listener.Addr().String() + "/api.git", Branch: "main", File: "specs/api.yaml"}
+	var s Settings
+	if shared {
+		key, sealed, e := NewSSHKey("test", config.Repository)
+		if e != nil {
+			t.Fatal(e)
+		}
+		config.KeyID = key.ID
+		s = Settings{Config: config, PublicKey: key.PublicKey, Envelope: sealed}
+	} else {
+		s, err = NewSettings(7, config)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +186,22 @@ func serveTestGit(conn net.Conn, cfg *ssh.ServerConfig, dir string) {
 			stream.Close()
 			break
 		}
+	}
+}
+
+func TestSharedKeySSHRepository(t *testing.T) {
+	s, _ := testRepositoryWithKey(t, true)
+	if _, err := NewSettings(7, s.Config); err == nil {
+		t.Fatal("minted key for shared ID")
+	}
+	for _, project := range []int{7, 12} {
+		if err := TestConnection(context.Background(), project, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.KeyID = "broken"
+	if s.Validate() == nil {
+		t.Fatal("invalid key ID")
 	}
 }
 

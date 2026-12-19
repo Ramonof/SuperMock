@@ -12,7 +12,7 @@ import (
 )
 
 func TestProjectGitSettingsLifecycle(t *testing.T) {
-	s := auditTestStorage(t, 71)
+	s := auditTestStorage(t, 81)
 	t.Setenv("SUPERMOCK_DB_CONNECTION_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	ctx := context.Background()
 	c := openapigit.Config{Repository: "git@example.org:org/api.git", Branch: "main", File: "openapi.yaml"}

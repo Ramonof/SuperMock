@@ -130,6 +130,27 @@ class RestWorkflow(unittest.TestCase):
                 foreign = client.post(root + "/projects", headers=admin, data={"name": "other-" + username}).json()["id"]
                 own = client.post(root + "/projects", headers=member, data={"name": "own-" + username}).json()["id"]
                 self.assertEqual([p["id"] for p in client.get(root + "/projects", headers=member).json()], [own])
+                if os.environ.get("SUPERMOCK_E2E_GIT_SETTINGS"):
+                    shared = client.post(keys, headers=admin, data=payload).json()
+                    shared_url = keys + "/" + shared["id"]
+                    project_git = f"{root}/projects/{own}/openapi-git"
+                    config = {"repository": shared["repository"], "keyId": shared["id"], "branch": "main", "file": "api.yaml"}
+                    self.assertEqual(client.put(project_git, headers=member, data=config).status, 403)
+                    self.assertEqual(client.put(project_git, headers=admin, data={**config, "keyId": "bad"}).status, 400)
+                    other_repo = {**config, "repository": "git@example.invalid:team/other.git"}
+                    self.assertEqual(client.put(project_git, headers=admin, data=other_repo).status, 409)
+                    bound = client.put(project_git, headers=admin, data=config)
+                    self.assertEqual(bound.status, 200, bound.text())
+                    revision = bound.json()["revision"]
+                    self.assertEqual(bound.json(), {**config, "revision": revision, "publicKey": shared["publicKey"]})
+                    saved_url = project_git + "?revision=" + revision
+                    self.assertEqual(client.delete(shared_url, headers=admin).status, 409)
+                    self.assertEqual(client.delete(saved_url, headers=member).status, 403)
+                    self.assertEqual(client.put(saved_url, headers=member, data={**config, "keyId": ""}).status, 403)
+                    for action in ("test", "push", "pull"):
+                        self.assertEqual(client.post(saved_url + "&action=" + action, headers=member).status, 403)
+                    self.assertEqual(client.delete(saved_url, headers=admin).status, 204)
+                    self.assertEqual(client.delete(shared_url, headers=admin).status, 204)
                 target = f"{root}/projects/{foreign}"
                 grant = target + "/users/" + str(account.json()["id"])
                 for path in ("", "/stub", "/stub-requests", "/versions", "/grpc/stub", "/csv-sources", "/openapi-contract"):
