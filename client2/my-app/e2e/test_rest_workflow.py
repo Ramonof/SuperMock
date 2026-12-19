@@ -173,6 +173,20 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(target, headers=member).status, 403)
                 self.assertEqual(client.delete(root + "/teams/" + str(team), headers=admin).status, 204)
                 self.assertEqual([p["id"] for p in client.get(root + "/projects", headers=member).json()], [own])
+                environments = root + "/environments"
+                payload = {"profile": username, "services": {"orders": "Orders", "billing": "Billing"}}
+                self.assertEqual(client.post(environments, data=payload).status, 401)
+                self.assertEqual(client.post(environments, headers=member, data={**payload, "owner": admin_id}).status, 400)
+                created = client.post(environments, headers=member, data=payload)
+                self.assertEqual(created.status, 201)
+                services = created.json()["services"]
+                self.assertEqual(set(services), set(payload["services"]))
+                for key, spec in services.items():
+                    project_url = root + "/projects/" + str(spec["cloud_id"])
+                    self.assertEqual(client.get(project_url, headers=member).json()["name"],
+                                     payload["services"][key] + " [" + username + "]")
+                    self.assertEqual(client.get(project_url + "/roles", headers=member).json()["role"], "admin")
+                self.assertEqual(client.post(environments, headers=admin, data=payload).status, 409)
             finally:
                 client.dispose()
 
