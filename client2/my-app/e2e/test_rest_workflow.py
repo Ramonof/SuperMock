@@ -87,9 +87,33 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_role("alert")).to_contain_text("not linked")
                 self.assertEqual(page.url, ui + "/login")
                 self.assertIsNone(page.evaluate("localStorage.getItem('auth-token')"))
-                link = page.request.put(link_url, headers=headers, data={
-                    "issuer": "https://127.0.0.1:58443", "subject": "test-subject"})
-                self.assertEqual(link.status, 200, link.text())
+                operator = browser.new_page()
+                operator.goto(ui + "/login?redirect=/projects")
+                operator.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                operator.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                operator.get_by_role("button", name="Sign in", exact=True).click()
+                operator.get_by_role("button", name="Users", exact=True).click()
+                operator.get_by_label("Username contains").fill(name)
+                operator.get_by_role("button", name="Find users", exact=True).click()
+                operator.get_by_role("button", name="Manage SSO for " + name).click()
+                operator.get_by_label("OIDC issuer").fill("https://127.0.0.1:58443")
+                operator.get_by_label("OIDC subject").fill("test-subject")
+                operator.once("dialog", lambda dialog: dialog.accept())
+                with operator.expect_response(lambda r: r.url == link_url and r.request.method == "PUT") as linked:
+                    operator.get_by_role("button", name="Link SSO", exact=True).click()
+                self.assertEqual(linked.value.status, 200, linked.value.text())
+                expect(operator.get_by_text("Subject · test-subject")).to_be_visible()
+                project = page.request.post(root + "/projects", headers=headers, data={"name": name}).json()["id"]
+                project_url = root + "/projects/" + str(project)
+                source_name = "stock-" + uuid.uuid4().hex
+                source = page.request.post(project_url + "/csv-sources/" + source_name, headers=headers,
+                                           data={"contents": "item\ntea"})
+                self.assertEqual(source.status, 201, source.text())
+                sources = root + "/data-sources"
+                entry = next(row for row in page.request.get(sources, headers=headers).json() if row["name"] == source_name)
+                item = sources + "/" + str(entry["id"])
+                grant = item + "/roles/user/" + user_id
+                self.assertEqual(page.request.put(grant, headers=headers, data={"role": "viewer"}).status, 204)
                 page.goto(ui + "/login?redirect=/projects")
                 sso.click()
                 expect(page).to_have_url(ui + "/projects")
@@ -98,8 +122,17 @@ class RestWorkflow(unittest.TestCase):
                 self.assertIsNone(page.evaluate("sessionStorage.getItem('supermock:oidc')"))
                 page.reload()
                 expect(page.get_by_role("link", name="My profile")).to_contain_text(name)
-                revoked = page.request.delete(link_url + "?id=" + link.json()["id"], headers=headers)
-                self.assertEqual(revoked.status, 204)
+                member = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+                self.assertEqual(page.request.get(project_url, headers=member).status, 403)
+                self.assertEqual(page.request.get(item, headers=member).text(), "item\ntea")
+                self.assertEqual(page.request.put(item, headers=member, data={"name": "denied"}).status, 403)
+                self.assertEqual(page.request.delete(grant, headers=headers).status, 204)
+                self.assertEqual(page.request.get(sources, headers=member).json(), [])
+                operator.once("dialog", lambda dialog: dialog.accept())
+                with operator.expect_response(lambda r: r.url.startswith(link_url + "?id=") and r.request.method == "DELETE") as revoked:
+                    operator.get_by_role("button", name="Unlink SSO", exact=True).click()
+                self.assertEqual(revoked.value.status, 204)
+                expect(operator.get_by_label("OIDC subject")).to_be_visible()
                 page.reload()
                 expect(page.get_by_label("Username", exact=True)).to_be_visible()
                 self.assertIsNone(page.evaluate("localStorage.getItem('auth-token')"))

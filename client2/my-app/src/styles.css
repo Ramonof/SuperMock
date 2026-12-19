@@ -222,6 +222,9 @@ details.recording-options summary { cursor: pointer; font-weight: 600; }
 details.recording-options textarea { font-family: monospace; resize: vertical; }
 .recording-options label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
 .recording-options :is(input, select, textarea) { min-width: 0; width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel-solid); }
+.oidc-link { min-width: 0; margin-block: 8px; overflow-wrap: anywhere; }
+.oidc-link form, .oidc-link label { display: grid; gap: 6px; }
+.oidc-link input { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-solid); padding: 8px; color: var(--ink); }
 .request-log { max-height: 240px; overflow: auto; margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel-solid); }
 .request-log p { margin: 3px 0; color: var(--muted); font: 11px/1.6 ui-monospace, monospace; }
 

@@ -103,3 +103,37 @@ it("keeps the account visible if removal fails and permits a retry", async () =>
     expect(screen.queryByText("private")).toBeNull();
     expect((button as HTMLButtonElement).disabled).toBe(false);
 });
+
+it("links an identity only after showing the account and role, then revokes the exact link", async () => {
+    await openWithMember();
+    request.mockRejectedValueOnce({isAxiosError: true, response: {status: 404}});
+    fireEvent.click(screen.getByRole("button", {name: "Manage SSO for alex"}));
+    const issuer = "https://login.example.org/tenant";
+    const subject = "External|42";
+    const id = "9007199254740993";
+    const url = "/api/v1/users/7/oidc";
+    fireEvent.change(await screen.findByLabelText("OIDC issuer"), {target: {value: issuer}});
+    fireEvent.change(screen.getByLabelText("OIDC subject"), {target: {value: subject}});
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    const link = screen.getByRole("button", {name: "Link SSO"});
+    fireEvent.click(link);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("alex (user)"));
+    expect(request).toHaveBeenCalledTimes(2);
+    request.mockResolvedValueOnce({data: {issuer, subject, id}});
+    fireEvent.click(link);
+    await screen.findByText("Subject · " + subject);
+    expect(request).toHaveBeenCalledWith({url, method: "PUT", data: {issuer, subject}});
+    request.mockResolvedValueOnce({status: 204});
+    fireEvent.click(screen.getByRole("button", {name: "Unlink SSO"}));
+    await screen.findByLabelText("OIDC subject");
+    expect(request).toHaveBeenCalledWith({url, method: "DELETE", params: {id}});
+});
+
+it("does not offer to change links after a failed lookup", async () => {
+    await open();
+    request.mockRejectedValueOnce({isAxiosError: true, response: {status: 500}});
+    fireEvent.click(screen.getByRole("button", {name: "Manage SSO for operator"}));
+    await screen.findByText("Retry");
+    expect(screen.queryByLabelText("OIDC subject")).toBeNull();
+    expect(screen.queryByRole("button", {name: "Unlink SSO"})).toBeNull();
+});

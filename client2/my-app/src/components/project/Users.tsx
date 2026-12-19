@@ -4,6 +4,7 @@ import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import { useAuth } from "@/context/auth";
 import apiClient from "@/utils/request";
+import OIDCLinkEditor from "./OIDCLinkEditor";
 
 type UserPage = {
     users: {id: number; user: string; role: "admin" | "user"}[];
@@ -100,6 +101,7 @@ function Accounts() {
             <p>{directory.data.meta.total} accounts · Page {page} of {Math.max(directory.data.meta.totalPages, 1)}</p>
             <ul>{directory.data.users.map(user => <li key={user.id}>
                 <span>{user.user} · {user.role}</span>{" "}
+                <OIDCLinkEditor account={user} />{" "}
                 {user.role === "user" && <button type="button" disabled={busy}
                     aria-label={"Delete account " + user.user} onClick={() => void remove(user)}>Delete account</button>}
             </li>)}</ul>
