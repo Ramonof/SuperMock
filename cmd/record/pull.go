@@ -28,16 +28,19 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	push := args[0] == "push"
 	flags := flag.NewFlagSet("mock-apis "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	config := flags.String("config", "record.yaml", "base service manifest")
+	config := flags.String("config", "", "explicit service manifest")
+	directory := flags.String("wiremock-dir", "", "directory containing wiremock.yaml (default .wiremock)")
 	var profile, into string
-	flags.Func("profile", "read projects from a named environment", func(value string) error {
+	setProfile := func(value string) error {
 		if value == "" || profile != "" {
 			return errors.New("expected one profile name")
 		}
 		profile = value
 		return nil
-	})
-	all := flags.Bool("all", false, "pull all configured services")
+	}
+	flags.Func("profile", "read projects from a named environment", setProfile)
+	flags.Func("p", "alias for --profile", setProfile)
+	all := flags.Bool("all", false, "select all configured services")
 	var to string
 	var overwrite, allowEmpty bool
 	if push {
@@ -79,7 +82,11 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		}
 		keys = []string{into}
 	}
-	m, err := loadRecorderManifest(*config, profile)
+	manifest, err := syncManifest(flags, *config, *directory)
+	if err != nil {
+		return err
+	}
+	m, err := loadRecorderManifest(manifest, profile)
 	if err != nil {
 		return err
 	}
@@ -94,7 +101,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if push {
-		return client.pushMappings(ctx, stdout, *config, m, keys, to, overwrite, allowEmpty)
+		return client.pushMappings(ctx, stdout, manifest, m, keys, to, overwrite, allowEmpty)
 	}
 	var files []pullFile
 	dirs := make(map[string]bool)
@@ -111,7 +118,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		if svc.Project <= 0 {
 			return fmt.Errorf("service %q needs a project number", key)
 		}
-		dir, err := pullDirectory(*config, key, svc.Path)
+		dir, err := pullDirectory(manifest, key, svc.Path)
 		if err != nil {
 			return fmt.Errorf("service %q: %w", key, err)
 		}
@@ -268,4 +275,39 @@ func commandOperands(flags *flag.FlagSet, args []string) ([]string, error) {
 		rest = flags.Args()[1:]
 	}
 	return keys, nil
+}
+
+// Keep record.yaml working for older projects, but never guess the target
+// server when both conventions are present.
+func syncManifest(flags *flag.FlagSet, config, dir string) (string, error) {
+	var explicitFile, explicitDir bool
+	flags.Visit(func(f *flag.Flag) {
+		explicitFile = explicitFile || f.Name == "config"
+		explicitDir = explicitDir || f.Name == "wiremock-dir"
+	})
+	if explicitFile && explicitDir || explicitFile && config == "" || explicitDir && dir == "" {
+		return "", errors.New("choose --config FILE or --wiremock-dir DIRECTORY")
+	}
+	if explicitFile {
+		return config, nil
+	}
+	if explicitDir {
+		return filepath.Join(dir, "wiremock.yaml"), nil
+	}
+	standard := filepath.Join(".wiremock", "wiremock.yaml")
+	const legacy = "record.yaml"
+	_, err := os.Lstat(legacy)
+	if errors.Is(err, os.ErrNotExist) {
+		return standard, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err = os.Lstat(standard); errors.Is(err, os.ErrNotExist) {
+		return legacy, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return "", errors.New("both record.yaml and .wiremock/wiremock.yaml exist; select --config or --wiremock-dir")
 }
