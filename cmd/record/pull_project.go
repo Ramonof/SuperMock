@@ -128,7 +128,7 @@ func (c *adminClient) discoverProject(ctx context.Context, id int) ([]discovered
 		return nil, errors.New("invalid project identity")
 	}
 	base := "/projects/" + key
-	httpFiles, hasHTTP, err := c.readHTTPMappings(ctx, base, "", id)
+	httpFiles, hasHTTP, err := c.readHTTPMappings(ctx, base, "")
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (c *adminClient) discoverProject(ctx context.Context, id int) ([]discovered
 			kind = "GraphQL"
 			httpFiles = append(httpFiles, pullFile{"schema.graphql", graph})
 		}
-		out = append(out, discoveredService{"api-" + key, name, kind, key, httpFiles})
+		out = append(out, discoveredService{"api-" + key, name, kind, key, c.versionedHTTPFiles("", id, httpFiles)})
 	}
 	return out, nil
 }

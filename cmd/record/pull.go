@@ -44,7 +44,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			return nil
 		})
 		flags.BoolVar(&allowEmpty, "allow-empty", false, "allow an empty bundle to remove all HTTP mappings")
-		flags.BoolVar(&overwrite, "overwrite", false, "replace current remote mappings without a previous pull")
+		flags.BoolVar(&overwrite, "overwrite", false, "replace remote mappings and local document counterparts without a previous pull")
 	} else {
 		flags.StringVar(&initialAPI, "api", "", "SuperMock server URL for a new manifest")
 		flags.Func("into", "use the specified local service for a numeric source project ID", func(value string) error {
@@ -233,7 +233,7 @@ func (c *adminClient) readService(ctx context.Context, svc recorderService, dir 
 	default:
 		return nil, fmt.Errorf("unsupported pull type %q", svc.Type)
 	}
-	files, _, err := c.readHTTPMappings(ctx, base, dir, svc.Project)
+	files, _, err := c.readHTTPMappings(ctx, base, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -257,10 +257,10 @@ func (c *adminClient) readService(ctx context.Context, svc recorderService, dir 
 			return nil, err
 		}
 	}
-	return files, nil
+	return c.versionedHTTPFiles(dir, svc.Project, files), nil
 }
 
-func (c *adminClient) readHTTPMappings(ctx context.Context, base, dir string, id int) ([]pullFile, bool, error) {
+func (c *adminClient) readHTTPMappings(ctx context.Context, base, dir string) ([]pullFile, bool, error) {
 	data, err := c.download(ctx, base+"/wiremock", 20<<20, false)
 	if err != nil {
 		return nil, false, err
@@ -272,7 +272,7 @@ func (c *adminClient) readHTTPMappings(ctx context.Context, base, dir string, id
 		return nil, false, errors.New("invalid mappings response")
 	}
 	// JSON is a YAML subset. Keep numbers and template strings byte-for-byte.
-	files := []pullFile{{filepath.Join(dir, "stub-mappings.yaml"), data}, mappingVersionFile(dir, c.base, id, mappingETag(data))}
+	files := []pullFile{{filepath.Join(dir, "stub-mappings.yaml"), data}}
 	return files, len(bundle.Mappings) > 0, nil
 }
 

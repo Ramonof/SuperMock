@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -482,9 +483,32 @@ func checkMockAPICommands(t *testing.T, api, unsharedID string) {
 	if _, err = preparePlayback(cfg, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	cfgPath := writeManifest(t, "api: "+api+"\nservices: {first: {name: "+name+"-push}}")
+	cfgPath := writeManifest(t, "api: "+api+"\nservices: {first: {name: "+name+"-push, type: GraphQL}}")
 	writePushService(t, cfgPath, "first")
+	const contract = "openapi: 3.0.3\ninfo: {title: Test, version: '1'}\npaths:\n  /hello:\n    get:\n      responses:\n        '200': {description: OK}\n"
+	const graph = "type Query { hello: String }"
+	folder := filepath.Join(filepath.Dir(cfgPath), "first")
+	writePlayback(t, folder, "openapi.yaml", contract)
+	writePlayback(t, folder, "schema.graphql", graph)
+	checkDocument := func(command, id, want string) {
+		t.Helper()
+		var out strings.Builder
+		if err := runCommand([]string{command, "pull", id, "--api", api}, &out, io.Discard); err != nil || out.String() != want {
+			t.Fatal(command, err, out.String())
+		}
+	}
 	for i := 0; i < 2; i++ {
+		if i == 1 {
+			first, err := loadRecorderManifest(cfgPath, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := first.Services["first"].CloudID
+			checkDocument("open-api", id, contract)
+			checkDocument("graphql", id, graph)
+			writePlayback(t, folder, "openapi.yaml", strings.Replace(contract, "Test", "Updated", 1))
+			writePlayback(t, folder, "schema.graphql", strings.Replace(graph, "hello", "updated", 1))
+		}
 		if err = runCommand([]string{"mock-apis", "push", "first", "--config", cfgPath}, io.Discard, io.Discard); err != nil {
 			t.Fatal(err)
 		}
@@ -496,6 +520,16 @@ func checkMockAPICommands(t *testing.T, api, unsharedID string) {
 	linkedID := linked.Services["first"].CloudID
 	if linkedID == "" || playbackRequest(t, "GET", api+"/projects/"+linkedID+"/hello", "", 200) != "ok" {
 		t.Fatal("new project unavailable")
+	}
+	checkDocument("open-api", linkedID, strings.Replace(contract, "Test", "Updated", 1))
+	checkDocument("graphql", linkedID, strings.Replace(graph, "hello", "updated", 1))
+	writePlayback(t, folder, "schema.graphql", "type Query {")
+	writePlayback(t, folder, "stub-mappings.yaml", strings.Replace(firstPushBundle, "ok", "changed", 1))
+	if err = runCommand([]string{"mock-apis", "push", "first", "--config", cfgPath}, io.Discard, io.Discard); err == nil {
+		t.Fatal("accepted invalid schema")
+	}
+	if got := playbackRequest(t, "GET", api+"/projects/"+linkedID+"/hello", "", 200); got != "ok" {
+		t.Fatal("partial project published", got)
 	}
 	run("delete", linkedID, "--force")
 	run("delete", page.APIs[0].ID, "--force")

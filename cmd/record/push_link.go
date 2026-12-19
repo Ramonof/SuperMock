@@ -58,7 +58,7 @@ func (c *adminClient) createAndLink(ctx context.Context, out io.Writer, e *syncM
 	if !mappingTagPattern.MatchString(tag) {
 		return fmt.Errorf("project %d linked without a server version; pull before pushing again", id)
 	}
-	if err = mappingVersionFile(u.dir, c.base, id, tag).publish(true); err != nil {
+	if err = mappingVersionFile(u.dir, c.base, id, tag, u.documents).publish(true); err != nil {
 		return fmt.Errorf("project %d linked; could not save its version: %w", id, err)
 	}
 	return nil

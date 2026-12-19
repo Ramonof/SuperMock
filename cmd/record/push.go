@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"SuperStub/internal/domain/models"
 	"gopkg.in/yaml.v3"
 )
 
@@ -23,15 +24,22 @@ const mappingVersionName = "stub-mappings.version.json"
 var mappingTagPattern = regexp.MustCompile(`^"[0-9a-f]{64}"$`)
 
 type mappingVersion struct {
-	API     string `json:"api"`
-	Project int    `json:"project"`
-	Tag     string `json:"etag"`
+	API       string            `json:"api"`
+	Project   int               `json:"project"`
+	Tag       string            `json:"etag"`
+	Documents map[string]string `json:"documents,omitempty"`
 }
 
 func mappingETag(data []byte) string { return fmt.Sprintf(`"%x"`, sha256.Sum256(data)) }
 
-func mappingVersionFile(dir, api string, project int, tag string) pullFile {
-	data, _ := json.Marshal(mappingVersion{api, project, tag})
+func mappingVersionFile(dir, api string, project int, tag string, files []pullFile) pullFile {
+	v := mappingVersion{API: api, Project: project, Tag: tag, Documents: map[string]string{}}
+	for _, file := range files {
+		if file.body != nil {
+			v.Documents[filepath.Base(file.path)] = models.WireDocumentTag(file.body)
+		}
+	}
+	data, _ := json.Marshal(v)
 	return pullFile{filepath.Join(dir, mappingVersionName), append(data, '\n')}
 }
 
@@ -97,6 +105,8 @@ func parseMappingBundle(data []byte, allowEmpty bool) ([]byte, error) {
 }
 
 type mappingUpload struct {
+	documents                 []pullFile
+	previous                  map[string]string
 	key, dir, path, tag, name string
 	project                   int
 	body                      []byte
@@ -123,22 +133,8 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 			if len(keys) != 1 {
 				return errors.New("--to=cloud:new needs one service")
 			}
-			dir, err := pullDirectory(config, key, svc.Path)
-			if err != nil {
-				return err
-			}
-			body, err := readMappingBundle(dir, true)
-			if err != nil {
-				return err
-			}
-			name := svc.Name
-			if name == "" {
-				name = key
-			}
-			_, _, err = c.pushNewProject(ctx, out, name, body)
-			return err
-		}
-		if to != "" {
+			svc.Project = 0
+		} else if to != "" {
 			if len(keys) != 1 {
 				return errors.New("--to needs a single service")
 			}
@@ -166,13 +162,31 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 		if err != nil {
 			return fmt.Errorf("service %q: %w", key, err)
 		}
+		docs, err := localDocuments(dir, svc.Type)
+		if err != nil {
+			return fmt.Errorf("service %q: %w", key, err)
+		}
 		total += len(body)
+		for _, doc := range docs {
+			total += len(doc.body)
+		}
 		if total > 64<<20 {
 			return errors.New("push exceeds 64 MiB; select fewer services")
 		}
 		path := "/projects/" + strconv.Itoa(svc.Project) + "/wiremock"
-		u := mappingUpload{key: key, dir: dir, path: path, project: svc.Project, body: body}
+		u := mappingUpload{documents: docs, key: key, dir: dir, path: path, project: svc.Project, body: body}
 		if svc.Project == 0 {
+			u.name = strings.TrimSpace(svc.Name)
+			if svc.Name == "" {
+				u.name = strings.TrimSpace(key)
+			}
+			if to == "cloud:new" {
+				if err := c.attachDocuments(ctx, &u, false); err != nil {
+					return err
+				}
+				_, _, err = c.pushNewProject(ctx, out, u.name, u.body)
+				return err
+			}
 			if edit == nil {
 				path, raw := config, original
 				if profile != "" {
@@ -182,10 +196,6 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 				if err != nil {
 					return err
 				}
-			}
-			u.name = strings.TrimSpace(svc.Name)
-			if svc.Name == "" {
-				u.name = strings.TrimSpace(key)
 			}
 			if err = edit.checkBinding(u, profile != ""); err != nil {
 				return fmt.Errorf("service %q: %w", key, err)
@@ -200,6 +210,7 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 			if err != nil || json.Unmarshal(data, &v) != nil || v.API != c.base || v.Project != svc.Project || !mappingTagPattern.MatchString(v.Tag) {
 				return fmt.Errorf("service %q: pull from this destination first or explicitly use --overwrite", key)
 			}
+			u.previous = v.Documents
 			u.tag = v.Tag
 		}
 		uploads = append(uploads, u)
@@ -221,6 +232,9 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 	// changes between this read and the PUT for each independent project.
 	for i := range uploads {
 		u := &uploads[i]
+		if err := c.attachDocuments(ctx, u, overwrite); err != nil {
+			return fmt.Errorf("service %q: %w", u.key, err)
+		}
 		if u.project == 0 {
 			continue
 		}
@@ -250,7 +264,7 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 			if !mappingTagPattern.MatchString(tag) {
 				return errors.New("project updated without a saved version; pull before pushing again")
 			}
-			if err := mappingVersionFile(u.dir, c.base, u.project, tag).publish(true); err != nil {
+			if err := mappingVersionFile(u.dir, c.base, u.project, tag, u.documents).publish(true); err != nil {
 				return fmt.Errorf("project updated but could not save local version: %w", err)
 			}
 		}
@@ -272,7 +286,7 @@ func (c *adminClient) replaceMappings(ctx context.Context, u mappingUpload) (str
 	}
 	defer response.Body.Close()
 	if response.StatusCode == 412 {
-		return "", errors.New("remote mappings changed during push")
+		return "", errors.New("remote mappings or documents changed during push")
 	}
 	if response.StatusCode != 204 {
 		return "", fmt.Errorf("mapping replacement returned HTTP %d", response.StatusCode)
