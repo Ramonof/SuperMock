@@ -56,6 +56,9 @@ class RestWorkflow(unittest.TestCase):
             admin.get_by_role("button", name="Find sources").click()
         self.assertTrue(any(e["name"] == "inventory" for e in filtered.value.json()["dataSources"]))
         admin.get_by_role("combobox", name="Data source", exact=True).select_option(label=f"Project {project} · inventory (csv)")
+        expect(admin.get_by_text("Columns (1)", exact=True)).to_be_visible()
+        admin.get_by_role("button", name="Preview 10 rows", exact=True).click()
+        expect(admin.locator("pre")).to_contain_text('"item": "private-sample"')
         admin.get_by_role("button", name="Read CSV").click()
         expect(admin.locator("pre")).to_contain_text("private-sample")
         role = admin.get_by_role("combobox", name="team · " + team, exact=True)
@@ -67,6 +70,9 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(item, headers=user).text(), "item\nprivate-sample\n")
         self.assertEqual(page.request.put(item, headers=user, data={"name": "denied"}).status, 403)
         self.assertEqual(page.request.get(item + "/roles", headers=user).status, 403)
+        details = page.request.get(item + "?data-view=none", headers=user).json()["dataSource"]
+        self.assertEqual(details["columnsMetadata"][0]["name"], "item")
+        self.assertNotIn("rows", details)
         direct = admin.get_by_role("combobox", name="user · " + username, exact=True)
         direct.select_option("editor")
         expect(direct).to_have_value("editor")
@@ -78,6 +84,7 @@ class RestWorkflow(unittest.TestCase):
         direct.select_option("")
         expect(direct).to_have_value("")
         self.assertEqual(page.request.get(item, headers=user).status, 404)
+        self.assertEqual(page.request.get(item + "/metadata?data-view=preview", headers=user).status, 404)
         self.assertEqual(page.request.get(url, headers=user).json(), [])
         admin.close()
 

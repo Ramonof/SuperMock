@@ -16,7 +16,7 @@ function openDirectory() {
 it("clears selection when paging and restarts searches from the first page", async () => {
     const page = (id: number) => ({data: {dataSources: [{id, projectId: 4, name: "item" + id, kind: "csv", role: "viewer"}],
         meta: {page: id, total: 21, totalPages: 2}}});
-    request.mockResolvedValueOnce(page(1)).mockResolvedValueOnce(page(2))
+    request.mockResolvedValueOnce(page(1)).mockResolvedValueOnce({data: {dataSource: {version: 1}}}).mockResolvedValueOnce(page(2))
         .mockResolvedValueOnce({data: {dataSources: [], meta: {total: 0, page: 1, totalPages: 0}}})
         .mockResolvedValueOnce(page(1));
     openDirectory();
@@ -44,4 +44,22 @@ it("allows returning from a page emptied by a deletion", async () => {
     fireEvent.click(screen.getByText("Previous"));
     await screen.findByText("No data sources shared with you.");
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({params: {page: 1, limit: 20, q: ""}}));
+});
+
+
+it("loads metadata without row data and requests the preview explicitly", async () => {
+    request.mockResolvedValueOnce({data: {dataSources: [{id: 9, projectId: 4, name: "items", kind: "csv", role: "viewer"}],
+        meta: {page: 1, total: 1, totalPages: 1}}})
+        .mockResolvedValueOnce({data: {dataSource: {version: 7, rowCount: 20, columnsMetadata: [{name: "qty", type: {name: "INTEGER"}}]}}})
+        .mockResolvedValueOnce({data: {dataSource: {rows: [{qty: 42}]}}});
+    openDirectory();
+    fireEvent.change(await screen.findByLabelText("Data source"), {target: {value: "9"}});
+    await screen.findByText("Version 7 · Rows 20");
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({url: "/api/v1/data-sources/9/metadata"}));
+    expect(screen.queryByText(/42/)).toBeNull();
+    fireEvent.click(screen.getByText("Preview 10 rows"));
+    await screen.findByText(/"qty": 42/);
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({url: "/api/v1/data-sources/9/metadata?data-view=preview"}));
+    fireEvent.click(screen.getByText("Hide data"));
+    expect(screen.queryByText(/42/)).toBeNull();
 });

@@ -6,6 +6,10 @@ import apiClient from "@/utils/request";
 type Role = "viewer" | "editor" | "admin";
 type Entry = {id: number; projectId: number; name: string; kind: "csv" | "database"; role: Role};
 type Subject = {id: number; kind: "team" | "user"; name: string; role?: Role};
+type Metadata = {
+    version: number; lastUpdatedTime?: string; rowCount?: number; driver?: string;
+    columnsMetadata?: Array<{name: string; type: {name: string; format?: string}}>;
+};
 const root = BASE_URL + "/data-sources";
 
 function SourceEditor({entry, refresh}: {entry: Entry; refresh: () => Promise<unknown>}) {
@@ -16,6 +20,11 @@ function SourceEditor({entry, refresh}: {entry: Entry; refresh: () => Promise<un
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const canShare = entry.role === "admin";
+    const metadata = useQuery<Metadata>({
+        queryKey: ["sourceMetadata", entry.id], retry: false, gcTime: 0,
+        queryFn: async ({signal}) => (await apiClient({url: url + "/metadata", signal})).data.dataSource,
+    });
+    const info = metadata.data;
     const subjects = useQuery<Subject[]>({
         queryKey: ["sourceRoles", entry.id], enabled: canShare, retry: false, gcTime: 0,
         queryFn: async () => (await apiClient({url: url + "/roles"})).data,
@@ -23,12 +32,13 @@ function SourceEditor({entry, refresh}: {entry: Entry; refresh: () => Promise<un
     async function run(method: string, path = "", data?: unknown) {
         setBusy(true); setError(""); setPreview("");
         try {
-            const response = await apiClient({url: url + path, method, data, responseType: method === "GET" && entry.kind === "csv" ? "text" : undefined});
+            const response = await apiClient({url: url + path, method, data, responseType: method === "GET" && !path && entry.kind === "csv" ? "text" : undefined});
             if (method === "GET") {
-                setPreview(entry.kind === "csv" ? response.data : JSON.stringify(response.data, null, 2));
+                setPreview(path ? JSON.stringify(response.data.dataSource.rows, null, 2) : response.data);
             } else {
                 await refresh();
                 if (path) await subjects.refetch();
+                if (method === "PUT" && !path) await metadata.refetch();
             }
         } catch {
             setError("Operation failed. Check your access and source settings.");
@@ -37,7 +47,15 @@ function SourceEditor({entry, refresh}: {entry: Entry; refresh: () => Promise<un
     }
     return <fieldset disabled={busy}>
         <legend>{entry.name} · {entry.role}</legend>
-        <button onClick={() => void run("GET")}>{entry.kind === "csv" ? "Read CSV" : "Preview 10 rows"}</button>
+        {metadata.isError ? <p role="alert">Could not load source details.</p> : info && <>
+            <p>Version {info.version}{info.lastUpdatedTime && " · Updated " + new Date(info.lastUpdatedTime).toLocaleString()}
+                {info.driver && " · " + info.driver}{info.rowCount !== undefined && " · Rows " + info.rowCount}</p>
+            {info.columnsMetadata && <details><summary>Columns ({info.columnsMetadata.length})</summary>
+                <ul>{info.columnsMetadata.map(c => <li key={c.name}>{c.name} · {c.type.name} {c.type.format}</li>)}</ul>
+            </details>}
+        </>}
+        <button onClick={() => void run("GET", "/metadata?data-view=preview")}>Preview 10 rows</button>
+        {entry.kind === "csv" && <button onClick={() => void run("GET")}>Read CSV</button>}
         {preview && <><button onClick={() => setPreview("")}>Hide data</button>
             <pre style={{maxHeight: 300, overflow: "auto"}}>{preview}</pre></>}
         {entry.role !== "viewer" && <>

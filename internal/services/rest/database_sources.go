@@ -20,6 +20,16 @@ type databaseSourceStore interface {
 	DeleteDatabaseSource(context.Context, int, string) error
 }
 
+func previewSelection(driver string) dbsource.Selection {
+	if driver == "oracle" {
+		return dbsource.Selection{Clause: " FETCH FIRST 10 ROWS ONLY"}
+	}
+	if driver == "sqlserver" {
+		return dbsource.Selection{Clause: " ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY"}
+	}
+	return dbsource.Selection{Clause: " LIMIT 10"}
+}
+
 func (s *Rest) PreviewDatabaseSource(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodOptions {
@@ -46,15 +56,7 @@ func (s *Rest) PreviewDatabaseSource(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database source storage unavailable", http.StatusInternalServerError)
 		return
 	}
-	rows, err := store.SelectDatabaseRows(r.Context(), project, owner, name, func(driver string) dbsource.Selection {
-		if driver == "oracle" {
-			return dbsource.Selection{Clause: " FETCH FIRST 10 ROWS ONLY"}
-		}
-		if driver == "sqlserver" {
-			return dbsource.Selection{Clause: " ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY"}
-		}
-		return dbsource.Selection{Clause: " LIMIT 10"}
-	})
+	rows, err := store.SelectDatabaseRows(r.Context(), project, owner, name, previewSelection)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return

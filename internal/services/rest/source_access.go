@@ -28,7 +28,7 @@ type sourceAccessStore interface {
 func (s *Rest) RegisterSourceAccess(r *mux.Router) {
 	r.HandleFunc("/data-sources", s.sourceAccess).Methods("GET", "OPTIONS")
 	r.HandleFunc("/data-sources/{source_id}", s.sourceAccess).Methods("GET", "PUT", "DELETE", "OPTIONS")
-	r.HandleFunc("/data-sources/{source_id}/{action:roles}", s.sourceAccess).Methods("GET", "OPTIONS")
+	r.HandleFunc("/data-sources/{source_id}/{action:roles|metadata}", s.sourceAccess).Methods("GET", "OPTIONS")
 	r.HandleFunc("/data-sources/{source_id}/{action:roles}/{kind:user|team}/{subject_id}", s.sourceAccess).Methods("PUT", "DELETE", "OPTIONS")
 }
 
@@ -90,6 +90,17 @@ func (s *Rest) accessAs(w http.ResponseWriter, r *http.Request, p utils.Principa
 		return
 	}
 	ctx := models.WithSourceScope(r.Context(), entry.ID)
+	if r.Method == "GET" {
+		q, parseErr := url.ParseQuery(r.URL.RawQuery)
+		if parseErr != nil {
+			http.Error(w, "invalid query", 400)
+			return
+		}
+		if vars["action"] == "metadata" || q.Has("data-view") {
+			s.readSourceMetadata(w, r.WithContext(ctx), entry, q)
+			return
+		}
+	}
 	r = mux.SetURLVars(r.WithContext(ctx), map[string]string{"project_id": strconv.Itoa(entry.ProjectID), "name": entry.Name})
 	if entry.Kind == "csv" {
 		s.ManageCSVSources(w, r)
