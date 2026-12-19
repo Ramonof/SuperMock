@@ -26,6 +26,7 @@ type capture struct {
 }
 
 type recordingBatch struct {
+	bufferLimit  int
 	mu           sync.Mutex
 	limits       batchLimits
 	sink         mappingSink
@@ -48,6 +49,9 @@ func batchBytes(count, payload int) int {
 func (b *recordingBatch) add(ctx context.Context, name string, data []byte) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.bufferLimit > 0 && batchBytes(len(b.pending)+1, b.payloadBytes+len(data)) > b.bufferLimit {
+		return errors.New("interactive recording exceeds 20 MiB; stop recording and choose a service")
+	}
 	maxBytes := b.limits.bytes
 	if b.project {
 		const importLimit = 5 << 20

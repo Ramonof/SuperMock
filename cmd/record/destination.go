@@ -17,7 +17,7 @@ func (o *options) recordingDestination(to, config, wiremockDir string) error {
 		return nil
 	}
 	kind, id, ok := strings.Cut(to, ":")
-	if !ok || id == "" {
+	if to != "local" && (!ok || id == "") {
 		return errors.New("expected --to=local:SERVICE or --to=cloud:PROJECT")
 	}
 	switch kind {
@@ -42,6 +42,11 @@ func (o *options) recordingDestination(to, config, wiremockDir string) error {
 				wiremockDir = ".wiremock"
 			}
 			config = filepath.Join(wiremockDir, "wiremock.yaml")
+		}
+		if to == "local" {
+			o.interactive = &interactiveRecording{config: config, policy: o.policy}
+			o.bundle = true
+			return nil
 		}
 		manifest, err := loadRecorderManifest(config, "")
 		if err != nil {

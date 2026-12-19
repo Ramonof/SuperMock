@@ -16,6 +16,7 @@ import (
 type localServiceRef struct {
 	config, key string
 	assignPort  bool
+	create      bool
 }
 
 func mappingValue(m *yaml.Node, key string) *yaml.Node {
@@ -54,6 +55,11 @@ func nextServicePort(manifest recorderManifest) (int, error) {
 // Re-read under a sibling lock so two recorders cannot drop each other's
 // changes. Edit the YAML tree to preserve comments and unrelated settings.
 func (ref localServiceRef) prepare(dir string, policy duplicatePolicy) (mappingSink, error) {
+	if ref.create {
+		if err := os.MkdirAll(filepath.Dir(ref.config), 0700); err != nil {
+			return nil, err
+		}
+	}
 	lock, err := os.OpenFile(ref.config+".lock", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("lock service manifest: %w", err)
@@ -63,7 +69,10 @@ func (ref localServiceRef) prepare(dir string, policy duplicatePolicy) (mappingS
 		return nil, err
 	}
 	original, err := readSyncFile(ref.config, 4<<20)
-	if err != nil {
+	missing := ref.create && errors.Is(err, os.ErrNotExist)
+	if missing {
+		original = []byte("services: {}\n")
+	} else if err != nil {
 		return nil, err
 	}
 	var manifest recorderManifest
@@ -71,8 +80,16 @@ func (ref localServiceRef) prepare(dir string, policy duplicatePolicy) (mappingS
 		return nil, err
 	}
 	service, ok := manifest.Services[ref.key]
-	if !ok {
+	if ok && ref.create {
+		return nil, errors.New("local service already exists")
+	}
+	if !ok && !ref.create {
 		return nil, errors.New("recording service was removed")
+	}
+	switch strings.ToLower(service.Type) {
+	case "", "rest", "http", "graphql", "unstructured":
+	default:
+		return nil, errors.New("local service no longer supports HTTP recording")
 	}
 	resolved, err := pullDirectory(ref.config, ref.key, service.Path)
 	if err != nil || resolved != dir {
@@ -98,6 +115,16 @@ func (ref localServiceRef) prepare(dir string, policy duplicatePolicy) (mappingS
 		return nil, errors.New("expected an explicit services mapping")
 	}
 	entry := mappingValue(services, ref.key)
+	if ref.create {
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+			return nil, errors.New("new service requires an unused directory")
+		}
+		if services.Kind != yaml.MappingNode {
+			return nil, errors.New("expected a services mapping")
+		}
+		entry = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		services.Content = append(services.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ref.key}, entry)
+	}
 	if entry == nil || entry.Kind != yaml.MappingNode || entry.Anchor != "" || mappingValue(entry, "<<") != nil {
 		return nil, errors.New("set path explicitly on an aliased or inherited service")
 	}
@@ -124,6 +151,12 @@ func (ref localServiceRef) prepare(dir string, policy duplicatePolicy) (mappingS
 	sink, err := localMappingSinkWithPolicy(dir, policy)
 	if err != nil {
 		return nil, err
+	}
+	if missing {
+		if err = (pullFile{ref.config, updated}).publish(false); err != nil {
+			return nil, err
+		}
+		return sink, nil
 	}
 	current, err := readSyncFile(ref.config, 4<<20)
 	if err != nil {

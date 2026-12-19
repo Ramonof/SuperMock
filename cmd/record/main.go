@@ -25,10 +25,11 @@ import (
 )
 
 type options struct {
-	backfill  *localServiceRef
-	httpsPort int
-	serverPEM string
-	policy    duplicatePolicy
+	interactive *interactiveRecording
+	backfill    *localServiceRef
+	httpsPort   int
+	serverPEM   string
+	policy      duplicatePolicy
 	batchLimits
 	forwardOnly    bool
 	bundle         bool
@@ -46,7 +47,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	o.batchLimits.flags(flags)
 	importConfigFlag(flags, &o.policy, &o.target.Rules)
 	var to string
-	flags.Func("to", "destination local:SERVICE or cloud:PROJECT", func(value string) error {
+	flags.Func("to", "destination local (interactive), local:SERVICE or cloud:PROJECT", func(value string) error {
 		if value == "" || to != "" {
 			return errors.New("expected one nonempty recording destination")
 		}
@@ -104,6 +105,12 @@ func (o *options) validate() error {
 	if o.policy != "" && !o.bundle {
 		return errors.New("duplicatePolicy requires --to=local:SERVICE or many --local")
 	}
+	if o.interactive != nil {
+		if o.requests != 0 || o.bytes != 0 {
+			return errors.New("interactive --to=local does not support batching; select local:SERVICE")
+		}
+		return nil
+	}
 	local, remote := o.directory != "", o.project > 0
 	if o.project < 0 || local == remote || local && o.api != "" {
 		return errors.New("choose -out DIRECTORY or -project ID with optional -api URL")
@@ -148,6 +155,9 @@ func (c *adminClient) post(ctx context.Context, path string, data []byte) (*http
 type mappingSink func(context.Context, string, []byte) error
 
 func (o options) sink() (mappingSink, error) {
+	if o.interactive != nil {
+		return o.interactive.save, nil
+	}
 	if o.bundle {
 		if o.backfill != nil {
 			return o.backfill.prepare(o.directory, o.policy)
@@ -246,8 +256,11 @@ func (o options) handler(stderr io.Writer) (http.Handler, func(context.Context) 
 		return nil, nil, err
 	}
 	var flush func(context.Context) error
-	if o.requests > 0 || o.bytes > 0 {
+	if o.interactive != nil || o.requests > 0 || o.bytes > 0 {
 		b := recordingBatch{limits: o.batchLimits, sink: sink, project: o.project > 0, bundle: o.bundle}
+		if o.interactive != nil {
+			b.bufferLimit = bundleLimit
+		}
 		sink, flush = b.add, b.flush
 		disposition = "accepted"
 	}
@@ -300,7 +313,15 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if input, statErr := os.Stdin.Stat(); statErr == nil && input.Mode()&os.ModeCharDevice != 0 {
+	input, statErr := os.Stdin.Stat()
+	terminal := statErr == nil && input.Mode()&os.ModeCharDevice != 0
+	if len(services) == 1 && services[0].interactive != nil {
+		if !terminal {
+			return errors.New("--to=local requires a terminal; use --to=local:SERVICE for unattended recording")
+		}
+		return runInteractive(ctx, services[0], os.Stdin, stdout, stderr)
+	}
+	if terminal {
 		fmt.Fprintln(stderr, "Press Enter or Ctrl+C to stop recording.")
 		go func() {
 			if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err == nil {
