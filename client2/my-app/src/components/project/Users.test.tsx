@@ -70,3 +70,36 @@ it("returns to the first page when the username filter changes", async () => {
     fireEvent.click(screen.getByText("Find users"));
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({params: {q: "OP", page: 1, limit: 20}})));
 });
+
+async function openWithMember() {
+    request.mockResolvedValue({data: {users: [
+        {id: 7, user: "alex", role: "user"}, {id: 8, user: "operator", role: "admin"}],
+        meta: {total: 2, totalPages: 1, page: 1}}});
+    renderUsers();
+    fireEvent.click(screen.getByText("Users"));
+    return screen.findByRole("button", {name: "Delete account alex"});
+}
+
+it("requires confirmation and targets only the selected regular account by id", async () => {
+    const button = await openWithMember();
+    expect(screen.queryByRole("button", {name: "Delete account operator"})).toBeNull();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(button);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("alex"));
+    expect(request).toHaveBeenCalledTimes(1);
+    request.mockResolvedValueOnce({status: 204}).mockResolvedValue({data: {users: [], meta: {total: 0, totalPages: 0, page: 1}}});
+    fireEvent.click(button);
+    await screen.findByText("Deleted alex.");
+    expect(request).toHaveBeenCalledWith({method: "DELETE", url: "/api/v1/users/7"});
+    await waitFor(() => expect(screen.queryByText("alex · user")).toBeNull());
+});
+
+it("keeps the account visible if removal fails and permits a retry", async () => {
+    const button = await openWithMember();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    request.mockRejectedValueOnce(new Error("private"));
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not delete");
+    expect(screen.queryByText("private")).toBeNull();
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+});

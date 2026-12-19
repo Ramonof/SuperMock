@@ -24,6 +24,33 @@ function Accounts() {
         queryKey: ["users", q, page], retry: false, gcTime: 0,
         queryFn: async ({signal}) => (await apiClient({url, params: {q, page, limit: 20}, signal})).data,
     });
+    const refresh = () => Promise.all(["users", "teams", "projectRoles", "sourceRoles", "gitKeyRoles"].map(key =>
+        client.invalidateQueries({queryKey: [key]})));
+
+    async function refreshAfterRemoval() {
+        if (directory.data?.users.length === 1 && page > 1) setPage(page - 1);
+        await refresh();
+    }
+
+    async function remove(account: UserPage["users"][number]) {
+        if (busy || account.role !== "user") return;
+        if (!window.confirm("Permanently delete the account “" + account.user + "”? Its access and memberships will be removed. Projects and shared resources will be kept.")) return;
+        setBusy(true);
+        setError(""); setMessage("");
+        try {
+            await apiClient({method: "DELETE", url: url + "/" + account.id});
+            setMessage("Deleted " + account.user + ".");
+            await refreshAfterRemoval();
+        } catch (cause) {
+            if (isAxiosError(cause) && cause.response?.status === 404) {
+                setError("This account no longer exists.");
+                await refreshAfterRemoval();
+            } else {
+                setError("Could not delete the account. Check your access and try again.");
+            }
+        } finally { setBusy(false); }
+    }
+
     async function create(form: HTMLFormElement) {
         if (busy) return;
         const fields = new FormData(form);
@@ -43,8 +70,7 @@ function Accounts() {
             form.reset();
             setMessage("Created " + username + ".");
             setFilter(username); setQuery(username); setPage(1);
-            await Promise.all(["users", "teams", "projectRoles", "sourceRoles"].map(key =>
-                client.invalidateQueries({queryKey: [key]})));
+            await refresh();
         } catch (cause) {
             setError(isAxiosError(cause) && cause.response?.status === 409
                 ? "This username is already in use." : "Could not create the account. Check your access and try again.");
@@ -68,13 +94,17 @@ function Accounts() {
         </fieldset>
         <form onSubmit={e => {e.preventDefault(); setPage(1); setQuery(filter.trim());}}>
             <label>Username contains <input type="search" maxLength={80} value={filter} onChange={e => setFilter(e.target.value)}/></label>
-            <button>Find users</button>
+            <button disabled={busy}>Find users</button>
         </form>
         {!directory.data ? <p>Loading users…</p> : <>
             <p>{directory.data.meta.total} accounts · Page {page} of {Math.max(directory.data.meta.totalPages, 1)}</p>
-            <ul>{directory.data.users.map(user => <li key={user.id}>{user.user} · {user.role}</li>)}</ul>
-            <button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous users</button>
-            <button disabled={page >= directory.data.meta.totalPages} onClick={() => setPage(page + 1)}>Next users</button>
+            <ul>{directory.data.users.map(user => <li key={user.id}>
+                <span>{user.user} · {user.role}</span>{" "}
+                {user.role === "user" && <button type="button" disabled={busy}
+                    aria-label={"Delete account " + user.user} onClick={() => void remove(user)}>Delete account</button>}
+            </li>)}</ul>
+            <button disabled={busy || page <= 1} onClick={() => setPage(page - 1)}>Previous users</button>
+            <button disabled={busy || page >= directory.data.meta.totalPages} onClick={() => setPage(page + 1)}>Next users</button>
         </>}
     </section>;
 }

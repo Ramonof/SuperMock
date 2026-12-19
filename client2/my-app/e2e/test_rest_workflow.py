@@ -65,6 +65,35 @@ class RestWorkflow(unittest.TestCase):
                 client.dispose()
 
     @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
+    def test_admin_removes_regular_user(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                page.get_by_role("button", name="Users", exact=True).click()
+                username = "temporary-" + uuid.uuid4().hex
+                page.get_by_label("New username", exact=True).fill(username)
+                page.get_by_label("New password", exact=True).fill(uuid.uuid4().hex)
+                page.get_by_role("button", name="Create account").click()
+                remove = page.get_by_role("button", name="Delete account " + username, exact=True)
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                remove.click()
+                expect(remove).to_be_visible()
+                page.once("dialog", lambda dialog: dialog.accept())
+                with page.expect_response(lambda r: r.request.method == "DELETE" and "/users/" in r.url) as removed:
+                    remove.click()
+                self.assertEqual(removed.value.status, 204)
+                expect(page.get_by_text("Deleted " + username + ".", exact=True)).to_be_visible()
+                expect(remove).to_have_count(0)
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
     def test_contact_preferences(self):
         root = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
