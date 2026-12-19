@@ -1,0 +1,149 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/services/rest"
+	"github.com/gorilla/mux"
+)
+
+func importServer(t *testing.T) (*batchStore, string) {
+	t.Helper()
+	t.Setenv("SUPERMOCK_TOKEN", "cli-import")
+	store := &batchStore{}
+	service := rest.New(nil, store, store, nil, nil)
+	router := mux.NewRouter()
+	router.HandleFunc("/api/v1/projects/{project_id}/wiremock", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer cli-import" || mux.Vars(r)["project_id"] != "42" {
+			t.Error("wrong project or credentials")
+		}
+		service.ImportWireMock(w, r)
+	})
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+	return store, server.URL
+}
+
+func runImport(t *testing.T, api, file string, extra ...string) string {
+	t.Helper()
+	var out bytes.Buffer
+	args := []string{"import", "--api", api, file, "--to=cloud:42"}
+	if err := runCommand(append(args, extra...), &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+const singleImport = `{"request":{"urlPath":"/test","method":"GET"},"response":{"status":202,"body":"ok"}}`
+
+func TestImportWireMockFiles(t *testing.T) {
+	store, api := importServer(t)
+	root := t.TempDir()
+	writePlayback(t, root, "input.json", singleImport)
+	if got := runImport(t, api, filepath.Join(root, "input.json")); got != "imported 1\n" {
+		t.Fatal(got)
+	}
+	writePlayback(t, root, "mappings/nested/a.json", `{"mappings":[{"request":{"url":"/raw"},"response":{"status":200,"bodyFileName":"data/pic"}}]}`)
+	writePlayback(t, root, "mappings/z.json", `{"request":{"urlPath":"/text"},"response":{"status":201,"bodyFileName":"message"}}`)
+	writePlayback(t, root, "__files/data/pic", "\x00\xff")
+	writePlayback(t, root, "__files/message", "ответ")
+	writePlayback(t, root, "__files/unrelated", strings.Repeat("x", 21<<20))
+	if got := runImport(t, api, root); got != "imported 2\n" {
+		t.Fatal(got)
+	}
+	if fmt.Sprint(store.sizes) != "[1 2]" || store.saved[0].ResponseStatus != 202 || store.saved[1].ResponseBody != "AP8=" || store.saved[2].ResponseBody != "ответ" {
+		t.Fatal(store.sizes)
+	}
+}
+
+func TestImportProjectZIP(t *testing.T) {
+	store, api := importServer(t)
+	var data bytes.Buffer
+	z := zip.NewWriter(&data)
+	for name, body := range map[string]string{"root/mappings/a.json": strings.Replace(singleImport, `"body":"ok"`, `"bodyFileName":"ok.txt"`, 1), "root/__files/ok.txt": "from zip"} {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.WriteString(w, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	writePlayback(t, root, "archive.zip", data.String())
+	runImport(t, api, filepath.Join(root, "archive.zip"))
+	if len(store.saved) != 1 || store.saved[0].ResponseBody != "from zip" {
+		t.Fatal(store.sizes)
+	}
+}
+
+func TestImportRefusesPartialOrUnsafeProjects(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test")
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("unexpected upload") }))
+	defer api.Close()
+	root := t.TempDir()
+	writePlayback(t, root, "mappings/a.json", singleImport)
+	writePlayback(t, root, "private", "hidden")
+	invalid := func(args ...string) {
+		t.Helper()
+		if err := runCommand(append([]string{"import", "--api", api.URL}, args...), io.Discard, io.Discard); err == nil {
+			t.Fatal(args)
+		}
+	}
+	invalid(root)
+	invalid(root, "--to=local")
+	invalid("--to", "42", root, root)
+	invalid(root, "--to=3", "--to=4")
+	for _, body := range []string{"../private", "/private", `..\\private`, "missing", "{{path}}"} {
+		writePlayback(t, root, "mappings/b.json", fmt.Sprintf(`{"request":{"url":"/other"},"response":{"bodyFileName":%q}}`, body))
+		invalid(root, "--to=42")
+	}
+	for _, bad := range []string{singleImport, `{}`, `{"unknown":1}`, "{"} {
+		writePlayback(t, root, "mappings/b.json", bad)
+		invalid(root, "--to=42")
+	}
+	writePlayback(t, root, "mappings/b.json", `{"request":{"url":"/other"},"response":{"bodyFileName":"outside/private"}}`)
+	if err := os.Mkdir(filepath.Join(root, "__files"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(root, filepath.Join(root, "__files", "outside")); err == nil {
+		invalid(root, "--to=42")
+	}
+}
+
+func TestImportDuplicatePolicyAndResponse(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test")
+	root := t.TempDir()
+	writePlayback(t, root, "single.json", singleImport)
+	writePlayback(t, root, "config.yaml", "import:\n  duplicatePolicy: create_scenarios\n")
+	for _, reply := range []string{`{"changed":1}`, `{"changed":null}`, `{"changed":-1}`, `{"imported":1}`, `{}{}`} {
+		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/projects/42/wiremock/recordings" || r.URL.Query().Get("duplicatePolicy") != "create_scenarios" || len(r.URL.Query().Get("session")) != 36 {
+				t.Error(r.URL)
+			}
+			fmt.Fprint(w, reply)
+		}))
+		var out bytes.Buffer
+		err := runCommand([]string{"import", "--api", api.URL, "--to", "42", filepath.Join(root, "single.json"), "--import-config-file", filepath.Join(root, "config.yaml")}, &out, io.Discard)
+		api.Close()
+		if reply == `{"changed":1}` {
+			if err != nil || out.String() != "changed 1\n" {
+				t.Fatal(err, out.String())
+			}
+		} else if err == nil || out.Len() != 0 {
+			t.Fatal(reply)
+		}
+	}
+}

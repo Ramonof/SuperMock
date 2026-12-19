@@ -219,6 +219,23 @@ func (c *adminClient) postAs(ctx context.Context, path string, data []byte, medi
 
 type mappingSink func(context.Context, string, []byte) error
 
+func (o options) importEndpoint() (string, error) {
+	resource := "/wiremock"
+	if o.descriptor != "" {
+		resource = "/grpc/stub"
+	} else if o.policy != "" {
+		resource += "/recordings?duplicatePolicy=" + url.QueryEscape(string(o.policy))
+		if o.policy == createScenarios {
+			id, err := uuid.NewRandom()
+			if err != nil {
+				return "", err
+			}
+			resource += "&session=" + id.String()
+		}
+	}
+	return "/projects/" + strconv.Itoa(o.project) + resource, nil
+}
+
 func (o options) sink() (mappingSink, error) {
 	if o.interactive != nil {
 		return o.interactive.save, nil
@@ -241,20 +258,10 @@ func (o options) sink() (mappingSink, error) {
 	if err != nil {
 		return nil, err
 	}
-	resource := "/wiremock"
-	if o.descriptor != "" {
-		resource = "/grpc/stub"
-	} else if o.policy != "" {
-		resource += "/recordings?duplicatePolicy=" + url.QueryEscape(string(o.policy))
-		if o.policy == createScenarios {
-			id, err := uuid.NewRandom()
-			if err != nil {
-				return nil, err
-			}
-			resource += "&session=" + id.String()
-		}
+	endpoint, err := o.importEndpoint()
+	if err != nil {
+		return nil, err
 	}
-	endpoint := "/projects/" + strconv.Itoa(o.project) + resource
 	return func(ctx context.Context, name string, data []byte) error {
 		res, err := admin.post(ctx, endpoint, data)
 		if err != nil {
@@ -399,6 +406,8 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "import":
+			return importCommand(ctx, args[1:], stdout, stderr)
 		case "serve":
 			return runPlaybackMode(ctx, args[1:], stdout, stderr, true)
 		case "run":

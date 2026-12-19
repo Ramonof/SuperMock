@@ -136,6 +136,10 @@ func readWireZIP(archive *zip.Reader) ([]wireMapping, error) {
 }
 
 func projectMappings(files map[string][]byte) ([]wireMapping, error) {
+	return resolveProjectMappings(files, nil)
+}
+
+func resolveProjectMappings(files map[string][]byte, load func(string) error) ([]wireMapping, error) {
 	var names []string
 	root := ""
 	for name := range files {
@@ -169,7 +173,7 @@ func projectMappings(files map[string][]byte) ([]wireMapping, error) {
 		}
 		for _, item := range items {
 			if res := item.Response; res != nil && res.FileName != nil {
-				n, err := res.inlineFile(files, root, remaining)
+				n, err := res.inlineFile(files, root, remaining, load)
 				if err != nil {
 					return nil, fmt.Errorf("%s: %w", name, err)
 				}
@@ -181,12 +185,18 @@ func projectMappings(files map[string][]byte) ([]wireMapping, error) {
 	return mappings, nil
 }
 
-func (res *wireResponse) inlineFile(files map[string][]byte, root string, remaining int) (int, error) {
+func (res *wireResponse) inlineFile(files map[string][]byte, root string, remaining int, load func(string) error) (int, error) {
 	name := *res.FileName
 	if !validWirePath(name) || strings.Contains(name, "{{") || res.Body != nil || res.Base64 != nil || res.JSON != nil {
 		return 0, errors.New("expected a single static bodyFileName")
 	}
-	body, ok := files[root+"__files/"+name]
+	key := root + "__files/" + name
+	if load != nil {
+		if err := load(key); err != nil {
+			return 0, err
+		}
+	}
+	body, ok := files[key]
 	if !ok {
 		return 0, fmt.Errorf("missing __files/%s", name)
 	}

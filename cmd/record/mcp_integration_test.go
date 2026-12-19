@@ -475,6 +475,26 @@ func checkMockAPICommands(t *testing.T, api, unsharedID string) {
 		t.Fatal("unauthorized deletion", err)
 	}
 	dir := t.TempDir()
+	projectID := page.APIs[0].ID
+	src := t.TempDir()
+	writePlayback(t, src, "mappings/example.json", singleImport)
+	args := []string{"import", src, "--to", projectID, "--api", api}
+	if err := runCommand(args, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	writePlayback(t, src, "mappings/example.json", strings.Replace(singleImport, "ok", "updated", 1))
+	for _, step := range []struct{ policy, want string }{{"ignore", "ok"}, {"overwrite", "updated"}} {
+		writePlayback(t, src, "policy.yaml", "import: {duplicatePolicy: "+step.policy+"}")
+		if err := runCommand(append(args, "--import-config-file", filepath.Join(src, "policy.yaml")), io.Discard, io.Discard); err != nil {
+			t.Fatal(step.policy, err)
+		}
+		if got := playbackRequest(t, "GET", api+"/projects/"+projectID+"/test", "", 202); got != step.want {
+			t.Fatal(step.policy, got)
+		}
+	}
+	if err := runCommand([]string{"import", src, "--to", unsharedID, "--api", api}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatal("unauthorized import", err)
+	}
 	run("pull", page.APIs[0].ID, "--wiremock-dir", dir)
 	cfg, err := parsePlayback([]string{"--wiremock-dir", dir}, io.Discard)
 	if err != nil {
