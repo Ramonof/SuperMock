@@ -19,13 +19,18 @@ import (
 )
 
 func parseServices(args []string, stderr io.Writer) ([]options, error) {
-	if len(args) == 0 || args[0] != "many" {
+	if len(args) == 0 || args[0] != "many" && args[0] != "record-many" {
 		o, err := parseOptions(args, stderr)
 		return []options{o}, err
 	}
 	flags := flag.NewFlagSet("record many", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	config := flags.String("config", "record.yaml", "YAML file with service targets, ports and destinations")
+	defaultConfig := "record.yaml"
+	if args[0] == "record-many" {
+		defaultConfig = filepath.Join(".wiremock", "wiremock.yaml")
+	}
+	config := flags.String("config", defaultConfig, "YAML file with service targets, ports and destinations")
+	directory := flags.String("wiremock-dir", "", "directory containing wiremock.yaml")
 	local := flags.Bool("local", false, "record HTTP services into local stub-mappings.yaml bundles instead of project or out destinations")
 	var profile string
 	flags.Func("profile", "overlay a named profile from a sibling YAML file", func(value string) error {
@@ -59,6 +64,17 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	}
 	if flags.NArg() != 0 {
 		return nil, errors.New("unexpected record many arguments")
+	}
+	var explicitConfig, explicitDir bool
+	flags.Visit(func(f *flag.Flag) {
+		explicitConfig = explicitConfig || f.Name == "config"
+		explicitDir = explicitDir || f.Name == "wiremock-dir"
+	})
+	if explicitDir {
+		if explicitConfig || *directory == "" {
+			return nil, errors.New("choose --config or a nonempty --wiremock-dir")
+		}
+		*config = filepath.Join(*directory, "wiremock.yaml")
 	}
 	manifest, err := loadRecorderManifest(*config, profile)
 	if err != nil {
