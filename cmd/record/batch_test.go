@@ -245,3 +245,71 @@ func TestBatchSizeUnits(t *testing.T) {
 		}
 	}
 }
+
+func TestPartialBatchFailureRetriesOnlyUnacknowledgedCaptures(t *testing.T) {
+	for _, kind := range []string{"individual", "project", "bundle"} {
+		t.Run(kind, func(t *testing.T) {
+			var names []string
+			failed := false
+			offline := errors.New("unavailable")
+			b := recordingBatch{project: kind == "project", bundle: kind == "bundle"}
+			b.sink = func(_ context.Context, name string, data []byte) error {
+				if name == "" {
+					return storage.ErrConflict
+				}
+				names = append(names, name)
+				if name == "c" && !failed {
+					failed = true
+					return offline
+				}
+				if name == "a" {
+					return storage.ErrConflict
+				}
+				return nil
+			}
+			ctx := context.Background()
+			for i, name := range []string{"a", "b", "c", "d", "e"} {
+				if err := b.add(ctx, name, []byte(strings.Repeat("1", i+1))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := b.flushLocked(ctx); !errors.Is(err, offline) || len(b.pending) != 3 || b.pending[0].name != "c" || b.payloadBytes != 12 {
+				t.Fatal(err, b.pending, b.payloadBytes)
+			}
+			if err := b.flushLocked(ctx); err != nil || len(b.pending) != 0 || b.payloadBytes != 0 || !slices.Equal(names, []string{"a", "b", "c", "c", "d", "e"}) {
+				t.Fatal(err, names, b.payloadBytes)
+			}
+		})
+	}
+}
+func TestPartialBatchRecoveryExcludesSuccessfulCaptures(t *testing.T) {
+	dir := t.TempDir()
+	for _, key := range []string{"TMP", "TEMP", "TMPDIR"} {
+		t.Setenv(key, dir)
+	}
+	b := recordingBatch{sink: func(_ context.Context, name string, _ []byte) error {
+		if name == "second" {
+			return errors.New("offline")
+		}
+		return nil
+	}}
+	ctx := context.Background()
+	for _, name := range []string{"first", "second", "third"} {
+		if err := b.add(ctx, name, []byte(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.flush(ctx); err == nil {
+		t.Fatal("expected recovery")
+	}
+	paths, err := filepath.Glob(filepath.Join(dir, "supermock-pending-*", "*.json"))
+	if err != nil || len(paths) != 2 {
+		t.Fatal(paths, err)
+	}
+	for i, want := range []string{"second", "third"} {
+		data, err := os.ReadFile(paths[i])
+		if err != nil || string(data) != want {
+			t.Fatal(string(data), err)
+		}
+	}
+}

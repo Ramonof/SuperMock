@@ -110,53 +110,61 @@ func (b *recordingBatch) flush(ctx context.Context) error {
 }
 
 func (b *recordingBatch) flushLocked(ctx context.Context) error {
-	if len(b.pending) == 0 {
-		return nil
-	}
-	if b.project || b.bundle {
-		if err := b.upload(ctx, b.pending); err != nil {
+	for len(b.pending) > 0 {
+		count := 1
+		if b.project || b.bundle {
+			count = len(b.pending)
+		}
+		if err := b.uploadPrefix(ctx, count); err != nil {
 			return err
 		}
-	} else {
-		for _, entry := range b.pending {
-			if err := b.sink(ctx, entry.name, entry.data); err != nil && !errors.Is(err, storage.ErrConflict) {
-				return err
-			}
-		}
 	}
-	b.pending = nil
-	b.payloadBytes = 0
 	return nil
 }
 
-// Project imports and local bundle updates are atomic. Split conflicting groups so new
-// mappings are still imported and the earliest existing capture wins.
-func (b *recordingBatch) upload(ctx context.Context, group []capture) error {
-	if len(group) == 1 {
-		err := b.sink(ctx, group[0].name, group[0].data)
+// Consume each acknowledged prefix immediately. If a later part fails, both a
+// manual retry and shutdown recovery must see just the outstanding captures.
+func (b *recordingBatch) uploadPrefix(ctx context.Context, count int) error {
+	group := b.pending[:count]
+	var err error
+	if count == 1 {
+		err = b.sink(ctx, group[0].name, group[0].data)
 		if errors.Is(err, storage.ErrConflict) {
-			return nil
+			err = nil
 		}
-		return err
-	}
-	var bundle bytes.Buffer
-	bundle.WriteString(bundleStart)
-	for i, entry := range group {
-		if i > 0 {
-			bundle.WriteByte(',')
+	} else {
+		var bundle bytes.Buffer
+		bundle.WriteString(bundleStart)
+		for i, entry := range group {
+			if i > 0 {
+				bundle.WriteByte(',')
+			}
+			bundle.Write(entry.data)
 		}
-		bundle.Write(entry.data)
+		bundle.WriteString(bundleEnd)
+		err = b.sink(ctx, "", bundle.Bytes())
+		if errors.Is(err, storage.ErrConflict) {
+			// Atomic imports reject the entire group. Retry the first half
+			// first so the earliest capture wins when names collide.
+			middle := count / 2
+			if err := b.uploadPrefix(ctx, middle); err != nil {
+				return err
+			}
+			return b.uploadPrefix(ctx, count-middle)
+		}
 	}
-	bundle.WriteString(bundleEnd)
-	err := b.sink(ctx, "", bundle.Bytes())
-	if !errors.Is(err, storage.ErrConflict) {
+	if err != nil {
 		return err
 	}
-	middle := len(group) / 2
-	if err := b.upload(ctx, group[:middle]); err != nil {
-		return err
+	for _, entry := range group {
+		b.payloadBytes -= len(entry.data)
 	}
-	return b.upload(ctx, group[middle:])
+	clear(group)
+	b.pending = b.pending[count:]
+	if len(b.pending) == 0 {
+		b.pending = nil
+	}
+	return nil
 }
 
 func parseBatchSize(raw string) (int, error) {
