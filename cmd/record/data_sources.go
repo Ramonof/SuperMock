@@ -13,8 +13,11 @@ import (
 )
 
 func dataSourcesCommand(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "pull" {
+		return transferCSV(ctx, args, stdin, stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "list" {
-		return errors.New("usage: data-sources list [options]")
+		return errors.New("usage: data-sources list [options] | pull [options] ID")
 	}
 	flags := flag.NewFlagSet("data-sources list", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -62,4 +65,57 @@ func sourceLabel(s string) string {
 		}
 		return r
 	}, s)
+}
+
+func transferCSV(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("data-sources "+args[0], flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	api := flags.String("api", "", "SuperMock server URL, using SUPERMOCK_TOKEN")
+	var file string
+	choose := func(value string) error {
+		if value == "" || file != "" {
+			return errors.New("expected a single nonempty filename")
+		}
+		file = value
+		return nil
+	}
+	flags.Func("file", "local CSV file", choose)
+	flags.Func("f", "alias for --file", choose)
+	var overwrite bool
+	flags.BoolVar(&overwrite, "overwrite", false, "replace an existing local file")
+	ids, err := commandOperands(flags, args[1:])
+	if err != nil {
+		return err
+	}
+	if len(ids) != 1 || overwrite && file == "" {
+		return errors.New("expected one source ID; --overwrite requires --file")
+	}
+	target := sourceTarget{ID: ids[0]}
+	path, err := target.path()
+	if err != nil {
+		return err
+	}
+	client, err := newAdminClient(*api)
+	if err != nil {
+		return err
+	}
+	meta, err := client.sourceMetadata(ctx, target)
+	if err != nil {
+		return err
+	}
+	if meta.Kind != "csv" {
+		return errors.New("data transfer requires a CSV source")
+	}
+	var data []byte
+	if err := client.requestWithType(ctx, "GET", path+"/data", nil, "", &data); err != nil {
+		return err
+	}
+	if len(data) == 0 {
+		return errors.New("empty CSV download")
+	}
+	if file != "" {
+		return (pullFile{path: file, body: data}).publish(overwrite)
+	}
+	_, err = stdout.Write(data)
+	return err
 }

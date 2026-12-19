@@ -222,6 +222,10 @@ func checkMCPSourceAccess(t *testing.T, project string, user int, admin, member 
 		t.Fatal(err)
 	}
 	checkList(1)
+	var download strings.Builder
+	if err := runCommand([]string{"data-sources", "pull", id, "--api", api}, &download, io.Discard); err != nil || download.String() != "sku,qty\nbox,4\n" {
+		t.Fatal(err, download.String())
+	}
 	if got := member.call("get_data_source", input, false); !strings.Contains(got, `"rowCount":1`) || strings.Contains(got, "box") {
 		t.Fatal(got)
 	}

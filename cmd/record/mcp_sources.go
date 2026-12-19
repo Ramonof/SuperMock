@@ -80,7 +80,7 @@ func (c *adminClient) findSources(ctx context.Context, in sourceSearch) (*source
 	return &sourcePage{entries, page.Meta}, nil
 }
 
-func (t *mcpTools) sourceMetadata(ctx context.Context, in sourceTarget) (*models.SourceMetadata, error) {
+func (c *adminClient) sourceMetadata(ctx context.Context, in sourceTarget) (*models.SourceMetadata, error) {
 	path, err := in.path()
 	if err != nil {
 		return nil, err
@@ -88,7 +88,7 @@ func (t *mcpTools) sourceMetadata(ctx context.Context, in sourceTarget) (*models
 	var result struct {
 		Source models.SourceMetadata `json:"dataSource"`
 	}
-	if err := t.request(ctx, "GET", path+"/metadata", nil, &result); err != nil {
+	if err := c.requestWithType(ctx, "GET", path+"/metadata", nil, "", &result); err != nil {
 		return nil, err
 	}
 	m := result.Source
@@ -99,7 +99,7 @@ func (t *mcpTools) sourceMetadata(ctx context.Context, in sourceTarget) (*models
 }
 
 func (t *mcpTools) getSource(ctx context.Context, in sourceTarget) (any, error) {
-	m, err := t.sourceMetadata(ctx, in)
+	m, err := t.admin.sourceMetadata(ctx, in)
 	if err != nil {
 		return nil, err
 	}

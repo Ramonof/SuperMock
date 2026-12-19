@@ -166,7 +166,7 @@ func (t *mcpTools) changeSource(ctx context.Context, target sourceTarget, method
 	}
 	var body []byte
 	if payload != nil {
-		meta, err := t.sourceMetadata(ctx, target)
+		meta, err := t.admin.sourceMetadata(ctx, target)
 		if err != nil {
 			return nil, err
 		}

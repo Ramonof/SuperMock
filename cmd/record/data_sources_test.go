@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -52,5 +54,63 @@ func TestSourceCLIInvalidListDoesNotCallAPI(t *testing.T) {
 		if err := runCommand([]string{"data-sources", "list", "--api", s.URL, option}, io.Discard, io.Discard); err == nil {
 			t.Fatal(option)
 		}
+	}
+}
+
+func TestSourceCLIPull(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test")
+	const data = "sku,qty\r\n\"box,1\",4\r\n"
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer test" {
+			t.Error(r.Method)
+		}
+		switch r.URL.Path {
+		case "/api/v1/data-sources/1/metadata":
+			io.WriteString(w, `{"dataSource":{"id":1,"kind":"csv"}}`)
+		case "/api/v1/data-sources/1/data":
+			w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+			io.WriteString(w, data)
+		case "/api/v1/data-sources/2/metadata":
+			io.WriteString(w, `{"dataSource":{"id":2,"kind":"database"}}`)
+		case "/api/v1/data-sources/3/metadata":
+			io.WriteString(w, `{"dataSource":{"id":3,"kind":"csv"}}`)
+		case "/api/v1/data-sources/3/data":
+			io.WriteString(w, "unexpected content")
+		default:
+			t.Error(r.URL)
+		}
+	}))
+	defer s.Close()
+	file := filepath.Join(t.TempDir(), "export", "stock.csv")
+	var out bytes.Buffer
+	pull := func(opts ...string) error {
+		out.Reset()
+		return runCommand(append([]string{"data-sources", "pull", "--api", s.URL}, opts...), &out, io.Discard)
+	}
+	if err := pull("1"); err != nil || out.String() != data {
+		t.Fatal(err, out.String())
+	}
+	if err := pull("1", "-f", file); err != nil || out.Len() != 0 {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != data {
+		t.Fatal(err, string(got))
+	}
+	if err := os.WriteFile(file, []byte("mine"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, opts := range [][]string{{}, {"1", "-f", file}, {"2"}, {"3", "--file", file, "--overwrite"}, {"1", "--overwrite"}, {"1", "-f", file, "--file", file}, {"../3"}, {"1", "2"}} {
+		if err := pull(opts...); err == nil || out.Len() != 0 {
+			t.Fatal(opts)
+		}
+		if got, err := os.ReadFile(file); err != nil || string(got) != "mine" {
+			t.Fatal(err, string(got))
+		}
+	}
+	if err := pull("--file="+file, "1", "--overwrite"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != data {
+		t.Fatal(err, string(got))
 	}
 }
