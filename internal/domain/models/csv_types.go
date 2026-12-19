@@ -120,7 +120,7 @@ func (s CSVSourceData) Table() (CSVTable, error) {
 				if spec.Type == "TIME" || spec.Type == "TIME_TZ" {
 					pattern = "yyyy-MM-dd " + pattern
 				}
-				c.pattern, err = compileDatePattern(pattern)
+				c.pattern, err = compileCSVDatePattern(pattern)
 				if err != nil {
 					return t, fmt.Errorf("column %q: %w", name, err)
 				}
@@ -204,6 +204,25 @@ func (c csvTypedColumn) parse(raw string) (CSVValue, error) {
 		}
 	}
 	return v, nil
+}
+
+// Keep previously accepted CSV formats (including uuuu years, optional
+// sections and fractional seconds) on their original parser. The additional
+// clock and week fields in WireMock CSV use SimpleDateFormat semantics.
+func compileCSVDatePattern(pattern string) (*datePattern, error) {
+	original, err := compileDatePattern(pattern)
+	if err == nil || strings.ContainsAny(pattern, "[]{}#") {
+		return original, err
+	}
+	alternate, altErr := compilePattern(pattern, true)
+	if altErr == nil {
+		for _, token := range alternate.fields {
+			if dateFieldExpression(token) == "" {
+				return alternate, nil
+			}
+		}
+	}
+	return nil, err
 }
 
 func (c csvTypedColumn) parseTime(raw string) (time.Time, error) {
