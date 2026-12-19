@@ -1,4 +1,4 @@
-export type CSVColumnTypes = Record<string, { type: string; format?: string }>
+export type CSVColumnTypes = Record<string, { type: string; format?: string; locale?: string }>
 
 const types = [
     ['STRING', 'String'], ['INTEGER', 'Integer'], ['DECIMAL', 'Decimal'], ['BOOLEAN', 'Boolean'],
@@ -49,8 +49,14 @@ export function CSVColumnFields({ columns, schema, onChange }: {
                         onChange({ ...schema, [name]: { type: e.target.value } })
                     }
                 }}>{types.map(([type, label]) => <option key={type} value={type}>{label}</option>)}</select></label>
-                {(/^(DATE|TIME)/).test(kind) && <label>Format for {name} <input placeholder="ISO by default"
-                    value={spec?.format ?? ''} onChange={e => onChange({ ...schema, [name]: { type: kind, format: e.target.value } })} /></label>}
+                {(/^(DATE|TIME)/).test(kind) && <>
+                    <label>Format for {name} <input placeholder="ISO by default"
+                        value={spec?.format ?? ''} onChange={e => onChange({ ...schema, [name]: e.target.value
+                            ? { ...spec, format: e.target.value } : { type: kind } })} /></label>
+                    {spec?.format && <label>Locale for {name} <input placeholder="en-US" maxLength={128}
+                        value={spec.locale ?? ''} onChange={e => onChange({ ...schema,
+                            [name]: { ...spec, locale: e.target.value || undefined } })} /></label>}
+                </>}
             </div>
         })}
     </fieldset>

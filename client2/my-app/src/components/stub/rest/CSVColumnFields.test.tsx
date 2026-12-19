@@ -27,3 +27,33 @@ it('edits formats and restores the default string column', () => {
     expect(screen.getByRole('status').textContent).toBe('{"__proto__":{"type":"INTEGER"}}')
     expect(screen.queryByLabelText('Format for when')).toBeNull()
 })
+
+it('keeps the locale when editing a date format and clears it with the format or type', () => {
+    function Editor() {
+        const [schema, setSchema] = useState<CSVColumnTypes>({
+            due: { type: 'DATE', format: 'd MMMM yyyy', locale: 'fr-FR' },
+            qty: { type: 'INTEGER' },
+        })
+        return <><CSVColumnFields columns={['due', 'qty']} schema={schema} onChange={setSchema} />
+            <output>{JSON.stringify(schema)}</output></>
+    }
+    render(<Editor />)
+    const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    const due = () => JSON.parse(screen.getByRole('status').textContent ?? '{}').due
+    expect((screen.getByLabelText('Locale for due') as HTMLInputElement).value).toBe('fr-FR')
+    expect(screen.queryByLabelText('Locale for qty')).toBeNull()
+    change('Locale for due', 'ru-RU')
+    change('Format for due', 'd MMM yyyy')
+    expect(due()).toEqual({ type: 'DATE', format: 'd MMM yyyy', locale: 'ru-RU' })
+    change('Locale for due', '')
+    expect(due()).toEqual({ type: 'DATE', format: 'd MMM yyyy' })
+    change('Locale for due', 'fr')
+    change('Format for due', '')
+    expect(due()).toEqual({ type: 'DATE' })
+    expect(screen.queryByLabelText('Locale for due')).toBeNull()
+    change('Format for due', 'd MMMM yyyy')
+    change('Locale for due', 'fr')
+    change('Type of due', 'BOOLEAN')
+    expect(due()).toEqual({ type: 'BOOLEAN' })
+    expect(screen.queryByLabelText('Locale for due')).toBeNull()
+})

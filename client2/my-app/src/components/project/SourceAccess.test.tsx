@@ -50,11 +50,15 @@ it("allows returning from a page emptied by a deletion", async () => {
 it("loads metadata without row data and requests the preview explicitly", async () => {
     request.mockResolvedValueOnce({data: {dataSources: [{id: 9, projectId: 4, name: "items", kind: "csv", role: "viewer"}],
         meta: {page: 1, total: 1, totalPages: 1}}})
-        .mockResolvedValueOnce({data: {dataSource: {version: 7, rowCount: 20, columnsMetadata: [{name: "qty", type: {name: "INTEGER"}}]}}})
+        .mockResolvedValueOnce({data: {dataSource: {version: 7, rowCount: 20, columnsMetadata: [
+            {name: "qty", type: {name: "INTEGER"}},
+            {name: "due", type: {name: "DATE", format: "d MMMM yyyy", locale: "ru-RU"}},
+        ]}}})
         .mockResolvedValueOnce({data: {dataSource: {rows: [{qty: 42}]}}});
     openDirectory();
     fireEvent.change(await screen.findByLabelText("Data source"), {target: {value: "9"}});
     await screen.findByText("Version 7 · Rows 20");
+    expect(screen.getByText("due · DATE d MMMM yyyy · ru-RU")).toBeTruthy();
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({url: "/api/v1/data-sources/9/metadata"}));
     expect(screen.queryByText(/42/)).toBeNull();
     fireEvent.click(screen.getByText("Preview 10 rows"));

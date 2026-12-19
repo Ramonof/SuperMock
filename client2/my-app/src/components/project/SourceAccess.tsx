@@ -8,7 +8,7 @@ type Entry = {id: number; projectId: number; name: string; kind: "csv" | "databa
 type Subject = {id: number; kind: "team" | "user"; name: string; role?: Role};
 type Metadata = {
     version: number; lastUpdatedTime?: string; rowCount?: number; driver?: string;
-    columnsMetadata?: Array<{name: string; type: {name: string; format?: string}}>;
+    columnsMetadata?: Array<{name: string; type: {name: string; format?: string; locale?: string}}>;
 };
 const root = BASE_URL + "/data-sources";
 
@@ -51,7 +51,7 @@ function SourceEditor({entry, refresh}: {entry: Entry; refresh: () => Promise<un
             <p>Version {info.version}{info.lastUpdatedTime && " · Updated " + new Date(info.lastUpdatedTime).toLocaleString()}
                 {info.driver && " · " + info.driver}{info.rowCount !== undefined && " · Rows " + info.rowCount}</p>
             {info.columnsMetadata && <details><summary>Columns ({info.columnsMetadata.length})</summary>
-                <ul>{info.columnsMetadata.map(c => <li key={c.name}>{c.name} · {c.type.name} {c.type.format}</li>)}</ul>
+                <ul>{info.columnsMetadata.map(c => <li key={c.name}>{c.name} · {c.type.name} {c.type.format}{c.type.locale && " · " + c.type.locale}</li>)}</ul>
             </details>}
         </>}
         <button onClick={() => void run("GET", "/metadata?data-view=preview")}>Preview 10 rows</button>
