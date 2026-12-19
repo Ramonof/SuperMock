@@ -621,8 +621,28 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(own_team["administrators"], [account.json()["id"]])
                 self.assertEqual(own_team["members"], own_team["administrators"])
                 own_team_url = root + "/teams/" + str(own_team["id"])
+                directory = org_url + "/teams"
+                self.assertEqual(client.get(directory).status, 401)
+                self.assertEqual(client.get(directory + "?limit=0", headers=member).status, 400)
+                self.assertEqual(client.get(root + "/organisations/bad/teams", headers=member).status, 404)
+                listed = client.get(directory + "?q=" + username.upper() + "&limit=1", headers=member).json()
+                self.assertEqual(listed["meta"]["total"], 1)
+                self.assertEqual(listed["teams"][0]["id"], str(own_team["id"]))
+                self.assertEqual(listed["teams"][0]["links"]["organisation"], "/api/v1/organisations/" + organisation["id"])
+                snapshot = client.get(own_team_url, headers=member).json()["team"]
+                self.assertEqual(snapshot["name"], "own-" + username)
+                roster = client.get(own_team_url + "/members", headers=member).json()["members"]
+                self.assertEqual(roster, [{"id": str(account.json()["id"]), "username": username,
+                                           "permissionFriendlyId": "team_admin"}])
                 self.assertEqual(client.put(own_team_url, headers=member, data={"name": "new-" + username}).status, 204)
                 self.assertEqual(client.delete(own_team_url, headers=member).status, 204)
+                self.assertEqual(client.get(own_team_url + "/members", headers=member).status, 404)
+                nested = client.post(root + "/teams", headers=member, data={"team": {"name": "nested-" + username}})
+                self.assertEqual(nested.status, 201)
+                nested_url = root + "/teams/" + nested.json()["team"]["id"]
+                self.assertEqual(client.put(nested_url, headers=member, data={"team": {"name": username}}).status, 204)
+                self.assertEqual(client.get(nested_url, headers=member).json()["team"]["name"], username)
+                self.assertEqual(client.delete(nested_url, headers=member).status, 204)
                 team = client.post(root + "/teams", headers=admin, data={"name": username}).json()["id"]
                 group = roles + "/team/" + str(team)
                 team_member = f"{root}/teams/{team}/members/" + str(account.json()["id"])

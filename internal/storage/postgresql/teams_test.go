@@ -54,6 +54,17 @@ func TestTeamAdministration(t *testing.T) {
 	}
 	call("POST", "", `{"name":" QA "}`, 201)
 	call("POST", "", `{"name":"QA"}`, 409)
+	call("GET", "/404", "", 404)
+	call("GET", "/404/members", "", 404)
+	call("POST", "", `{"name":"x","team":{"name":"y"}}`, 400)
+	call("POST", "", `{"team":{"name":"QA","extra":1}}`, 400)
+	call("POST", "/1/members", `{"member":{"memberId":"1","permissionFriendlyId":"root"}}`, 400)
+	if team := call("GET", "/1", "", 200); !strings.Contains(team, `"id":"1"`) || !strings.Contains(team, `"members":"/api/v1/teams/1/members"`) {
+		t.Fatal(team)
+	}
+	if roster := call("GET", "/1/members", "", 200); !strings.Contains(roster, `"permissionFriendlyId":"team_admin"`) || strings.Contains(roster, "email") {
+		t.Fatal(roster)
+	}
 	call("PUT", "/1/members/0", "", 400)
 	call("PUT", "/1/members/999", "", 404)
 	call("PUT", "/1/members/1", "", 204)
@@ -65,6 +76,9 @@ func TestTeamAdministration(t *testing.T) {
 	}
 	call("DELETE", "/1/members/1", "", 204)
 	call("DELETE", "/1/members/1", "", 404)
+	if roster := call("GET", "/1/members", "", 200); strings.TrimSpace(roster) != `{"members":[]}` {
+		t.Fatal(roster)
+	}
 	call("PUT", "/1/members/2", "", 204)
 	call("DELETE", "/1", "", 204)
 	if !strings.Contains(call("GET", "", "", 200), `"teams":[]`) {
@@ -130,4 +144,24 @@ func TestTeamCreatorAndDelegatedAdministrators(t *testing.T) {
 		t.Fatal(actions)
 	}
 	must(s.DeleteManagedTeam(ctx, 3, team.ID))
+}
+
+func TestOrganisationTeamDirectory(t *testing.T) {
+	s := auditTestStorage(t, 100)
+	ctx := context.Background()
+	if _, err := s.db.Exec(`INSERT INTO teams(name) VALUES('Cloud Test B'),('cloud test A'),('x%_'),('Other')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		q             string
+		offset, total int
+		name          string
+	}{
+		{"CLOUD TEST", 0, 2, "cloud test A"}, {"Cloud test", 1, 2, "Cloud Test B"}, {"CLOUD", 3, 2, ""}, {"%_", 0, 1, "x%_"}, {"missing", 0, 0, ""},
+	} {
+		got, total, err := s.TeamPage(ctx, tc.q, 1, tc.offset)
+		if err != nil || total != tc.total || tc.name == "" && len(got) != 0 || tc.name != "" && (len(got) != 1 || got[0].Name != tc.name) {
+			t.Fatal(tc, got, total, err)
+		}
+	}
 }

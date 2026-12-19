@@ -19,6 +19,7 @@ import (
 )
 
 type Store interface {
+	directoryStore
 	TeamDirectory(context.Context, int, bool) (models.TeamDirectory, error)
 	CreateManagedTeam(context.Context, int, string) (models.Team, error)
 	RenameManagedTeam(context.Context, int, int, string) error
@@ -29,8 +30,9 @@ type Store interface {
 func Register(r *mux.Router, store Store) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { manage(w, r, store) })
 	r.Handle("/teams", handler).Methods("GET", "POST", "OPTIONS")
-	r.Handle("/teams/{team_id}", handler).Methods("PUT", "DELETE", "OPTIONS")
-	r.Handle("/teams/{team_id}/members", handler).Methods("POST", "OPTIONS")
+	r.Handle("/organisations/{organisation_id}/teams", handler).Methods("GET", "OPTIONS")
+	r.Handle("/teams/{team_id}", handler).Methods("GET", "PUT", "DELETE", "OPTIONS")
+	r.Handle("/teams/{team_id}/members", handler).Methods("GET", "POST", "OPTIONS").Name("team-members")
 	r.Handle("/teams/{team_id}/members/{user_id}", handler).Methods("PUT", "DELETE", "OPTIONS")
 }
 
@@ -62,6 +64,9 @@ func manage(w http.ResponseWriter, r *http.Request, store Store) {
 	var err error
 	status := http.StatusNoContent
 	switch {
+	case r.Method == http.MethodGet && (team != 0 || mux.Vars(r)["organisation_id"] != ""):
+		result, err = readTeam(r, store, team)
+		status = http.StatusOK
 	case r.Method == http.MethodGet:
 		result, err = store.TeamDirectory(ctx, actor, principal.Role == "admin")
 		status = http.StatusOK
@@ -96,27 +101,45 @@ func manage(w http.ResponseWriter, r *http.Request, store Store) {
 		err = store.DeleteManagedTeam(ctx, actor, team)
 	default:
 		var input struct {
-			Name string `json:"name"`
+			Name *string `json:"name"`
+			Team *struct {
+				Name string `json:"name"`
+			} `json:"team"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || strings.IndexFunc(input.Name, unicode.IsControl) >= 0 {
+		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || (input.Name == nil) == (input.Team == nil) {
 			http.Error(w, "invalid team name", 400)
 			return
 		}
-		name := strings.TrimSpace(input.Name)
+		nested := input.Team != nil
+		if nested {
+			input.Name = &input.Team.Name
+		}
+		if strings.IndexFunc(*input.Name, unicode.IsControl) >= 0 {
+			http.Error(w, "invalid team name", 400)
+			return
+		}
+		name := strings.TrimSpace(*input.Name)
 		if name == "" || utf8.RuneCountInString(name) > 80 {
 			http.Error(w, "provide a team name of 1–80 characters", 400)
 			return
 		}
 		if team == 0 {
-			result, err = store.CreateManagedTeam(ctx, actor, name)
+			var created models.Team
+			created, err = store.CreateManagedTeam(ctx, actor, name)
+			result = created
+			if nested {
+				result = map[string]any{"team": teamResource(models.TeamSummary{ID: created.ID, Name: created.Name}, "self")}
+			}
 			status = http.StatusCreated
 		} else {
 			err = store.RenameManagedTeam(ctx, actor, team, name)
 		}
 	}
 	switch {
+	case errors.Is(err, errInvalidPage):
+		http.Error(w, err.Error(), 400)
 	case errors.Is(err, storage.ErrNotTeamAdmin):
 		http.Error(w, "team administrator required", 403)
 	case errors.Is(err, sql.ErrNoRows):

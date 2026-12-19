@@ -22,3 +22,9 @@ type TeamDirectory struct {
 	Teams []Team          `json:"teams"`
 	Users []DirectoryUser `json:"users"`
 }
+
+type TeamRosterEntry struct {
+	ID         int    `json:"id,string"`
+	Username   string `json:"username"`
+	Permission string `json:"permissionFriendlyId"`
+}
