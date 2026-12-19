@@ -60,11 +60,39 @@ func TestMCPProjectPermissions(t *testing.T) {
 	if err := management.request(ctx, "POST", "/users", body, &reader); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SUPERMOCK_TOKEN", login(username, pwd))
+	memberSession := login(username, pwd)
+	t.Setenv("SUPERMOCK_TOKEN", memberSession)
 	member := openMCPSession(t, api)
 	if got := member.call("who_am_i", map[string]any{}, false); !strings.Contains(got, username) {
 		t.Fatal(got)
 	}
+	var personal struct {
+		ID    string `json:"id"`
+		Token string `json:"apiToken"`
+	}
+	memberClient, err := newAdminClient(api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := memberClient.requestWithType(ctx, "POST", "/users/self/regenerate-api-token", []byte("{}"), "application/json", &personal); err != nil || personal.Token == "" {
+		t.Fatal("could not create test token", err)
+	}
+	t.Setenv("SUPERMOCK_TOKEN", personal.Token)
+	pat := openMCPSession(t, api, "--read-only")
+	if result := pat.call("who_am_i", map[string]any{}, false); !strings.Contains(result, username) || strings.Contains(result, personal.Token) {
+		t.Fatal("personal identity mismatch")
+	}
+	revoke, err := newAdminClient(api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := revoke.requestWithType(ctx, "DELETE", "/users/self/api-token?id="+personal.ID, nil, "application/json", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := pat.call("who_am_i", map[string]any{}, true); !strings.Contains(got, "401") || strings.Contains(got, personal.Token) {
+		t.Fatal("revoked identity accepted")
+	}
+	t.Setenv("SUPERMOCK_TOKEN", memberSession)
 	search := map[string]any{"mockApiId": p.ID}
 	if got := member.call("search_stub_mappings", search, true); !strings.Contains(got, "403") {
 		t.Fatal(got)

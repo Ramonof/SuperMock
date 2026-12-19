@@ -213,22 +213,20 @@ func projectAccessHandler(authorizer ProjectAuthorizer, next http.Handler, readO
 func ValidateToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	tokenString, ok := bearerToken(r.Header.Get("Authorization"))
+	principal, ok := requestPrincipal(r)
 	if !ok {
 		unauthorized(w, "Invalid Authorization header")
 		return
 	}
-	claims, err := verifyToken(tokenString)
-	if err != nil {
-		unauthorized(w, "Invalid bearer token")
+	user := models.User{ID: principal.UserID, Username: principal.Username, Role: principal.Role}
+	if principal.APITokenID != 0 {
+		// A personal token identifies its owner for CLI/MCP. It must never
+		// be echoed or exchanged for a browser session.
+		_ = json.NewEncoder(w).Encode(user)
 		return
 	}
-	user, ok := currentPrincipal(r.Context(), claims)
-	if !ok {
-		unauthorized(w, "Invalid bearer token")
-		return
-	}
-	_ = json.NewEncoder(w).Encode(responseFor(models.User{ID: user.UserID, Username: user.Username, Role: user.Role}, tokenString))
+	tokenString, _ := bearerToken(r.Header.Get("Authorization"))
+	_ = json.NewEncoder(w).Encode(responseFor(user, tokenString))
 }
 
 func responseFor(user models.User, token string) AuthResponse {
