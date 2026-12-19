@@ -327,6 +327,7 @@ class RestWorkflow(unittest.TestCase):
                 org_url += organisation["id"]
                 self.assertEqual(client.get(org_url, headers=admin).json()["organisation"], organisation)
                 self.assertEqual(client.put(org_url, headers=member, data={"organisation": {"name": username}}).status, 403)
+                self.check_audit_destination(client, root, admin, member)
                 profile = root + "/users/" + str(account.json()["id"])
                 self.assertEqual(client.get(personal, headers=member).json(),
                                  {**account.json(), "emailAddress": "", "marketingOptIn": False})
@@ -560,6 +561,29 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(copied_url, headers=member).status, 401)
             finally:
                 client.dispose()
+
+    def check_audit_destination(self, client, root, admin, member):
+        url = root + "/organisations/self/audit-destinations"
+        target = {"bucket": "supermock-test", "roleArn": "arn:aws:iam::123456789012:role/test-audit"}
+        self.assertEqual(client.get(url).status, 401)
+        self.assertEqual(client.get(url, headers=member).status, 403)
+        self.assertEqual(client.post(url, headers=member, data=target).status, 403)
+        self.assertEqual(client.get(url, headers=admin).status, 204)
+        self.assertEqual(client.post(url, headers=admin, data={**target, "secret": "ignored"}).status, 400)
+        created = client.post(url, headers=admin, data=target)
+        self.assertEqual(created.status, 201)
+        destination = created.json()
+        self.assertEqual(destination["roleArn"], target["roleArn"])
+        self.assertEqual(client.get(url, headers=admin).json(), destination)
+        self.assertEqual(client.post(url, headers=admin, data=target).status, 409)
+        item = url + "/" + destination["id"]
+        self.assertEqual(client.post(item + "/test", headers=member).status, 403)
+        self.assertEqual(client.delete(item, headers=member).status, 403)
+        self.assertEqual(client.post(item + "/test", headers=admin).status, 202)
+        self.assertIn("testRequestedAt", client.get(url, headers=admin).json())
+        self.assertEqual(client.delete(item, headers=admin).status, 204)
+        self.assertEqual(client.delete(item, headers=admin).status, 404)
+        self.assertEqual(client.get(url, headers=admin).status, 204)
 
     def check_mock_auth_ui(self, operator, ui, project, project_url, headers):
         operator.goto(ui + "/project/" + str(project))
