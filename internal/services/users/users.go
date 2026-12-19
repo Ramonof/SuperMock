@@ -24,7 +24,7 @@ type Store interface {
 	UserTeams(context.Context, int, string) ([]models.TeamSummary, error)
 	UserByID(context.Context, int) (models.User, error)
 	UserProfile(context.Context, int) (models.UserProfile, error)
-	UpdateUserProfile(context.Context, int, string, bool) (models.UserProfile, error)
+	UpdateUserProfile(context.Context, int, string, bool, *bool) (models.UserProfile, error)
 	UserPage(context.Context, string, int, int) ([]models.User, int, error)
 	DeleteRegularUser(context.Context, int) error
 	CreateUser(context.Context, string, string, string) (models.User, error)
@@ -142,13 +142,17 @@ func (service *Service) RemoveProjectMember(w http.ResponseWriter, r *http.Reque
 // Delete is registered under AdminOnly. The storage layer checks the target
 // role while holding a row lock, before removing any memberships.
 func (service *Service) Delete(w http.ResponseWriter, r *http.Request) {
+	deleteMember(w, r, service.store.DeleteRegularUser)
+}
+
+func deleteMember(w http.ResponseWriter, r *http.Request, remove func(context.Context, int) error) {
 	w.Header().Set("Cache-Control", "no-store")
 	id, err := strconv.ParseInt(mux.Vars(r)["user_id"], 10, 32)
 	if err != nil || id < 1 {
 		http.Error(w, "invalid user ID", http.StatusBadRequest)
 		return
 	}
-	err = service.store.DeleteRegularUser(r.Context(), int(id))
+	err = remove(r.Context(), int(id))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		http.NotFound(w, r)

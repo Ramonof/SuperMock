@@ -114,6 +114,7 @@ func (s *Service) account(w http.ResponseWriter, r *http.Request, id int) {
 		var body struct {
 			User struct {
 				Email *string `json:"emailAddress"`
+				Share *bool   `json:"shareDirectoryEmail"`
 				OptIn *bool   `json:"marketingOptIn"`
 			} `json:"user"`
 		}
@@ -124,11 +125,11 @@ func (s *Service) account(w http.ResponseWriter, r *http.Request, id int) {
 			return
 		}
 		email, optIn := strings.TrimSpace(*body.User.Email), *body.User.OptIn
-		if email == "" && optIn || email != "" && !validContactAddress(email) {
+		if email == "" && (optIn || body.User.Share != nil && *body.User.Share) || email != "" && !validContactAddress(email) {
 			http.Error(w, "provide a valid contact email or clear it and opt out", http.StatusBadRequest)
 			return
 		}
-		profile, err = s.store.UpdateUserProfile(r.Context(), id, email, optIn)
+		profile, err = s.store.UpdateUserProfile(r.Context(), id, email, optIn, body.User.Share)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return

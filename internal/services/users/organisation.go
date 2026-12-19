@@ -17,11 +17,14 @@ import (
 )
 
 type organisationStore interface {
+	OrganisationMembers(context.Context, string, int, int) ([]models.OrganisationMember, int, error)
+	DeleteRegularUser(context.Context, int) error
 	Organisation(context.Context, string) (models.Organisation, error)
 	RenameOrganisation(context.Context, string, string) (models.Organisation, error)
 }
 
 func RegisterOrganisation(router *mux.Router, store organisationStore) {
+	registerOrganisationMembers(router, store)
 	router.HandleFunc("/organisations/{organisation_id}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method == http.MethodOptions {

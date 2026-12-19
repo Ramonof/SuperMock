@@ -11,6 +11,7 @@ type User struct {
 // authentication responses must not expose personal contact preferences.
 type UserProfile struct {
 	User
-	EmailAddress   string `json:"emailAddress" db:"email_address"`
-	MarketingOptIn bool   `json:"marketingOptIn" db:"marketing_opt_in"`
+	EmailAddress        string `json:"emailAddress" db:"email_address"`
+	ShareDirectoryEmail bool   `json:"shareDirectoryEmail,omitempty" db:"share_directory_email"`
+	MarketingOptIn      bool   `json:"marketingOptIn" db:"marketing_opt_in"`
 }

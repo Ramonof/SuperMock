@@ -105,7 +105,7 @@ func (s *profileStore) UserProfile(ctx context.Context, id int) (models.UserProf
 	return models.UserProfile{User: u, EmailAddress: s.email, MarketingOptIn: s.optIn}, err
 }
 
-func (s *profileStore) UpdateUserProfile(ctx context.Context, id int, email string, optIn bool) (models.UserProfile, error) {
+func (s *profileStore) UpdateUserProfile(ctx context.Context, id int, email string, optIn bool, share *bool) (models.UserProfile, error) {
 	s.writes++
 	s.listedID, s.email, s.optIn = id, email, optIn
 	return s.UserProfile(ctx, id)
@@ -141,7 +141,7 @@ func TestProfileUpdateRequiresOwnerAndExplicitConsent(t *testing.T) {
 	request("PUT", "8", valid, 403)
 	store.role = "user"
 	for _, body := range []string{
-		`{}`, `{"user":{"emailAddress":"a@b.net"}}`, `{"user":{"marketingOptIn":false}}`,
+		`{}`, `{"user":{"emailAddress":"","marketingOptIn":false,"shareDirectoryEmail":true}}`, `{"user":{"emailAddress":"a@b.net"}}`, `{"user":{"marketingOptIn":false}}`,
 		`{"user":{"emailAddress":"","marketingOptIn":true}}`,
 		`{"user":{"emailAddress":"bad","marketingOptIn":false}}`,
 		`{"user":{"emailAddress":"A <a@b.net>","marketingOptIn":true}}`,

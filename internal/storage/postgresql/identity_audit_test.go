@@ -13,7 +13,7 @@ import (
 )
 
 func TestWorkspaceIdentityAudit(t *testing.T) {
-	s := auditTestStorage(t, 96)
+	s := auditTestStorage(t, 98)
 	ctx := audit.WithActor(context.Background(), "manager")
 	u, err := s.CreateUser(ctx, "alice", "private-password", "user")
 	if err != nil {
@@ -23,10 +23,10 @@ func TestWorkspaceIdentityAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	self := audit.WithActor(context.Background(), u.Username)
-	if _, err = s.UpdateUserProfile(self, u.ID, "private@example.org", true); err != nil {
+	if _, err = s.UpdateUserProfile(self, u.ID, "private@example.org", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.UpdateUserProfile(self, u.ID, "private@example.org", true); err != nil {
+	if _, err = s.UpdateUserProfile(self, u.ID, "private@example.org", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	team, err := s.SaveTeam(ctx, 0, "team")
