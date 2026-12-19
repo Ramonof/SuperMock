@@ -296,6 +296,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 		return utils.ProjectAccess(storage, utils.AdminOnly(handler))
 	}
 	subRouter.Handle("/projects/{project_id}", projectHandler(projectService.GetById)).Methods("GET", "OPTIONS")
+	project.RegisterMockAPIDeletion(subRouter, storage)
 	usersvc.RegisterProjectRoles(subRouter, storage)
 	usersvc.RegisterOIDCLinks(subRouter, storage)
 	usersvc.RegisterAPITokens(subRouter, storage)

@@ -878,6 +878,19 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(client.delete(url + "/" + pending["invitation"]["id"], headers=admin).status, 204)
         signup["invitationToken"] = pending["invitationToken"]
         self.assertEqual(client.post(accept, data=signup).status, 410)
+        # Deletion is reserved for actual project administrators.
+        target = f"{root}/mock-apis/{project}"
+        self.assertEqual(client.delete(target).status, 401)
+        self.assertEqual(client.delete(root + "/mock-apis/0", headers=admin).status, 400)
+        self.assertEqual(client.delete(target, headers=member).status, 403)
+        self.assertEqual(client.delete(target, headers=invited).status, 403)
+        assignment = f"{root}/projects/{project}/roles/user/" + str(registered.json()["id"])
+        self.assertEqual(client.put(assignment, headers=admin, data={"role": "write"}).status, 204)
+        self.assertEqual(client.delete(target, headers=invited).status, 403)
+        self.assertEqual(client.put(assignment, headers=admin, data={"role": "admin"}).status, 204)
+        self.assertEqual(client.delete(target, headers=invited).status, 204)
+        self.assertEqual(client.delete(target, headers=admin).status, 404)
+        self.assertEqual(client.get(f"{root}/teams/{team}", headers=admin).status, 200)
 
     def check_audit_destination(self, client, root, admin, member):
         url = root + "/organisations/self/audit-destinations"

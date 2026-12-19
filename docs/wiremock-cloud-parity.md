@@ -26,6 +26,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026. [Удаление mock API](https://docs.wiremock.io/api-reference/mock-apis/delete-mock-api).** `DELETE /api/v1/mock-apis/{id}` доступен администратору проекта или рабочей области. Проверка фактических прав и удаление проекта с зависимостями выполняются в одной транзакции. Удаление сохраняет аудит рабочей области, остальные проекты и команды. Успешный ответ — `204`.
+
 **20 декабря 2026. [Приглашение сразу в команду и проект](https://docs.wiremock.io/security/teams-and-collaboration).** После миграции 101 администратор может включить в `invitation` пары `teamId` и `teamRole`, `projectId` и `projectRole`. Сервер берёт права из сохранённого приглашения. Пользователь и назначения создаются в одной транзакции. Удаление целевой команды или проекта отзывает ссылку целиком.
 
 **20 декабря 2026. [Поиск команд](https://docs.wiremock.io/api-reference/teams/get-all-teams-in-an-organisation) и [список участников](https://docs.wiremock.io/api-reference/teams/get-team-members).** `GET /api/v1/organisations/self/teams` поддерживает `q`, `limit` и `page`. `GET /api/v1/teams/{id}` возвращает команду, `GET /api/v1/teams/{id}/members` перечисляет участников и их роли без контактной почты. [Создание команды](https://docs.wiremock.io/api-reference/teams/create-a-team) и переименование принимают также вложенное тело `{"team":{"name":"QA"}}`. Прежние запросы интерфейса с полем `name` верхнего уровня работают как раньше.
