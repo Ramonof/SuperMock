@@ -61,3 +61,21 @@ func TestDateFormatLocalizedWireResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDateLocaleFromRequest(t *testing.T) {
+	req := httptest.NewRequest("GET", "/calendar?lang=ru-RU", nil)
+	req.Header.Set("DateText", "четверг 29 февраля 2024 23:07 +0200")
+	req.Header.Set("Pattern", "EEEE d MMMM yyyy HH:mm Z")
+	r := templateRenderer{request: newRequestMetadata(req, "/calendar")}
+	for _, args := range []string{`locale='ru' format='EEEE d MMMM yyyy HH:mm Z'`, `format=request.headers.Pattern.first locale=request.query.lang.first`, `format='EEEE d MMMM yyyy HH:mm Z' locale=request.query.lang.first`} {
+		got, err := r.render("{{dateFormat (parseDate request.headers.DateText "+args+") 'EEEE, d MMMM yyyy HH:mm' locale='fr'}}", 256)
+		if err != nil || got != "jeudi, 29 février 2024 21:07" {
+			t.Fatal(got, err)
+		}
+	}
+	for _, args := range []string{`locale='fr'`, `locale='ru' locale='ru'`, `locale='??'`} {
+		if _, err := r.render("{{parseDate request.headers.DateText format=request.headers.Pattern.first "+args+"}}", 256); err == nil {
+			t.Error(args)
+		}
+	}
+}

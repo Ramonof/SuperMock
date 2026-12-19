@@ -1,0 +1,48 @@
+package models
+
+import (
+	"testing"
+	"time"
+
+	"SuperStub/internal/domain/models/datelocale"
+)
+
+func TestLocalizedDateRoundTrip(t *testing.T) {
+	day := time.Date(2024, 2, 29, 23, 17, 0, 0, time.UTC)
+	for _, tag := range []string{"ru-RU", "fr_FR", "es", "en-US", "ar-EG", "zh-CN", "fi-FI", "ja", "pl", "de", "pt-BR", "hi-IN", "ko"} {
+		l, err := datelocale.Lookup(tag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pattern := range []string{"EEE d MMM yyyy h:mm a", "EEEE d MMMM y HH:mm XXX", "EEEE d LLLL yyyy HH:mm G", "'Feb' LLL dd yyyy HH:mm", "yyyy MMMM MM dd HH:mm"} {
+			text, err := FormatTemplateDateLocale(day, pattern, l)
+			if err != nil {
+				t.Fatal(tag, pattern, err)
+			}
+			parser, err := NewLocalizedDateParser(pattern, l)
+			if err != nil {
+				t.Fatal(tag, pattern, err)
+			}
+			got, err := parser.Parse(text)
+			if err != nil || !got.Equal(day) {
+				t.Errorf("%s %q got %v, %v", tag, text, got, err)
+			}
+		}
+	}
+}
+
+func TestLocalizedDateValidation(t *testing.T) {
+	fr, _ := datelocale.Lookup("fr")
+	parser, err := NewLocalizedDateParser("EEE d MMM MM yyyy", fr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"jeu. 29 févrX 02 2024", "jeu. 29 févr. 03 2024", "ven. 29 févr. 02 2024", "Thu 29 Feb 02 2024", "jeu. 29 févr. 02 2023"} {
+		if _, err := parser.Parse(bad); err == nil {
+			t.Error(bad)
+		}
+	}
+	if got, err := parser.Parse("JEU. 29 FÉVR. 02 2024"); err != nil || got.Format(time.DateOnly) != "2024-02-29" {
+		t.Fatal(got, err)
+	}
+}

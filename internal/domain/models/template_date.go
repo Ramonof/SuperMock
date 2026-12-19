@@ -168,10 +168,14 @@ type TemplateDateParser struct {
 }
 
 func NewTemplateDateParser(format string) (TemplateDateParser, error) {
+	return NewLocalizedDateParser(format, nil)
+}
+
+func NewLocalizedDateParser(format string, locale *datelocale.Locale) (TemplateDateParser, error) {
 	if format == "" {
 		return TemplateDateParser{}, nil
 	}
-	pattern, err := compilePattern(format, true)
+	pattern, err := compileLocalePattern(format, true, locale)
 	return TemplateDateParser{pattern: pattern}, err
 }
 

@@ -9,11 +9,14 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata"
+
+	"SuperStub/internal/domain/models/datelocale"
 )
 
 // Keep literals out of Go's reference-time layout: quoted Java text such as
 // 'Jan 2006' must match verbatim, even though it has special meaning to Go.
 type datePattern struct {
+	locale        *datelocale.Locale
 	template      bool
 	hasEra        bool
 	timestampUnit string
@@ -28,6 +31,10 @@ func compileDatePattern(pattern string) (*datePattern, error) {
 }
 
 func compilePattern(pattern string, template bool) (*datePattern, error) {
+	return compileLocalePattern(pattern, template, nil)
+}
+
+func compileLocalePattern(pattern string, template bool, locale *datelocale.Locale) (*datePattern, error) {
 	if len(pattern) > 4096 {
 		return nil, errors.New("date pattern too long")
 	}
@@ -40,7 +47,7 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 	if layout, ok := actualDateLayouts[pattern]; ok && !template {
 		return &datePattern{legacy: layout, legacyZoned: strings.HasSuffix(pattern, "XXX")}, nil
 	}
-	p := &datePattern{template: template}
+	p := &datePattern{template: template, locale: locale}
 	var expr strings.Builder
 	expr.WriteString("^")
 	quoted := false
@@ -77,6 +84,9 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 			}
 			token := pattern[i:end]
 			field := dateFieldExpression(token)
+			if c == 'L' {
+				field = dateFieldExpression(strings.Repeat("M", len(token)))
+			}
 			if template {
 				switch c {
 				case 'z', 'Z':
@@ -98,12 +108,22 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 					if len(token) >= 4 {
 						field = "[A-Za-z]+"
 					}
+				case 'y':
+					if len(token) == 1 {
+						field = "[0-9]{1,4}"
+					}
 				case 'x', 'V', 'e', 'c':
 					field = ""
 				}
 			}
 			if field == "" {
 				return nil, fmt.Errorf("unsupported date field %q", token)
+			}
+			if labels := p.symbols(token); len(labels) > 0 {
+				field = symbolExpression(labels, template)
+			}
+			if expr.Len()+len(field) > 128<<10 {
+				return nil, errors.New("date expression too large")
 			}
 			p.hasEra = p.hasEra || c == 'G'
 			p.fields = append(p.fields, token)
@@ -274,6 +294,11 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	if match == nil {
 		return time.Time{}, false, errors.New("date does not match pattern")
 	}
+	if p.locale != nil {
+		if err := p.canonicalize(match[1:]); err != nil {
+			return time.Time{}, false, err
+		}
+	}
 	era, err := p.readEra(match[1:])
 	if err != nil {
 		return time.Time{}, false, err
@@ -319,7 +344,9 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			}
 			field = "2006"
 			hasYear = true
-			if len(v) == 2 {
+			if len(token) == 1 {
+				v = strings.Repeat("0", 4-len(v)) + v
+			} else if len(v) == 2 {
 				v = "20" + v
 			}
 			if era.present {
@@ -339,7 +366,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 				}
 				v = fmt.Sprintf("%04d", year)
 			}
-		case 'M':
+		case 'M', 'L':
 			hasMonth = true
 			switch len(token) {
 			case 3:
@@ -422,7 +449,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		// contradictory repeated year, month and clock fields from matching.
 		check := strings.TrimLeft(v, "0")
 		key := field
-		if token[0] == 'M' && len(token) >= 3 {
+		if (token[0] == 'M' || token[0] == 'L') && len(token) >= 3 {
 			month, err := time.Parse(field, v)
 			if err != nil {
 				return time.Time{}, false, err

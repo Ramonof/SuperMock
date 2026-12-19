@@ -18,6 +18,7 @@ type calendarConfig struct {
 	zone         *time.Location
 	offset       models.DateAdjustment
 	format       string
+	inputPattern string
 	parser       models.TemplateDateParser
 }
 type calendarTemplate struct {
@@ -72,9 +73,8 @@ func (c *calendarConfig) set(name, key string, value any) error {
 			c.style = ""
 		}
 		if name == "parseDate" {
-			parser, err := models.NewTemplateDateParser(text)
-			c.parser = parser
-			return err
+			c.inputPattern = text
+			return nil
 		}
 		if name == "dateFormat" || text != "epoch" && text != "unix" {
 			if _, err := models.FormatTemplateDate(time.Time{}, text); err != nil {
@@ -121,6 +121,13 @@ func (p *templateParser) parseCalendar(name, args, close string, depth int) (*ca
 		if tail, ok := strings.CutPrefix(args, close); ok {
 			if name == "truncateDate" && !seen["boundary"] {
 				return nil, "", errors.New("truncateDate requires a calendar boundary")
+			}
+			if name == "parseDate" {
+				var err error
+				call.base.parser, err = models.NewLocalizedDateParser(call.base.inputPattern, call.base.locale)
+				if err != nil {
+					return nil, "", err
+				}
 			}
 			return call, tail, nil
 		}
@@ -171,7 +178,7 @@ func validCalendarOption(name, key string) bool {
 	case "truncateDate":
 		return key == "boundary"
 	case "parseDate":
-		return key == "format"
+		return key == "format" || key == "locale"
 	case "dateFormat":
 		return key == "style" || key == "format" || key == "time" || key == "locale" || key == "tz"
 	default:
@@ -187,6 +194,13 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 			return time.Time{}, c, err
 		}
 		if err := c.set(call.name, key, v); err != nil {
+			return time.Time{}, c, err
+		}
+	}
+	if call.name == "parseDate" && len(call.dynamic) > 0 {
+		var err error
+		c.parser, err = models.NewLocalizedDateParser(c.inputPattern, c.locale)
+		if err != nil {
 			return time.Time{}, c, err
 		}
 	}
