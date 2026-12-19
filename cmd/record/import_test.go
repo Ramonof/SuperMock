@@ -267,3 +267,58 @@ paths: {"/bad": {get: {responses: {"200": {$ref: 'file:///other.yaml'}}}}}`} {
 		}
 	}
 }
+
+func TestImportSwagger(t *testing.T) {
+	const spec = `swagger: "2.0"
+info: {title: Example, version: "1"}
+basePath: /api/v1
+paths:
+  /example:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema: {type: string, default: alternate}
+          examples:
+            application/json: chosen
+  /schema:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema: {$ref: "#/definitions/Tag"}
+  /plain:
+    post:
+      responses:
+        "201": {$ref: "#/responses/Created"}
+definitions:
+  Tag: {type: string, enum: [blue]}
+responses:
+  Created:
+    description: OK
+    examples: {text/plain: ready}
+`
+	store, api := importServer(t)
+	root := t.TempDir()
+	writePlayback(t, root, "swagger.yml", spec)
+	runImport(t, api, filepath.Join(root, "swagger.yml"))
+	if len(store.saved) != 3 {
+		t.Fatal(store.sizes)
+	}
+	expected := map[string]string{"/api/v1/example": `"chosen"`, "/api/v1/schema": `"blue"`, "/api/v1/plain": "ready"}
+	for _, s := range store.saved {
+		if s.ResponseBody != expected[s.Path] {
+			t.Fatal(s.Path, s.ResponseBody)
+		}
+		delete(expected, s.Path)
+	}
+	if len(expected) != 0 {
+		t.Fatal(expected)
+	}
+	for _, bad := range []string{strings.Replace(spec, "#/definitions/Tag", "file:///untrusted.yaml", 1), strings.Replace(spec, "2.0", "1.2", 1), `{"swagger":"2.0","paths":{"/test":null}}`, `{"swagger":"2.0","paths":{"/test":{"get":{"responses":{"200":null}}}}}`} {
+		writePlayback(t, root, "bad.json", bad)
+		if _, err := readImport(filepath.Join(root, "bad.json")); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}

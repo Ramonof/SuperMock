@@ -53,6 +53,12 @@ func ReadImportFile(data []byte) (ImportMappings, error) {
 			return nil, errors.New("YAML import requires an API specification")
 		}
 		switch format {
+		case "swagger":
+			converted, err := convertSwagger(data)
+			if err != nil {
+				return nil, err
+			}
+			return readOpenAPIImport(converted)
 		case "openapi":
 			return readOpenAPIImport(data)
 		case "log":
