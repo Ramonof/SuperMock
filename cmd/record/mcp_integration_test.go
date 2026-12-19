@@ -119,6 +119,7 @@ func TestMCPProjectPermissions(t *testing.T) {
 	if got := member.call("search_stub_mappings", search, false); !strings.Contains(got, `"total":0`) {
 		t.Fatal(got)
 	}
+	checkMCPSettings(t, p.ID, admin, member, &management)
 }
 
 func checkMCPJournal(t *testing.T, api, id string, admin, member *mcpTestSession, management *mcpTools) {
@@ -240,4 +241,60 @@ func checkMCPSourceAccess(t *testing.T, project string, user int, admin, member 
 	member.call("get_data_source_data", input, true)
 	admin.call("delete_data_source", input, false)
 	admin.call("get_data_source", input, true)
+}
+
+func checkMCPSettings(t *testing.T, id string, admin, member *mcpTestSession, management *mcpTools) {
+	t.Helper()
+	for kind, fields := range map[string]string{
+		"chaos":             `{"enabled":false,"percentage":15,"delay_ms":250,"modes":["http_error"],"statuses":[503]}`,
+		"delayDistribution": `{"delayDistribution":{"type":"fixed","milliseconds":9}}`,
+		"state":             `{"state":{"defaultContextExpression":"visitor"}}`,
+		"rateLimits":        `{"rateLimits":{"slow":{"rate":5,"unit":"minutes"}},"default":"slow"}`,
+	} {
+		var settings map[string]any
+		if err := json.Unmarshal([]byte(fields), &settings); err != nil {
+			t.Fatal(err)
+		}
+		settings["type"] = kind
+		query := map[string]any{"mockApiId": id, "settingsType": kind}
+		member.call("get_mock_api_settings", query, false)
+		change := map[string]any{"mockApiId": id, "settings": settings}
+		if got := member.call("update_mock_api_settings", change, true); !strings.Contains(got, "403") {
+			t.Fatal(kind, got)
+		}
+		expected, _ := json.Marshal(settings)
+		if got := admin.call("update_mock_api_settings", change, false); got != string(expected) {
+			t.Fatal(kind, got, string(expected))
+		}
+		if got := member.call("get_mock_api_settings", query, false); got != string(expected) {
+			t.Fatal(kind, got, string(expected))
+		}
+	}
+	query := map[string]any{"mockApiId": id, "settingsType": "openapi"}
+	if got := member.call("get_mock_api_settings", query, false); !strings.Contains(got, `"enabled":false`) {
+		t.Fatal(got)
+	}
+	path := "/projects/" + id + "/openapi-contract"
+	doc := []byte("openapi: 3.0.0\ninfo: {title: Weather, version: '1'}\npaths: {}\n# unchanged\n")
+	if err := management.requestWithType(context.Background(), "PUT", path+"?revision=0", doc, "application/yaml", nil); err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]any
+	got := member.call("get_mock_api_settings", query, false)
+	if json.Unmarshal([]byte(got), &settings) != nil || settings["revision"] == nil || settings["document"] != nil || settings["mode"] != "hard" {
+		t.Fatal(got)
+	}
+	settings["mode"] = "soft"
+	change := map[string]any{"mockApiId": id, "settings": settings}
+	if got := member.call("update_mock_api_settings", change, true); !strings.Contains(got, "403") {
+		t.Fatal(got)
+	}
+	if got := admin.call("update_mock_api_settings", change, false); !strings.Contains(got, `"mode":"soft"`) {
+		t.Fatal(got)
+	}
+	admin.call("update_mock_api_settings", change, true)
+	raw, err := management.admin.download(context.Background(), path, 2<<20, false)
+	if err != nil || string(raw) != string(doc) {
+		t.Fatal(err, string(raw))
+	}
 }

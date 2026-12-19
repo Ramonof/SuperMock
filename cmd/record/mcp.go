@@ -74,6 +74,7 @@ func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
 	tools.journal()
 	tools.sources()
 	tools.sourceChanges()
+	tools.settings()
 	for name := range disabled {
 		return nil, fmt.Errorf("unknown disabled tool %q", name)
 	}
@@ -106,13 +107,17 @@ func registerTool[I any](t *mcpTools, name, description string, access toolAcces
 // Management requests always use the CLI's configured origin. The token and
 // raw error pages must never be returned as tool output.
 func (t *mcpTools) request(ctx context.Context, method, path string, body []byte, dst any) error {
+	return t.requestWithType(ctx, method, path, body, "application/json", dst)
+}
+
+func (t *mcpTools) requestWithType(ctx context.Context, method, path string, body []byte, mediaType string, dst any) error {
 	req, err := http.NewRequestWithContext(ctx, method, t.admin.base+path, bytes.NewReader(body))
 	if err != nil {
 		return errors.New("invalid SuperMock request")
 	}
 	req.Header.Set("Authorization", "Bearer "+t.admin.token)
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", mediaType)
 	}
 	resp, err := t.admin.client.Do(req)
 	if err != nil {
