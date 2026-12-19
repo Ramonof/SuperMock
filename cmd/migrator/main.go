@@ -56,6 +56,21 @@ func runMigrations(path, table, direction, dsn string) error {
 		return err
 	}
 	if direction == "down" {
+		// Check before migrate marks the version dirty. The SQL migration
+		// also guards against an account being transferred after this check.
+		version, _, err := runner.Version()
+		if err != nil && !errors.Is(err, migrate.ErrNilVersion) {
+			return err
+		}
+		if err == nil && version >= 103 {
+			var active bool
+			if err = db.QueryRow(`SELECT EXISTS(SELECT 1 FROM workspace_accounts WHERE personal_schema IS NOT NULL)`).Scan(&active); err != nil {
+				return err
+			}
+			if active {
+				return errors.New("cannot roll back while personal workspaces exist")
+			}
+		}
 		return runner.Down()
 	}
 	return runner.Up()
