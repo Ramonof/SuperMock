@@ -67,6 +67,11 @@ func (req wireRequest) route() (string, *models.URLCondition, error) {
 		rule, err = models.NewURLPattern(string(req.PathPattern), true)
 	case req.Pattern != "" && req.Pattern != ".*":
 		rule, err = models.NewURLPattern(string(req.Pattern), false)
+	case req.Path == "/":
+		// The native path field excludes root. Match the path alone so
+		// query strings remain independent of an exact urlPath matcher.
+		rule, err = models.NewURLPattern("/", true)
+		return anyURL, rule, err
 	case req.Path != "":
 		path = string(req.Path)
 	case req.Template != "":
@@ -186,6 +191,9 @@ func wireRequestFromStub(s models.RestStub) (wireRequest, error) {
 			req.URL = wireURL(rule.EqualTo)
 			req.Pattern = wireURL(rule.Matches)
 			req.PathPattern = wireURL(rule.PathMatches)
+			if req.PathPattern == "/" {
+				req.Path, req.PathPattern = "/", ""
+			}
 		} else {
 			req.Pattern = ".*"
 		}
