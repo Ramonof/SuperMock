@@ -21,11 +21,12 @@ type pullFile struct {
 	body []byte
 }
 
-func pullAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || args[0] != "pull" {
-		return errors.New("use mock-apis pull [--profile NAME] (--all | SERVICE...)")
+func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || args[0] != "pull" && args[0] != "push" {
+		return errors.New("use mock-apis pull|push [--profile NAME] (--all | SERVICE...)")
 	}
-	flags := flag.NewFlagSet("mock-apis pull", flag.ContinueOnError)
+	push := args[0] == "push"
+	flags := flag.NewFlagSet("mock-apis "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	config := flags.String("config", "record.yaml", "base service manifest")
 	var profile, into string
@@ -37,14 +38,28 @@ func pullAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return nil
 	})
 	all := flags.Bool("all", false, "pull all configured services")
-	flags.Func("into", "use the specified local service for a numeric source project ID", func(value string) error {
-		if value == "" || into != "" {
-			return errors.New("expected one destination service")
-		}
-		into = value
-		return nil
-	})
-	overwrite := flags.Bool("overwrite", false, "replace existing mapping and contract files")
+	var to string
+	var overwrite, allowEmpty bool
+	if push {
+		flags.Func("to", "target one existing project using cloud:ID", func(value string) error {
+			if value == "" || to != "" {
+				return errors.New("expected one destination project")
+			}
+			to = value
+			return nil
+		})
+		flags.BoolVar(&allowEmpty, "allow-empty", false, "allow an empty bundle to remove all HTTP mappings")
+		flags.BoolVar(&overwrite, "overwrite", false, "replace current remote mappings without a previous pull")
+	} else {
+		flags.Func("into", "use the specified local service for a numeric source project ID", func(value string) error {
+			if value == "" || into != "" {
+				return errors.New("expected one destination service")
+			}
+			into = value
+			return nil
+		})
+		flags.BoolVar(&overwrite, "overwrite", false, "replace existing mapping and contract files")
+	}
 	var keys []string
 	for rest := args[1:]; len(rest) > 0; {
 		if err := flags.Parse(rest); err != nil {
@@ -85,6 +100,9 @@ func pullAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	if err != nil {
 		return err
 	}
+	if push {
+		return client.pushMappings(ctx, stdout, *config, m, keys, to, overwrite, allowEmpty)
+	}
 	var files []pullFile
 	dirs := make(map[string]bool)
 	total := 0
@@ -116,7 +134,7 @@ func pullAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		for _, f := range batch {
 			info, err := os.Lstat(f.path)
 			if err == nil {
-				if !info.Mode().IsRegular() || !*overwrite {
+				if !info.Mode().IsRegular() || !overwrite {
 					return fmt.Errorf("refusing to replace %s (use --overwrite for regular files)", f.path)
 				}
 				if f.body == nil {
@@ -139,7 +157,7 @@ func pullAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := f.publish(*overwrite); err != nil {
+		if err := f.publish(overwrite); err != nil {
 			return err
 		}
 		fmt.Fprintln(stdout, f.path)
@@ -193,7 +211,7 @@ func (c *adminClient) readService(ctx context.Context, svc recorderService, dir 
 		return nil, errors.New("invalid mappings response")
 	}
 	// JSON is a YAML subset. Keep numbers and template strings byte-for-byte.
-	files := []pullFile{{filepath.Join(dir, "stub-mappings.yaml"), data}}
+	files := []pullFile{{filepath.Join(dir, "stub-mappings.yaml"), data}, mappingVersionFile(dir, c.base, svc.Project, mappingETag(data))}
 	if endpoint != "" {
 		doc, err := c.download(ctx, base+endpoint, 2<<20, true)
 		if err != nil {

@@ -15,13 +15,13 @@ type versionedWireStore struct {
 	writes int
 }
 
-func (s *versionedWireStore) ReplaceWireMappings(_ context.Context, project int, next []models.RestStub, check func([]models.RestStub) error) error {
+func (s *versionedWireStore) ReplaceWireMappings(_ context.Context, project int, next []models.RestStub, check func([]models.RestStub) error) ([]models.RestStub, error) {
 	if err := check(s.stubs); err != nil {
-		return err
+		return nil, err
 	}
 	s.stubs = next
 	s.writes++
-	return nil
+	return next, nil
 }
 
 func TestReplaceWireMappingsRequiresCurrentExport(t *testing.T) {
@@ -43,6 +43,9 @@ func TestReplaceWireMappingsRequiresCurrentExport(t *testing.T) {
 		req.Header.Set("If-Match", match)
 		w := httptest.NewRecorder()
 		svc.ReplaceWireMock(w, req)
+		if w.Code == 204 && w.Header().Get("X-SuperMock-Mappings-Version") != tag() {
+			t.Fatal("wrong saved mappings version")
+		}
 		if w.Code != want {
 			t.Fatal(w.Code, w.Body.String(), want)
 		}

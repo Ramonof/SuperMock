@@ -242,7 +242,7 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if args[0] == "mock-apis" {
-			return pullAPIs(ctx, args[1:], stdout, stderr)
+			return syncAPIs(ctx, args[1:], stdout, stderr)
 		}
 		return createEnvironment(ctx, args[1:], stdout, stderr)
 	}

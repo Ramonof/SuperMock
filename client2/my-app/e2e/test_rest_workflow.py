@@ -132,11 +132,13 @@ class RestWorkflow(unittest.TestCase):
                                               "response": {"body": "ok"}}]}
                 self.assertEqual(client.put(mappings, headers={**member, **version}, data=replacement).status, 403)
                 self.assertEqual(client.put(mappings, headers=admin, data=replacement).status, 428)
-                self.assertEqual(client.put(mappings, headers={**admin, **version}, data=replacement).status, 204)
+                saved = client.put(mappings, headers={**admin, **version}, data=replacement)
+                self.assertEqual(saved.status, 204)
                 self.assertEqual(client.put(mappings, headers={**admin, **version}, data={"mappings": []}).status, 412)
                 updated = client.get(mappings, headers=member)
                 self.assertEqual(updated.json()["mappings"][0]["name"], "scheduled")
                 self.assertNotEqual(updated.headers["etag"], version["If-Match"])
+                self.assertEqual(updated.headers["etag"], saved.headers["x-supermock-mappings-version"])
                 self.assertEqual(directory["subjects"], [{"kind": "user", "id": account.json()["id"],
                                                            "name": username, "role": "read"}])
                 self.assertEqual(client.get(target + "/stub", headers=member).status, 200)

@@ -1,0 +1,158 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/services/rest"
+	"github.com/gorilla/mux"
+)
+
+type syncStore struct {
+	capturedStubs
+	race   bool
+	writes int
+}
+
+func (s *syncStore) ReplaceWireMappings(_ context.Context, project int, stubs []models.RestStub, check func([]models.RestStub) error) ([]models.RestStub, error) {
+	if s.race {
+		s.saved[0].ResponseBody = "concurrent edit"
+	}
+	if err := check(s.saved); err != nil {
+		return nil, err
+	}
+	s.saved = stubs
+	s.writes++
+	return s.saved, nil
+}
+
+func TestPushFromProfileWithRealMappingHandlers(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test-secret")
+	store := &syncStore{}
+	svc := rest.New(nil, store, store, nil, nil)
+	router := mux.NewRouter()
+	router.HandleFunc("/api/v1/projects/{project_id}/wiremock", svc.ExportWireMock).Methods("GET")
+	router.HandleFunc("/api/v1/projects/{project_id}/wiremock", svc.ReplaceWireMock).Methods("PUT")
+	admin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-secret" || r.URL.Path != "/api/v1/projects/11/wiremock" {
+			t.Error(r.URL.Path)
+		}
+		router.ServeHTTP(w, r)
+	}))
+	defer admin.Close()
+	cfg := writeManifest(t, "api: "+admin.URL+"\nservices: {shop: {project: 8, type: unstructured}}")
+	writeProfile(t, cfg, "services: {shop: {project: 11}}")
+	command := func(action string, extra ...string) error {
+		t.Helper()
+		return runCommand(append([]string{"mock-apis", action, "shop", "--profile", "staging", "--config", cfg}, extra...), io.Discard, io.Discard)
+	}
+	if err := command("pull"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(cfg), "shop")
+	save := func(data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "stub-mappings.yaml"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := command("push"); err == nil || store.writes != 0 {
+		t.Fatal("empty mappings accepted")
+	}
+	const yaml = `mappings:
+  - name: hello
+    request: {method: GET, urlPath: /hello}
+    response: {body: message}
+`
+	save(yaml)
+	if err := command("push"); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.saved) != 1 || store.saved[0].ProjectId != 11 || store.saved[0].ResponseBody != "message" {
+		t.Fatal(store.saved)
+	}
+	save(strings.Replace(yaml, "message", "updated", 1))
+	if err := command("push"); err != nil || store.saved[0].ResponseBody != "updated" {
+		t.Fatal(err, store.saved)
+	}
+	store.saved[0].ResponseBody = "remote"
+	if err := command("push"); err == nil || store.writes != 2 || store.saved[0].ResponseBody != "remote" {
+		t.Fatal("stale version accepted", err)
+	}
+	store.race = true
+	if err := command("push", "--overwrite"); err == nil || !strings.Contains(err.Error(), "during push") || store.writes != 2 {
+		t.Fatal("If-Match not enforced", err)
+	}
+	store.race = false
+	if err := command("push", "--overwrite"); err != nil {
+		t.Fatal(err)
+	}
+	save("mappings: []\n")
+	if err := command("push", "--allow-empty"); err != nil || len(store.saved) != 0 {
+		t.Fatal(err, store.saved)
+	}
+	version, err := os.ReadFile(filepath.Join(dir, mappingVersionName))
+	if err != nil || strings.Contains(string(version), "test-secret") {
+		t.Fatal("invalid version file", err)
+	}
+}
+
+func TestPushChecksAllInputsBeforeWriting(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "token")
+	var writes atomic.Int32
+	admin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			fmt.Fprint(w, `{"mappings":[]}`)
+			return
+		}
+		writes.Add(1)
+		if r.Method != "PUT" || r.URL.Path != "/api/v1/projects/99/wiremock" || r.Header.Get("If-Match") != mappingETag([]byte(`{"mappings":[]}`)) {
+			t.Error(r.Method, r.URL.Path)
+		}
+		w.WriteHeader(204)
+	}))
+	defer admin.Close()
+	cfg := writeManifest(t, "api: "+admin.URL+"\nservices: {a: {project: 1}, b: {project: 2}, c: {project: 1}, d: {project: 4, type: grpc}}")
+	dir := filepath.Join(filepath.Dir(cfg), "a")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	save := func(data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "stub-mappings.yaml"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(args ...string) error {
+		return runCommand(append([]string{"mock-apis", "push", "--config", cfg}, args...), io.Discard, io.Discard)
+	}
+	const valid = `{"mappings":[{"request":{"urlPath":"/hello"},"response":{"body":"hi"}}]}`
+	save(valid)
+	for _, args := range [][]string{{"a"}, {"a", "b", "--overwrite"}, {"a", "c", "--overwrite"}, {"a", "d", "--overwrite"}, {"--all", "--overwrite"}, {"a", "--to="}, {"a", "--to=99"}, {"a", "b", "--to=99", "--overwrite"}} {
+		if err := run(args...); err == nil || writes.Load() != 0 {
+			t.Fatal(args, err)
+		}
+	}
+	for _, data := range []string{"mappings: []", "mappings: null", "mappings: [{}]\n---\n{}", "mappings: []\nextra: bad"} {
+		save(data)
+		if err := run("a", "--overwrite"); err == nil || writes.Load() != 0 {
+			t.Fatal(data, err)
+		}
+	}
+	save(valid)
+	if err := run("a", "--overwrite", "--to=cloud:99"); err != nil || writes.Load() != 1 {
+		t.Fatal(err, writes.Load())
+	}
+	if _, err := os.Stat(filepath.Join(dir, mappingVersionName)); !os.IsNotExist(err) {
+		t.Fatal("alternate target changed default version")
+	}
+}

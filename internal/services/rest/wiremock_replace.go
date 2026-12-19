@@ -14,7 +14,7 @@ import (
 )
 
 type wireReplacer interface {
-	ReplaceWireMappings(context.Context, int, []models.RestStub, func([]models.RestStub) error) error
+	ReplaceWireMappings(context.Context, int, []models.RestStub, func([]models.RestStub) error) ([]models.RestStub, error)
 }
 
 var errMappingVersion = errors.New("mappings changed; pull again before replacing")
@@ -62,7 +62,7 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "mapping replacement unavailable", 500)
 		return
 	}
-	err = writer.ReplaceWireMappings(r.Context(), project, stubs, func(current []models.RestStub) error {
+	saved, err := writer.ReplaceWireMappings(r.Context(), project, stubs, func(current []models.RestStub) error {
 		_, tag, err := wireSnapshot(current)
 		if err != nil {
 			return storage.ErrConflict
@@ -84,6 +84,9 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		http.Error(w, "could not replace mappings", 500)
 	default:
+		if _, tag, err := wireSnapshot(saved); err == nil {
+			w.Header().Set("X-SuperMock-Mappings-Version", tag)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

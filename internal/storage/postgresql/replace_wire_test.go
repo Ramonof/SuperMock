@@ -34,7 +34,7 @@ func TestReplaceWireMappingsTransaction(t *testing.T) {
 	}
 	before := read()
 	stale := errors.New("version changed")
-	if err := s.ReplaceWireMappings(ctx, 1, nil, func(rows []models.RestStub) error {
+	if _, err := s.ReplaceWireMappings(ctx, 1, nil, func(rows []models.RestStub) error {
 		if len(rows) != 3 {
 			t.Fatal(rows)
 		}
@@ -43,7 +43,7 @@ func TestReplaceWireMappingsTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok := func([]models.RestStub) error { return nil }
-	if err := s.ReplaceWireMappings(ctx, 1, []models.RestStub{a, makeStub("second", "/a")}, ok); !errors.Is(err, storage.ErrConflict) {
+	if _, err := s.ReplaceWireMappings(ctx, 1, []models.RestStub{a, makeStub("second", "/a")}, ok); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
 	if got := read(); len(got) != 3 || got["old"].ID != before["old"].ID {
@@ -59,7 +59,7 @@ func TestReplaceWireMappingsTransaction(t *testing.T) {
 	}
 	a.Path, b.Path = b.Path, a.Path
 	a.ResponseBody = "new"
-	if err := s.ReplaceWireMappings(ctx, 1, []models.RestStub{a, b, makeStub("c", "/c")}, ok); err != nil {
+	if _, err := s.ReplaceWireMappings(ctx, 1, []models.RestStub{a, b, makeStub("c", "/c")}, ok); err != nil {
 		t.Fatal(err)
 	}
 	got := read()
@@ -73,14 +73,14 @@ func TestReplaceWireMappingsTransaction(t *testing.T) {
 	if err != nil || len(events) != 7 || events[0].Actor == nil || *events[0].Actor != "publisher" {
 		t.Fatal(events, err)
 	}
-	if err := s.ReplaceWireMappings(ctx, 99, nil, ok); !errors.Is(err, storage.ErrAppNotFound) {
+	if _, err := s.ReplaceWireMappings(ctx, 99, nil, ok); !errors.Is(err, storage.ErrAppNotFound) {
 		t.Fatal(err)
 	}
 	enabled := true
 	if err := s.PutOpenAPIContract(ctx, 1, models.OpenAPIContract{Document: "{}", Mode: "soft"}, nil, models.OpenAPIStubGeneration{GenerateDocument: &enabled}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReplaceWireMappings(ctx, 1, nil, ok); !errors.Is(err, storage.ErrConflict) {
+	if _, err := s.ReplaceWireMappings(ctx, 1, nil, ok); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal("managed project", err)
 	}
 }
