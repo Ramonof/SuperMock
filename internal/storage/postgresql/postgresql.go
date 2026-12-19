@@ -14,7 +14,8 @@ import (
 var queryBuilder = squirrel.StatementBuilder.PlaceholderFormat(squirrel.Dollar)
 
 type Storage struct {
-	db *sqlx.DB
+	db        *sqlx.DB
+	directory *WorkspaceDirectory
 }
 
 func New(psqlInfo string) (*Storage, error) {
@@ -36,6 +37,9 @@ func New(psqlInfo string) (*Storage, error) {
 }
 
 func (storage *Storage) Close() error {
+	if storage.directory != nil {
+		storage.directory.close()
+	}
 	err := storage.db.Close()
 	if err != nil {
 		return err

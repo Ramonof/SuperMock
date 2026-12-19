@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"testing"
 
 	"SuperStub/internal/audit"
@@ -119,8 +120,48 @@ func TestPersonalWorkspace(t *testing.T) {
 	if _, err = s.CreateMockAPI(ctx, "other", "mine", manager.ID); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
-	exec("SET search_path TO " + pq.QuoteIdentifier(schema))
-	must(s.RevokeAPIToken(ctx, id, token.ID))
-	exec("SET search_path TO " + pq.QuoteIdentifier(root))
+	directory := s.EnableWorkspaces(os.Getenv("SUPERMOCK_TEST_DATABASE_URL"))
+	t.Cleanup(directory.close)
+	if _, err = s.PersonalWorkspace(ctx, "public"); err == nil {
+		t.Fatal("accepted primary schema")
+	}
+	if _, err = s.PersonalWorkspace(ctx, "sm_personal_00000000000000000000000000000000"); err == nil {
+		t.Fatal("missing schema fell back to primary")
+	}
+	logged, err := directory.AuthenticateUser(ctx, "member", password)
+	must(err)
+	if logged.ID != id || logged.Workspace != schema {
+		t.Fatal(logged)
+	}
+	if _, err = directory.AuthenticateUser(ctx, "member", "invalid"); err == nil {
+		t.Fatal("incorrect password accepted")
+	}
+	primary, err := directory.UserByID(ctx, manager.ID)
+	must(err)
+	if primary.Workspace != "" {
+		t.Fatal(primary)
+	}
+	child, err := s.ProjectWorkspace(ctx, api.ID)
+	must(err)
+	if _, err = child.UserByID(ctx, manager.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	if _, err = child.MockAPI(ctx, 1); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	must(directory.RecordLogin(ctx, id, "member"))
+	check(`SELECT count(*)=0 FROM workspace_audit_events WHERE action='LOGIN'`)
+	check(`SELECT count(*)=1 FROM ` + pq.QuoteIdentifier(schema) + `.workspace_audit_events WHERE action='LOGIN'`)
+	owner, err := directory.APITokenOwner(ctx, [32]byte{2})
+	must(err)
+	if owner.Workspace != schema || owner.ID != id {
+		t.Fatal(owner)
+	}
+	rotated, err := child.RotateAPIToken(ctx, id, 0, token.ID, [32]byte{3})
+	must(err)
+	if _, err = directory.APITokenOwner(ctx, [32]byte{2}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	must(child.RevokeAPIToken(ctx, id, rotated.ID))
 	check(`SELECT count(*)=0 FROM personal_token_routes`)
 }

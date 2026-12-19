@@ -113,16 +113,32 @@ func Authenticate(w http.ResponseWriter, r *http.Request) {
 }
 
 func AuthMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		principal, ok := requestPrincipal(r)
-		if !ok {
-			unauthorized(w, "Invalid Authorization header")
-			return
-		}
-		ctx := audit.WithActor(r.Context(), principal.Username)
-		r = r.WithContext(context.WithValue(ctx, principalKey{}, principal))
-		next.ServeHTTP(w, r)
-	})
+	return WorkspaceAuthMiddleware(nil)(next)
+}
+
+// WorkspaceAuthMiddleware routes only after identity revalidation. Endpoints
+// without an isolated handler must never run a private session against the root.
+func WorkspaceAuthMiddleware(personal http.Handler) mux.MiddlewareFunc {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			principal, ok := requestPrincipal(r)
+			if !ok {
+				unauthorized(w, "Invalid Authorization header")
+				return
+			}
+			ctx := audit.WithActor(r.Context(), principal.Username)
+			r = r.WithContext(context.WithValue(ctx, principalKey{}, principal))
+			if principal.Workspace != "" {
+				if personal == nil {
+					http.Error(w, "workspace access denied", http.StatusForbidden)
+					return
+				}
+				personal.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func currentPrincipal(ctx context.Context, claims jwt.Claims) (Principal, bool) {
@@ -145,7 +161,8 @@ func currentPrincipal(ctx context.Context, claims jwt.Claims) (Principal, bool) 
 		user, err = provider.UserByOIDCLink(ctx, principal.UserID, linkID)
 	} else {
 		if authenticator == nil {
-			return principal, true
+			_, personal := claims.(jwt.MapClaims)["personal"]
+			return principal, !personal
 		}
 		provider, ok := authenticator.(CurrentUserProvider)
 		if !ok {
@@ -156,6 +173,11 @@ func currentPrincipal(ctx context.Context, claims jwt.Claims) (Principal, bool) 
 	if err != nil || user.ID != principal.UserID || user.Username != principal.Username || user.Role != "admin" && user.Role != "user" {
 		return Principal{}, false
 	}
+	personal, hasWorkspace := claims.(jwt.MapClaims)["personal"]
+	if hasWorkspace && personal != true || hasWorkspace != (user.Workspace != "") {
+		return Principal{}, false
+	}
+	principal.Workspace = user.Workspace
 	principal.Role = user.Role
 	return principal, true
 }
@@ -266,6 +288,9 @@ func signSession(user models.User, linkID int64, expiry time.Time) (string, erro
 	claims := jwt.MapClaims{
 		"sub": strconv.Itoa(user.ID), "name": user.Username, "role": user.Role,
 		"iat": now.Unix(), "exp": now.Add(12 * time.Hour).Unix(),
+	}
+	if user.Workspace != "" {
+		claims["personal"] = true
 	}
 	if linkID > 0 {
 		claims["oidc_link"] = strconv.FormatInt(linkID, 10)

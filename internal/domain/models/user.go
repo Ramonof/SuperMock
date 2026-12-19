@@ -1,6 +1,7 @@
 package models
 
 type User struct {
+	Workspace    string `json:"-" db:"-"`
 	ID           int    `json:"id" db:"id"`
 	Username     string `json:"user" db:"username"`
 	Role         string `json:"role" db:"role"`

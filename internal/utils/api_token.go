@@ -44,7 +44,7 @@ func requestPrincipal(r *http.Request) (Principal, bool) {
 		if err != nil || owner.TokenID <= 0 || owner.ID <= 0 || owner.Username == "" || owner.Role != "admin" && owner.Role != "user" {
 			return Principal{}, false
 		}
-		return Principal{UserID: owner.ID, Username: owner.Username, Role: owner.Role, OIDCLinkID: owner.LinkID, APITokenID: owner.TokenID}, true
+		return Principal{Workspace: owner.Workspace, UserID: owner.ID, Username: owner.Username, Role: owner.Role, OIDCLinkID: owner.LinkID, APITokenID: owner.TokenID}, true
 	}
 	if !bearer {
 		return Principal{}, false

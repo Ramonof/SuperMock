@@ -8,6 +8,7 @@ import (
 type principalKey struct{}
 
 type Principal struct {
+	Workspace              string
 	OIDCLinkID, APITokenID int64
 	UserID                 int
 	Username               string
