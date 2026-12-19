@@ -216,8 +216,11 @@ type recorderServer struct {
 }
 
 func (o options) prepare(stderr io.Writer) (recorderServer, error) {
+	if o.requestLog.enabled() && o.requestLog.output == nil {
+		o.requestLog.output = log.New(stderr, "", 0)
+	}
 	if o.grpcPlayback != nil {
-		return recorderServer{serve: grpcListener(o.grpcPlayback.handle)}, nil
+		return recorderServer{serve: grpcListener(o.loggedRPC(o.grpcPlayback.handle))}, nil
 	}
 	if o.playback != nil {
 		return serviceHandler(o.loggedHTTP(o.playback), nil), nil

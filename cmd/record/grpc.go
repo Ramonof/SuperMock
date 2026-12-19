@@ -114,7 +114,7 @@ func (o options) grpcRecorder(stderr io.Writer) (recorderServer, error) {
 	result.close = conn.Close
 
 	recorder := grpcProxy{schema, conn, sink, disposition, stderr}
-	result.serve = grpcListener(recorder.handle)
+	result.serve = grpcListener(o.loggedRPC(recorder.handle))
 	return result, nil
 }
 
