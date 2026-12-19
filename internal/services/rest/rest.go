@@ -138,7 +138,7 @@ func (service *Rest) CreateRestStub(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	stub, err = service.stubSaver.SaveStub(r.Context(), stub)
+	stub, err = service.writeContractStub(r.Context(), stub, false)
 	if err != nil {
 		writeStorageError(w, err)
 		return
@@ -176,7 +176,7 @@ func (service *Rest) UpdateRestStub(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	saved, err := service.stubUpdater.UpdateStub(r.Context(), stub)
+	saved, err := service.writeContractStub(r.Context(), stub, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -189,6 +189,10 @@ func (service *Rest) UpdateRestStub(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeStorageError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errPrototype) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	if errors.Is(err, models.ErrUnknownRateLimit) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

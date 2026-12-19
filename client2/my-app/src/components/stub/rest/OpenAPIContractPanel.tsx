@@ -7,8 +7,8 @@ import apiClient from "@/utils/request";
 
 type ValidationMode = "hard" | "soft" | "hard-spec";
 
-type SavedContract = { enabled: boolean; validateResponses: boolean; generateStubs: boolean; mode: "off" | ValidationMode; document: string; revision: string };
-type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; generateStubs: boolean; document: string | File };
+type SavedContract = { enabled: boolean; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; mode: "off" | ValidationMode; document: string; revision: string };
+type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; document: string | File };
 
 export default function OpenAPIContractPanel({ project }: { project: string }) {
     const documentId = useId();
@@ -24,7 +24,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
     const saved = contract.data;
     const current: Draft | undefined = draft ?? (saved && {
         revision: saved.revision, mode: saved.mode === "off" ? "hard" : saved.mode,
-        validateResponses: saved.validateResponses, generateStubs: saved.generateStubs, document: saved.document,
+        validateResponses: saved.validateResponses, generateStubs: saved.generateStubs, generateDocument: saved.generateDocument, document: saved.document,
     });
     function edit(update: Partial<Draft>) {
         if (current) setDraft({...current, ...update});
@@ -39,7 +39,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
             if (remove) {
                 await apiClient({ url, method: "DELETE", params: {revision} });
             } else {
-                await apiClient({ url, method: "PUT", params: { revision, generateStubs: value.generateStubs, mode: value.mode, scope: value.validateResponses ? "requests-and-responses" : "requests" },
+                await apiClient({ url, method: "PUT", params: { revision, generateStubs: value.generateStubs, generateDocument: value.generateDocument, mode: value.mode, scope: value.validateResponses ? "requests-and-responses" : "requests" },
                     headers: { "Content-Type": "application/yaml" }, data: value.document });
             }
         },
@@ -83,6 +83,11 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
                 onChange={e => edit({validateResponses: e.target.checked})}/> Also validate stub responses</label>
             <label><input type="checkbox" checked={current?.generateStubs ?? false}
                 onChange={e => edit({generateStubs: e.target.checked})}/> Update generated stubs when saving this contract</label>
+            <label><input type="checkbox" checked={current?.generateDocument ?? false}
+                onChange={e => edit({generateDocument: e.target.checked})}/> Update this contract when saving REST stubs</label>
+            {current?.generateDocument && <Text fontSize="sm">
+                Saving a static stub rewrites this document as JSON. YAML comments and formatting will be lost.
+            </Text>}
             <Button disabled={!draft || !draft.document || conflict} onClick={() => draft && change.mutate({value: draft})}>
                 {editingText ? "Save document" : "Apply contract"}
             </Button>

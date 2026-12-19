@@ -230,6 +230,35 @@ class RestWorkflow(unittest.TestCase):
         regional = page.request.get(target, headers={"X-Region": "east"})
         self.assertEqual((regional.status, regional.text(), regional.headers.get("x-stock-revision")), (200, "east stock", "7"))
         self.assertEqual(page.request.get(target, headers={"X-Region": "west"}).status, 404)
+        reverse = page.get_by_label("Update this contract when saving REST stubs")
+        expect(reverse).not_to_be_checked()
+        reverse.check()
+        save(json.dumps(doc))
+        def snapshot():
+            return page.request.get(endpoint, params={"view": "editor"}, headers=auth).json()
+        stale = snapshot()
+        self.assertTrue(stale["generateDocument"] and stale["generateStubs"])
+        prototype = {"name": "Invoice", "path": "/invoice", "method": "GET", "type": "json",
+                     "response_body": '{"qty":1}'}
+        created = page.request.post(registry, headers=auth, data=prototype)
+        self.assertTrue(created.ok, created.text())
+        stub_id = created.json()["id"]
+        self.assertEqual(page.request.get(f"{api}/projects/{project}/invoice").json(), {"qty": 1})
+        self.assertEqual(page.request.put(endpoint, headers=auth, params={"revision": stale["revision"]},
+                                          data=stale["document"]).status, 409)
+        prototype["response_body"] = '{"qty":2,"paid":true}'
+        updated = page.request.put(f"{registry}/{stub_id}", headers=auth, data=prototype)
+        self.assertTrue(updated.ok, updated.text())
+        fresh = snapshot()
+        operation = json.loads(fresh["document"])["paths"]["/invoice"]["get"]
+        media = operation["responses"]["200"]["content"]["application/json"]
+        self.assertEqual(media["examples"][f"stub-{stub_id}"]["value"], {"qty": 2, "paid": True})
+        self.assertEqual(media["schema"]["properties"]["paid"]["type"], "boolean")
+        resaved = page.request.put(endpoint, headers=auth, params={"revision": fresh["revision"]},
+                                   data=fresh["document"])
+        self.assertEqual(resaved.status, 204, resaved.text())
+        invoices = [s["id"] for s in page.request.get(registry, headers=auth).json() if s["path"] == "/invoice"]
+        self.assertEqual(invoices, [stub_id])
         self.assertEqual(page.request.delete(endpoint, headers=auth).status, 204)
         order_url = f"{api}/projects/{project}{error_route}"
         good = page.request.post(order_url, data={"quantity": 1}, headers={"X-Site": "east"})

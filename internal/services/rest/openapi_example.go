@@ -29,10 +29,13 @@ type importComponents struct {
 }
 
 type importResponse struct {
-	Headers map[string]json.RawMessage `json:"headers"`
-	Content map[string]importMedia     `json:"content"`
+	Prototype bool                       `json:"x-supermock-prototype"`
+	Headers   map[string]json.RawMessage `json:"headers"`
+	Content   map[string]importMedia     `json:"content"`
 }
 type importExample struct {
+	Prototype       bool                       `json:"x-supermock-prototype"`
+	Inline          bool                       `json:"x-supermock-inline"`
 	Value           json.RawMessage            `json:"value"`
 	ParameterValues map[string]json.RawMessage `json:"x-parameter-values"`
 }
@@ -42,9 +45,10 @@ type namedImportExample struct {
 }
 
 type importMedia struct {
-	Schema   json.RawMessage            `json:"schema"`
-	Example  json.RawMessage            `json:"example"`
-	Examples map[string]json.RawMessage `json:"examples"`
+	Prototype bool                       `json:"x-supermock-prototype"`
+	Schema    json.RawMessage            `json:"schema"`
+	Example   json.RawMessage            `json:"example"`
+	Examples  map[string]json.RawMessage `json:"examples"`
 }
 
 // A reference is resolved within its component collection in the uploaded document.
@@ -134,6 +138,14 @@ func (c *importComponents) mediaExamples(entry importMedia, path, method, status
 		if err != nil {
 			return nil, err
 		}
+		if c.contractGeneration {
+			if example.Prototype {
+				continue
+			}
+			if example.Inline {
+				name = ""
+			}
+		}
 		if len(example.ParameterValues) == 0 && fallback && !c.generateParameters && !c.contractGeneration {
 			continue
 		}
@@ -144,6 +156,12 @@ func (c *importComponents) mediaExamples(entry importMedia, path, method, status
 			fallback = true
 		}
 		selected = append(selected, namedImportExample{name, example})
+	}
+	if len(selected) == 0 && c.contractGeneration {
+		// An existing schema can have only manual examples. Keep its original
+		// generated stub when the document is saved again.
+		entry.Examples = nil
+		return c.mediaExamples(entry, path, method, statusKey, media)
 	}
 	return selected, nil
 }

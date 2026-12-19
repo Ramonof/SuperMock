@@ -14,6 +14,20 @@ import (
 	"SuperStub/internal/openapimatch"
 )
 
+// User-authored examples added to a projected media type are still eligible.
+func (entry importMedia) prototypeOnly() bool {
+	if !entry.Prototype || len(entry.Example) != 0 {
+		return false
+	}
+	for _, raw := range entry.Examples {
+		var example importExample
+		if err := json.Unmarshal(raw, &example); err != nil || !example.Prototype {
+			return false
+		}
+	}
+	return true
+}
+
 // A saved contract can describe multiple outcomes of a single operation.
 func (c *importComponents) contractOperationStubs(project int, method, path string, inherited json.RawMessage, op importOperation, budget *int) ([]models.RestStub, error) {
 	statuses := contractResponseStatuses(op.Responses)
@@ -28,16 +42,25 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 		if err != nil {
 			return nil, err
 		}
+		if response.Prototype && len(response.Content) == 0 {
+			continue
+		}
 		headers, err := c.contractResponseHeaders(path, method, outcome.key, response)
 		if err != nil {
 			return nil, err
 		}
 		var mediaTypes []string
-		for media := range response.Content {
+		for media, entry := range response.Content {
+			if entry.prototypeOnly() {
+				continue
+			}
 			mediaTypes = append(mediaTypes, media)
 		}
 		sort.Strings(mediaTypes)
 		if len(mediaTypes) == 0 {
+			if response.Prototype {
+				continue
+			}
 			mediaTypes = []string{"application/json"}
 		}
 		var requestError *openapimatch.Rule

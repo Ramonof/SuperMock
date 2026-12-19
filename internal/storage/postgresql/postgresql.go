@@ -51,10 +51,15 @@ const restStubValues = `:name, :project_id, :path, :method, :type, :response_bod
 const insertRestStub = "INSERT INTO reststubs (" + restStubColumns + ") VALUES (" + restStubValues + ")"
 
 func (storage *Storage) SaveStub(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
-	return storage.writeRestStub(ctx, insertRestStub+" RETURNING *", stub)
+	return storage.WriteRestStubWithContract(ctx, stub, false, nil)
 }
 
-func (storage *Storage) writeRestStub(ctx context.Context, statement string, stub models.RestStub) (models.RestStub, error) {
+func (storage *Storage) WriteRestStubWithContract(ctx context.Context, stub models.RestStub, update bool, projectDocument models.OpenAPIProjector) (models.RestStub, error) {
+	statement := insertRestStub + " RETURNING *"
+	if update {
+		statement = updateRestStub + `, response_sequence_index=0
+        WHERE id=:id AND project_id=:project_id RETURNING *`
+	}
 	query, args, err := storage.db.BindNamed(statement, stub)
 	if err != nil {
 		return models.RestStub{}, err
@@ -65,6 +70,14 @@ func (storage *Storage) writeRestStub(ctx context.Context, statement string, stu
 		return saved, err
 	}
 	defer tx.Rollback()
+	// Lock in the same order as generation from a saved contract.
+	var contract models.OpenAPIContract
+	if projectDocument != nil {
+		contract, err = lockPrototypeContract(ctx, tx, stub.ProjectId)
+		if err != nil {
+			return saved, err
+		}
+	}
 	err = tx.GetContext(ctx, &saved, query, args...)
 	if rateLimitForeignKeyError(err) {
 		return models.RestStub{}, models.ErrUnknownRateLimit
@@ -75,6 +88,17 @@ func (storage *Storage) writeRestStub(ctx context.Context, statement string, stu
 	}
 	if err != nil {
 		return saved, err
+	}
+	if contract.GenerateDocument {
+		document, err := projectDocument(contract, saved)
+		if err != nil {
+			return models.RestStub{}, err
+		}
+		if document != contract.Document {
+			if _, err := tx.ExecContext(ctx, `UPDATE project_openapi_contracts SET document=$2, revision=DEFAULT WHERE project_id=$1`, saved.ProjectId, document); err != nil {
+				return models.RestStub{}, err
+			}
+		}
 	}
 	return saved, tx.Commit()
 }
@@ -113,8 +137,7 @@ const updateRestStub = `UPDATE reststubs SET name=:name, path=:path, method=:met
         priority=COALESCE(:priority, 5), request_conditions=COALESCE(:request_conditions, CAST('{}' AS jsonb))`
 
 func (storage *Storage) UpdateStub(ctx context.Context, stub models.RestStub) (models.RestStub, error) {
-	return storage.writeRestStub(ctx, updateRestStub+`, response_sequence_index=0
-        WHERE id=:id AND project_id=:project_id RETURNING *`, stub)
+	return storage.WriteRestStubWithContract(ctx, stub, true, nil)
 }
 
 func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) error {
