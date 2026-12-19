@@ -331,7 +331,7 @@ func (service *Rest) DeleteRestStub(w http.ResponseWriter, r *http.Request) {
 	id := params["id"]
 	projectId := params["project_id"]
 
-	deleted, err := service.stubDeleter.DeleteStub(context.TODO(), projectId, id)
+	deleted, err := service.stubDeleter.DeleteStub(r.Context(), projectId, id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
