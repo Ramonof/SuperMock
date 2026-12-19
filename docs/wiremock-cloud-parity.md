@@ -25,6 +25,8 @@
 
 ### Журнал изменений проекта
 
+**19 декабря 2026. [Сравнение имён XML](https://wiremock.org/docs/request-matching/#excluding-specific-comparisons).** В `equalToXml` и внутри `matchesXPath` параметр `exemptedComparisons` принимает `ELEMENT_TAG_NAME` для игнорирования локального имени элемента и `NAMESPACE_URI` для игнорирования URI пространства имён элементов. Префиксы разрешаются в URI, поэтому `NAMESPACE_PREFIX` также принимается при импорте. Правила проверки текста и атрибутов остаются независимыми.
+
 **19 декабря 2026. [Названия часовых поясов](https://docs.wiremock.io/response-templating/dates-and-times).** `{{now timezone='America/Los_Angeles' format='zzzz'}}` выводит Pacific Standard Time или Pacific Daylight Time в зависимости от даты. При разборе поддерживаются английские названия и сокращения из `internal/domain/models/date_zone.go`, например MSK, PST, PDT, UTC, а также смещения вида `GMT+05:30`. Сокращения обозначают фиксированное смещение, CST трактуется как UTC−06:00, IST как UTC+05:30. Для других поясов при длинном формате выводится смещение GMT. Если смещение в строке противоречит названию, дата отклоняется.
 
 **19 декабря 2026. [Эра в шаблонах дат](https://docs.wiremock.io/response-templating/dates-and-times).** `{{dateFormat (parseDate '15 Mar 0044 BC' format='dd MMM yyyy G') 'G yyyy-MM-dd'}}` выводит `BC 0044-03-15`. В actualFormat и типизированных CSV доступны также полная форма `GGGG` (Anno Domini, Before Christ) и узкая `GGGGG` (A, B). Используется григорианский календарь с продолжением в прошлое. 1 год до нашей эры соответствует нулевому астрономическому году. Даты до григорианской реформы могут отличаться от исторического календаря Java.

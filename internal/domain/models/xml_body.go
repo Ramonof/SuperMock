@@ -46,7 +46,8 @@ func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, erro
 	}
 	for _, comparison := range p.options.Exemptions {
 		switch comparison {
-		case "ELEMENT_NUM_ATTRIBUTES", "ATTR_NAME_LOOKUP", "SCHEMA_LOCATION", "NO_NAMESPACE_SCHEMA_LOCATION", "ATTR_VALUE", "TEXT_VALUE", "PROCESSING_INSTRUCTION_TARGET", "PROCESSING_INSTRUCTION_DATA":
+		case "ELEMENT_TAG_NAME", "NAMESPACE_URI", "NAMESPACE_PREFIX",
+			"ELEMENT_NUM_ATTRIBUTES", "ATTR_NAME_LOOKUP", "SCHEMA_LOCATION", "NO_NAMESPACE_SCHEMA_LOCATION", "ATTR_VALUE", "TEXT_VALUE", "PROCESSING_INSTRUCTION_TARGET", "PROCESSING_INSTRUCTION_DATA":
 			if p.exempt == nil {
 				p.exempt = make(map[string]bool)
 			}
@@ -59,7 +60,7 @@ func newXMLBodyPattern(fields map[string]json.RawMessage) (*xmlBodyPattern, erro
 	if err != nil {
 		return nil, err
 	}
-	p.expected = normalizeXML(doc, p.options.IgnoreOrder)
+	p.expected = p.normalization().normalize(doc)
 	if p.options.Enable {
 		if err := p.compileMarkers(); err != nil {
 			return nil, err
@@ -78,22 +79,40 @@ type xmlValue struct {
 	orderText string
 }
 
-func normalizeXML(n *xmlquery.Node, orderByText bool) xmlValue {
+// Remove exempt element fields before sorting siblings. Prefix spelling is
+// already ignored because the parser resolves names to namespace URIs.
+type xmlNormalization struct {
+	orderByText, ignoreNamespace, ignoreElementName bool
+}
+
+func (p *xmlBodyPattern) normalization() xmlNormalization {
+	return xmlNormalization{orderByText: p.options.IgnoreOrder, ignoreNamespace: p.exempt["NAMESPACE_URI"], ignoreElementName: p.exempt["ELEMENT_TAG_NAME"]}
+}
+
+func (mode xmlNormalization) normalize(n *xmlquery.Node) xmlValue {
 	var content *strings.Builder
-	if orderByText {
+	if mode.orderByText {
 		content = new(strings.Builder)
 	}
-	v := normalizeXMLNode(n, content)
+	v := mode.normalizeNode(n, content)
 	v.orderText = ""
 	return v
 }
 
-func normalizeXMLNode(n *xmlquery.Node, content *strings.Builder) xmlValue {
+func (mode xmlNormalization) normalizeNode(n *xmlquery.Node, content *strings.Builder) xmlValue {
 	start := 0
 	if content != nil {
 		start = content.Len()
 	}
 	v := xmlValue{kind: n.Type, name: xml.Name{Space: n.NamespaceURI, Local: n.Data}}
+	if n.Type == xmlquery.ElementNode {
+		if mode.ignoreNamespace {
+			v.name.Space = ""
+		}
+		if mode.ignoreElementName {
+			v.name.Local = ""
+		}
+	}
 	if n.ProcInst != nil {
 		v.text = n.ProcInst.Inst
 	}
@@ -129,7 +148,7 @@ func normalizeXMLNode(n *xmlquery.Node, content *strings.Builder) xmlValue {
 			if child.Type != xmlquery.ElementNode {
 				elementsOnly = false
 			}
-			v.children = append(v.children, normalizeXMLNode(child, content))
+			v.children = append(v.children, mode.normalizeNode(child, content))
 		}
 	}
 	flush()

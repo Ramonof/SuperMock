@@ -168,7 +168,7 @@ type bodyMatchInput struct {
 	jsonValue, pathValue              any
 	jsonErr, pathErr                  error
 	xmlDoc                            *xmlquery.Node
-	xmlBody, xmlBodyByText            *xmlValue
+	xmlBodies                         map[xmlNormalization]xmlValue
 	exactPathValue                    any
 	exactPathParsed                   bool
 }
@@ -214,15 +214,16 @@ func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
 		if m.xmlPath != nil {
 			return m.xmlPath.matches(input.xmlDoc)
 		}
-		cached := &input.xmlBody
-		if m.xmlBody.options.IgnoreOrder {
-			cached = &input.xmlBodyByText
+		mode := m.xmlBody.normalization()
+		if input.xmlBodies == nil {
+			input.xmlBodies = make(map[xmlNormalization]xmlValue)
 		}
-		if *cached == nil {
-			value := normalizeXML(input.xmlDoc, m.xmlBody.options.IgnoreOrder)
-			*cached = &value
+		value, ok := input.xmlBodies[mode]
+		if !ok {
+			value = mode.normalize(input.xmlDoc)
+			input.xmlBodies[mode] = value
 		}
-		return m.xmlBody.matches(**cached)
+		return m.xmlBody.matches(value)
 	case m.jsonPath != nil:
 		if !input.pathParsed {
 			input.pathValue, input.pathErr = parsePathDocument(input.body)
