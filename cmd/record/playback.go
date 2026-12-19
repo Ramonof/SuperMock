@@ -145,7 +145,7 @@ func playbackOptions(config, key string, s recorderService) (options, error) {
 	}
 	opt.port = s.Port
 	if s.HTTPS != nil {
-		if s.HTTPS.Port < -1 || s.HTTPS.Port == 0 || s.HTTPS.Port > 65535 || strings.TrimSpace(s.HTTPS.Certificate.PEM) == "" {
+		if s.HTTPS.Port < -1 || s.HTTPS.Port == 0 || s.HTTPS.Port > 65535 || s.HTTPS.Certificate == nil || strings.TrimSpace(s.HTTPS.Certificate.PEM) == "" {
 			return opt, errors.New("https requires port and certificate.pem")
 		}
 		opt.httpsPort = max(0, s.HTTPS.Port)

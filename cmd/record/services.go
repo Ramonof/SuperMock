@@ -138,7 +138,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 			return nil, fmt.Errorf("service %s: unknown type %q", name, s.Type)
 		}
 		if s.HTTPS != nil {
-			if o.descriptor != "" || s.HTTPS.Port < -1 || s.HTTPS.Port > 65535 || strings.TrimSpace(s.HTTPS.Certificate.PEM) == "" {
+			if o.descriptor != "" || s.HTTPS.Port < -1 || s.HTTPS.Port > 65535 || s.HTTPS.Certificate == nil || strings.TrimSpace(s.HTTPS.Certificate.PEM) == "" {
 				return nil, fmt.Errorf("service %s: https requires HTTP, a valid port and certificate.pem", name)
 			}
 			o.serverPEM = resolve(s.HTTPS.Certificate.PEM)

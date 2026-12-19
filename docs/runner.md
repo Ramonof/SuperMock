@@ -156,3 +156,24 @@ services:
 ## Язык календарных значений CSV
 
 Для столбцов `DATE`, `TIME`, `TIME_TZ`, `DATETIME` и `DATETIME_TZ` с заданным форматом можно указать язык. Например, `{name: due, type: DATE, format: d MMMM yyyy, locale: ru-RU}` разберёт «29 февраля 2024». В фильтре пишите значения на том же языке. Сортировка учитывает календарный порядок, а в ответ попадает исходная строка.
+
+## Общий сертификат HTTPS
+
+В `wiremock.yaml` можно объявить один PEM-файл для всех сервисов с разделом `https`. Путь отсчитывается от папки манифеста.
+
+```yaml
+global:
+  https:
+    certificate: {pem: local.pem}
+services:
+  orders:
+    https: {port: 8443}
+  payments:
+    https:
+      port: 9443
+      certificate: {pem: payments.pem}
+  status:
+    port: 8100
+```
+
+Здесь `orders` использует `local.pem`, `payments` — собственный `payments.pem`. Сервис `status` работает по HTTP. Если профиль заменяет только порт HTTPS, сертификат сервиса сохраняется. Правило действует для `run`, `serve` и записи HTTP через `record-many`.

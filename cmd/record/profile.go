@@ -20,16 +20,21 @@ type recorderManifest struct {
 	DataSources map[string]localSourceSpec `yaml:"data_sources,omitempty"`
 	Global      struct {
 		RewriteOriginHostname bool `yaml:"rewriteOriginHostname"`
+		HTTPS                 struct {
+			Certificate *listenerCertificate `yaml:"certificate"`
+		} `yaml:"https"`
 	} `yaml:"global"`
 	API      string                     `yaml:"api"`
 	Services map[string]recorderService `yaml:"services"`
 }
 
 type recordingHTTPS struct {
-	Port        int `yaml:"port"`
-	Certificate struct {
-		PEM string `yaml:"pem"`
-	} `yaml:"certificate"`
+	Port        int                  `yaml:"port"`
+	Certificate *listenerCertificate `yaml:"certificate"`
+}
+
+type listenerCertificate struct {
+	PEM string `yaml:"pem"`
 }
 
 type recorderService struct {
@@ -182,6 +187,9 @@ func parseRecorderManifest(config, profile string, raw []byte) (recorderManifest
 				return m, fmt.Errorf("service %s: %w", name, err)
 			}
 		}
+		if s.HTTPS != nil && s.HTTPS.Certificate == nil {
+			s.HTTPS.Certificate = m.Global.HTTPS.Certificate
+		}
 		s.Target = s.Originals["default"]
 		m.Services[name] = s
 	}
@@ -197,6 +205,9 @@ func (p serviceOverrides) apply(s *recorderService) error {
 		s.Originals["default"] = *p.Target
 	}
 	if p.HTTPS != nil {
+		if p.HTTPS.Certificate == nil && s.HTTPS != nil {
+			p.HTTPS.Certificate = s.HTTPS.Certificate
+		}
 		s.HTTPS = p.HTTPS
 	}
 	if p.Port != nil {
