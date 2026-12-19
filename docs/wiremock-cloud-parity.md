@@ -25,6 +25,8 @@
 
 ### Журнал изменений проекта
 
+**19 декабря 2026. [Назначение записи одного сервиса](https://docs.wiremock.io/cli/recording).** `go run ./cmd/record https://example.org --to=local:billing --config record.yaml` дополняет локальный набор заглушек. Без `--config` используется `.wiremock/wiremock.yaml`, а `--wiremock-dir` меняет его каталог. Имя сервиса обязательно. Для отправки в проект SuperMock используйте `--to=cloud:42` с числовым идентификатором и `--api` с адресом доверенного сервера. Значение `api` из локального манифеста в этом режиме не читается для выбора получателя токена. Доступны варианты `--reverse-proxy-port` и `--client-certificate` для параметров `--port` и `--cert`.
+
 **19 декабря 2026. [Локальная запись нескольких сервисов](https://docs.wiremock.io/cli/multi-domain-recording).** Команда `go run ./cmd/record many --config record.yaml --local --include-services billing,orders` дописывает HTTP-заглушки в `stub-mappings.yaml` каждого выбранного сервиса. Каталог берётся из `path` или имени сервиса рядом с манифестом. Сам манифест не меняется. Остальные сервисы только передают трафик. В режиме `--local` токен и проект не нужны, `project` и `out` игнорируются. Имена уже записанных заглушек пропускаются. Ограничение файла 20 МиБ. Поддерживаются пакеты `--max-batch-requests` и `--max-batch-bytes`. Для записи gRPC используйте прежний режим с `out` или `project`.
 
 **19 декабря 2026. [Спортивные данные](https://docs.wiremock.io/response-templating/random-faker).** Добавлены 32 ключа `random` из `Team`, `Baseball`, `Basketball`, `Cricket`, `EnglandFootBall`, `Football`, `Formula1` и `Volleyball`. Названия команд, имена игроков и тренеров взяты из разных сезонов. Вызовы независимы, поэтому игрок и команда могут оказаться из разных составов.

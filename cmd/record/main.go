@@ -40,6 +40,18 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags := flag.NewFlagSet("record", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	o.batchLimits.flags(flags)
+	var to string
+	flags.Func("to", "destination local:SERVICE or cloud:PROJECT", func(value string) error {
+		if value == "" || to != "" {
+			return errors.New("expected one nonempty recording destination")
+		}
+		to = value
+		return nil
+	})
+	config := flags.String("config", "", "service manifest for local:SERVICE")
+	wiremockDir := flags.String("wiremock-dir", "", "directory containing wiremock.yaml for local:SERVICE")
+	flags.IntVar(&o.port, "reverse-proxy-port", 8000, "alias for --port")
+	flags.StringVar(&o.target.CertFile, "client-certificate", "", "alias for --cert")
 	flags.StringVar(&o.target.URL, "target", "", "upstream HTTP(S) base URL")
 	flags.BoolVar(&o.target.NoRewriteOriginHostname, "no-rewrite-origin-hostname", false, "keep original hostnames in live responses")
 	flags.IntVar(&o.port, "port", 8000, "local loopback port (0 chooses a free port)")
@@ -49,13 +61,28 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags.StringVar(&o.target.CertFile, "cert", "", "client certificate chain or combined certificate/key PEM file")
 	flags.StringVar(&o.target.KeyFile, "key", "", "client private key when stored in a separate PEM file")
 	flags.StringVar(&o.target.CAFile, "ca", "", "trusted upstream CA bundle in PEM format")
-	if err := flags.Parse(args); err != nil {
+	operands, err := commandOperands(flags, args)
+	if err != nil {
 		return o, err
 	}
-	if flags.NArg() != 0 {
-		return o, errors.New("unexpected recorder arguments")
+	explicit := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if explicit["port"] && explicit["reverse-proxy-port"] || explicit["cert"] && explicit["client-certificate"] {
+		return o, errors.New("do not set both aliases for a recording option")
 	}
-	err := o.validate()
+	if len(operands) > 1 || len(operands) == 1 && explicit["target"] {
+		return o, errors.New("expected one upstream URL")
+	}
+	if len(operands) == 1 {
+		o.target.URL = operands[0]
+	}
+	if to != "" && (explicit["project"] || explicit["out"]) {
+		return o, errors.New("choose one of --to, --project or --out")
+	}
+	if err = o.recordingDestination(to, *config, *wiremockDir); err != nil {
+		return o, err
+	}
+	err = o.validate()
 	return o, err
 }
 
