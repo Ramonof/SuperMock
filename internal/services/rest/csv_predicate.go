@@ -171,7 +171,7 @@ func (p *csvPredicateParser) compareTo(lhs *csvArithmetic, op string, depth int)
 		return nil, errors.New("expected a comparison value or column expression")
 	}
 	node := &csvPredicate{op: op, column: lhs.column, rhs: rhs}
-	if lhs.op != "" || rhs.op != "" || rhs.literal != "" {
+	if lhs.op != "" || rhs.op != "" || rhs.literal != "" || rhs.ref != nil {
 		node.arithmetic = lhs
 	}
 	return node, nil

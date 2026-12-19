@@ -12,6 +12,7 @@ import (
 
 type csvArithmetic struct {
 	op, column, literal string
+	ref                 *templatePart
 	left, right         *csvArithmetic
 }
 
@@ -21,8 +22,8 @@ func (expr *csvArithmetic) hasColumn() bool {
 	return expr.column != "" || expr.op != "" && (expr.left.hasColumn() || expr.right.hasColumn())
 }
 
-// Parse only identifiers, unsigned decimal constants and the four arithmetic
-// operators. The caller uses a copy of the parser for speculative grouping.
+// Parse identifiers, unsigned decimal constants, quoted request fields and
+// the four arithmetic operators. Request values never enter the grammar.
 func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool) *csvArithmetic {
 	if depth > 64 || p.nodes > 256 {
 		return nil
@@ -35,6 +36,17 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool
 			return nil
 		}
 		p.advance(1)
+	} else if strings.HasPrefix(p.rest, "'") {
+		m := csvScalar.FindStringSubmatch(p.rest)
+		if m == nil {
+			return nil
+		}
+		value, err := csvOperandPredicate("", "", m[1], "")
+		if err != nil || value.ref == nil {
+			return nil
+		}
+		p.advance(len(m[0]))
+		left = &csvArithmetic{ref: value.ref}
 	} else {
 		atom := csvNumericAtom.FindString(p.rest)
 		if atom == "" {
@@ -101,9 +113,9 @@ func arithmeticCell(v models.CSVValue) *big.Rat {
 }
 
 func (p csvPredicate) bindArithmetic(table models.CSVTable, meta requestMetadata) func([]string) csvTruth {
-	evaluate := p.arithmetic.bind(table)
+	evaluate := p.arithmetic.bind(table, meta)
 	if p.rhs != nil {
-		return p.compareNumbers(evaluate, p.rhs.bind(table))
+		return p.compareNumbers(evaluate, p.rhs.bind(table, meta))
 	}
 	unknown := func([]string) csvTruth { return csvUnknown }
 	text := p.operand
@@ -134,9 +146,13 @@ func (p csvPredicate) compareNumbers(left, right func([]string) *big.Rat) func([
 	}
 }
 
-func (term *csvArithmetic) bind(table models.CSVTable) func([]string) *big.Rat {
-	if term.literal != "" {
-		value := arithmeticValue(term.literal)
+func (term *csvArithmetic) bind(table models.CSVTable, meta requestMetadata) func([]string) *big.Rat {
+	if term.literal != "" || term.ref != nil {
+		raw := term.literal
+		if term.ref != nil {
+			raw, _ = meta.lookup(*term.ref)
+		}
+		value := arithmeticValue(raw)
 		return func([]string) *big.Rat { return value }
 	}
 	if term.op == "" {
@@ -148,7 +164,7 @@ func (term *csvArithmetic) bind(table models.CSVTable) func([]string) *big.Rat {
 			return arithmeticCell(table.Cell(column, row[column]))
 		}
 	}
-	left, right := term.left.bind(table), term.right.bind(table)
+	left, right := term.left.bind(table, meta), term.right.bind(table, meta)
 	return func(row []string) *big.Rat {
 		a, b := left(row), right(row)
 		if a == nil || b == nil {

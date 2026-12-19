@@ -7,6 +7,35 @@ import (
 	"SuperStub/internal/dbsource"
 )
 
+// Numbers from requests may use signs or exponents. Bind the shortest exact
+// decimal expansion rather than letting a driver guess a floating-point type.
+// A value outside the driver's DECIMAL range becomes an SQL NULL.
+func requestDecimal(raw, driver string) (csvPredicate, int, int) {
+	null := csvPredicate{op: "NULL"}
+	value := arithmeticValue(raw)
+	if value == nil {
+		return null, 1, 0
+	}
+	maxPrecision, maxScale := 38, 38
+	switch driver {
+	case "postgresql":
+		maxPrecision, maxScale = 1000, 1000
+	case "mysql":
+		maxPrecision, maxScale = 65, 30
+	}
+	scale, exact := value.FloatPrec()
+	if !exact || scale > maxScale {
+		return null, 1, 0
+	}
+	decimal := value.FloatString(scale)
+	whole, _, _ := strings.Cut(strings.TrimPrefix(decimal, "-"), ".")
+	precision := max(1, len(strings.TrimLeft(whole, "0"))+scale)
+	if precision > maxPrecision {
+		return null, 1, 0
+	}
+	return csvPredicate{operand: decimal}, precision, scale
+}
+
 func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsource.Selection {
 	var sql strings.Builder
 	var args []any
@@ -47,12 +76,18 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 	var writeNumber func(*csvArithmetic)
 	writeNumber = func(term *csvArithmetic) {
 		switch {
-		case term.literal != "":
+		case term.literal != "" || term.ref != nil:
 			// Preserve the literal's scale even next to an integer column.
 			whole, fraction, _ := strings.Cut(term.literal, ".")
+			param := csvPredicate{operand: term.literal}
+			precision, scale := len(whole)+len(fraction), len(fraction)
+			if term.ref != nil {
+				raw, _ := meta.lookup(*term.ref)
+				param, precision, scale = requestDecimal(raw, driver)
+			}
 			sql.WriteString("CAST(")
-			operand(csvPredicate{operand: term.literal})
-			sql.WriteString(" AS DECIMAL(" + strconv.Itoa(len(whole)+len(fraction)) + "," + strconv.Itoa(len(fraction)) + "))")
+			operand(param)
+			sql.WriteString(" AS DECIMAL(" + strconv.Itoa(precision) + "," + strconv.Itoa(scale) + "))")
 		case term.op == "":
 			sql.WriteString("t." + dbsource.QuoteIdentifier(driver, term.column))
 		default:
