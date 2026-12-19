@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -108,12 +109,59 @@ func TestMCPProjectPermissions(t *testing.T) {
 	if err != nil || resp.StatusCode != 200 || string(data) != "two" {
 		t.Fatal(resp.StatusCode, string(data), err)
 	}
+	checkMCPJournal(t, api, p.ID, admin, member, &management)
 	admin.call("delete_stub_mapping", remove, false)
 	admin.call("import_stubs_to_mock_api", input, false)
 	if got := admin.call("clear_mock_api", search, false); got != `{"deleted":1}` {
 		t.Fatal(got)
 	}
 	if got := member.call("search_stub_mappings", search, false); !strings.Contains(got, `"total":0`) {
+		t.Fatal(got)
+	}
+}
+
+func checkMCPJournal(t *testing.T, api, id string, admin, member *mcpTestSession, management *mcpTools) {
+	t.Helper()
+	input := map[string]any{"mockApiId": id}
+	for _, name := range []string{"reset_state", "reset_request_journal"} {
+		if got := member.call(name, input, true); !strings.Contains(got, "403") {
+			t.Fatal(name, got)
+		}
+	}
+	if err := management.request(context.Background(), "PUT", "/projects/"+id+"/journal-settings", []byte(`{"recordBodies":true,"headerNames":["X-Region"]}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	send := func(path string) {
+		req, err := http.NewRequest("POST", api+"/projects/"+id+path, strings.NewReader(`{"sku":"blue"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Region", "east")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	send("/check/12")
+	send("/other")
+	query := map[string]any{"mockApiId": id, "method": "POST|PUT", "url": "^/check/[0-9]+$", "headerName": "x-region", "headerValuePattern": "ea.*", "bodyPattern": ".*blue.*", "bodyJsonPath": "$.sku", "bodyJsonPathValuePattern": "blu.*", "limit": 1}
+	find := func() string { return member.call("search_request_journal", query, false) }
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(find(), "/check/12") {
+		if time.Now().After(deadline) {
+			t.Fatal("missing filtered request", find(), member.call("search_request_journal", input, false))
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	admin.call("reset_state", input, false)
+	if !strings.Contains(find(), "/check/12") {
+		t.Fatal("state reset cleared the journal")
+	}
+	admin.call("reset_request_journal", input, false)
+	if got := find(); got != `{"requests":[]}` {
 		t.Fatal(got)
 	}
 }

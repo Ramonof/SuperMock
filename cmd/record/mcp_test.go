@@ -41,7 +41,7 @@ func openMCPSession(t *testing.T, api string, args ...string) *mcpTestSession {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	a, b := mcp.NewInMemoryTransports()
 	ss, err := server.Connect(ctx, a, nil)

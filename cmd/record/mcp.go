@@ -70,6 +70,7 @@ func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
 	tools := &mcpTools{server: server, admin: client, disabled: disabled, readOnly: *readOnly}
 	tools.projects()
 	tools.stubs()
+	tools.journal()
 	for name := range disabled {
 		return nil, fmt.Errorf("unknown disabled tool %q", name)
 	}
