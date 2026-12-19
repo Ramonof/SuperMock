@@ -64,3 +64,11 @@ func TestParseDateWithEraInResponse(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestRenderNamedZoneAndParsePacificDate(t *testing.T) {
+	r := templateRenderer{instant: time.Date(2024, 7, 1, 12, 0, 0, 0, time.UTC)}
+	got, err := r.render(`{{now timezone='America/Los_Angeles' format='HH:mm zzzz'}}|{{parseDate '2024-01-01 22:00 PST' format='yyyy-MM-dd HH:mm z'}}`, 256)
+	if err != nil || got != "05:00 Pacific Daylight Time|2024-01-02T06:00:00Z" {
+		t.Fatal(got, err)
+	}
+}

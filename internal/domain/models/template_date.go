@@ -142,11 +142,7 @@ func dateTextField(t time.Time, field byte, width int) (string, error) {
 	case 'S':
 		n = t.Nanosecond() / int(time.Millisecond)
 	case 'z':
-		if width >= 4 {
-			return "", errors.New("long localized zone names are unavailable")
-		}
-		name, _ := t.Zone()
-		return name, nil
+		return formatDateZone(t, width), nil
 	case 'Z':
 		return t.Format("-0700"), nil
 	case 'X':

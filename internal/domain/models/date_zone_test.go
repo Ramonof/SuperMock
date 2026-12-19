@@ -1,0 +1,86 @@
+package models
+
+import (
+	"testing"
+	"time"
+)
+
+func TestEnglishZonesRoundTripAcrossDST(t *testing.T) {
+	for _, tc := range []struct {
+		zone        string
+		month       time.Month
+		short, long string
+	}{
+		{"America/Los_Angeles", 1, "PST", "Pacific Standard Time"},
+		{"America/Los_Angeles", 7, "PDT", "Pacific Daylight Time"},
+		{"Europe/Moscow", 7, "MSK", "Moscow Standard Time"},
+		{"Asia/Kolkata", 7, "IST", "India Standard Time"},
+		{"Asia/Dubai", 7, "GMT+04:00", "GMT+04:00"},
+		{"Asia/Shanghai", 7, "GMT+08:00", "GMT+08:00"},
+		{"UTC", 7, "UTC", "Coordinated Universal Time"},
+	} {
+		loc, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := time.Date(2026, tc.month, 1, 10, 25, 0, 0, loc)
+		got, err := FormatTemplateDate(d, "z/zzzz")
+		if err != nil || got != tc.short+"/"+tc.long {
+			t.Fatal(got, err)
+		}
+		for _, pattern := range []string{"yyyy-MM-dd HH:mm z", "yyyy-MM-dd HH:mm zzzz"} {
+			text, err := FormatTemplateDate(d, pattern)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := NewTemplateDateParser(pattern)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back, err := p.Parse(text)
+			if err != nil || !back.Equal(d) {
+				t.Fatal(text, back, d, err)
+			}
+		}
+	}
+}
+
+func TestDateZoneParsing(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, value string
+		minutes        int
+	}{
+		{"z", "GMT+5:45", 345}, {"zzz", "-0330", -210}, {"Z", "PDT", -420}, {"zzzz", "Eastern Standard Time", -300},
+		{"zzz", "UTC", 0}, {"Z", "GMT-00:30", -30}, {"z XXX", "CET +01:00", 60},
+	} {
+		p, err := NewTemplateDateParser("yyyy-MM-dd " + tc.pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := p.Parse("2024-06-20 " + tc.value)
+		_, offset := d.Zone()
+		if err != nil || offset != tc.minutes*60 {
+			t.Fatal(tc, d, err)
+		}
+	}
+	p, err := compileDatePattern("yyyy-MM-dd HH:mm zzzz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, z, err := p.parse("2024-01-01 22:00 Pacific Standard Time")
+	if err != nil || !z || d.UTC().Format(time.RFC3339) != "2024-01-02T06:00:00Z" {
+		t.Fatal(d, z, err)
+	}
+	for _, invalid := range []string{"North Pole Time", "GMT+19:00", "GMT+3:60", "GMT+0350", "XYZ", "Local"} {
+		if _, _, err := p.parse("2024-01-01 22:00 " + invalid); err == nil {
+			t.Fatal(invalid)
+		}
+	}
+	conflict, err := NewTemplateDateParser("yyyy-MM-dd z XXX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conflict.Parse("2024-01-01 MSK +04:00"); err == nil {
+		t.Fatal("accepted inconsistent offsets")
+	}
+}

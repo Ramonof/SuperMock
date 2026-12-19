@@ -79,6 +79,8 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 			field := dateFieldExpression(token)
 			if template {
 				switch c {
+				case 'z', 'Z':
+					field = dateZoneExpression
 				case 'G':
 					field = "(?i:AD|BC)"
 				case 'S':
@@ -162,7 +164,9 @@ func dateFieldExpression(token string) string {
 		return "[0-9]{3}"
 	case "VV":
 		return "[A-Za-z][A-Za-z0-9+_/-]*"
-	case "Z", "xx":
+	case "z", "zz", "zzz", "zzzz":
+		return dateZoneExpression
+	case "Z", "ZZ", "ZZZ", "xx":
 		return "[+-][0-9]{4}"
 	case "XXX":
 		return "Z|[+-][0-9]{2}:[0-9]{2}"
@@ -397,8 +401,17 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			}
 			hasZone = true
 			continue
-		case 'X', 'x', 'Z':
-			n, err := dateZoneOffset(v)
+		case 'X', 'x', 'Z', 'z':
+			var n int
+			var err error
+			if token[0] == 'z' || token[0] == 'Z' && p.template {
+				n, err = namedDateOffset(v)
+			} else {
+				n, err = dateZoneOffset(v)
+			}
+			if offset != nil && *offset != n {
+				return time.Time{}, false, errors.New("conflicting UTC offsets")
+			}
 			if err != nil {
 				return time.Time{}, false, err
 			}
