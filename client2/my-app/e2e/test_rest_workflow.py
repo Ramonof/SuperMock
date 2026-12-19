@@ -155,6 +155,23 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(account.status, 201)
                 self.assertEqual(set(account.json()), {"id", "user", "role"})
                 member = sign_in(username, password)
+                links = root + "/users/" + str(account.json()["id"]) + "/oidc"
+                identity = {"issuer": "https://login.example.org/tenant", "subject": "User42"}
+                self.assertEqual(client.get(links).status, 401)
+                self.assertEqual(client.get(links, headers=member).status, 403)
+                self.assertEqual(client.put(links, headers=member, data=identity).status, 403)
+                for bad in [{**identity, "role": "admin"}, {**identity, "issuer": "http://host"}, {**identity, "subject": ""}]:
+                    self.assertEqual(client.put(links, headers=admin, data=bad).status, 400)
+                link = client.put(links, headers=admin, data=identity)
+                self.assertEqual(link.status, 200, link.text())
+                self.assertEqual(link.headers["cache-control"], "no-store")
+                self.assertEqual(client.get(links, headers=admin).json(), {**identity, "id": link.json()["id"]})
+                self.assertEqual(client.put(links, headers=admin, data={**identity, "subject": "new"}).status, 409)
+                revoke = links + "?id=" + link.json()["id"]
+                self.assertEqual(client.delete(links, headers=admin).status, 400)
+                self.assertEqual(client.delete(revoke, headers=member).status, 403)
+                self.assertEqual(client.delete(revoke, headers=admin).status, 204)
+                self.assertEqual(client.get(links, headers=admin).status, 404)
                 personal = root + "/users/self"
                 profile = root + "/users/" + str(account.json()["id"])
                 self.assertEqual(client.get(personal, headers=member).json(),

@@ -295,6 +295,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	}
 	subRouter.Handle("/projects/{project_id}", projectHandler(projectService.GetById)).Methods("GET", "OPTIONS")
 	usersvc.RegisterProjectRoles(subRouter, storage)
+	usersvc.RegisterOIDCLinks(subRouter, storage)
 	subRouter.Handle("/projects/{project_id}/users/{user_id}", adminProjectHandler(userService.AddProjectMember)).Methods("PUT", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/users/{user_id}", adminProjectHandler(userService.RemoveProjectMember)).Methods("DELETE", "OPTIONS")
 
