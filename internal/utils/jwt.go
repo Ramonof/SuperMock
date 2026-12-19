@@ -245,11 +245,28 @@ func getIdentityToken(user models.User) (string, error) {
 	return token.SignedString([]byte(jwtSecret))
 }
 
+// The issuer and verifier can briefly disagree after a VM clock correction.
+// Apply the tolerance only to issuance, never to expiry or the not-before gate.
+type accessClaims jwt.MapClaims
+
+const issuanceSkew = 10 * time.Second
+
+func (c accessClaims) Valid() error {
+	now := jwt.TimeFunc()
+	claims := jwt.MapClaims(c)
+	if !claims.VerifyExpiresAt(now.Unix(), true) || !claims.VerifyNotBefore(now.Unix(), false) ||
+		!claims.VerifyIssuedAt(now.Add(issuanceSkew).Unix(), true) {
+		return errors.New("invalid access token timestamps")
+	}
+	return nil
+}
+
 func verifyToken(tokenString string) (jwt.Claims, error) {
 	if jwtSecret == "" {
 		return nil, errors.New("JWT secret is not configured")
 	}
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+	var claims accessClaims
+	token, err := jwt.ParseWithClaims(tokenString, &claims, func(token *jwt.Token) (interface{}, error) {
 		if token.Method != jwt.SigningMethodHS256 {
 			return nil, errors.New("unexpected signing method")
 		}
@@ -261,11 +278,7 @@ func verifyToken(tokenString string) (jwt.Claims, error) {
 		}
 		return nil, err
 	}
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok || !claims.VerifyExpiresAt(time.Now().Unix(), true) {
-		return nil, errors.New("token has no valid expiration")
-	}
-	return claims, nil
+	return jwt.MapClaims(claims), nil
 }
 
 func principalFromClaims(claims jwt.Claims) (Principal, bool) {
