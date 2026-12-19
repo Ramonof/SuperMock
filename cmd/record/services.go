@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -16,28 +15,7 @@ import (
 	"unicode"
 
 	"SuperStub/internal/services/rest"
-	"gopkg.in/yaml.v3"
 )
-
-type recorderManifest struct {
-	Global struct {
-		RewriteOriginHostname bool `yaml:"rewriteOriginHostname"`
-	} `yaml:"global"`
-	API      string `yaml:"api"`
-	Services map[string]struct {
-		Target                string `yaml:"target"`
-		Type                  string `yaml:"type"`
-		Descriptor            string `yaml:"descriptor"`
-		Path                  string `yaml:"path"`
-		Port                  int    `yaml:"port"`
-		Project               int    `yaml:"project"`
-		Out                   string `yaml:"out"`
-		Cert                  string `yaml:"cert"`
-		Key                   string `yaml:"key"`
-		CA                    string `yaml:"ca"`
-		RewriteOriginHostname *bool  `yaml:"rewriteOriginHostname"`
-	} `yaml:"services"`
-}
 
 func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	if len(args) == 0 || args[0] != "many" {
@@ -47,6 +25,14 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	flags := flag.NewFlagSet("record many", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	config := flags.String("config", "record.yaml", "YAML file with service targets, ports and destinations")
+	var profile string
+	flags.Func("profile", "overlay a named profile from a sibling YAML file", func(value string) error {
+		if profile != "" || !validProfileName.MatchString(value) {
+			return errors.New("expected one profile name using letters, digits, hyphens or underscores")
+		}
+		profile = value
+		return nil
+	})
 	var limits batchLimits
 	limits.flags(flags)
 	var selected map[string]bool
@@ -69,20 +55,9 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	if flags.NArg() != 0 {
 		return nil, errors.New("unexpected record many arguments")
 	}
-	file, err := os.Open(*config)
+	manifest, err := loadRecorderManifest(*config, profile)
 	if err != nil {
 		return nil, err
-	}
-	defer file.Close()
-	decoder := yaml.NewDecoder(file)
-	decoder.KnownFields(true)
-	var manifest recorderManifest
-	manifest.Global.RewriteOriginHostname = true
-	if err := decoder.Decode(&manifest); err != nil {
-		return nil, err
-	}
-	if decoder.Decode(new(any)) != io.EOF || len(manifest.Services) == 0 {
-		return nil, errors.New("expected one document with named recording services")
 	}
 	for name := range selected {
 		if _, ok := manifest.Services[name]; !ok {

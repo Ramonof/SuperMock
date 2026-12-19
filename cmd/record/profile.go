@@ -1,0 +1,213 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+var validProfileName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
+
+type recorderManifest struct {
+	Global struct {
+		RewriteOriginHostname bool `yaml:"rewriteOriginHostname"`
+	} `yaml:"global"`
+	API      string                     `yaml:"api"`
+	Services map[string]recorderService `yaml:"services"`
+}
+
+type recorderService struct {
+	Name                  string            `yaml:"name"`
+	Type                  string            `yaml:"type"`
+	Target                string            `yaml:"target"`
+	Originals             map[string]string `yaml:"originals"`
+	Descriptor            string            `yaml:"descriptor"`
+	Path                  string            `yaml:"path"`
+	Port                  int               `yaml:"port"`
+	Project               int               `yaml:"project"`
+	CloudID               string            `yaml:"cloud_id"`
+	Out                   string            `yaml:"out"`
+	Cert                  string            `yaml:"cert"`
+	Key                   string            `yaml:"key"`
+	CA                    string            `yaml:"ca"`
+	RewriteOriginHostname *bool             `yaml:"rewriteOriginHostname"`
+}
+
+// Profiles cannot replace the admin endpoint, service identities or protocol.
+// Pointers distinguish an explicit port 0 or false from an inherited value.
+type recorderProfile struct {
+	Services map[string]*serviceOverrides `yaml:"services"`
+}
+
+type serviceOverrides struct {
+	Target                *string           `yaml:"target"`
+	Originals             map[string]string `yaml:"originals"`
+	Port                  *int              `yaml:"port"`
+	Project               *int              `yaml:"project"`
+	CloudID               *string           `yaml:"cloud_id"`
+	Out                   *string           `yaml:"out"`
+	Cert                  *string           `yaml:"cert"`
+	Key                   *string           `yaml:"key"`
+	CA                    *string           `yaml:"ca"`
+	RewriteOriginHostname *bool             `yaml:"rewriteOriginHostname"`
+}
+
+func readRecorderYAML(path string, dst any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(dst); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return fmt.Errorf("%s: expected a single YAML document", path)
+	}
+	// yaml.v3 treats null pointers like absent fields. In an overlay that
+	// could silently route recordings to the base project or upstream.
+	if _, ok := dst.(*recorderProfile); ok {
+		var doc yaml.Node
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			return err
+		}
+		if err := rejectNullOverrides(&doc); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+func rejectNullOverrides(node *yaml.Node) error {
+	if node.ShortTag() == "!!null" {
+		return fmt.Errorf("line %d: omit inherited fields instead of setting null", node.Line)
+	}
+	for _, child := range node.Content {
+		if err := rejectNullOverrides(child); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func profilePath(config, profile string) string {
+	ext := filepath.Ext(config)
+	return strings.TrimSuffix(config, ext) + "-" + profile + ext
+}
+
+func localProjectID(id string) (int, error) {
+	n, err := strconv.Atoi(id)
+	if err != nil || n <= 0 {
+		return 0, errors.New("cloud_id must be a positive local SuperMock project number")
+	}
+	return n, nil
+}
+
+func loadRecorderManifest(config, profile string) (recorderManifest, error) {
+	var m recorderManifest
+	m.Global.RewriteOriginHostname = true
+	if err := readRecorderYAML(config, &m); err != nil {
+		return m, err
+	}
+	if len(m.Services) == 0 {
+		return m, errors.New("expected named recording services")
+	}
+	var overlay recorderProfile
+	if profile != "" {
+		if err := readRecorderYAML(profilePath(config, profile), &overlay); err != nil {
+			return m, err
+		}
+		if len(overlay.Services) != len(m.Services) {
+			return m, errors.New("profile must contain exactly the base services")
+		}
+	}
+	for name, s := range m.Services {
+		if s.CloudID != "" {
+			if s.Project != 0 {
+				return m, fmt.Errorf("service %s: choose project or cloud_id", name)
+			}
+			id, err := localProjectID(s.CloudID)
+			if err != nil {
+				return m, fmt.Errorf("service %s: %w", name, err)
+			}
+			s.Project = id
+		}
+		if _, ok := s.Originals["default"]; ok && s.Target != "" {
+			return m, fmt.Errorf("service %s: choose target or originals.default", name)
+		}
+		if s.Originals == nil {
+			s.Originals = make(map[string]string)
+		}
+		if s.Target != "" {
+			s.Originals["default"] = s.Target
+		}
+		if profile != "" {
+			p := overlay.Services[name]
+			if p == nil {
+				return m, fmt.Errorf("profile must define service %q (use {} to inherit)", name)
+			}
+			if err := p.apply(&s); err != nil {
+				return m, fmt.Errorf("service %s: %w", name, err)
+			}
+		}
+		s.Target = s.Originals["default"]
+		m.Services[name] = s
+	}
+	return m, nil
+}
+
+func (p serviceOverrides) apply(s *recorderService) error {
+	if _, ok := p.Originals["default"]; ok && p.Target != nil {
+		return errors.New("choose target or originals.default in profile")
+	}
+	maps.Copy(s.Originals, p.Originals)
+	if p.Target != nil {
+		s.Originals["default"] = *p.Target
+	}
+	if p.Port != nil {
+		s.Port = *p.Port
+	}
+	if p.RewriteOriginHostname != nil {
+		s.RewriteOriginHostname = p.RewriteOriginHostname
+	}
+	if p.Cert != nil {
+		s.Cert = *p.Cert
+	}
+	if p.Key != nil {
+		s.Key = *p.Key
+	}
+	if p.CA != nil {
+		s.CA = *p.CA
+	}
+	project := p.Project
+	if p.CloudID != nil {
+		if project != nil {
+			return errors.New("choose project or cloud_id in profile")
+		}
+		id, err := localProjectID(*p.CloudID)
+		if err != nil {
+			return err
+		}
+		project = &id
+	}
+	if project != nil && p.Out != nil {
+		return errors.New("choose project or out in profile")
+	}
+	if project != nil {
+		s.Project, s.Out = *project, ""
+	}
+	if p.Out != nil {
+		s.Out, s.Project = *p.Out, 0
+	}
+	return nil
+}
