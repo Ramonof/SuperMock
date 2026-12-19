@@ -23,6 +23,7 @@ export default function Invitations() {
 
 function InvitationPanel() {
     const client = useQueryClient();
+    const [filter, setFilter] = useState("");
     const [q, setQuery] = useState("");
     const [page, setPage] = useState(1);
     const [busy, setBusy] = useState(false);
@@ -45,14 +46,23 @@ function InvitationPanel() {
         try {
             // Keep the token in component state only. Never put it in the directory cache.
             const {data} = await apiClient({url, method: "POST", data: {invitation: {recipientEmailAddress, role}}});
-            setLink({id: data.invitation.id, address: recipientEmailAddress,
-                href: window.location.origin + "/login#invite=" + data.invitationToken});
+            if (data.delivery === "email") {
+                setMessage("Invitation sent to " + recipientEmailAddress + ".");
+            } else if (typeof data.invitationToken === "string" && /^[\w-]{43}$/.test(data.invitationToken)) {
+                setLink({id: data.invitation.id, address: recipientEmailAddress,
+                    href: window.location.origin + "/login#invite=" + data.invitationToken});
+            } else {
+                setError("Invitation created without a link. Check pending invitations.");
+            }
             form.reset();
-            setPage(1); setQuery("");
+            setFilter(""); setPage(1); setQuery("");
             await refresh();
         } catch (cause) {
-            setError(isAxiosError(cause) && cause.response?.status === 409
-                ? "An invitation is already pending for this address." : "Could not create the invitation.");
+            const status = isAxiosError(cause) ? cause.response?.status : undefined;
+            if (status === 409) setError("An invitation is already pending for this address.");
+            else if (status === 502) setError("Email delivery failed. Check the mail settings and try again.");
+            else setError("Could not create the invitation. Check pending invitations and mail settings.");
+            await refresh();
         } finally { setBusy(false); }
     }
 
@@ -97,10 +107,10 @@ function InvitationPanel() {
         {message && <p role="status">{message}</p>}
         <form onSubmit={e => {
             e.preventDefault();
-            setQuery(String(new FormData(e.currentTarget).get("filter")).trim()); setPage(1);
-            void refresh();
+            if (q === filter.trim() && page === 1) void refresh();
+            setQuery(filter.trim()); setPage(1);
         }}>
-            <label>Email contains <input type="search" name="filter" maxLength={254}/></label>
+            <label>Email contains <input type="search" name="filter" maxLength={254} value={filter} onChange={e => setFilter(e.target.value)}/></label>
             <button>Find invitations</button>
         </form>
         {pending.isError ? <p role="alert">Could not load invitations.</p> : !pending.data ? <p>Loading invitations…</p> : <>

@@ -56,3 +56,20 @@ it("filters pending invitations and resets pagination", async () => {
     fireEvent.click(screen.getByText("Find invitations"));
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({url, params: {q: "alice", page: 1, limit: 20}})));
 });
+
+it("confirms delivery without displaying a shareable link in email mode", async () => {
+    await open();
+    request.mockResolvedValueOnce({data: {invitation: item, delivery: "email"}});
+    fireEvent.click(screen.getByText("Create invitation"));
+    await screen.findByText("Invitation sent to " + address + ".");
+    expect(screen.queryByLabelText("Invitation link")).toBeNull();
+});
+
+it("reports mail failure and allows a retry", async () => {
+    await open();
+    request.mockRejectedValueOnce({isAxiosError: true, response: {status: 502}});
+    fireEvent.click(screen.getByText("Create invitation"));
+    await screen.findByText(/Email delivery failed/);
+    expect(screen.queryByLabelText("Invitation link")).toBeNull();
+    expect((screen.getByLabelText("Recipient email") as HTMLInputElement).value).toBe(address);
+});

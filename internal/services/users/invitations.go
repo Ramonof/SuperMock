@@ -9,8 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
+	"os"
 	"strings"
+	"time"
 
 	"SuperStub/internal/directory"
 	"SuperStub/internal/domain/models"
@@ -28,7 +31,14 @@ type invitationStore interface {
 }
 
 func RegisterInvitations(router *mux.Router, store invitationStore) {
-	svc := invitationService{store: store}
+	mailer, err := invitationMailConfig(os.Getenv)
+	svc := invitationService{store: store, mailConfigError: err}
+	if mailer != nil {
+		svc.send = mailer.send
+	}
+	if err != nil {
+		slog.Warn("invitation creation disabled due to invalid SMTP configuration")
+	}
 	const base = "/api/v1/organisations/{organisation_id}/invitations"
 	manage := utils.AuthMiddleware(utils.AdminOnly(http.HandlerFunc(svc.manage)))
 	router.Handle(base, manage).Methods("GET", "POST", "OPTIONS")
@@ -36,7 +46,11 @@ func RegisterInvitations(router *mux.Router, store invitationStore) {
 	router.HandleFunc("/api/v1/invitations/accept", svc.accept).Methods("POST", "OPTIONS")
 }
 
-type invitationService struct{ store invitationStore }
+type invitationService struct {
+	store           invitationStore
+	send            func(context.Context, models.Invitation, string) error
+	mailConfigError error
+}
 
 func invitationRequest(w http.ResponseWriter, r *http.Request, data any) bool {
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
@@ -105,6 +119,10 @@ func (s invitationService) manage(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid email or role", 400)
 			return
 		}
+		if s.mailConfigError != nil {
+			http.Error(w, "invitation mail is not configured correctly", http.StatusServiceUnavailable)
+			return
+		}
 		var key [32]byte
 		if _, err = rand.Read(key[:]); err != nil {
 			http.Error(w, "could not create invitation", 503)
@@ -121,8 +139,26 @@ func (s invitationService) manage(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "could not create invitation", 503)
 			return
 		}
+		response := map[string]any{"invitation": inv}
+		if s.send == nil {
+			response["invitationToken"] = token
+		} else {
+			if err := s.send(r.Context(), inv, token); err != nil {
+				// A client disconnect must not leave a failed invitation blocking retries.
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+				defer cancel()
+				if revoke := s.store.CancelInvitation(ctx, inv.ID); revoke != nil && !errors.Is(revoke, sql.ErrNoRows) {
+					slog.Warn("could not revoke invitation after delivery failure", "id", inv.ID)
+					http.Error(w, "delivery failed, check pending invitations before retrying", http.StatusServiceUnavailable)
+					return
+				}
+				http.Error(w, "invitation delivery failed", http.StatusBadGateway)
+				return
+			}
+			response["delivery"] = "email"
+		}
 		w.WriteHeader(201)
-		_ = json.NewEncoder(w).Encode(map[string]any{"invitation": inv, "invitationToken": token})
+		_ = json.NewEncoder(w).Encode(response)
 	}
 }
 
