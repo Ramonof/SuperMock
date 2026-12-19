@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"SuperStub/internal/domain/models"
 	"github.com/google/uuid"
 )
 
@@ -120,6 +121,7 @@ func TestMCPProjectPermissions(t *testing.T) {
 		t.Fatal(got)
 	}
 	checkMCPSettings(t, p.ID, admin, member, &management)
+	checkMCPExamples(t, api, admin)
 }
 
 func checkMCPJournal(t *testing.T, api, id string, admin, member *mcpTestSession, management *mcpTools) {
@@ -296,5 +298,40 @@ func checkMCPSettings(t *testing.T, id string, admin, member *mcpTestSession, ma
 	raw, err := management.admin.download(context.Background(), path, 2<<20, false)
 	if err != nil || string(raw) != string(doc) {
 		t.Fatal(err, string(raw))
+	}
+}
+
+func checkMCPExamples(t *testing.T, api string, admin *mcpTestSession) {
+	t.Helper()
+	var project mockAPI
+	got := admin.call("create_mock_api", map[string]any{"name": "guides-" + uuid.NewString()}, false)
+	if json.Unmarshal([]byte(got), &project) != nil || project.ID == "" {
+		t.Fatal(got)
+	}
+	source := sourceDefinition{Type: "CSV", Name: "stock", Columns: []models.SourceColumn{
+		{Name: "sku", Type: models.SourceColumnType{Name: "STRING"}},
+		{Name: "qty", Type: models.SourceColumnType{Name: "INTEGER"}},
+	}, Rows: [][]string{{"box", "4"}}}
+	admin.call("create_data_source", map[string]any{"mockApiId": project.ID, "dataSource": source}, false)
+	for _, name := range []string{"stub_creation", "stateful_stubbing", "data_driven_stubbing"} {
+		article := mcpArticles[name]
+		admin.call("import_stubs_to_mock_api", map[string]any{"mockApiId": project.ID, "stubsJson": "[" + strings.Join(article.Mappings, ",") + "]"}, false)
+	}
+	for _, example := range []struct {
+		path   string
+		status int
+		body   string
+	}{
+		{"/orders/42", 200, "ready"}, {"/job", 202, "pending"}, {"/job", 200, "done"}, {"/stock", 200, `[{"qty":4,"sku":"box"}]`},
+	} {
+		res, err := http.Get(api + "/projects/" + project.ID + example.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != example.status || string(data) != example.body {
+			t.Fatal(example.path, err, res.StatusCode, string(data))
+		}
 	}
 }
