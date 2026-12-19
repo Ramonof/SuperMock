@@ -8,11 +8,12 @@ import Invitations from "./Invitations";
 import OIDCLinkEditor from "./OIDCLinkEditor";
 
 type UserPage = {
-    users: {id: number; user: string; role: "admin" | "user"}[];
+    users: {id: string; username: string; emailAddress: string; role: "admin" | "user"}[];
     meta: {page: number; total: number; totalPages: number};
 };
 
 const url = BASE_URL + "/users";
+const organisation = BASE_URL + "/organisations/self";
 
 function Accounts() {
     const client = useQueryClient();
@@ -23,8 +24,8 @@ function Accounts() {
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
     const directory = useQuery<UserPage>({
-        queryKey: ["users", q, page], retry: false, gcTime: 0,
-        queryFn: async ({signal}) => (await apiClient({url, params: {q, page, limit: 20}, signal})).data,
+        queryKey: ["users", "organisation", q, page], retry: false, gcTime: 0,
+        queryFn: async ({signal}) => (await apiClient({url: organisation + "/users", params: {q, page, limit: 20}, signal})).data,
     });
     const refresh = () => Promise.all(["users", "teams", "projectRoles", "sourceRoles", "gitKeyRoles"].map(key =>
         client.invalidateQueries({queryKey: [key]})));
@@ -36,12 +37,12 @@ function Accounts() {
 
     async function remove(account: UserPage["users"][number]) {
         if (busy || account.role !== "user") return;
-        if (!window.confirm("Permanently delete the account “" + account.user + "”? Its access and memberships will be removed. Projects and shared resources will be kept.")) return;
+        if (!window.confirm("Permanently delete the account “" + account.username + "”? Its access and memberships will be removed. Projects and shared resources will be kept.")) return;
         setBusy(true);
         setError(""); setMessage("");
         try {
-            await apiClient({method: "DELETE", url: url + "/" + account.id});
-            setMessage("Deleted " + account.user + ".");
+            await apiClient({method: "DELETE", url: organisation + "/members/" + account.id});
+            setMessage("Deleted " + account.username + ".");
             await refreshAfterRemoval();
         } catch (cause) {
             if (isAxiosError(cause) && cause.response?.status === 404) {
@@ -96,16 +97,17 @@ function Accounts() {
             {message && <p role="status">{message}</p>}
         </fieldset>
         <form onSubmit={e => {e.preventDefault(); setPage(1); setQuery(filter.trim());}}>
-            <label>Username contains <input type="search" maxLength={80} value={filter} onChange={e => setFilter(e.target.value)}/></label>
+            <label>Username or shared email contains <input type="search" maxLength={254} value={filter} onChange={e => setFilter(e.target.value)}/></label>
             <button disabled={busy}>Find users</button>
         </form>
         {!directory.data ? <p>Loading users…</p> : <>
             <p>{directory.data.meta.total} accounts · Page {page} of {Math.max(directory.data.meta.totalPages, 1)}</p>
             <ul>{directory.data.users.map(user => <li key={user.id}>
-                <span>{user.user} · {user.role}</span>{" "}
-                <OIDCLinkEditor account={user} />{" "}
+                <span>{user.username} · {user.role}</span>{" "}
+                {user.emailAddress && <span>{user.emailAddress} </span>}
+                <OIDCLinkEditor account={{id: Number(user.id), user: user.username, role: user.role}} />{" "}
                 {user.role === "user" && <button type="button" disabled={busy}
-                    aria-label={"Delete account " + user.user} onClick={() => void remove(user)}>Delete account</button>}
+                    aria-label={"Delete account " + user.username} onClick={() => void remove(user)}>Delete account</button>}
             </li>)}</ul>
             <button disabled={busy || page <= 1} onClick={() => setPage(page - 1)}>Previous users</button>
             <button disabled={busy || page >= directory.data.meta.totalPages} onClick={() => setPage(page + 1)}>Next users</button>

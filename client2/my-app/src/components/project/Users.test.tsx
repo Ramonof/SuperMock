@@ -16,7 +16,7 @@ function renderUsers(role = "admin") {
 }
 
 async function open() {
-    request.mockResolvedValue({data: {users: [{id: 8, user: "operator", role: "admin"}],
+    request.mockResolvedValue({data: {users: [{id: "8", username: "operator", emailAddress: "", role: "admin"}],
         meta: {total: 25, totalPages: 2, page: 1}}});
     renderUsers();
     fireEvent.click(screen.getByText("Users"));
@@ -66,14 +66,14 @@ it("returns to the first page when the username filter changes", async () => {
     await open();
     fireEvent.click(screen.getByText("Next users"));
     await screen.findByText("25 accounts · Page 2 of 2");
-    fireEvent.change(screen.getByLabelText("Username contains"), {target: {value: "OP"}});
+    fireEvent.change(screen.getByLabelText("Username or shared email contains"), {target: {value: "OP"}});
     fireEvent.click(screen.getByText("Find users"));
     await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({params: {q: "OP", page: 1, limit: 20}})));
 });
 
 async function openWithMember() {
     request.mockResolvedValue({data: {users: [
-        {id: 7, user: "alex", role: "user"}, {id: 8, user: "operator", role: "admin"}],
+        {id: "7", username: "alex", emailAddress: "shared@example.org", role: "user"}, {id: "8", username: "operator", emailAddress: "", role: "admin"}],
         meta: {total: 2, totalPages: 1, page: 1}}});
     renderUsers();
     fireEvent.click(screen.getByText("Users"));
@@ -90,7 +90,7 @@ it("requires confirmation and targets only the selected regular account by id", 
     request.mockResolvedValueOnce({status: 204}).mockResolvedValue({data: {users: [], meta: {total: 0, totalPages: 0, page: 1}}});
     fireEvent.click(button);
     await screen.findByText("Deleted alex.");
-    expect(request).toHaveBeenCalledWith({method: "DELETE", url: "/api/v1/users/7"});
+    expect(request).toHaveBeenCalledWith({method: "DELETE", url: "/api/v1/organisations/self/members/7"});
     await waitFor(() => expect(screen.queryByText("alex · user")).toBeNull());
 });
 
@@ -136,4 +136,14 @@ it("does not offer to change links after a failed lookup", async () => {
     await screen.findByText("Retry");
     expect(screen.queryByLabelText("OIDC subject")).toBeNull();
     expect(screen.queryByRole("button", {name: "Unlink SSO"})).toBeNull();
+});
+
+it("displays shared addresses and searches only the organisation directory", async () => {
+    await openWithMember();
+    expect(screen.getByText("shared@example.org")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Username or shared email contains"), {target: {value: "  @example.org  "}});
+    fireEvent.click(screen.getByText("Find users"));
+    await waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({
+        url: "/api/v1/organisations/self/users", params: {q: "@example.org", page: 1, limit: 20},
+    })));
 });

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import apiClient from "@/utils/request"
 import { BASE_URL } from "@/main"
 
-type Profile = { id: number; user: string; role: string; emailAddress: string; marketingOptIn: boolean }
+type Profile = { id: number; user: string; role: string; emailAddress: string; marketingOptIn: boolean; shareDirectoryEmail?: boolean }
 
 export default function ContactPreferences({ userId }: { userId: number }) {
   const client = useQueryClient()
@@ -27,7 +27,8 @@ export default function ContactPreferences({ userId }: { userId: number }) {
 
   async function save() {
     if (!draft || busy) return
-    const user = { emailAddress: draft.emailAddress.trim(), marketingOptIn: draft.marketingOptIn }
+    const user = { emailAddress: draft.emailAddress.trim(), marketingOptIn: draft.marketingOptIn,
+      shareDirectoryEmail: !!draft.shareDirectoryEmail }
     setBusy(true)
     setMessage("")
     setFailed(false)
@@ -54,14 +55,19 @@ export default function ContactPreferences({ userId }: { userId: number }) {
         <form onSubmit={event => { event.preventDefault(); void save() }}>
           <p className="section-copy">Your sign-in name stays the same. This workspace stores your preferences without sending email.</p>
           <label>Contact email
-            <input type="email" autoComplete="email" maxLength={254} required={current.marketingOptIn}
+            <input type="email" autoComplete="email" maxLength={254} required={current.marketingOptIn || !!current.shareDirectoryEmail}
               placeholder="Optional" value={current.emailAddress} disabled={busy}
-              onChange={e => edit({ ...current, emailAddress: e.target.value })} />
+              onChange={e => edit({ ...current, emailAddress: e.target.value, shareDirectoryEmail: false })} />
           </label>
           <label className="contact-opt-in">
             <input type="checkbox" checked={current.marketingOptIn} disabled={busy}
               onChange={e => edit({ ...current, marketingOptIn: e.target.checked })} />
             I agree to receive marketing emails
+          </label>
+          <label className="contact-opt-in">
+            <input type="checkbox" checked={!!current.shareDirectoryEmail} disabled={busy || !current.emailAddress.trim()}
+              onChange={e => edit({ ...current, shareDirectoryEmail: e.target.checked })} />
+            Show my email to workspace administrators in the member directory
           </label>
           <button type="submit" className="primary-action" disabled={busy || !draft}>
             {busy ? "Saving…" : "Save profile"}

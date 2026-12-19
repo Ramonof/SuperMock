@@ -22,7 +22,7 @@ it("sends only contact preferences and lets the owner opt out and clear the addr
   request.mockResolvedValueOnce({ data: profile })
   setup()
   const email = await screen.findByLabelText("Contact email") as HTMLInputElement
-  const consent = screen.getByRole("checkbox")
+  const consent = screen.getByRole("checkbox", {name: /marketing emails/})
   expect(email.value).toBe(profile.emailAddress)
   expect(email.required).toBe(false)
   fireEvent.click(consent)
@@ -31,13 +31,13 @@ it("sends only contact preferences and lets the owner opt out and clear the addr
   fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
   await screen.findByText("Profile saved.")
   expect(request).toHaveBeenLastCalledWith({ method: "PUT", url: "/api/v1/users/7",
-    data: { user: { emailAddress: profile.emailAddress, marketingOptIn: true } } })
+    data: { user: { emailAddress: profile.emailAddress, marketingOptIn: true, shareDirectoryEmail: false } } })
   fireEvent.click(consent)
   fireEvent.change(email, { target: { value: "" } })
   request.mockResolvedValueOnce({ data: { ...profile, emailAddress: "" } })
   fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
   await screen.findByText("Profile saved.")
-  expect(request.mock.calls[2][0].data.user).toEqual({ emailAddress: "", marketingOptIn: false })
+  expect(request.mock.calls[2][0].data.user).toEqual({ emailAddress: "", marketingOptIn: false, shareDirectoryEmail: false })
 })
 
 it("keeps an unsaved edit on failure and isolates the next signed-in account", async () => {
@@ -60,4 +60,22 @@ it("offers a retry without blank editable fields after a failed load", async () 
   setup()
   fireEvent.click(await screen.findByText("Retry"))
   await screen.findByDisplayValue(profile.emailAddress)
+})
+
+it("requires fresh directory consent after editing a shared address", async () => {
+  request.mockResolvedValueOnce({ data: { ...profile, shareDirectoryEmail: true } })
+  setup()
+  const share = await screen.findByRole("checkbox", { name: /member directory/ }) as HTMLInputElement
+  const marketing = screen.getByRole("checkbox", { name: /marketing emails/ }) as HTMLInputElement
+  expect(share.checked).toBe(true)
+  expect(marketing.checked).toBe(false)
+  fireEvent.change(screen.getByLabelText("Contact email"), { target: { value: "other@example.org" } })
+  expect(share.checked).toBe(false)
+  fireEvent.click(share)
+  request.mockResolvedValueOnce({ data: { ...profile, emailAddress: "other@example.org", shareDirectoryEmail: true } })
+  fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
+  await screen.findByText("Profile saved.")
+  expect(request.mock.calls[1][0].data.user).toEqual({
+    emailAddress: "other@example.org", marketingOptIn: false, shareDirectoryEmail: true,
+  })
 })
