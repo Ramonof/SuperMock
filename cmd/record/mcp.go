@@ -10,7 +10,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"SuperStub/internal/domain/models"
@@ -203,7 +202,7 @@ type projectSearch struct {
 type projectCreate struct {
 	Hostname string `json:"hostname,omitempty" jsonschema:"Optional single DNS label for the HTTP mock, for example orders."`
 	Name     string `json:"name"`
-	Type     string `json:"type,omitempty" jsonschema:"openapi, graphql or grpc. A SuperMock project can serve all three."`
+	Type     string `json:"type,omitempty" jsonschema:"REST, OpenAPI, Unstructured, GraphQL or gRPC. A SuperMock project supports all protocols."`
 }
 type mockAPI struct {
 	ID   string `json:"id"`
@@ -248,42 +247,6 @@ func (t *mcpTools) projects() {
 		return map[string]string{"deleted": id}, nil
 	})
 	registerTool(t, "create_mock_api", "Create a SuperMock project. Set hostname to also serve HTTP stubs on a dedicated subdomain without /projects/{id}.", addTool, func(ctx context.Context, in projectCreate) (any, error) {
-		name := strings.TrimSpace(in.Name)
-		if name == "" || strings.ContainsRune(name, 0) {
-			return nil, errors.New("expected a project name")
-		}
-		switch strings.ToLower(in.Type) {
-		case "", "openapi", "graphql", "grpc":
-		default:
-			return nil, errors.New("unsupported project type")
-		}
-		if in.Hostname != "" {
-			label := strings.ToLower(in.Hostname)
-			if !models.ValidMockLabel(label) {
-				return nil, errors.New("hostname must be a single DNS label")
-			}
-			data, _ := json.Marshal(map[string]any{"mockApi": map[string]string{"name": name, "hostname": label}})
-			var result struct {
-				API models.MockAPI `json:"mockApi"`
-			}
-			if err := t.request(ctx, "POST", "/mock-apis", data, &result); err != nil {
-				return nil, err
-			}
-			p := result.API
-			if p.ID <= 0 || p.Name != name || p.Hostname != label || !strings.HasPrefix(p.Host, label+".") {
-				return nil, errors.New("check project list before retrying creation")
-			}
-			return p, nil
-		}
-		// Older SuperMock deployments still support creation without a host.
-		data, _ := json.Marshal(map[string]string{"name": name})
-		var p models.Project
-		if err := t.request(ctx, "POST", "/projects", data, &p); err != nil {
-			return nil, err
-		}
-		if p.ID <= 0 || p.Name != name {
-			return nil, errors.New("check project list before retrying creation")
-		}
-		return mockAPI{strconv.Itoa(p.ID), p.Name}, nil
+		return t.admin.createMockAPI(ctx, in)
 	})
 }

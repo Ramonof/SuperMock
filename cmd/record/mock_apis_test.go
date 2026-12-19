@@ -44,3 +44,56 @@ func TestMockAPIListRejectsBadFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestMockAPICreateCLI(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test-create")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer test-create" || r.Header.Get("Content-Type") != "application/json" {
+			t.Error(r.Method, r.URL)
+		}
+		switch r.URL.Path {
+		case "/api/v1/mock-apis":
+			if string(body) != `{"mockApi":{"hostname":"shop","name":"Shop API"}}` {
+				t.Error(string(body))
+			}
+			w.WriteHeader(201)
+			io.WriteString(w, `{"mockApi":{"id":"7","name":"Shop API","hostname":"shop","host":"shop.mock.localhost"}}`)
+		case "/api/v1/projects":
+			if string(body) != `{"name":"Shop API"}` {
+				t.Error(string(body))
+			}
+			io.WriteString(w, `{"id":7,"name":"Shop API"}`)
+		default:
+			t.Error(r.URL)
+		}
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "HTTP base path: /projects/7"},
+		{[]string{"--type=Unstructured"}, "/projects/7"},
+		{[]string{"-t", "gRPC"}, "x-project-id: 7"},
+		{[]string{"--type=GraphQL", "-o", "SHOP"}, "HTTP host: shop.mock.localhost"},
+		{[]string{"--hostname=shop"}, "HTTP host: shop.mock.localhost"},
+	} {
+		var out bytes.Buffer
+		err := runCommand(append([]string{"mock-apis", "create", "Shop API", "--api", server.URL}, tc.args...), &out, io.Discard)
+		if err != nil || !strings.Contains(out.String(), tc.want) {
+			t.Fatal(out.String(), err)
+		}
+	}
+}
+
+func TestMockAPICreateRejectsBadFlags(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("unexpected request") }))
+	defer server.Close()
+	for _, args := range [][]string{nil, {" "}, {"one", "two"}, {"one", "--type=Soap"}, {"one", "--hostname=outside.example"}} {
+		if err := runCommand(append([]string{"mock-apis", "create", "--api", server.URL}, args...), io.Discard, io.Discard); err == nil {
+			t.Fatal(args)
+		}
+	}
+}
