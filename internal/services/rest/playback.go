@@ -17,12 +17,21 @@ import (
 // A local instance owns an immutable snapshot. Synthetic IDs have meaning
 // only inside this snapshot, so two services may use the same scenario name.
 type playbackStore struct {
-	stubs  []models.RestStub
-	mu     sync.Mutex
-	states map[string]string
+	stubs   []models.RestStub
+	sources PlaybackSources
+	mu      sync.Mutex
+	states  map[string]string
 }
 
+// PlaybackSources resolves source keys and Cloud IDs to immutable tables.
+// A source can exist but temporarily have no valid snapshot.
+type PlaybackSources map[string]func() (models.CSVTable, bool)
+
 func NewPlayback(data []byte) (http.Handler, error) {
+	return NewPlaybackWithSources(data, nil, nil)
+}
+
+func NewPlaybackWithSources(data []byte, sources PlaybackSources, missing func(stub, ref string)) (http.Handler, error) {
 	var bundle wireBundle
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -33,10 +42,13 @@ func NewPlayback(data []byte) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := &playbackStore{stubs: stubs, states: make(map[string]string)}
+	store := &playbackStore{sources: sources, stubs: stubs, states: make(map[string]string)}
 	for i := range stubs {
 		stub := &stubs[i]
 		stub.ID = i + 1
+		if binding := stub.CSVBinding(); binding != nil && missing != nil && (sources[binding.Name] == nil || binding.SourceProjectID != 0 || binding.Kind == "database") {
+			missing(stub.Name, binding.Name)
+		}
 		c := stub.RequestConditions
 		if stub.RateLimitName != nil || c != nil && (len(c.Webhooks) > 0 || len(c.StateMatchers) > 0 || len(c.StateOperations) > 0) {
 			return nil, fmt.Errorf("mapping %d requires server-side rate limits, webhooks or dynamic state", i+1)

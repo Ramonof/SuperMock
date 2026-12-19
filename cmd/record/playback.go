@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -58,20 +59,25 @@ func runPlayback(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	if err != nil {
 		return err
 	}
+	logger := log.New(stderr, "", 0)
+	sources, err := loadPlaybackSources(cfg.manifest, manifest.DataSources, logger)
+	if err != nil {
+		return err
+	}
 	names := make([]string, 0, len(manifest.Services))
 	for key := range manifest.Services {
 		names = append(names, key)
 	}
 	sort.Strings(names)
 	services := make([]options, 0, len(names)+1)
-	var group playbackGroup
+	group := playbackGroup{catalog: sources, logger: logger}
 	for _, key := range names {
 		svc := manifest.Services[key]
 		opt, err := playbackOptions(cfg.manifest, key, svc)
 		if err != nil {
 			return fmt.Errorf("service %q: %w", key, err)
 		}
-		instance := &playbackService{config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch}
+		instance := &playbackService{config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
 		if _, err := instance.reload(); err != nil {
 			return fmt.Errorf("service %q: %w", key, err)
 		}
@@ -85,7 +91,7 @@ func runPlayback(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	if cfg.watch {
 		watchCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
-		go func() { defer close(done); group.watch(watchCtx, stderr) }()
+		go func() { defer close(done); group.watch(watchCtx) }()
 		defer func() { cancel(); <-done }()
 	}
 	return run(ctx, services, stdout, stderr)

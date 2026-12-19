@@ -5,8 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,6 +23,8 @@ type playbackSnapshot struct {
 
 type playbackService struct {
 	config, key, path, name string
+	catalog                 *playbackCatalog
+	logger                  *log.Logger
 	allowMissing            bool
 	current                 atomic.Pointer[playbackSnapshot]
 }
@@ -60,7 +61,15 @@ func (s *playbackService) reload() (bool, error) {
 	if err != nil {
 		return false, errors.New("invalid stub-mappings.yaml bundle")
 	}
-	handler, err := rest.NewPlayback(data)
+	var sources rest.PlaybackSources
+	if s.catalog != nil {
+		sources = s.catalog.byID
+	}
+	handler, err := rest.NewPlaybackWithSources(data, sources, func(stub, ref string) {
+		if s.logger != nil {
+			s.logger.Printf("Warning: service %q: stub %q has no local CSV source %q", s.name, stub, ref)
+		}
+	})
 	if err != nil {
 		return false, err
 	}
@@ -69,6 +78,8 @@ func (s *playbackService) reload() (bool, error) {
 }
 
 type playbackGroup struct {
+	catalog  *playbackCatalog
+	logger   *log.Logger
 	mu       sync.Mutex
 	services []*playbackService
 }
@@ -120,7 +131,7 @@ func (g *playbackGroup) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"results": results})
 }
 
-func (g *playbackGroup) watch(ctx context.Context, log io.Writer) {
+func (g *playbackGroup) watch(ctx context.Context) {
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	last := make([]string, len(g.services))
@@ -134,10 +145,10 @@ func (g *playbackGroup) watch(ctx context.Context, log io.Writer) {
 				switch result.Outcome {
 				case "failed":
 					if last[i] != result.Error {
-						fmt.Fprintf(log, "Warning: %s: %s; keeping previous mappings\n", result.Service, result.Error)
+						g.logger.Printf("Warning: %s: %s; keeping previous mappings", result.Service, result.Error)
 					}
 				case "reloaded":
-					fmt.Fprintf(log, "Reloaded %s\n", result.Service)
+					g.logger.Printf("Reloaded %s", result.Service)
 				}
 				last[i] = result.Error
 			}

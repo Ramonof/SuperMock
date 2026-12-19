@@ -16,7 +16,8 @@ import (
 )
 
 type recorderManifest struct {
-	Global struct {
+	DataSources map[string]localSourceSpec `yaml:"data_sources,omitempty"`
+	Global      struct {
 		RewriteOriginHostname bool `yaml:"rewriteOriginHostname"`
 	} `yaml:"global"`
 	API      string                     `yaml:"api"`

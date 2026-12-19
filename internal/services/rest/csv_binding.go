@@ -211,7 +211,22 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 			if owner == 0 {
 				owner = project
 			}
-			if binding.Kind == "database" {
+			if local, ok := s.stubProvider.(*playbackStore); ok {
+				key := sourceKey{owner, binding.Name}
+				table, loaded := tables[key]
+				if !loaded {
+					lookup := local.sources[binding.Name]
+					if lookup == nil || binding.Kind == "database" || binding.SourceProjectID != 0 {
+						continue
+					}
+					table, loaded = lookup()
+					if !loaded {
+						continue
+					}
+					tables[key] = table
+				}
+				rows = filter.selectRows(table, boundMeta)
+			} else if binding.Kind == "database" {
 				store, ok := s.stubProvider.(databaseTableReader)
 				if !ok {
 					return nil, nil, nil, errors.New("database source storage unavailable")
