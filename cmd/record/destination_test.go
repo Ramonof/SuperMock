@@ -56,3 +56,35 @@ func TestRecordCloudDestinationAndAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordSubcommandAndRandomPort(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("proxied")) }))
+	defer upstream.Close()
+	for _, options := range [][]string{{"-p", "random"}, {"--port=-1"}, {"--reverse-proxy-port", "0"}} {
+		args := append([]string{"record", upstream.URL, "--out", t.TempDir()}, options...)
+		base, stop := startTestRecorder(t, args)
+		if got := playbackRequest(t, "GET", base+"/hello", "", 200); got != "proxied" {
+			t.Fatal(got)
+		}
+		stop()
+	}
+	for _, bad := range [][]string{{"-p", "-2"}, {"--port=65536"}, {"--port="}, {"--port=0", "-p=random"}, {"--reverse-proxy-port=random", "-p=0"}} {
+		if _, err := parseOptions(append([]string{"record", upstream.URL, "--out", "example"}, bad...), io.Discard); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+
+func TestRecordManyShortProfileOverridesEnvironment(t *testing.T) {
+	t.Setenv("WMC_RECORD_MANY_PROFILE", "other")
+	cfg := writeManifest(t, "services: {one: {target: 'https://example.org', out: recordings}}")
+	writeProfile(t, cfg, "services: {one: {port: 8123}}")
+	args := []string{"record-many", "--config", cfg, "-p", "staging"}
+	opts, err := parseServices(args, io.Discard)
+	if err != nil || len(opts) != 1 || opts[0].port != 8123 {
+		t.Fatal(opts, err)
+	}
+	if _, err = parseServices(append(args, "--profile=other"), io.Discard); err == nil {
+		t.Fatal("duplicate profile accepted")
+	}
+}

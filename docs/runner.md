@@ -199,3 +199,12 @@ curl.exe --cacert .\local-public.pem https://127.0.0.1:8443/orders/42
 ```
 
 Флаг `--tls-cert-out` доступен в `run`, `serve` и `record-many`. Укажите новый путь, существующий файл не заменяется. CLI сохраняет только публичный сертификат. Закрытый ключ остаётся в памяти, системное хранилище доверия не меняется.
+
+## Порт записи и профиль
+
+```powershell
+.\supermock.exe record https://example.org --out .\recordings -p random
+.\supermock.exe record-many --wiremock-dir .wiremock -p dev --local
+```
+
+В `record` флаг `-p` задаёт порт локального прокси, как `--reverse-proxy-port` и `--port`. Значения `random`, `0` и `-1` выбирают свободный порт. Формат вызова без слова `record` по-прежнему поддерживается. В `record-many` флаг `-p` задаёт профиль и имеет приоритет над `WMC_RECORD_MANY_PROFILE`.

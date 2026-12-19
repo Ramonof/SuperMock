@@ -49,6 +49,9 @@ type options struct {
 }
 
 func parseOptions(args []string, stderr io.Writer) (options, error) {
+	if len(args) > 0 && args[0] == "record" {
+		args = args[1:]
+	}
 	var o options
 	flags := flag.NewFlagSet("record", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -64,11 +67,30 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	})
 	config := flags.String("config", "", "service manifest for local:SERVICE")
 	wiremockDir := flags.String("wiremock-dir", "", "directory containing wiremock.yaml for local:SERVICE")
-	flags.IntVar(&o.port, "reverse-proxy-port", 8000, "alias for --port")
+	o.port = 8000
+	portSet := false
+	setPort := func(raw string) error {
+		if portSet {
+			return errors.New("choose only one proxy port option")
+		}
+		portSet = true
+		if raw == "random" || raw == "-1" {
+			o.port = 0
+			return nil
+		}
+		port, err := strconv.ParseUint(raw, 10, 16)
+		if err != nil {
+			return errors.New("expected a port from 0 to 65535, -1 or random")
+		}
+		o.port = int(port)
+		return nil
+	}
+	flags.Func("reverse-proxy-port", "local port (default 8000, 0, -1 or random selects a free port)", setPort)
+	flags.Func("p", "alias for --reverse-proxy-port", setPort)
 	flags.StringVar(&o.target.CertFile, "client-certificate", "", "alias for --cert")
 	flags.StringVar(&o.target.URL, "target", "", "upstream HTTP(S) base URL")
 	flags.BoolVar(&o.target.NoRewriteOriginHostname, "no-rewrite-origin-hostname", false, "keep original hostnames in live responses")
-	flags.IntVar(&o.port, "port", 8000, "local loopback port (0 chooses a free port)")
+	flags.Func("port", "alias for --reverse-proxy-port", setPort)
 	flags.StringVar(&o.directory, "out", "", "directory for WireMock JSON mappings")
 	flags.StringVar(&o.api, "api", "", "SuperMock server URL (defaults to http://127.0.0.1:8080 for a project)")
 	flags.IntVar(&o.project, "project", 0, "destination SuperMock project ID; use SUPERMOCK_TOKEN for authentication")
@@ -81,7 +103,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	}
 	explicit := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
-	if explicit["port"] && explicit["reverse-proxy-port"] || explicit["cert"] && explicit["client-certificate"] {
+	if explicit["cert"] && explicit["client-certificate"] {
 		return o, errors.New("do not set both aliases for a recording option")
 	}
 	if len(operands) > 1 || len(operands) == 1 && explicit["target"] {

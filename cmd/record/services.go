@@ -38,13 +38,15 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	directory := flags.String("wiremock-dir", "", "directory containing wiremock.yaml")
 	local := flags.Bool("local", false, "record HTTP services into local stub-mappings.yaml bundles instead of project or out destinations")
 	var profile string
-	flags.Func("profile", "overlay a named profile from a sibling YAML file", func(value string) error {
+	setProfile := func(value string) error {
 		if profile != "" || !models.ValidProfileName(value) {
 			return errors.New("expected one profile name using letters, digits, hyphens or underscores")
 		}
 		profile = value
 		return nil
-	})
+	}
+	flags.Func("profile", "overlay a named profile from a sibling YAML file", setProfile)
+	flags.Func("p", "alias for --profile", setProfile)
 	var limits batchLimits
 	limits.flags(flags)
 	var policy duplicatePolicy
