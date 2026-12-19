@@ -473,6 +473,15 @@ func checkMockAPICommands(t *testing.T, api, unsharedID string) {
 	if err := runCommand([]string{"mock-apis", "delete", unsharedID, "--force", "--api", api}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Fatal("unauthorized deletion", err)
 	}
+	dir := t.TempDir()
+	run("pull", page.APIs[0].ID, "--wiremock-dir", dir)
+	cfg, err := parsePlayback([]string{"--wiremock-dir", dir}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = preparePlayback(cfg, io.Discard); err != nil {
+		t.Fatal(err)
+	}
 	run("delete", page.APIs[0].ID, "--force")
 	if out := run("list", "--query", name, "-o", "json"); !strings.Contains(out, `"total":0`) {
 		t.Fatal(out)

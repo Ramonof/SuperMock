@@ -126,9 +126,17 @@ func localProjectID(id string) (int, error) {
 }
 
 func loadRecorderManifest(config, profile string) (recorderManifest, error) {
+	raw, err := os.ReadFile(config)
+	if err != nil {
+		return recorderManifest{}, err
+	}
+	return parseRecorderManifest(config, profile, raw)
+}
+
+func parseRecorderManifest(config, profile string, raw []byte) (recorderManifest, error) {
 	var m recorderManifest
 	m.Global.RewriteOriginHostname = true
-	if err := readRecorderYAML(config, &m); err != nil {
+	if err := decodeRecorderYAML(config, raw, &m); err != nil {
 		return m, err
 	}
 	if len(m.Services) == 0 {

@@ -30,7 +30,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	flags.SetOutput(stderr)
 	config := flags.String("config", "", "explicit service manifest")
 	directory := flags.String("wiremock-dir", "", "directory containing wiremock.yaml (default .wiremock)")
-	var profile, into string
+	var profile, into, initialAPI string
 	setProfile := func(value string) error {
 		if value == "" || profile != "" {
 			return errors.New("expected one profile name")
@@ -54,6 +54,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		flags.BoolVar(&allowEmpty, "allow-empty", false, "allow an empty bundle to remove all HTTP mappings")
 		flags.BoolVar(&overwrite, "overwrite", false, "replace current remote mappings without a previous pull")
 	} else {
+		flags.StringVar(&initialAPI, "api", "", "SuperMock server URL for a new manifest")
 		flags.Func("into", "use the specified local service for a numeric source project ID", func(value string) error {
 			if value == "" || into != "" {
 				return errors.New("expected one destination service")
@@ -86,9 +87,22 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	if err != nil {
 		return err
 	}
-	m, err := loadRecorderManifest(manifest, profile)
-	if err != nil {
-		return err
+	var m recorderManifest
+	original, err := readSyncFile(manifest, 4<<20)
+	if errors.Is(err, os.ErrNotExist) && !push && !*all && profile == "" && into == "" {
+		m.API = initialAPI
+		m.Services = make(map[string]recorderService)
+	} else {
+		if err != nil {
+			return err
+		}
+		m, err = parseRecorderManifest(manifest, profile, original)
+		if err != nil {
+			return err
+		}
+		if initialAPI != "" && strings.TrimSuffix(initialAPI, "/") != strings.TrimSuffix(m.API, "/") {
+			return errors.New("use the API configured in the existing manifest")
+		}
 	}
 	if *all {
 		for key := range m.Services {
@@ -103,11 +117,21 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	if push {
 		return client.pushMappings(ctx, stdout, manifest, m, keys, to, overwrite, allowEmpty)
 	}
+	if into != "" {
+		if _, ok := m.Services[into]; !ok {
+			return fmt.Errorf("unknown destination service %q", into)
+		}
+	}
+	selection, err := client.selectPull(ctx, manifest, original, m, keys, profile == "" && into == "")
+	if err != nil {
+		return err
+	}
 	var files []pullFile
+	createOnly := make(map[string]bool)
 	dirs := make(map[string]bool)
 	total := 0
 	// Finish all network reads and conflict checks before publishing anything.
-	for _, key := range keys {
+	for _, key := range selection.keys {
 		svc, ok := m.Services[key]
 		if !ok {
 			return fmt.Errorf("unknown service %q", key)
@@ -127,14 +151,17 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			return fmt.Errorf("duplicate output directory %q", dir)
 		}
 		dirs[normalized] = true
-		batch, err := client.readService(ctx, svc, dir)
-		if err != nil {
-			return fmt.Errorf("service %q: %w", key, err)
+		batch, discovered := selection.batches[key]
+		if !discovered {
+			batch, err = client.readService(ctx, svc, dir)
+			if err != nil {
+				return fmt.Errorf("service %q: %w", key, err)
+			}
 		}
 		for _, f := range batch {
 			info, err := os.Lstat(f.path)
 			if err == nil {
-				if !info.Mode().IsRegular() || !overwrite {
+				if discovered || !info.Mode().IsRegular() || !overwrite {
 					return fmt.Errorf("refusing to replace %s (use --overwrite for regular files)", f.path)
 				}
 				if f.body == nil {
@@ -150,17 +177,31 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			if total > 64<<20 {
 				return errors.New("pull exceeds 64 MiB; select fewer services")
 			}
+			createOnly[f.path] = discovered
 			files = append(files, f)
 		}
+	}
+	if selection.edit != nil {
+		unlock, err := selection.edit.lock()
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 	for _, f := range files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := f.publish(overwrite); err != nil {
+		if err := f.publish(overwrite && !createOnly[f.path]); err != nil {
 			return err
 		}
 		fmt.Fprintln(stdout, f.path)
+	}
+	if selection.edit != nil {
+		if err := selection.edit.save(); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, manifest)
 	}
 	return nil
 }
@@ -200,18 +241,10 @@ func (c *adminClient) readService(ctx context.Context, svc recorderService, dir 
 	default:
 		return nil, fmt.Errorf("unsupported pull type %q", svc.Type)
 	}
-	data, err := c.download(ctx, base+"/wiremock", 20<<20, false)
+	files, _, err := c.readHTTPMappings(ctx, base, dir, svc.Project)
 	if err != nil {
 		return nil, err
 	}
-	var bundle struct {
-		Mappings []json.RawMessage `json:"mappings"`
-	}
-	if json.Unmarshal(data, &bundle) != nil || bundle.Mappings == nil {
-		return nil, errors.New("invalid mappings response")
-	}
-	// JSON is a YAML subset. Keep numbers and template strings byte-for-byte.
-	files := []pullFile{{filepath.Join(dir, "stub-mappings.yaml"), data}, mappingVersionFile(dir, c.base, svc.Project, mappingETag(data))}
 	if endpoint != "" {
 		doc, err := c.download(ctx, base+endpoint, 2<<20, true)
 		if err != nil {
@@ -219,7 +252,36 @@ func (c *adminClient) readService(ctx context.Context, svc recorderService, dir 
 		}
 		files = append(files, pullFile{filepath.Join(dir, document), doc})
 	}
+	if document == "schema.graphql" {
+		// A project can expose GraphQL and OpenAPI simultaneously.
+		path := filepath.Join(dir, "openapi.yaml")
+		if _, err := os.Lstat(path); err == nil {
+			doc, err := c.download(ctx, base+"/openapi-contract", 2<<20, true)
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, pullFile{path, doc})
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
 	return files, nil
+}
+
+func (c *adminClient) readHTTPMappings(ctx context.Context, base, dir string, id int) ([]pullFile, bool, error) {
+	data, err := c.download(ctx, base+"/wiremock", 20<<20, false)
+	if err != nil {
+		return nil, false, err
+	}
+	var bundle struct {
+		Mappings []json.RawMessage `json:"mappings"`
+	}
+	if json.Unmarshal(data, &bundle) != nil || bundle.Mappings == nil {
+		return nil, false, errors.New("invalid mappings response")
+	}
+	// JSON is a YAML subset. Keep numbers and template strings byte-for-byte.
+	files := []pullFile{{filepath.Join(dir, "stub-mappings.yaml"), data}, mappingVersionFile(dir, c.base, id, mappingETag(data))}
+	return files, len(bundle.Mappings) > 0, nil
 }
 
 func (c *adminClient) download(ctx context.Context, path string, limit int64, optional bool) ([]byte, error) {
