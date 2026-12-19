@@ -6,8 +6,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 
 	"SuperStub/internal/storage"
@@ -17,7 +20,13 @@ type batchLimits struct{ requests, bytes int }
 
 func (b *batchLimits) flags(f *flag.FlagSet) {
 	f.IntVar(&b.requests, "max-batch-requests", 0, "flush after this many recorded requests")
-	f.IntVar(&b.bytes, "max-batch-bytes", 0, "maximum encoded bytes per batch; a larger mapping is sent individually")
+	f.Func("max-batch-bytes", "maximum encoded batch size in bytes or with a unit, e.g. 128 MB", func(raw string) error {
+		size, err := parseBatchSize(raw)
+		if err == nil {
+			b.bytes = size
+		}
+		return err
+	})
 }
 
 type capture struct {
@@ -148,4 +157,20 @@ func (b *recordingBatch) upload(ctx context.Context, group []capture) error {
 		return err
 	}
 	return b.upload(ctx, group[middle:])
+}
+
+func parseBatchSize(raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	i := 0
+	for i < len(raw) && raw[i] >= '0' && raw[i] <= '9' {
+		i++
+	}
+	unit := strings.ToUpper(strings.TrimSpace(raw[i:]))
+	scales := map[string]int64{"": 1, "B": 1, "KB": 1000, "MB": 1000000, "GB": 1000000000, "KIB": 1 << 10, "MIB": 1 << 20, "GIB": 1 << 30}
+	scale, ok := scales[unit]
+	value, err := strconv.ParseInt(raw[:i], 10, 64)
+	if !ok || err != nil || value > math.MaxInt/scale {
+		return 0, errors.New("expected a nonnegative integer with optional B, KB, MB, GB, KiB, MiB or GiB")
+	}
+	return int(value * scale), nil
 }

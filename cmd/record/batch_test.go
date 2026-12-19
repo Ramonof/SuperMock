@@ -231,3 +231,17 @@ func TestFailedFinalImportPreservesConcurrentCaptures(t *testing.T) {
 		seen[mapping.ID] = true
 	}
 }
+
+func TestBatchSizeUnits(t *testing.T) {
+	for raw, want := range map[string]int{"0": 0, "0010": 10, "42 B": 42, " 128 MB ": 128000000, "128MB": 128000000, "1GB": 1000000000, "4kb": 4000, "2KiB": 2048, "3 MiB": 3 << 20, "1 GiB": 1 << 30} {
+		o, err := parseOptions([]string{"--out", "out", "--max-batch-bytes", raw, "https://example.org"}, io.Discard)
+		if err != nil || o.bytes != want {
+			t.Fatal(raw, o.bytes, err)
+		}
+	}
+	for _, raw := range []string{"", "MB", "1.5MB", "1 k", "-1", "9223372036854775807 GiB", "123456789123456789123456789", "0 BB", "1 2 MB"} {
+		if _, err := parseBatchSize(raw); err == nil {
+			t.Fatal(raw)
+		}
+	}
+}
