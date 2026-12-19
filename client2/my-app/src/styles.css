@@ -152,9 +152,17 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 .showcase-section { display: grid; grid-template-columns: 1fr 1fr; gap: 42px; align-items: center; margin-top: 70px; }
 .showcase-image { display: block; width: 100%; border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); }
 
-.project-create { display: flex; gap: 10px; padding: 9px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 12px 32px rgba(40, 48, 90, .06); }
-.project-create input, .auth-card input, .stub-form input, .stub-form select, .stub-form textarea, .chakra-input, .chakra-select, .chakra-textarea { border-color: var(--line) !important; border-radius: 11px !important; color: var(--ink) !important; background: var(--panel-solid) !important; }
-.project-create input { min-height: 45px; border: 0 !important; background: transparent !important; box-shadow: none !important; }
+.project-create { display: flex; flex-direction: column; gap: 10px; padding: 9px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 12px 32px rgba(40, 48, 90, .06); }
+.project-create input:not([type=checkbox]), .auth-card input, .stub-form input, .stub-form select, .stub-form textarea, .chakra-input, .chakra-select, .chakra-textarea { border-color: var(--line) !important; border-radius: 11px !important; color: var(--ink) !important; background: var(--panel-solid) !important; }
+.project-create input[type=text] { min-height: 45px; border: 0 !important; background: transparent !important; box-shadow: none !important; }
+.project-host-toggle { display: flex; align-items: center; gap: 8px; padding: 0 10px 5px; cursor: pointer; color: var(--muted); font-size: 13px; }
+.project-host-toggle input { accent-color: var(--primary); width: 16px; height: 16px; }
+.project-host-field { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr; align-items: center; gap: 14px; padding: 0 10px 8px; color: var(--muted); font-size: 13px; }
+.project-host-field input { padding-inline: 10px; min-width: 0; }
+.project-create [role=alert] { padding: 0 10px 6px; color: var(--ink); font-size: 14px; }
+.project-host-url { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; font-size: 14px; font-weight: 500; letter-spacing: normal; color: var(--muted); }
+.project-host-url code { color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 560px) { .project-host-field { grid-template-columns: 1fr; gap: 6px; } }
 .project-create button { width: 46px; height: 45px; border-radius: 12px; color: white; background: var(--primary); }
 .project-list { display: grid; gap: 12px; margin-top: 18px; }
 .project-row { display: flex; align-items: center; gap: 16px; min-height: 76px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 17px; background: var(--panel); transition: .18s ease; }

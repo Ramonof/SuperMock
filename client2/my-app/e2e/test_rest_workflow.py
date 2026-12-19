@@ -2700,6 +2700,53 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_project_subdomain(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        label = "orders-" + uuid.uuid4().hex[:12]
+        name = "Shop " + label
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"),
+                args=["--host-resolver-rules=MAP *.mock.localhost 127.0.0.1"],
+            )
+            try:
+                page = browser.new_page(viewport={"width": 390, "height": 844})
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                page.get_by_label("Project name").fill(name)
+                page.get_by_label("Use a custom subdomain").check()
+                field = page.get_by_label("Mock subdomain", exact=True)
+                field.fill("invalid.example")
+                expect(page.get_by_label("Create project")).to_be_disabled()
+                field.fill(label.upper())
+                self.assertTrue(page.locator(".project-create").evaluate("e => e.scrollWidth <= e.clientWidth"))
+                with page.expect_response(lambda r: r.url.endswith("/mock-apis") and r.request.method == "POST") as response:
+                    page.get_by_label("Create project").click()
+                self.assertEqual(response.value.status, 201)
+                entry = response.value.json()["mockApi"]
+                self.assertEqual(entry["hostname"], label)
+                self.assertEqual(entry["host"], label + ".mock.localhost")
+                expect(page.get_by_label("Use a custom subdomain")).not_to_be_checked()
+                page.get_by_role("link").filter(has_text=name).click()
+                parsed = urlsplit(api)
+                port = f":{parsed.port}" if parsed.port else ""
+                base = f"{parsed.scheme}://{entry['host']}{port}"
+                expect(page.get_by_text(base, exact=True)).to_be_visible()
+                page.reload()
+                expect(page.get_by_text(base, exact=True)).to_be_visible()
+                headers = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+                stub = {"name": "probe", "method": "GET", "type": "text", "path": "/orders", "response_body": label}
+                saved = page.request.post(f"{api}/api/v1/projects/{entry['id']}/stub", headers=headers, data=stub)
+                self.assertTrue(saved.ok, saved.text())
+                mock = page.goto(base + "/orders")
+                self.assertEqual(mock.status, 200)
+                self.assertEqual(mock.text(), label)
+            finally:
+                browser.close()
+
     def test_first_stub_and_request_log(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
