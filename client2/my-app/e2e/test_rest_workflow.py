@@ -561,6 +561,28 @@ class RestWorkflow(unittest.TestCase):
             expect(operator.get_by_text("Header match enabled for X-Api-Key")).to_be_visible()
             expect(expected).to_have_value("")
             self.assertEqual(operator.request.get(settings, headers=headers).json(), {"type": "header", "header": "X-Api-Key"})
+        if os.environ.get("SUPERMOCK_E2E_MOCK_OIDC"):
+            issuer = "https://127.0.0.1:58443"
+            operator.get_by_label("Authentication method").select_option("oidc")
+            operator.get_by_label("Issuer URL").fill(issuer)
+            operator.get_by_label("Required audiences").fill("orders\nstock")
+            operator.get_by_role("button", name="Save OpenID Connect").click()
+            expect(operator.get_by_text("OpenID Connect enabled for " + issuer + " via Authorization")).to_be_visible()
+            policy = {"type": "oidc", "issuer": issuer, "header": "Authorization", "audiences": ["orders", "stock"]}
+            self.assertEqual(operator.request.get(settings, headers=headers).json(), policy)
+            token_page = operator.context.browser.new_page()
+            token = token_page.goto(issuer + "/mock-client-token").json()["access_token"]
+            token_page.close()
+            stub = {"name": "caller", "request": {"method": "GET", "urlPath": "/orders"}, "response": {"body": "ok"}}
+            created = operator.request.post(project_url + "/wiremock/recordings?duplicatePolicy=overwrite", headers=headers, data=stub)
+            self.assertEqual(created.status, 200)
+            url = project_url.replace("/api/v1/projects/", "/projects/") + "/orders"
+            self.assertEqual(operator.request.get(url, headers=headers).status, 401)
+            caller = {"Authorization": "Bearer " + token}
+            self.assertEqual(operator.request.get(url, headers=caller).text(), "ok")
+            policy["audiences"].append("accounting")
+            self.assertEqual(operator.request.put(settings, headers=headers, data=policy).status, 200)
+            self.assertEqual(operator.request.get(url, headers=caller).status, 401)
         operator.once("dialog", lambda dialog: dialog.accept())
         operator.get_by_role("button", name="Disable authentication").click()
         expect(operator.get_by_role("button", name="Enable HTTP Basic")).to_be_visible()

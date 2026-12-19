@@ -45,6 +45,16 @@ func main() {
 		case "/keys":
 			_ = out.Encode(map[string]any{"keys": []any{map[string]string{"kid": "fixture", "kty": "RSA", "alg": "RS256", "e": "AQAB",
 				"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes())}}})
+		case "/mock-client-token":
+			now := time.Now()
+			token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"iss": issuer, "sub": "caller", "aud": []string{"stock", "orders"}, "iat": now.Unix(), "exp": now.Add(time.Minute).Unix()})
+			token.Header["kid"] = "fixture"
+			signed, err := token.SignedString(key)
+			if err != nil {
+				http.Error(w, "could not sign mock caller", 500)
+				return
+			}
+			_ = out.Encode(map[string]string{"access_token": signed})
 		case "/authorize":
 			q := r.URL.Query()
 			if q.Get("redirect_uri") != callback || q.Get("client_id") != "browser" || q.Get("response_type") != "code" ||

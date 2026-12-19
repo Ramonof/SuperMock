@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-type Policy = {type: "none"} | {type: "basic"; username: string} | {type: "header"; header: string};
+type Policy = {type: "none"} | {type: "basic"; username: string} | {type: "header"; header: string}
+    | {type: "oidc"; header: string; issuer: string; audiences?: string[]};
 
 function Editor({project}: {project: string}) {
     const url = BASE_URL + "/projects/" + project + "/settings/mock-auth";
@@ -26,10 +27,15 @@ function Editor({project}: {project: string}) {
         setSaved(false);
         const form = event.currentTarget;
         const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
-        const secret = input("secret").value;
-        input("secret").value = "";
+        const secret = input("secret")?.value;
+        if (input("secret")) input("secret").value = "";
         let data;
-        if (input("methodType").value === "header") {
+        if (input("methodType").value === "oidc") {
+            data = {
+                type: "oidc", issuer: input("issuer").value.trim(), header: input("header").value.trim(),
+                audiences: input("audiences").value.split("\n").map(a => a.trim()).filter(Boolean),
+            };
+        } else if (input("methodType").value === "header") {
             const header = input("header").value.trim();
             const predicate = input("predicate").value;
             data = {type: "header", header, matcher: {[predicate]: secret}};
@@ -75,6 +81,7 @@ function Editor({project}: {project: string}) {
     if (!current) return error ? <p role="alert">{error}</p> : <p>Loading HTTP mock authentication…</p>;
     const mode = choice || (current.type === "none" ? "basic" : current.type);
     const status = current.type === "basic" ? "HTTP Basic enabled for " + current.username :
+        current.type === "oidc" ? "OpenID Connect enabled for " + current.issuer + " via " + current.header :
         current.type === "header" ? "Header match enabled for " + current.header : "Anyone with the URL can call these HTTP mocks.";
     return <fieldset disabled={busy}>
         <legend>HTTP mock authentication</legend>
@@ -88,8 +95,14 @@ function Editor({project}: {project: string}) {
             }}>
                 <option value="basic">HTTP Basic</option>
                 <option value="header">Header match</option>
+                <option value="oidc">OpenID Connect</option>
             </select></label>
-            {mode === "header" ? <div key="header">
+            {mode === "oidc" ? <div key="oidc">
+                <p>Use a trusted issuer from SUPERMOCK_MOCK_OIDC_ISSUERS. Require an audience to restrict tokens to your API.</p>
+                <label>Issuer URL <input type="url" name="issuer" required defaultValue={current.type === "oidc" ? current.issuer : ""}/></label>
+                <label>JWT header <input name="header" required defaultValue={current.type === "oidc" ? current.header : "Authorization"}/></label>
+                <label>Required audiences (one per line) <textarea name="audiences" defaultValue={current.type === "oidc" ? current.audiences?.join("\n") : ""}/></label>
+            </div> : mode === "header" ? <div key="header">
                 <p>Use an exact match for API keys. Other rules may accept many values. The server requires SUPERMOCK_DB_CONNECTION_KEY.</p>
                 <label>Credential header <input name="header" required defaultValue={current.type === "header" ? current.header : "X-Api-Key"}/></label>
                 <label>Header condition <select name="predicate">
@@ -104,11 +117,11 @@ function Editor({project}: {project: string}) {
                 <label>Mock username <input name="username" required autoComplete="off" defaultValue={current.type === "basic" ? current.username : ""}/></label>
                 <label>New mock password <input type="password" name="secret" required autoComplete="new-password"/></label>
             </div>}
-            <button type="submit">{current.type !== "none" ? "Replace credentials" :
-                mode === "header" ? "Enable header match" : "Enable HTTP Basic"}</button>
+            <button type="submit">{current.type !== "none" ? (mode === "oidc" ? "Save OpenID Connect" : "Replace credentials") :
+                mode === "oidc" ? "Enable OpenID Connect" : mode === "header" ? "Enable header match" : "Enable HTTP Basic"}</button>
             {current.type !== "none" && <button type="button" onClick={() => void disable()}>Disable authentication</button>}
         </form>
-        {saved && <p role="status">Credentials saved.</p>}
+        {saved && <p role="status">{current.type === "oidc" ? "OpenID Connect settings saved." : "Credentials saved."}</p>}
         {error && <p role="alert">{error}</p>}
     </fieldset>;
 }

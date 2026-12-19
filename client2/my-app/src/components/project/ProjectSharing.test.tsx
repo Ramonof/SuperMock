@@ -126,3 +126,18 @@ it("sets a custom credential header and does not reuse a Basic password as a mat
     expect(request).toHaveBeenLastCalledWith({url: settings, method: "PUT", data: {...policy, matcher: {matches: "test-[0-9]+"}}});
     expect((screen.getByLabelText("Expected header value") as HTMLInputElement).value).toBe("");
 });
+
+it("saves an issuer with all required audiences and a custom JWT header", async () => {
+    await openAuth();
+    fireEvent.change(screen.getByLabelText("Authentication method"), {target: {value: "oidc"}});
+    expect(screen.queryByLabelText("New mock password")).toBeNull();
+    const data = {type: "oidc", issuer: "https://id.example", header: "X-JWT", audiences: ["orders", "stock"]};
+    fireEvent.change(screen.getByLabelText("Issuer URL"), {target: {value: data.issuer}});
+    fireEvent.change(screen.getByLabelText("JWT header"), {target: {value: data.header}});
+    fireEvent.change(screen.getByLabelText(/Required audiences/), {target: {value: "orders \n\nstock"}});
+    request.mockResolvedValueOnce({data});
+    fireEvent.click(screen.getByText("Enable OpenID Connect"));
+    await screen.findByText("OpenID Connect enabled for https://id.example via X-JWT");
+    expect(request).toHaveBeenLastCalledWith({url: settings, method: "PUT", data});
+    expect((screen.getByLabelText(/Required audiences/) as HTMLTextAreaElement).value).toBe("orders\nstock");
+});

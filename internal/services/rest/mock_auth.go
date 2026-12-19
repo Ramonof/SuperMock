@@ -23,11 +23,13 @@ type mockAuthStore interface {
 }
 
 type mockAuthInput struct {
-	Kind     string          `json:"type"`
-	Username string          `json:"username"`
-	Password string          `json:"password"`
-	Header   string          `json:"header"`
-	Matcher  json.RawMessage `json:"matcher"`
+	Kind      string          `json:"type"`
+	Username  string          `json:"username"`
+	Password  string          `json:"password"`
+	Header    string          `json:"header"`
+	Issuer    string          `json:"issuer"`
+	Audiences []string        `json:"audiences"`
+	Matcher   json.RawMessage `json:"matcher"`
 }
 
 func (input mockAuthInput) basicSettings() (models.MockAuth, bool) {
@@ -72,14 +74,19 @@ func (s *Rest) ManageMockAuth(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid mock authentication settings", 400)
 			return
 		}
-		if input.Kind == "header" {
+		switch {
+		case input.Kind == "oidc":
+			auth, ok = s.oidcSettings(input)
+		case input.Issuer != "" || input.Audiences != nil:
+			ok = false
+		case input.Kind == "header":
 			auth, err = input.headerSettings(int(project))
 			if err == dbsource.ErrKey {
 				http.Error(w, "header authentication requires SUPERMOCK_DB_CONNECTION_KEY", 503)
 				return
 			}
 			ok = err == nil
-		} else {
+		default:
 			auth, ok = input.basicSettings()
 		}
 		if !ok {
@@ -117,13 +124,21 @@ func (s *Rest) authorizeMock(w http.ResponseWriter, r *http.Request, project int
 		switch auth.Kind {
 		case "none":
 			return r
-		case "header":
-			match, err := matchesCredentialHeader(r, project, auth)
+		case "header", "oidc":
+			var match bool
+			if auth.Kind == "header" {
+				match, err = matchesCredentialHeader(r, project, auth)
+			} else {
+				match, err = s.matchesOIDC(r, auth)
+			}
 			if err != nil {
 				break
 			}
 			if match {
 				return withoutCredential(r, auth.Header)
+			}
+			if auth.Kind == "oidc" {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="SuperMock"`)
 			}
 			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, "mock authentication required", 401)

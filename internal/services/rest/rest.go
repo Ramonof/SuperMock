@@ -69,6 +69,7 @@ type Rest struct {
 	stubDeleter  StubDeleter
 	contracts    contractCache
 	graphSchemas graphSchemaCache
+	mockIssuers  map[string]*mockIssuer
 }
 
 type requestLogger interface {
@@ -80,7 +81,7 @@ type responseSequencer interface {
 }
 
 func New(log *slog.Logger, stubSaver StubSaver, stubProvider StubProvider, updater StubUpdater, deleter StubDeleter) *Rest {
-	return &Rest{log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recording: loadRecordingConfig(log), webhooks: newWebhookDispatcher(log, stubProvider)}
+	return &Rest{mockIssuers: loadMockIssuers(), log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recording: loadRecordingConfig(log), webhooks: newWebhookDispatcher(log, stubProvider)}
 }
 
 func (service *Rest) GetAllRestStubs(w http.ResponseWriter, r *http.Request) {
