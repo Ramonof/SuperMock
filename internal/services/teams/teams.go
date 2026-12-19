@@ -19,16 +19,18 @@ import (
 )
 
 type Store interface {
-	TeamDirectory(context.Context) (models.TeamDirectory, error)
-	SaveTeam(context.Context, int, string) (models.Team, error)
-	DeleteTeam(context.Context, int) error
-	SetTeamMember(context.Context, int, int, bool) error
+	TeamDirectory(context.Context, int, bool) (models.TeamDirectory, error)
+	CreateManagedTeam(context.Context, int, string) (models.Team, error)
+	RenameManagedTeam(context.Context, int, int, string) error
+	DeleteManagedTeam(context.Context, int, int) error
+	ChangeTeamMember(context.Context, int, int, int, string) error
 }
 
 func Register(r *mux.Router, store Store) {
-	handler := utils.AdminOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { manage(w, r, store) }))
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { manage(w, r, store) })
 	r.Handle("/teams", handler).Methods("GET", "POST", "OPTIONS")
 	r.Handle("/teams/{team_id}", handler).Methods("PUT", "DELETE", "OPTIONS")
+	r.Handle("/teams/{team_id}/members", handler).Methods("POST", "OPTIONS")
 	r.Handle("/teams/{team_id}/members/{user_id}", handler).Methods("PUT", "DELETE", "OPTIONS")
 }
 
@@ -38,6 +40,12 @@ func manage(w http.ResponseWriter, r *http.Request, store Store) {
 		w.WriteHeader(204)
 		return
 	}
+	principal, ok := utils.PrincipalFromContext(r.Context())
+	if !ok || principal.UserID < 1 {
+		http.Error(w, "authentication required", 403)
+		return
+	}
+	actor := principal.UserID
 	var team, user int
 	for key, dest := range map[string]*int{"team_id": &team, "user_id": &user} {
 		if raw, ok := mux.Vars(r)[key]; ok {
@@ -55,12 +63,37 @@ func manage(w http.ResponseWriter, r *http.Request, store Store) {
 	status := http.StatusNoContent
 	switch {
 	case r.Method == http.MethodGet:
-		result, err = store.TeamDirectory(ctx)
+		result, err = store.TeamDirectory(ctx, actor, principal.Role == "admin")
 		status = http.StatusOK
+	case team != 0 && r.Method == http.MethodPost:
+		var input struct {
+			Member struct {
+				ID         string `json:"memberId"`
+				Permission string `json:"permissionFriendlyId"`
+			} `json:"member"`
+		}
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		d.DisallowUnknownFields()
+		if d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF {
+			http.Error(w, "invalid team membership", 400)
+			return
+		}
+		id, parseErr := strconv.ParseInt(input.Member.ID, 10, 32)
+		perm, valid := map[string]string{"team_admin": "admin", "team_member": "member"}[input.Member.Permission]
+		if parseErr != nil || id < 1 || !valid {
+			http.Error(w, "expected member ID and team_member or team_admin", 400)
+			return
+		}
+		err = store.ChangeTeamMember(ctx, actor, team, int(id), perm)
+		status = http.StatusCreated
 	case user != 0:
-		err = store.SetTeamMember(ctx, team, user, r.Method == http.MethodPut)
+		action := "add"
+		if r.Method == http.MethodDelete {
+			action = "remove"
+		}
+		err = store.ChangeTeamMember(ctx, actor, team, user, action)
 	case r.Method == http.MethodDelete:
-		err = store.DeleteTeam(ctx, team)
+		err = store.DeleteManagedTeam(ctx, actor, team)
 	default:
 		var input struct {
 			Name string `json:"name"`
@@ -76,19 +109,23 @@ func manage(w http.ResponseWriter, r *http.Request, store Store) {
 			http.Error(w, "provide a team name of 1–80 characters", 400)
 			return
 		}
-		result, err = store.SaveTeam(ctx, team, name)
 		if team == 0 {
+			result, err = store.CreateManagedTeam(ctx, actor, name)
 			status = http.StatusCreated
+		} else {
+			err = store.RenameManagedTeam(ctx, actor, team, name)
 		}
 	}
 	switch {
+	case errors.Is(err, storage.ErrNotTeamAdmin):
+		http.Error(w, "team administrator required", 403)
 	case errors.Is(err, sql.ErrNoRows):
 		http.Error(w, "team, user or membership not found", 404)
 	case errors.Is(err, storage.ErrConflict):
 		http.Error(w, "team name already exists", 409)
 	case err != nil:
 		http.Error(w, "team operation failed", 500)
-	case status == http.StatusNoContent:
+	case result == nil:
 		w.WriteHeader(status)
 	default:
 		w.Header().Set("Content-Type", "application/json")

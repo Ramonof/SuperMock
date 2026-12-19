@@ -3,6 +3,7 @@ package storage
 import "errors"
 
 var (
+	ErrNotTeamAdmin        = errors.New("team administrator required")
 	ErrNotWorkspaceAdmin   = errors.New("workspace administrator required")
 	ErrLastWorkspaceAdmin  = errors.New("at least one workspace administrator must remain")
 	ErrProjectSort         = errors.New("sort by name or createdDate, optionally prefixed with -")

@@ -1,19 +1,24 @@
 package postgresql
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"SuperStub/internal/audit"
 	"SuperStub/internal/services/teams"
+	"SuperStub/internal/storage"
 	"SuperStub/internal/utils"
 	"github.com/gorilla/mux"
 )
 
 func TestTeamAdministration(t *testing.T) {
-	s := auditTestStorage(t, 74)
-	if _, err := s.db.Exec(`INSERT INTO users(username,password_hash,role) VALUES('alice','must-never-be-visible','user'),('bob','other','user')`); err != nil {
+	s := auditTestStorage(t, 100)
+	if _, err := s.db.Exec(`INSERT INTO users(username,password_hash,role) VALUES('alice','must-never-be-visible','admin'),('bob','other','user')`); err != nil {
 		t.Fatal(err)
 	}
 	utils.ConfigureAuth("operator", "test-password", "test-secret-with-at-least-32-bytes")
@@ -69,4 +74,60 @@ func TestTeamAdministration(t *testing.T) {
 	if err := s.db.Get(&count, "SELECT count(*) FROM team_members"); err != nil || count != 0 {
 		t.Fatal(count, err)
 	}
+}
+
+func TestTeamCreatorAndDelegatedAdministrators(t *testing.T) {
+	s := auditTestStorage(t, 100)
+	ctx := audit.WithActor(context.Background(), "alice")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := s.db.Exec(`INSERT INTO users(id,username,password_hash,role) VALUES
+    (1,'alice','private','user'),(2,'bob','private','user'),(3,'admin','private','admin')`)
+	must(err)
+	if _, err = s.CreateManagedTeam(ctx, 444, "empty"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	team, err := s.CreateManagedTeam(ctx, 1, "QA")
+	must(err)
+	foreign, err := s.CreateManagedTeam(ctx, 3, "Other")
+	must(err)
+	directory := func(actor int, global, canManage bool) {
+		t.Helper()
+		d, err := s.TeamDirectory(ctx, actor, global)
+		must(err)
+		if len(d.Teams) != 2 || d.Teams[1].ID != team.ID || d.Teams[1].CanManage != canManage || d.Teams[0].CanManage != global {
+			t.Fatal(d)
+		}
+	}
+	directory(1, false, true)
+	directory(2, false, false)
+	directory(3, true, true)
+	must(s.ChangeTeamMember(ctx, 1, team.ID, 2, "member"))
+	must(s.ChangeTeamMember(ctx, 1, team.ID, 2, "member"))
+	for _, err := range []error{s.DeleteManagedTeam(ctx, 2, team.ID), s.ChangeTeamMember(ctx, 2, team.ID, 2, "admin"),
+		s.RenameManagedTeam(ctx, 2, team.ID, "stolen"), s.ChangeTeamMember(ctx, 1, foreign.ID, 1, "admin")} {
+		if !errors.Is(err, storage.ErrNotTeamAdmin) {
+			t.Fatal("unauthorized write", err)
+		}
+	}
+	must(s.ChangeTeamMember(ctx, 1, team.ID, 2, "admin"))
+	must(s.ChangeTeamMember(ctx, 1, team.ID, 2, "add"))
+	directory(2, false, true)
+	must(s.RenameManagedTeam(ctx, 2, team.ID, "QA renamed"))
+	must(s.ChangeTeamMember(ctx, 3, team.ID, 2, "member"))
+	directory(2, false, false)
+	if err = s.DeleteManagedTeam(ctx, 2, team.ID); !errors.Is(err, storage.ErrNotTeamAdmin) {
+		t.Fatal(err)
+	}
+	var actions []string
+	must(s.db.Select(&actions, `SELECT e.action||'/'||d.permission FROM workspace_audit_events e JOIN audit_grant_details d ON e.id=d.event_id
+        WHERE e.entity_type='TEAM' AND d.subject_id='2' ORDER BY e.id`))
+	if strings.Join(actions, ",") != "ACL_GRANT/member,ACL_REVOKE/member,ACL_GRANT/admin,ACL_REVOKE/admin,ACL_GRANT/member" {
+		t.Fatal(actions)
+	}
+	must(s.DeleteManagedTeam(ctx, 3, team.ID))
 }

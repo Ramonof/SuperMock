@@ -6,9 +6,11 @@ type TeamSummary struct {
 }
 
 type Team struct {
-	ID      int    `json:"id"`
-	Name    string `json:"name"`
-	Members []int  `json:"members"`
+	ID             int    `json:"id"`
+	Name           string `json:"name"`
+	Members        []int  `json:"members"`
+	Administrators []int  `json:"administrators"`
+	CanManage      bool   `json:"canManage"`
 }
 
 type DirectoryUser struct {

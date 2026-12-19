@@ -562,6 +562,14 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.post(target + "/stub", headers=member, data={}).status, 403)
                 self.assertEqual(client.delete(target + "/stub-requests", headers=member).status, 403)
                 self.assertEqual(client.put(direct, headers=member, data={"role": "admin"}).status, 403)
+                created_team = client.post(root + "/teams", headers=member, data={"name": "own-" + username})
+                self.assertEqual(created_team.status, 201)
+                own_team = created_team.json()
+                self.assertEqual(own_team["administrators"], [account.json()["id"]])
+                self.assertEqual(own_team["members"], own_team["administrators"])
+                own_team_url = root + "/teams/" + str(own_team["id"])
+                self.assertEqual(client.put(own_team_url, headers=member, data={"name": "new-" + username}).status, 204)
+                self.assertEqual(client.delete(own_team_url, headers=member).status, 204)
                 team = client.post(root + "/teams", headers=admin, data={"name": username}).json()["id"]
                 group = roles + "/team/" + str(team)
                 team_member = f"{root}/teams/{team}/members/" + str(account.json()["id"])
@@ -569,6 +577,15 @@ class RestWorkflow(unittest.TestCase):
                 my_teams = root + "/users/self/teams"
                 self.assertEqual(client.get(my_teams, headers=member).json()["teams"], [])
                 self.assertEqual(client.put(team_member, headers=admin).status, 204)
+                team_url = root + "/teams/" + str(team)
+                role_input = {"member": {"memberId": str(account.json()["id"]), "permissionFriendlyId": "team_admin"}}
+                self.assertEqual(client.post(team_url + "/members", headers=member, data=role_input).status, 403)
+                self.assertEqual(client.post(team_url + "/members", headers=admin, data=role_input).status, 201)
+                self.assertEqual(client.put(team_url, headers=member, data={"name": username}).status, 204)
+                self.assertEqual(client.get(root + "/users", headers=member).status, 403)
+                role_input["member"]["permissionFriendlyId"] = "team_member"
+                self.assertEqual(client.post(team_url + "/members", headers=admin, data=role_input).status, 201)
+                self.assertEqual(client.delete(team_url, headers=member).status, 403)
                 self.assertEqual(client.delete(target + "/settings/mock-auth", headers=member).status, 403)
                 summary = [{"id": team, "name": username}]
                 self.assertEqual(client.get(my_teams + "?q=MEMBER-", headers=member).json()["teams"], summary)
@@ -913,7 +930,7 @@ class RestWorkflow(unittest.TestCase):
         admin.get_by_role("button", name="Users", exact=True).click()
         login = page.request.post(root + "/login", data={"user": username, "pwd": password})
         user = {"Authorization": "Bearer " + login.json()["accessToken"]}
-        self.assertEqual(page.request.get(root + "/teams", headers=user).status, 403)
+        self.assertEqual(page.request.get(root + "/teams", headers=user).status, 200)
         self.assertEqual(page.request.get(f"{root}/projects/{project}/jwt-settings?includeSecret=true", headers=user).status, 403)
         self.assertEqual(page.request.get(root + "/projects/" + str(project), headers=user).status, 403)
         url = root + "/data-sources"
@@ -922,11 +939,11 @@ class RestWorkflow(unittest.TestCase):
         team = "QA-" + uuid.uuid4().hex
         admin.get_by_label("Team name", exact=True).fill(team)
         admin.get_by_role("button", name="Create team").click()
-        admin.get_by_text(team + " (0)", exact=True).click()
+        admin.get_by_text(team + " (1)", exact=True).click()
         member = admin.get_by_role("checkbox", name=username)
         member.click()
         expect(member).to_be_checked()
-        expect(admin.get_by_text(team + " (1)", exact=True)).to_be_visible()
+        expect(admin.get_by_text(team + " (2)", exact=True)).to_be_visible()
         sharing = page.context.new_page()
         sharing.goto(f"{ui}/project/{project}")
         sharing.get_by_role("button", name="Project access", exact=True).click()
@@ -992,7 +1009,7 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(url, headers=user).json()[0]["role"], "editor")
         member.click()
         expect(member).not_to_be_checked()
-        expect(admin.get_by_text(team + " (0)", exact=True)).to_be_visible()
+        expect(admin.get_by_text(team + " (1)", exact=True)).to_be_visible()
         self.assertEqual(page.request.get(item, headers=user).status, 200)
         direct.select_option("")
         expect(direct).to_have_value("")
