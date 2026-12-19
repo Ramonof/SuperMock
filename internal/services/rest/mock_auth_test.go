@@ -32,7 +32,7 @@ func (s *mockAuthTestStore) Stubs(ctx context.Context, project string) ([]models
 
 func TestMockAuthBasic(t *testing.T) {
 	password := strings.Repeat("x", 72)
-	auth, ok := (mockAuthInput{Kind: "basic", Username: "robot", Password: password}).settings()
+	auth, ok := (mockAuthInput{Kind: "basic", Username: "robot", Password: password}).basicSettings()
 	if !ok || auth.Secret == password {
 		t.Fatal("expected a password verifier")
 	}
@@ -102,7 +102,7 @@ func TestMockAuthRejectsInvalidSettings(t *testing.T) {
 		{Kind: "basic", Username: "robot", Password: "a\x00b"},
 		{Kind: "basic", Username: "robot", Password: strings.Repeat("я", 37)},
 	} {
-		if _, ok := in.settings(); ok {
+		if _, ok := in.basicSettings(); ok {
 			t.Fatal("accepted invalid settings")
 		}
 	}

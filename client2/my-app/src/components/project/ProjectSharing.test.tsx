@@ -109,3 +109,20 @@ it("checks the UTF-8 password limit and clears the input even on failure", async
     expect(screen.queryByText(/sensitive details/)).toBeNull();
     expect((screen.getByLabelText("New mock password") as HTMLInputElement).value).toBe("");
 });
+
+it("sets a custom credential header and does not reuse a Basic password as a matcher", async () => {
+    await openAuth();
+    fireEvent.change(screen.getByLabelText("New mock password"), {target: {value: "old-password"}});
+    fireEvent.change(screen.getByLabelText("Authentication method"), {target: {value: "header"}});
+    const expected = screen.getByLabelText("Expected header value") as HTMLInputElement;
+    expect(expected.value).toBe("");
+    fireEvent.change(screen.getByLabelText("Credential header"), {target: {value: "X-Gateway"}});
+    fireEvent.change(screen.getByLabelText("Header condition"), {target: {value: "matches"}});
+    fireEvent.change(expected, {target: {value: "test-[0-9]+"}});
+    const policy = {type: "header", header: "X-Gateway"};
+    request.mockResolvedValueOnce({data: policy});
+    fireEvent.click(screen.getByText("Enable header match"));
+    await screen.findByText("Header match enabled for X-Gateway");
+    expect(request).toHaveBeenLastCalledWith({url: settings, method: "PUT", data: {...policy, matcher: {matches: "test-[0-9]+"}}});
+    expect((screen.getByLabelText("Expected header value") as HTMLInputElement).value).toBe("");
+});

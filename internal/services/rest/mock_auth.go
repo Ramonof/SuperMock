@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"SuperStub/internal/dbsource"
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/utils"
 	"github.com/gorilla/mux"
@@ -22,13 +23,15 @@ type mockAuthStore interface {
 }
 
 type mockAuthInput struct {
-	Kind     string `json:"type"`
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Kind     string          `json:"type"`
+	Username string          `json:"username"`
+	Password string          `json:"password"`
+	Header   string          `json:"header"`
+	Matcher  json.RawMessage `json:"matcher"`
 }
 
-func (input mockAuthInput) settings() (models.MockAuth, bool) {
-	if input.Kind != "basic" || strings.TrimSpace(input.Username) == "" || strings.Contains(input.Username, ":") ||
+func (input mockAuthInput) basicSettings() (models.MockAuth, bool) {
+	if input.Kind != "basic" || input.Header != "" || len(input.Matcher) != 0 || strings.TrimSpace(input.Username) == "" || strings.Contains(input.Username, ":") ||
 		len(input.Username) > 255 || strings.IndexFunc(input.Username, unicode.IsControl) >= 0 ||
 		len(input.Password) == 0 || len(input.Password) > 72 || strings.IndexFunc(input.Password, unicode.IsControl) >= 0 {
 		return models.MockAuth{}, false
@@ -69,7 +72,16 @@ func (s *Rest) ManageMockAuth(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid mock authentication settings", 400)
 			return
 		}
-		auth, ok = input.settings()
+		if input.Kind == "header" {
+			auth, err = input.headerSettings(int(project))
+			if err == dbsource.ErrKey {
+				http.Error(w, "header authentication requires SUPERMOCK_DB_CONNECTION_KEY", 503)
+				return
+			}
+			ok = err == nil
+		} else {
+			auth, ok = input.basicSettings()
+		}
 		if !ok {
 			http.Error(w, "invalid mock authentication settings", 400)
 			return
@@ -105,6 +117,17 @@ func (s *Rest) authorizeMock(w http.ResponseWriter, r *http.Request, project int
 		switch auth.Kind {
 		case "none":
 			return r
+		case "header":
+			match, err := matchesCredentialHeader(r, project, auth)
+			if err != nil {
+				break
+			}
+			if match {
+				return withoutCredential(r, auth.Header)
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "mock authentication required", 401)
+			return nil
 		case "basic":
 			user, password, ok := r.BasicAuth()
 			if ok && len(r.Header.Values("Authorization")) == 1 && len(password) <= 72 &&

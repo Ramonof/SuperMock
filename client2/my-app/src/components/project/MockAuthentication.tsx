@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-type Policy = {type: "none"} | {type: "basic"; username: string};
+type Policy = {type: "none"} | {type: "basic"; username: string} | {type: "header"; header: string};
 
 function Editor({project}: {project: string}) {
     const url = BASE_URL + "/projects/" + project + "/settings/mock-auth";
     const [current, setCurrent] = useState<Policy>();
+    const [choice, setChoice] = useState("");
     const [busy, setBusy] = useState(false);
     const [saved, setSaved] = useState(false);
     const [error, setError] = useState("");
@@ -24,17 +25,25 @@ function Editor({project}: {project: string}) {
         event.preventDefault();
         setSaved(false);
         const form = event.currentTarget;
-        const password = form.elements.namedItem("password") as HTMLInputElement;
-        const username = (form.elements.namedItem("username") as HTMLInputElement).value;
-        const data = {type: "basic", username, password: password.value};
-        password.value = "";
-        if (!username.trim() || username.includes(":") || new TextEncoder().encode(username).length > 255) {
-            setError("Enter a username without a colon, up to 255 bytes.");
-            return;
-        }
-        if (new TextEncoder().encode(data.password).length > 72) {
-            setError("Password must be at most 72 bytes.");
-            return;
+        const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+        const secret = input("secret").value;
+        input("secret").value = "";
+        let data;
+        if (input("methodType").value === "header") {
+            const header = input("header").value.trim();
+            const predicate = input("predicate").value;
+            data = {type: "header", header, matcher: {[predicate]: secret}};
+        } else {
+            const username = input("username").value;
+            if (!username.trim() || username.includes(":") || new TextEncoder().encode(username).length > 255) {
+                setError("Enter a username without a colon, up to 255 bytes.");
+                return;
+            }
+            if (new TextEncoder().encode(secret).length > 72) {
+                setError("Password must be at most 72 bytes.");
+                return;
+            }
+            data = {type: "basic", username, password: secret};
         }
         setBusy(true);
         setError("");
@@ -43,7 +52,7 @@ function Editor({project}: {project: string}) {
             setCurrent(result.data);
             setSaved(true);
         } catch {
-            setError("Could not save HTTP mock authentication. Check your permissions and try again.");
+            setError("Could not save HTTP mock authentication. Check the rule, permissions and server settings.");
         } finally {
             setBusy(false);
         }
@@ -56,6 +65,7 @@ function Editor({project}: {project: string}) {
             await apiClient({url, method: "DELETE"});
             setCurrent({type: "none"});
             setSaved(false);
+            setChoice("");
         } catch {
             setError("Could not disable HTTP mock authentication.");
         } finally {
@@ -63,15 +73,40 @@ function Editor({project}: {project: string}) {
         }
     }
     if (!current) return error ? <p role="alert">{error}</p> : <p>Loading HTTP mock authentication…</p>;
+    const mode = choice || (current.type === "none" ? "basic" : current.type);
+    const status = current.type === "basic" ? "HTTP Basic enabled for " + current.username :
+        current.type === "header" ? "Header match enabled for " + current.header : "Anyone with the URL can call these HTTP mocks.";
     return <fieldset disabled={busy}>
         <legend>HTTP mock authentication</legend>
-        <p role="status">{current.type === "basic" ? "HTTP Basic enabled for " + current.username : "Anyone with the URL can call these HTTP mocks."}</p>
-        <p>Use HTTPS. The Authorization header is removed before matching, logging and recording.</p>
+        <p role="status">{status}</p>
+        <p>Use HTTPS. The credential header is removed before matching, logging and recording.</p>
         <form key={current.type} onSubmit={save}>
-            <label>Mock username <input name="username" required autoComplete="off" defaultValue={current.type === "basic" ? current.username : ""}/></label>
-            <label>New mock password <input type="password" name="password" required autoComplete="new-password"/></label>
-            <button type="submit">{current.type === "basic" ? "Replace credentials" : "Enable HTTP Basic"}</button>
-            {current.type === "basic" && <button type="button" onClick={() => void disable()}>Disable authentication</button>}
+            <label>Authentication method <select name="methodType" value={mode} onChange={e => {
+                setChoice(e.target.value);
+                setError("");
+                setSaved(false);
+            }}>
+                <option value="basic">HTTP Basic</option>
+                <option value="header">Header match</option>
+            </select></label>
+            {mode === "header" ? <div key="header">
+                <p>Use an exact match for API keys. Other rules may accept many values. The server requires SUPERMOCK_DB_CONNECTION_KEY.</p>
+                <label>Credential header <input name="header" required defaultValue={current.type === "header" ? current.header : "X-Api-Key"}/></label>
+                <label>Header condition <select name="predicate">
+                    <option value="equalTo">Equals</option>
+                    <option value="matches">Matches regular expression</option>
+                    <option value="contains">Contains</option>
+                    <option value="doesNotMatch">Does not match regular expression</option>
+                    <option value="doesNotContain">Does not contain</option>
+                </select></label>
+                <label>Expected header value <input type="password" name="secret" required autoComplete="new-password"/></label>
+            </div> : <div key="basic">
+                <label>Mock username <input name="username" required autoComplete="off" defaultValue={current.type === "basic" ? current.username : ""}/></label>
+                <label>New mock password <input type="password" name="secret" required autoComplete="new-password"/></label>
+            </div>}
+            <button type="submit">{current.type !== "none" ? "Replace credentials" :
+                mode === "header" ? "Enable header match" : "Enable HTTP Basic"}</button>
+            {current.type !== "none" && <button type="button" onClick={() => void disable()}>Disable authentication</button>}
         </form>
         {saved && <p role="status">Credentials saved.</p>}
         {error && <p role="alert">{error}</p>}

@@ -11,7 +11,7 @@ import (
 )
 
 func TestMockAuthAuditAndIsolation(t *testing.T) {
-	s := auditTestStorage(t, 89)
+	s := auditTestStorage(t, 90)
 	ctx := audit.WithActor(context.Background(), "alice")
 	check := func(project int, want models.MockAuth) {
 		t.Helper()
@@ -23,7 +23,7 @@ func TestMockAuthAuditAndIsolation(t *testing.T) {
 	none := models.MockAuth{Kind: "none"}
 	check(1, none)
 	auth := models.MockAuth{Kind: "basic", Username: "private-robot", Secret: "private-verifier"}
-	for _, value := range []models.MockAuth{auth, {Kind: "basic", Username: auth.Username, Secret: "private-replacement"}, none, none} {
+	for _, value := range []models.MockAuth{auth, {Kind: "basic", Username: auth.Username, Secret: "private-replacement"}, {Kind: "header", Header: "X-Api-Key", Secret: "private-envelope"}, none, none} {
 		if err := s.SetMockAuth(ctx, 1, value); err != nil {
 			t.Fatal(err)
 		}
@@ -31,7 +31,7 @@ func TestMockAuthAuditAndIsolation(t *testing.T) {
 		check(2, none)
 	}
 	events, err := s.ProjectAuditEvents(ctx, 1, 0, 10, true)
-	if err != nil || len(events) != 3 || events[1].Actor == nil || *events[1].Actor != "alice" || strings.Join(events[1].ChangedFields, ",") != "secret" {
+	if err != nil || len(events) != 4 || events[2].Actor == nil || *events[2].Actor != "alice" || strings.Join(events[2].ChangedFields, ",") != "secret" {
 		t.Fatal(events, err)
 	}
 	data, err := json.Marshal(events)

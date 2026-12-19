@@ -553,6 +553,14 @@ class RestWorkflow(unittest.TestCase):
         expect(password).to_have_value("")
         settings = project_url + "/settings/mock-auth"
         self.assertEqual(operator.request.get(settings, headers=headers).json(), {"type": "basic", "username": "robot"})
+        if os.environ.get("SUPERMOCK_E2E_MOCK_HEADER"):
+            operator.get_by_label("Authentication method").select_option("header")
+            expected = operator.get_by_label("Expected header value")
+            expected.fill(uuid.uuid4().hex)
+            operator.get_by_role("button", name="Replace credentials").click()
+            expect(operator.get_by_text("Header match enabled for X-Api-Key")).to_be_visible()
+            expect(expected).to_have_value("")
+            self.assertEqual(operator.request.get(settings, headers=headers).json(), {"type": "header", "header": "X-Api-Key"})
         operator.once("dialog", lambda dialog: dialog.accept())
         operator.get_by_role("button", name="Disable authentication").click()
         expect(operator.get_by_role("button", name="Enable HTTP Basic")).to_be_visible()
@@ -576,6 +584,16 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(client.get(url, headers=member).status, 401)
         credentials = base64.b64encode(("robot:" + secret).encode()).decode()
         self.assertEqual(client.get(url, headers={"Authorization": "Basic " + credentials}).text(), "ok")
+        if os.environ.get("SUPERMOCK_E2E_MOCK_HEADER"):
+            rule = {"type": "header", "header": "X-Caller"}
+            self.assertEqual(client.put(settings, headers=member, data={**rule, "matcher": {"matches": "["}}).status, 400)
+            self.assertEqual(client.get(settings, headers=member).json(), request)
+            saved = client.put(settings, headers=member, data={**rule, "matcher": {"equalTo": secret}})
+            self.assertEqual(saved.status, 200)
+            self.assertEqual(saved.json(), rule)
+            self.assertEqual(client.get(url, headers={"Authorization": "Basic " + credentials}).status, 401)
+            self.assertEqual(client.get(url, headers={"X-Caller": "incorrect"}).status, 401)
+            self.assertEqual(client.get(url, headers={"x-caller": secret}).text(), "ok")
         self.assertEqual(client.delete(settings, headers=member).status, 204)
         self.assertEqual(client.get(url).text(), "ok")
 
