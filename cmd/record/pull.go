@@ -60,6 +60,13 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	if err != nil {
 		return err
 	}
+	defaults := []string{"config", "wiremock-dir", "profile"}
+	if !push {
+		defaults = append(defaults, "into")
+	}
+	if err := nestedDefaults(flags, "mock-apis", args[0], defaults...); err != nil {
+		return err
+	}
 	if (*all && len(keys) != 0) || (!*all && len(keys) == 0) {
 		return errors.New("choose --all or one or more service keys")
 	}

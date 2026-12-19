@@ -66,6 +66,9 @@ func listMockAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	if err := nestedDefaults(flags, "mock-apis", "list", "page", "limit", "query", "output"); err != nil {
+		return err
+	}
 	if flags.NArg() != 0 || output != "text" && output != "json" || *page < 1 || *limit < 1 {
 		return errors.New("expected positive page and limit and --output text or json")
 	}
@@ -107,6 +110,9 @@ func createMockAPICommand(ctx context.Context, args []string, stdout, stderr io.
 	flags.StringVar(&input.Type, "t", "REST", "alias for --type")
 	names, err := commandOperands(flags, args)
 	if err != nil {
+		return err
+	}
+	if err := nestedDefaults(flags, "mock-apis", "create", "type", "hostname"); err != nil {
 		return err
 	}
 	if len(names) != 1 || input.Type == "" {

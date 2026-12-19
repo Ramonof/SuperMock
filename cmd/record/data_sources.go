@@ -34,6 +34,9 @@ func dataSourcesCommand(ctx context.Context, args []string, stdin io.Reader, std
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
+	if err := nestedDefaults(flags, "data-sources", "list", "page", "limit", "query", "output"); err != nil {
+		return err
+	}
 	if flags.NArg() != 0 || output != "text" && output != "json" {
 		return errors.New("expected data-sources list with --output text or json")
 	}
@@ -90,6 +93,9 @@ func transferCSV(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	}
 	ids, err := commandOperands(flags, args[1:])
 	if err != nil {
+		return err
+	}
+	if err := nestedDefaults(flags, "data-sources", args[0], "file"); err != nil {
 		return err
 	}
 	if len(ids) != 1 || overwrite && file == "" {

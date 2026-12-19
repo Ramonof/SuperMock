@@ -42,6 +42,13 @@ func documentCommand(ctx context.Context, args []string, stdin io.Reader, stdout
 	if err != nil {
 		return err
 	}
+	defaults := []string{"file"}
+	if push {
+		defaults = append(defaults, "watch")
+	}
+	if err := nestedDefaults(flags, args[0], args[1], defaults...); err != nil {
+		return err
+	}
 	if watch && file == "" {
 		return errors.New("--watch requires --file")
 	}

@@ -296,3 +296,32 @@ import:
 ```
 
 Команды `run` и `serve` используют раздел `run`. В нём работают параметры `WMC_RUN_*`, перечисленные выше. Раздел `record_many` соответствует параметрам `WMC_RECORD_MANY_*`. Для `record` доступны порт, уровень журнала, настройка подмены имени хоста, манифест, лимиты пакета, правила импорта и параметры клиентского сертификата. Для `import` поддерживаются `to` и `import_config_file`. Дефисы в длинных названиях заменяются подчёркиваниями. Настройки процесса `WMC_ADMIN_PORT`, `WMC_DEFAULT_MODE` и `WMC_RUNNER_ENABLED` задаются отдельно. Для паролей используйте окружение или защищённый файл за пределами репозитория.
+
+### Вложенные команды
+
+```yaml
+mock_apis:
+  list:
+    output: json
+    limit: 50
+data_sources:
+  list:
+    query: inventory
+open_api:
+  push:
+    file: ./openapi.yaml
+    watch: true
+```
+
+Эквивалентные переменные — `WMC_MOCK_APIS_LIST_OUTPUT`, `WMC_MOCK_APIS_LIST_LIMIT`, `WMC_DATA_SOURCES_LIST_QUERY`, `WMC_OPEN_API_PUSH_FILE` и `WMC_OPEN_API_PUSH_WATCH`. Явные короткие флаги имеют тот же приоритет, что и длинные.
+
+| Команда | Параметры YAML и окружения |
+|---|---|
+| `mock-apis list`, `data-sources list` | `page`, `limit`, `query`, `output` |
+| `mock-apis create` | `type`, `hostname` |
+| `mock-apis pull`, `mock-apis push` | `wiremock_dir`, `config`, `profile` и `into` для pull |
+| `data-sources pull`, `data-sources push` | `file` |
+| `open-api pull`, `open-api push`, `graphql pull`, `graphql push` | `file` и `watch` для push |
+| `environments create` | `profile`, `config` |
+
+Адрес управления `--api` и флаги `--force`, `--overwrite`, `--allow-empty` не берутся из файла значений. Используйте только доверенные настройки проекта. Они могут определять локальные файлы, которые CLI будет читать и публиковать.

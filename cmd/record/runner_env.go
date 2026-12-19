@@ -42,6 +42,14 @@ func runnerDefaults(fs *flag.FlagSet, prefix string, names ...string) error {
 	return commandDefaults(fs, sections, prefix, names...)
 }
 
+// Only apply defaults for the options explicitly supported by the command.
+func nestedDefaults(fs *flag.FlagSet, group, action string, names ...string) error {
+	group = strings.ReplaceAll(group, "-", "_")
+	action = strings.ReplaceAll(action, "-", "_")
+	prefix := "WMC_" + strings.ToUpper(group+"_"+action) + "_"
+	return commandDefaults(fs, []string{group, action}, prefix, names...)
+}
+
 func commandDefaults(fs *flag.FlagSet, sections []string, prefix string, names ...string) error {
 	set := map[string]bool{}
 	mark := func(name string) {
@@ -57,6 +65,16 @@ func commandDefaults(fs *flag.FlagSet, sections []string, prefix string, names .
 			}
 		case "port":
 			set["reverse-proxy-port"] = true
+		case "o":
+			if fs.Lookup("output") != nil {
+				set["output"] = true
+			} else {
+				set["hostname"] = true
+			}
+		case "f":
+			set["file"] = true
+		case "t":
+			set["type"] = true
 		case "w":
 			set["watch"] = true
 		case "c", "cert", "client-certificate":

@@ -27,6 +27,9 @@ func createEnvironment(ctx context.Context, args []string, stdout, stderr io.Wri
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
+	if err := nestedDefaults(flags, "environments", "create", "profile", "config"); err != nil {
+		return err
+	}
 	if !models.ValidProfileName(*profile) || flags.NArg() != 0 {
 		return errors.New("expected --profile NAME")
 	}
