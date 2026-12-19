@@ -74,6 +74,7 @@ func TestMCPProjectPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkMCPMockHost(t, api, member, mcpTools{admin: memberClient})
 	if err := memberClient.requestWithType(ctx, "POST", "/users/self/regenerate-api-token", []byte("{}"), "application/json", &personal); err != nil || personal.Token == "" {
 		t.Fatal("could not create test token", err)
 	}
