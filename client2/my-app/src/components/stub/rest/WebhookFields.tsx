@@ -9,20 +9,42 @@ type Webhook = {
     delay?: DelayDistribution;
 };
 
+function isObject(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isDelay(value: unknown): value is DelayDistribution {
+    if (!isObject(value)) return false;
+    switch (value.type) {
+        case "none": return true;
+        case "fixed": return typeof value.milliseconds === "number";
+        case "uniform": return typeof value.lower === "number" && typeof value.upper === "number";
+        case "lognormal": return typeof value.median === "number" && typeof value.sigma === "number" &&
+            (value.maxValue === undefined || typeof value.maxValue === "number");
+        default: return false;
+    }
+}
+
+function isWebhook(value: unknown): value is Webhook {
+    return isObject(value) && typeof value.url === "string" && typeof value.method === "string" &&
+        (value.body === undefined || typeof value.body === "string") &&
+        (value.headers === undefined || (isObject(value.headers) && Object.values(value.headers).every(v => typeof v === "string"))) &&
+        (value.delay === undefined || isDelay(value.delay));
+}
+
 export default function WebhookFields({conditions, onChange}: {
     conditions: string;
     onChange: (value: string) => void;
 }) {
-    let parsed;
-    try { parsed = JSON.parse(conditions); } catch { return null; }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const hooks: Webhook[] = parsed.webhooks ?? [];
-    if (!Array.isArray(hooks) || hooks.some(h => !h || typeof h !== "object" ||
-        typeof h.url !== "string" || typeof h.method !== "string" ||
-        (h.headers != null && (typeof h.headers !== "object" || Array.isArray(h.headers) || Object.values(h.headers).some(v => typeof v !== "string"))) ||
-        (h.body != null && typeof h.body !== "string"))) {
+    let value: unknown;
+    try { value = JSON.parse(conditions); } catch { return null; }
+    if (!isObject(value)) return null;
+    const parsed = value;
+    const rawHooks = parsed.webhooks ?? [];
+    if (!Array.isArray(rawHooks) || !rawHooks.every(isWebhook)) {
         return <p role="alert">Check the webhooks array in Request conditions.</p>;
     }
+    const hooks: Webhook[] = rawHooks;
     function save(webhooks: Webhook[]) {
         onChange(JSON.stringify({...parsed, webhooks: webhooks.length ? webhooks : undefined}, null, 2));
     }
