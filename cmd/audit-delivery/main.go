@@ -18,31 +18,45 @@ import (
 )
 
 func main() {
+	workspace := flag.Bool("workspace", false, "deliver all workspace events to the administrator-configured S3 destination")
 	project := flag.Int("project", 0, "project ID to export")
 	bucket := flag.String("bucket", "", "destination S3 bucket name")
 	interval := flag.Duration("interval", 10*time.Minute, "time between delivery attempts")
 	once := flag.Bool("once", false, "drain available events and exit")
 	flag.Parse()
-	if *project < 1 || !regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`).MatchString(*bucket) || *interval <= 0 {
-		log.Fatal("provide a positive project ID, S3 bucket name and positive interval")
+	if !validOptions(*workspace, *project, *bucket, *interval) {
+		log.Fatal("choose -workspace or both -project and -bucket, and provide a positive interval")
 	}
 	if _, err := exec.LookPath("aws"); err != nil {
 		log.Fatal("install AWS CLI and make aws available on PATH")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *project, *bucket, *interval, *once); err != nil && ctx.Err() == nil {
+	if err := run(ctx, *workspace, *project, *bucket, *interval, *once); err != nil && ctx.Err() == nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, project int, bucket string, interval time.Duration, once bool) error {
+func validOptions(workspace bool, project int, bucket string, interval time.Duration) bool {
+	if interval <= 0 {
+		return false
+	}
+	if workspace {
+		return project == 0 && bucket == ""
+	}
+	return project > 0 && regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`).MatchString(bucket)
+}
+
+func run(ctx context.Context, workspace bool, project int, bucket string, interval time.Duration, once bool) error {
 	// lib/pq reads the operator's standard PG* environment variables.
 	store, err := postgresql.New(os.Getenv("SUPERMOCK_AUDIT_DATABASE_URL"))
 	if err != nil {
 		return errors.New("could not connect to the audit database; check PostgreSQL connection settings")
 	}
 	defer store.Close()
+	if workspace {
+		return runWorkspace(ctx, store, interval, once, uploadAsRole)
+	}
 	for ctx.Err() == nil {
 		attempt, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		count, err := store.DeliverAuditBatch(attempt, project, bucket, func(ctx context.Context, key string, body []byte) error {

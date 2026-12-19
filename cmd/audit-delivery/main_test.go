@@ -24,7 +24,8 @@ func TestUploadReceivesExactObjectAndBytes(t *testing.T) {
 	}
 }
 
-func TestAWSCLIUploadToLocalEndpoint(t *testing.T) {
+func configureLocalAWS(t *testing.T) {
+	t.Helper()
 	if _, err := exec.LookPath("aws"); err != nil {
 		t.Skip("AWS CLI is required for the local S3 transport integration test")
 	}
@@ -41,6 +42,10 @@ func TestAWSCLIUploadToLocalEndpoint(t *testing.T) {
 	t.Setenv("AWS_PROFILE", "default")
 	t.Setenv("AWS_REQUEST_CHECKSUM_CALCULATION", "when_required")
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+}
+
+func TestAWSCLIUploadToLocalEndpoint(t *testing.T) {
+	configureLocalAWS(t)
 	body := "{\"action\":\"CREATE\"}\n"
 	uploads := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

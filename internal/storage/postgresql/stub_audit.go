@@ -42,9 +42,10 @@ func (s *Storage) execAuditedChange(ctx context.Context, query string, args ...a
 const auditEventSelect = `SELECT id,occurred_at,resource_type,resource_name,COALESCE(protocol,''),COALESCE(stub_id,0),COALESCE(stub_name,''),action,changed_fields,actor
 	FROM project_audit_events WHERE project_id=$1`
 
-func readAuditRow(rows *sql.Rows) (models.ProjectAuditEvent, error) {
+func readAuditRow(rows *sql.Rows, extra ...any) (models.ProjectAuditEvent, error) {
 	var e models.ProjectAuditEvent
-	err := rows.Scan(&e.ID, &e.OccurredAt, &e.ResourceType, &e.ResourceName, &e.Protocol, &e.StubID, &e.StubName, &e.Action, pq.Array(&e.ChangedFields), &e.Actor)
+	fields := []any{&e.ID, &e.OccurredAt, &e.ResourceType, &e.ResourceName, &e.Protocol, &e.StubID, &e.StubName, &e.Action, pq.Array(&e.ChangedFields), &e.Actor}
+	err := rows.Scan(append(fields, extra...)...)
 	return e, err
 }
 
