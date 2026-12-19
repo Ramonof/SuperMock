@@ -122,7 +122,9 @@ func TestMCPProjectPermissions(t *testing.T) {
 	}
 	checkMCPSettings(t, p.ID, admin, member, &management)
 	checkMCPExamples(t, api, admin)
-	checkMCPRecording(t, api, &management)
+	t.Setenv("SUPERMOCK_TOKEN", management.admin.token)
+	checkMCPRecording(t, api)
+	checkMCPFiles(t, api)
 }
 
 func checkMCPJournal(t *testing.T, api, id string, admin, member *mcpTestSession, management *mcpTools) {

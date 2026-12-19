@@ -74,14 +74,13 @@ func TestMCPRecordingProxy(t *testing.T) {
 	}
 }
 
-func checkMCPRecording(t *testing.T, api string, management *mcpTools) {
+func checkMCPRecording(t *testing.T, api string) {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Set-Cookie", "sensitive")
 		fmt.Fprint(w, "session result")
 	}))
 	defer upstream.Close()
-	t.Setenv("SUPERMOCK_TOKEN", management.admin.token)
 	session := openMCPSession(t, api, "--allow-http-origin="+upstream.URL)
 	var project mockAPI
 	got := session.call("create_mock_api", map[string]any{"name": "recording-" + strings.TrimPrefix(upstream.URL, "http://")}, false)

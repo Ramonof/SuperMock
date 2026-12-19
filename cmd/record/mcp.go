@@ -48,6 +48,7 @@ func newMCPServer(args []string, stderr io.Writer) (*mcpTools, error) {
 	flags.SetOutput(stderr)
 	api := flags.String("api", "", "SuperMock server URL, using SUPERMOCK_TOKEN")
 	readOnly := flags.Bool("read-only", false, "expose only read operations")
+	fileDir := flags.String("file-dir", "", "dedicated folder for MCP push and pull (off by default)")
 	origins := httpOrigins{}
 	flags.Func("allow-http-origin", "additional HTTP(S) origin for make_http_request (repeatable)", origins.add)
 	disabled := map[string]bool{}
@@ -73,6 +74,9 @@ func newMCPServer(args []string, stderr io.Writer) (*mcpTools, error) {
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "supermock", Version: "1.0.0"}, nil)
 	tools := &mcpTools{Server: server, admin: client, disabled: disabled, readOnly: *readOnly}
+	if err := tools.files(*fileDir); err != nil {
+		return nil, err
+	}
 	tools.projects()
 	tools.stubs()
 	tools.journal()
