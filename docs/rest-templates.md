@@ -4,6 +4,12 @@
 
 Для маршрута `/users/{id}` шаблон `{{request.method}} user={{request.path.[1]}} view={{request.query.view}}` при вызове `GET /projects/7/users/42?view=short` вернёт `GET user=42 view=short`.
 
+Для примера ответа автомобильного каталога можно использовать ключи [Faker](https://docs.wiremock.io/response-templating/random-faker). VIN содержит 17 знаков и контрольный символ. Его префикс не связан с выбранной моделью. Список опций вставляется без кавычек.
+
+```handlebars
+{"model":"{{random 'Vehicle.makeAndModel'}}","vin":"{{random 'Vehicle.vin'}}","options":{{random 'Vehicle.carOptions'}}}
+```
+
 | Выражение | Значение |
 |---|---|
 | `{{request.method}}` | HTTP-метод |
