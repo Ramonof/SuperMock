@@ -17,6 +17,8 @@ import (
 type collectionRequest struct {
 	Method string
 	URL    json.RawMessage
+	Header json.RawMessage
+	Body   json.RawMessage
 }
 type collectionHeader struct {
 	Key, Value string
@@ -60,11 +62,15 @@ func collectionPath(raw json.RawMessage) (string, error) {
 }
 
 func expandCollectionURL(input string, vars map[string]string) (string, error) {
+	return expandCollectionValue(input, vars, 8192)
+}
+
+func expandCollectionValue(input string, vars map[string]string, limit int) (string, error) {
 	var b strings.Builder
 	for {
 		before, tail, found := strings.Cut(input, "{{")
-		if b.Len()+len(before) > 8192 {
-			return "", errors.New("expanded URL exceeds 8 KiB")
+		if b.Len()+len(before) > limit {
+			return "", fmt.Errorf("expanded value exceeds %d bytes", limit)
 		}
 		b.WriteString(before)
 		if !found {
@@ -78,8 +84,8 @@ func expandCollectionURL(input string, vars map[string]string) (string, error) {
 		if !known {
 			value = "{{" + key + "}}"
 		}
-		if b.Len()+len(value) > 8192 {
-			return "", errors.New("expanded URL exceeds 8 KiB")
+		if b.Len()+len(value) > limit {
+			return "", fmt.Errorf("expanded value exceeds %d bytes", limit)
 		}
 		b.WriteString(value)
 		input = rest
@@ -159,7 +165,8 @@ func collectionRoute(req collectionRequest, vars map[string]string) (string, str
 	return strings.Join(segments, "/"), string(encoded), nil
 }
 
-func collectionStubs(items []collectionItem, vars map[string]string, project int) ([]models.RestStub, error) {
+func collectionStubs(items []collectionItem, vars map[string]string, project int, matchRequest bool) ([]models.RestStub, error) {
+	remaining := wireProjectLimit
 	var stubs []models.RestStub
 	routes := map[string]bool{}
 	var walk func([]collectionItem, string) error
@@ -192,6 +199,12 @@ func collectionStubs(items []collectionItem, vars map[string]string, project int
 			for _, ex := range examples {
 				effective := req
 				if ex.OriginalRequest != nil {
+					if ex.OriginalRequest.Header != nil {
+						effective.Header = ex.OriginalRequest.Header
+					}
+					if ex.OriginalRequest.Body != nil {
+						effective.Body = ex.OriginalRequest.Body
+					}
 					if len(ex.OriginalRequest.URL) > 0 {
 						effective.URL = ex.OriginalRequest.URL
 					}
@@ -222,7 +235,17 @@ func collectionStubs(items []collectionItem, vars map[string]string, project int
 					return fmt.Errorf("%s: invalid response status", name)
 				}
 				stub := models.RestStub{Name: name, ProjectId: project, Method: effective.Method, Path: path, QueryParams: query, Type: "text", ResponseBody: ex.Body, ResponseHeaders: string(headerJSON), ResponseStatus: ex.Code, ResponseSequence: "[]"}
-				key := effective.Method + "\x00" + path + "\x00" + query
+				if matchRequest {
+					stub.RequestConditions, err = collectionMatchers(effective, vars)
+					if err != nil {
+						return fmt.Errorf("%s: %w", name, err)
+					}
+				}
+				key := importRouteKey(stub)
+				remaining -= len(key) + len(name) + len(ex.Body) + len(headerJSON)
+				if remaining < 0 {
+					return errors.New("expanded Postman examples exceed 20 MiB")
+				}
 				index, exists := groups[key]
 				if !exists {
 					if routes[key] {
@@ -258,6 +281,24 @@ func collectionStubs(items []collectionItem, vars map[string]string, project int
 	return stubs, err
 }
 
+func parseCollection(data []byte, project int, matchRequest bool) ([]models.RestStub, error) {
+	var coll struct {
+		Item     []collectionItem
+		Variable []collectionHeader
+		Info     struct{ Schema string }
+	}
+	if json.Unmarshal(data, &coll) != nil || coll.Item == nil || !(strings.HasSuffix(coll.Info.Schema, "/v2.1.0/collection.json") || strings.HasSuffix(coll.Info.Schema, "/v2.0.0/collection.json")) {
+		return nil, errors.New("expected a Postman v2.0 or v2.1 collection")
+	}
+	vars := map[string]string{}
+	for _, v := range coll.Variable {
+		if !v.Disabled {
+			vars[v.Key] = v.Value
+		}
+	}
+	return collectionStubs(coll.Item, vars, project, matchRequest)
+}
+
 func (service *Rest) ImportPostman(w http.ResponseWriter, r *http.Request) {
 	project, err := strconv.Atoi(mux.Vars(r)["project_id"])
 	if err != nil || project < 1 {
@@ -269,22 +310,7 @@ func (service *Rest) ImportPostman(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read collection (5 MiB maximum)", 413)
 		return
 	}
-	var coll struct {
-		Item     []collectionItem
-		Variable []collectionHeader
-		Info     struct{ Schema string }
-	}
-	if json.Unmarshal(data, &coll) != nil || coll.Item == nil || !(strings.HasSuffix(coll.Info.Schema, "/v2.1.0/collection.json") || strings.HasSuffix(coll.Info.Schema, "/v2.0.0/collection.json")) {
-		http.Error(w, "expected a Postman v2.0 or v2.1 collection", 400)
-		return
-	}
-	vars := map[string]string{}
-	for _, v := range coll.Variable {
-		if !v.Disabled {
-			vars[v.Key] = v.Value
-		}
-	}
-	stubs, err := collectionStubs(coll.Item, vars, project)
+	stubs, err := parseCollection(data, project, false)
 	if err != nil {
 		http.Error(w, err.Error(), 400)
 		return

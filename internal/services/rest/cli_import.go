@@ -29,11 +29,21 @@ func ReadImportFile(data []byte) (ImportMappings, error) {
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(data, &fields) == nil {
-		if _, ok := fields["log"]; ok {
-			if fields["request"] != nil || fields["mappings"] != nil || fields["item"] != nil || fields["openapi"] != nil || fields["swagger"] != nil {
+		format := ""
+		for _, key := range []string{"request", "mappings", "log", "item", "openapi", "swagger"} {
+			if fields[key] == nil {
+				continue
+			}
+			if format != "" {
 				return nil, errors.New("ambiguous import format")
 			}
+			format = key
+		}
+		switch format {
+		case "log":
 			return readHARImport(data)
+		case "item":
+			return readCollectionImport(data)
 		}
 	}
 	return decodeWireMappings(data)

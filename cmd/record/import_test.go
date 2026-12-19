@@ -181,3 +181,47 @@ func TestImportHAR(t *testing.T) {
 		}
 	}
 }
+
+func TestImportPostman(t *testing.T) {
+	const collection = `{"info":{"schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"variable":[{"key":"tag","value":"red"}],"item":[{"name":"folder","item":[{"name":"create","request":{"method":"POST","url":"{{host}}/things/:id","header":[{"key":"X-Tag","value":"{{tag}}"},{"key":"authorization","value":"secret"},{"key":"X-Disabled","value":"ignored","disabled":true}],"body":{"mode":"raw","raw":"{\"tag\":\"{{tag}}\"}"}},"response":[{"code":201,"body":"ok"},{"code":409,"body":"repeat"}]}]}]}`
+	store, api := importServer(t)
+	root := t.TempDir()
+	writePlayback(t, root, "collection.json", collection)
+	runImport(t, api, filepath.Join(root, "collection.json"))
+	if len(store.saved) != 2 {
+		t.Fatal(store.sizes)
+	}
+	a, b := store.saved[0], store.saved[1]
+	if a.ResponseStatus != 201 || b.ResponseStatus != 409 || b.ResponseBody != "repeat" || a.Path != "/things/{id}" || a.Method != "POST" || !strings.HasPrefix(a.Name, "folder/create") {
+		t.Fatal(a, b)
+	}
+	c := a.RequestConditions
+	if c == nil || len(c.Headers) != 1 || c.Headers["X-Tag"].EqualTo == nil || *c.Headers["X-Tag"].EqualTo != "red" || len(c.BodyPatterns) != 1 {
+		t.Fatal(c)
+	}
+	if a.ScenarioRule() == nil || b.ScenarioRule() == nil || a.ScenarioRule().Name != b.ScenarioRule().Name || a.ScenarioRule().Required != "Started" || a.ScenarioRule().Next != b.ScenarioRule().Required || b.ScenarioRule().Next != "Started" {
+		t.Fatal(a.ScenarioRule(), b.ScenarioRule())
+	}
+}
+
+func TestImportPostmanForms(t *testing.T) {
+	const collection = `{"info":{"schema":"https://schema.getpostman.com/json/collection/v2.0.0/collection.json"},"item":[{"name":"submit","request":{"method":"POST","url":"/submit","header":"X-Tag: yes\r\nCookie: private","body":{"mode":"urlencoded","urlencoded":[{"key":"a","value":"1"}]}}}]}`
+	store, api := importServer(t)
+	root := t.TempDir()
+	path := filepath.Join(root, "collection.json")
+	writePlayback(t, root, "collection.json", collection)
+	runImport(t, api, path)
+	if len(store.saved) != 1 || store.saved[0].ResponseStatus != 200 {
+		t.Fatal(store.sizes)
+	}
+	c := store.saved[0].RequestConditions
+	if c == nil || len(c.Headers) != 1 || c.FormParameters["a"].EqualTo == nil || *c.FormParameters["a"].EqualTo != "1" {
+		t.Fatal(c)
+	}
+	for _, bad := range []string{strings.Replace(collection, "2.0.0", "1.0.0", 1), strings.Replace(collection, "urlencoded", "file", 1), strings.Replace(collection, "yes", "{{missing}}", 1)} {
+		writePlayback(t, root, "collection.json", bad)
+		if _, err := readImport(path); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
