@@ -375,7 +375,11 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	stubsSubRouter.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		restService.ServeStub(w, r)
 	})
-	return router
+	gateway, err := project.MockRouter(router, subRouter, storage, restService.ServeStub, os.Getenv("SUPERMOCK_MOCK_DOMAIN"))
+	if err != nil {
+		panic(err)
+	}
+	return gateway
 }
 
 func CORSMiddleware(log *slog.Logger) func(next http.Handler) http.Handler {

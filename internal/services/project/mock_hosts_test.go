@@ -1,0 +1,157 @@
+package project
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
+	"SuperStub/internal/utils"
+	"github.com/gorilla/mux"
+)
+
+type mockHostFixture struct {
+	owner int
+	entry models.MockAPI
+}
+
+func (*mockHostFixture) ProjectRole(_ context.Context, user, project int) (string, error) {
+	if user == 7 && project == 42 {
+		return "read", nil
+	}
+	return "", nil
+}
+func (f *mockHostFixture) CreateMockAPI(_ context.Context, name, label string, owner int) (models.MockAPI, error) {
+	if label == "taken" {
+		return models.MockAPI{}, storage.ErrConflict
+	}
+	f.owner = owner
+	f.entry = models.MockAPI{ID: 42, Name: name, Hostname: label}
+	return f.entry, nil
+}
+func (f *mockHostFixture) MockAPI(_ context.Context, id int) (models.MockAPI, error) {
+	if id != f.entry.ID {
+		return models.MockAPI{}, sql.ErrNoRows
+	}
+	return f.entry, nil
+}
+func (*mockHostFixture) MockProjectID(_ context.Context, label string) (int, error) {
+	switch label {
+	case "shop":
+		return 42, nil
+	case "offline":
+		return 0, errors.New("private backend detail")
+	}
+	return 0, sql.ErrNoRows
+}
+func (*mockHostFixture) AuthenticateUser(context.Context, string, string) (models.User, error) {
+	return models.User{ID: 7, Username: "alice", Role: "user"}, nil
+}
+func (f *mockHostFixture) UserByID(ctx context.Context, id int) (models.User, error) {
+	return f.AuthenticateUser(ctx, "", "")
+}
+
+func TestMockHostIsolationAndEscaping(t *testing.T) {
+	management := mux.NewRouter()
+	management.PathPrefix("/").HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	var observed *http.Request
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		observed = r
+		w.WriteHeader(202)
+	}
+	for _, domain := range []string{"https://bad", ":80", ".test", "a..b", "127.0.0.1", "bad host", strings.Repeat("a", 64)} {
+		if _, err := MockRouter(management, mux.NewRouter(), &mockHostFixture{}, handler, domain); err == nil {
+			t.Fatal("accepted", domain)
+		}
+	}
+	root, err := MockRouter(management, mux.NewRouter(), &mockHostFixture{}, handler, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		host, path string
+		status     int
+	}{
+		{"SHOP.mock.localhost.:8080", "/a%2Fb?x=1&x=2", 202},
+		{"shop.mock.localhost", "/", 202},
+		{"shop.mock.localhost", "/api/v1/login", 202},
+		{"shop.mock.localhost", "/projects/10/orders", 202},
+		{"shop.mock.localhost", "/a//b?", 202},
+		{"gone.mock.localhost", "/api/v1/login", 404},
+		{"nested.shop.mock.localhost", "/api/v1/login", 404},
+		{"offline.mock.localhost", "/api/v1/login", 503},
+		{"shop.mock.localhost.invalid", "/api/v1/login", 204},
+		{"localhost:8080", "/api/v1/login", 204},
+		{"[::1]:8080", "/api/v1/login", 204},
+	} {
+		observed = nil
+		req := httptest.NewRequest("POST", tc.path, strings.NewReader("body"))
+		req.Host = tc.host
+		req.Header.Set("X-Forwarded-Host", "shop.mock.localhost")
+		w := httptest.NewRecorder()
+		root.ServeHTTP(w, req)
+		if w.Code != tc.status || strings.Contains(w.Body.String(), "private") || req.URL.RequestURI() != tc.path {
+			t.Fatal(tc, w.Code, w.Body.String(), req.URL)
+		}
+		if tc.status == 202 && (observed == nil || observed.Host != tc.host || observed.URL.RequestURI() != "/projects/42"+tc.path) {
+			t.Fatal(tc, observed)
+		}
+	}
+}
+
+func TestCreateAndReadMockHost(t *testing.T) {
+	f := &mockHostFixture{}
+	utils.ConfigureIdentityAuth("mock-host-test", f)
+	t.Cleanup(func() { utils.ConfigureAuth("", "", "") })
+	login := httptest.NewRecorder()
+	utils.Authenticate(login, httptest.NewRequest("POST", "/", strings.NewReader(`{"user":"alice","pwd":"fixture"}`)))
+	var auth utils.AuthResponse
+	if err := json.Unmarshal(login.Body.Bytes(), &auth); err != nil || auth.AccessToken == "" {
+		t.Fatal(err)
+	}
+	router := mux.NewRouter()
+	api := router.PathPrefix("/api/v1").Subrouter()
+	api.Use(utils.AuthMiddleware)
+	root, err := MockRouter(router, api, f, nil, "Mocks.Example.Test.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path, body string, signed bool, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/v1/mock-apis"+path, strings.NewReader(body))
+		if signed {
+			r.Header.Set("Authorization", "Bearer "+auth.AccessToken)
+		}
+		w := httptest.NewRecorder()
+		root.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d %s", method, path, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	const valid = `{"mockApi":{"name":" Shop ","hostname":"ShOp"}}`
+	call("POST", "", valid, false, 401)
+	for _, bad := range []string{"a.b", "-a", "a-", "a:80", "a/x", "a_b", "*", " ", strings.Repeat("a", 64)} {
+		call("POST", "", `{"mockApi":{"name":"Shop","hostname":"`+bad+`"}}`, true, 400)
+	}
+	call("POST", "", valid+"{}", true, 400)
+	call("POST", "", `{"mockApi":{"name":"Shop","hostname":"taken"}}`, true, 409)
+	created := call("POST", "", valid, true, 201)
+	if f.owner != 7 || f.entry.Name != "Shop" || f.entry.Hostname != "shop" || !strings.Contains(created, `"host":"shop.mocks.example.test"`) {
+		t.Fatal(f, created)
+	}
+	if read := call("GET", "/42", "", true, 200); read != created {
+		t.Fatal(read)
+	}
+	call("GET", "/43", "", true, 403)
+	call("GET", "/42", "", false, 401)
+	if plain := call("POST", "", `{"mockApi":{"name":"Simple"}}`, true, 201); strings.Contains(plain, "host") {
+		t.Fatal(plain)
+	}
+}
