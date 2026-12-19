@@ -47,6 +47,9 @@ func (s *Rest) PreviewDatabaseSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := store.SelectDatabaseRows(r.Context(), project, owner, name, func(driver string) dbsource.Selection {
+		if driver == "oracle" {
+			return dbsource.Selection{Clause: " FETCH FIRST 10 ROWS ONLY"}
+		}
 		if driver == "sqlserver" {
 			return dbsource.Selection{Clause: " ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY"}
 		}

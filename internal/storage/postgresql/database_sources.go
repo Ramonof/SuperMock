@@ -135,7 +135,7 @@ func (s *Storage) SelectDatabaseRows(ctx context.Context, recipient, owner int, 
 	}
 	// The SQL Server driver rejects read-only transactions. Use a login
 	// granted only SELECT on the configured views and roll back after reading.
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: c.Driver != "sqlserver"})
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: c.Driver != "sqlserver" && c.Driver != "oracle"})
 	if err != nil {
 		return result, errors.New("external database unavailable")
 	}
@@ -143,7 +143,13 @@ func (s *Storage) SelectDatabaseRows(ctx context.Context, recipient, owner int, 
 	// Reject oversized rows on the server before the driver allocates their wire representation.
 	table := dbsource.QuoteIdentifier(c.Driver, schema) + "." + dbsource.QuoteIdentifier(c.Driver, relation)
 	var rows *sql.Rows
-	if c.Driver == "sqlserver" {
+	if c.Driver == "oracle" {
+		if _, err = tx.ExecContext(ctx, "SET TRANSACTION READ ONLY"); err != nil {
+			return result, errors.New("cannot open read-only database transaction")
+		}
+		query := `SELECT CASE WHEN DBMS_LOB.GETLENGTH(j)<=2097152 THEN j END FROM (SELECT JSON_OBJECT(t.* RETURNING BLOB) AS j FROM ` + table + " t" + filter.Clause + ") selected"
+		rows, err = tx.QueryContext(ctx, query, filter.Args...)
+	} else if c.Driver == "sqlserver" {
 		query := `SELECT CASE WHEN DATALENGTH(sm.payload)<=4194304 THEN sm.payload END FROM ` + table +
 			` AS t CROSS APPLY (SELECT (SELECT t.* FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER)) AS sm(payload)` + filter.Clause
 		rows, err = tx.QueryContext(ctx, query, filter.Args...)

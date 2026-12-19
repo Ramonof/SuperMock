@@ -17,6 +17,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 	"github.com/lib/pq"
 	mssql "github.com/microsoft/go-mssqldb"
+	go_ora "github.com/sijms/go-ora/v2"
 )
 
 type Config struct {
@@ -44,6 +45,7 @@ var connectionID = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f
 
 func ValidID(s string) bool { return connectionID.MatchString(s) }
 
+var oracleService = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.#$-]*$`)
 var dnsLabel = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 
 func validHost(host string) bool {
@@ -67,8 +69,11 @@ func (c *Config) Validate() error {
 			return errors.New("provide a name, database and username of at most 255 bytes")
 		}
 	}
-	if c.Driver != "postgresql" && c.Driver != "mysql" && c.Driver != "sqlserver" {
-		return errors.New("supported database drivers are postgresql, mysql and sqlserver")
+	if c.Driver != "postgresql" && c.Driver != "mysql" && c.Driver != "sqlserver" && c.Driver != "oracle" {
+		return errors.New("supported database drivers are postgresql, mysql, sqlserver and oracle")
+	}
+	if c.Driver == "oracle" && (!oracleService.MatchString(c.Database) || strings.EqualFold(c.Username, "SYS")) {
+		return errors.New("provide an Oracle service name and a non-SYS username")
 	}
 	if !validHost(c.Host) || c.Port < 1 || c.Port > 65535 {
 		return errors.New("provide a database hostname and TCP port")
@@ -94,7 +99,11 @@ func (c Config) Open(password string) (*sql.DB, error) {
 	addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 	var connector driver.Connector
 	var err error
-	if c.Driver == "sqlserver" {
+	if c.Driver == "oracle" {
+		target := url.URL{Scheme: "oracle", Host: addr, User: url.UserPassword(c.Username, password), Path: "/" + c.Database}
+		target.RawQuery = url.Values{"SSL": {strconv.FormatBool(c.SSLMode == "verify-full")}, "SSL VERIFY": {"true"}, "CONNECTION TIMEOUT": {"5"}, "READ TIMEOUT": {"5"}}.Encode()
+		connector = go_ora.NewConnector(target.String())
+	} else if c.Driver == "sqlserver" {
 		target := url.URL{Scheme: "sqlserver", Host: addr, User: url.UserPassword(c.Username, password)}
 		encrypt := "true"
 		if c.SSLMode == "disable" {

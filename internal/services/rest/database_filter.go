@@ -25,6 +25,8 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 		switch driver {
 		case "mysql":
 			sql.WriteByte('?')
+		case "oracle":
+			sql.WriteString(":" + strconv.Itoa(len(args)))
 		case "sqlserver":
 			sql.WriteString("@p" + strconv.Itoa(len(args)))
 		default:
@@ -88,11 +90,11 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 	if limit < 0 || limit > 10000 {
 		limit = 10001
 	}
-	if driver == "sqlserver" {
+	if driver == "sqlserver" || driver == "oracle" {
 		if limit == 0 {
 			return dbsource.Selection{Empty: true}
 		}
-		if len(f.order) == 0 {
+		if driver == "sqlserver" && len(f.order) == 0 {
 			sql.WriteString(" ORDER BY (SELECT NULL)")
 		}
 		sql.WriteString(" OFFSET " + strconv.Itoa(f.offset) + " ROWS FETCH NEXT " + strconv.Itoa(limit) + " ROWS ONLY")

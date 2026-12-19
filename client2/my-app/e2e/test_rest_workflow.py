@@ -446,28 +446,30 @@ class RestWorkflow(unittest.TestCase):
 
 
     def check_external_database(self, page, api, project, auth, driver, recipient):
-        mysql = driver == "mysql"
-        sqlserver = driver == "sqlserver"
-        engine = {"mysql": "MySQL", "sqlserver": "SQL Server", "postgresql": "PostgreSQL"}[driver]
-        password = os.environ.get("SUPERMOCK_E2E_MSSQL_PASSWORD" if sqlserver else "SUPERMOCK_E2E_MYSQL_PASSWORD" if mysql else "SUPERMOCK_E2E_EXTERNAL_PG_PASSWORD")
-        schema = "dbo" if sqlserver else "stock" if mysql else "public"
-        port = int(os.environ.get("SUPERMOCK_E2E_MYSQL_PORT", "3306")) if mysql else 1433 if sqlserver else 55432
+        engine, key, schema, default_port, preview_schema, preview_view = {
+            "postgresql": ("PostgreSQL", "EXTERNAL_PG", "public", 5432, "information_schema", "sql_features"),
+            "mysql": ("MySQL", "MYSQL", "stock", 3306, "information_schema", "COLLATIONS"),
+            "sqlserver": ("SQL Server", "MSSQL", "dbo", 1433, "dbo", "preview_rows"),
+            "oracle": ("Oracle", "ORACLE", "READER", 1521, "READER", "preview_rows"),
+        }[driver]
+        password = os.environ.get(f"SUPERMOCK_E2E_{key}_PASSWORD")
+        port = int(os.environ.get(f"SUPERMOCK_E2E_{key}_PORT", 55432 if driver == "postgresql" else default_port))
         if not password:
             return
         registry = f"{api}/api/v1/database-connections"
         config = {"name": f"test-db-{driver}-{project}", "driver": driver, "host": "127.0.0.1",
-                  "port": port, "database": "stock", "username": "reader", "sslMode": "disable", "password": password}
+                  "port": port, "database": "FREEPDB1" if driver == "oracle" else "stock", "username": "reader", "sslMode": "disable", "password": password}
         self.assertEqual(page.request.get(registry).status, 401)
         origin = page.url.split("/project/")[0]
         admin = page.context.new_page()
         admin.goto(origin + "/projects")
         admin.get_by_role("button", name="Database connections", exact=True).click()
         admin.get_by_label("Database engine").select_option(driver)
-        expect(admin.get_by_label("Database port")).to_have_value("1433" if sqlserver else "3306" if mysql else "5432")
+        expect(admin.get_by_label("Database port")).to_have_value(str(default_port))
         admin.get_by_label("Connection name").fill(config["name"])
         admin.get_by_label("Database host").fill(config["host"])
         admin.get_by_label("Database port").fill(str(config["port"]))
-        admin.get_by_label("Database name").fill(config["database"])
+        admin.get_by_label("Oracle service name" if driver == "oracle" else "Database name").fill(config["database"])
         admin.get_by_label("Database username").fill(config["username"])
         admin.get_by_label("Database password").fill(password)
         admin.get_by_label("Transport security").select_option("disable")
@@ -505,8 +507,8 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(missing_table.value.status, 502)
         expect(panel.get_by_role("alert")).to_contain_text("Could not preview")
         panel.get_by_role("button", name="Edit source inventory").click()
-        panel.get_by_label("Database schema").fill("dbo" if sqlserver else "information_schema")
-        panel.get_by_label("Table or view").fill("preview_rows" if sqlserver else "COLLATIONS" if mysql else "sql_features")
+        panel.get_by_label("Database schema").fill(preview_schema)
+        panel.get_by_label("Table or view").fill(preview_view)
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url == target):
             panel.get_by_role("button", name="Update database source").click()
         with page.expect_response(lambda r: r.url == preview) as limited:
@@ -2275,7 +2277,7 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_text("No CSV sources in this project.")).to_be_visible()
                 expect(page.get_by_role("link", name=re.compile("CSV product lookup"))).to_contain_text("CSV source catalog is unavailable.")
                 self.check_typed_csv(page, api, project_id, auth, other_id)
-                for driver in ("postgresql", "mysql", "sqlserver"):
+                for driver in ("postgresql", "mysql", "sqlserver", "oracle"):
                     self.check_external_database(page, api, project_id, auth, driver, other_id)
                 self.assertEqual(page.request.get(csv_url, headers=auth).status, 404)
                 self.assertEqual(page.request.get(product + "?sku=001").json(), [])

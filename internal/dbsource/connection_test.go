@@ -59,3 +59,25 @@ func TestSQLServerConnectionAndQuoting(t *testing.T) {
 		t.Fatal("SQL Server quoting")
 	}
 }
+
+func TestOracleServiceAndPrivileges(t *testing.T) {
+	c := Config{Driver: "oracle", Name: "stock", Host: "db.example", Port: 1521, Database: "FREEPDB1.example.org", Username: "reader"}
+	if err := c.Validate(); err != nil || c.SSLMode != "verify-full" {
+		t.Fatal(c, err)
+	}
+	db, err := c.Open("p@ss?/#")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for _, bad := range []string{"svc/other", "svc?ssl=false", "(SERVICE_NAME=svc)", "a b"} {
+		c.Database = bad
+		if c.Validate() == nil {
+			t.Fatal(bad)
+		}
+	}
+	c.Database, c.Username = "FREEPDB1", "sys"
+	if c.Validate() == nil {
+		t.Fatal("driver automatically elevates SYS to SYSDBA")
+	}
+}

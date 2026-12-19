@@ -71,11 +71,11 @@ function ConnectionEditor() {
                     setPassword("");
                 }}>{Object.entries(databaseDrivers).map(([id, engine]) =>
                     <option key={id} value={id}>{engine.name}</option>)}</select></label>
-                {draft.driver === "sqlserver" && <Text>Use a login with SELECT permission only on the required tables and views.</Text>}
+                {(draft.driver === "sqlserver" || draft.driver === "oracle") && <Text>Use a login with SELECT permission only on the required tables and views.</Text>}
                 <label>Connection name <input required value={draft.name} onChange={e => change({name:e.target.value})}/></label>
                 <label>Database host <input required value={draft.host} onChange={e => change({host:e.target.value})}/></label>
                 <label>Database port <input required type="number" min={1} max={65535} value={draft.port || ""} onChange={e => change({port:Number(e.target.value)})}/></label>
-                <label>Database name <input required value={draft.database} onChange={e => change({database:e.target.value})}/></label>
+                <label>{draft.driver === "oracle" ? "Oracle service name" : "Database name"} <input required value={draft.database} onChange={e => change({database:e.target.value})}/></label>
                 <label>Database username <input required value={draft.username} onChange={e => change({username:e.target.value})}/></label>
                 <label>Database password <input type="password" autoComplete="new-password" required={!draft.id} value={password} onChange={e => {setPassword(e.target.value); setStatus(""); setError("");}}/></label>
                 {draft.id && <Text>Leave the password empty to keep it when only renaming a connection.</Text>}
