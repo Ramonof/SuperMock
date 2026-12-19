@@ -44,6 +44,32 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 			sql.WriteString(strconv.Itoa(len(args)))
 		}
 	}
+	var writeNumber func(*csvArithmetic)
+	writeNumber = func(term *csvArithmetic) {
+		switch {
+		case term.literal != "":
+			// Preserve the literal's scale even next to an integer column.
+			whole, fraction, _ := strings.Cut(term.literal, ".")
+			sql.WriteString("CAST(")
+			operand(csvPredicate{operand: term.literal})
+			sql.WriteString(" AS DECIMAL(" + strconv.Itoa(len(whole)+len(fraction)) + "," + strconv.Itoa(len(fraction)) + "))")
+		case term.op == "":
+			sql.WriteString("t." + dbsource.QuoteIdentifier(driver, term.column))
+		default:
+			sql.WriteByte('(')
+			writeNumber(term.left)
+			if term.op == "/" {
+				// Promote integer division and keep zero divisors UNKNOWN under NOT.
+				sql.WriteString(" * 1.0 / NULLIF(")
+				writeNumber(term.right)
+				sql.WriteString(", 0)")
+			} else {
+				sql.WriteString(" " + term.op + " ")
+				writeNumber(term.right)
+			}
+			sql.WriteByte(')')
+		}
+	}
 	var write func(*csvPredicate)
 	write = func(p *csvPredicate) {
 		if p.left != nil {
@@ -60,31 +86,9 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 			return
 		}
 		if p.arithmetic != nil {
-			sql.WriteByte('(')
-		}
-		sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column))
-		if term := p.arithmetic; term != nil {
-			if term.op == "/" {
-				// Promote integer division to decimal and preserve SQL UNKNOWN
-				// for a zero divisor even inside a negated comparison.
-				sql.WriteString(" * 1.0 / NULLIF(")
-			} else {
-				sql.WriteString(" " + term.op + " ")
-			}
-			if term.literal != "" {
-				// Bind decimal literals too. Specify scale so an integer column in
-				// PostgreSQL cannot force a fractional parameter to an integer.
-				whole, fraction, _ := strings.Cut(term.literal, ".")
-				sql.WriteString("CAST(")
-				operand(csvPredicate{operand: term.literal})
-				sql.WriteString(" AS DECIMAL(" + strconv.Itoa(len(whole)+len(fraction)) + "," + strconv.Itoa(len(fraction)) + "))")
-			} else {
-				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, term.column))
-			}
-			if term.op == "/" {
-				sql.WriteString(", 0)")
-			}
-			sql.WriteByte(')')
+			writeNumber(p.arithmetic)
+		} else {
+			sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column))
 		}
 		op := p.op
 		if op == "==" {

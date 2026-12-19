@@ -5,12 +5,70 @@ import (
 	"math/big"
 	"regexp"
 	"slices"
+	"strings"
 
 	"SuperStub/internal/domain/models"
 )
 
 type csvArithmetic struct {
 	op, column, literal string
+	left, right         *csvArithmetic
+}
+
+var csvNumericAtom = regexp.MustCompile(`(?i)^(?:` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?)`)
+
+func (expr *csvArithmetic) hasColumn() bool {
+	return expr.column != "" || expr.op != "" && (expr.left.hasColumn() || expr.right.hasColumn())
+}
+
+// Parse only identifiers, unsigned decimal constants and the four arithmetic
+// operators. The caller uses a copy of the parser for speculative grouping.
+func (p *csvPredicateParser) numberExpression(minPrecedence, depth int) *csvArithmetic {
+	if depth > 64 || p.nodes > 256 {
+		return nil
+	}
+	var left *csvArithmetic
+	if strings.HasPrefix(p.rest, "(") {
+		p.advance(1)
+		left = p.numberExpression(1, depth+1)
+		if left == nil || !strings.HasPrefix(p.rest, ")") {
+			return nil
+		}
+		p.advance(1)
+	} else {
+		atom := csvNumericAtom.FindString(p.rest)
+		if atom == "" {
+			return nil
+		}
+		p.advance(len(atom))
+		left = &csvArithmetic{}
+		if atom[0] >= '0' && atom[0] <= '9' {
+			left.literal = atom
+		} else {
+			left.column = csvColumn(atom)
+		}
+	}
+	for len(p.rest) > 0 {
+		op := p.rest[:1]
+		precedence := 0
+		switch op {
+		case "+", "-":
+			precedence = 1
+		case "*", "/":
+			precedence = 2
+		}
+		if precedence < minPrecedence {
+			break
+		}
+		p.nodes++
+		p.advance(1)
+		right := p.numberExpression(precedence+1, depth)
+		if right == nil {
+			return nil
+		}
+		left = &csvArithmetic{op: op, left: left, right: right}
+	}
+	return left
 }
 
 // Do not let an exponent from a request or a CSV cell allocate an unbounded
@@ -33,7 +91,7 @@ func arithmeticCell(v models.CSVValue) *big.Rat {
 	return arithmeticValue(number.String())
 }
 
-func (p csvPredicate) bindArithmetic(table models.CSVTable, column int, meta requestMetadata) func([]string) csvTruth {
+func (p csvPredicate) bindArithmetic(table models.CSVTable, meta requestMetadata) func([]string) csvTruth {
 	unknown := func([]string) csvTruth { return csvUnknown }
 	text := p.operand
 	if p.ref != nil {
@@ -47,48 +105,58 @@ func (p csvPredicate) bindArithmetic(table models.CSVTable, column int, meta req
 	if bound == nil {
 		return unknown
 	}
-	term := p.arithmetic
-	other := -1
-	var constant *big.Rat
-	if term.literal != "" {
-		constant = arithmeticValue(term.literal)
-		if constant == nil {
-			return unknown
-		}
-	} else {
-		other = slices.Index(table.Columns, term.column)
-		if other < 0 {
-			return unknown
-		}
-	}
+	evaluate := p.arithmetic.bind(table)
 	return func(row []string) csvTruth {
-		left := arithmeticCell(table.Cell(column, row[column]))
-		if left == nil {
+		value := evaluate(row)
+		if value == nil {
 			return csvUnknown
 		}
-		right := constant
-		if other >= 0 {
-			right = arithmeticCell(table.Cell(other, row[other]))
-		}
-		if right == nil {
-			return csvUnknown
-		}
-		switch term.op {
-		case "+":
-			left.Add(left, right)
-		case "-":
-			left.Sub(left, right)
-		case "*":
-			left.Mul(left, right)
-		case "/":
-			if right.Sign() == 0 {
-				return csvUnknown
-			}
-			left.Quo(left, right)
-		}
-		if csvCompare(left.Cmp(bound), p.op) {
+		if csvCompare(value.Cmp(bound), p.op) {
 			return csvTrue
 		}
 		return csvFalse
+	}
+}
+
+func (term *csvArithmetic) bind(table models.CSVTable) func([]string) *big.Rat {
+	if term.literal != "" {
+		value := arithmeticValue(term.literal)
+		return func([]string) *big.Rat { return value }
+	}
+	if term.op == "" {
+		column := slices.Index(table.Columns, term.column)
+		if column < 0 {
+			return func([]string) *big.Rat { return nil }
+		}
+		return func(row []string) *big.Rat {
+			return arithmeticCell(table.Cell(column, row[column]))
+		}
+	}
+	left, right := term.left.bind(table), term.right.bind(table)
+	return func(row []string) *big.Rat {
+		a, b := left(row), right(row)
+		if a == nil || b == nil {
+			return nil
+		}
+		// Leaf constants are shared across rows. Never mutate either operand.
+		value := new(big.Rat)
+		switch term.op {
+		case "+":
+			value.Add(a, b)
+		case "-":
+			value.Sub(a, b)
+		case "*":
+			value.Mul(a, b)
+		case "/":
+			if b.Sign() == 0 {
+				return nil
+			}
+			value.Quo(a, b)
+		}
+		// Bound the cost of multiplying long sequences of large exponents.
+		if value.Num().BitLen() > 16384 || value.Denom().BitLen() > 16384 {
+			return nil
+		}
+		return value
 	}
 }

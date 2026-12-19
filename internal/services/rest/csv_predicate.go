@@ -11,9 +11,7 @@ import (
 
 const csvOperand = `(?:'((?:''|[^'])*)'|(true\b|false\b|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?))`
 
-const csvArithmeticTerm = `(?:\s*([+*/-])\s*(` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?))?`
-
-var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)` + csvArithmeticTerm + `\s*(==|=|<>|!=|<=|>=|<|>|\b(?:NOT\s+)?BETWEEN\b)\s*` + csvOperand)
+var csvComparison = regexp.MustCompile(`(?i)^(==|=|<>|!=|<=|>=|<|>|(?:NOT\s+)?BETWEEN\b)\s*` + csvOperand)
 var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*` + csvOperand)
 var csvInStart = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+(NOT\s+)?IN\s*\(`)
 var csvInItem = regexp.MustCompile(`(?i)^(?:` + csvOperand + `|(NULL\b))`)
@@ -78,6 +76,16 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 	if depth > 64 || p.nodes > 256 {
 		return nil, errors.New("CSV filter exceeds expression complexity limit")
 	}
+	// A parenthesis can open a numeric expression or a boolean group.
+	// Commit the numeric parse only if a comparison follows it.
+	probe := *p
+	if lhs := probe.numberExpression(1, depth); lhs != nil && lhs.hasColumn() {
+		if m := csvComparison.FindStringSubmatch(probe.rest); m != nil {
+			*p = probe
+			p.advance(len(m[0]))
+			return p.comparison(lhs, strings.ToUpper(m[1]), m[2], m[3])
+		}
+	}
 	if strings.HasPrefix(p.rest, "(") {
 		p.advance(1)
 		node, err := p.expression(1, depth+1)
@@ -90,46 +98,39 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 		p.advance(1)
 		return node, nil
 	}
-	m := csvComparison.FindStringSubmatch(p.rest)
-	if m == nil {
-		if like := csvLikeStart.FindStringSubmatch(p.rest); like != nil {
-			return p.like(like)
-		}
-		if start := csvInStart.FindStringSubmatch(p.rest); start != nil {
-			p.advance(len(start[0]))
-			return p.inList(csvColumn(start[1]), start[2] != "")
-		}
-		if check := csvNullCheck.FindStringSubmatch(p.rest); check != nil {
-			p.advance(len(check[0]))
-			op := "IS NULL"
-			if check[2] != "" {
-				op = "IS NOT NULL"
-			}
-			return &csvPredicate{op: op, column: csvColumn(check[1])}, nil
-		}
-		if !p.keyword("NOT") {
-			return nil, errors.New("expected a CSV column comparison")
-		}
-		p.advance(3)
-		child, err := p.primary(depth + 1)
-		if err != nil {
-			return nil, err
-		}
-		return &csvPredicate{op: "NOT", left: child}, nil
+	if like := csvLikeStart.FindStringSubmatch(p.rest); like != nil {
+		return p.like(like)
 	}
-	p.advance(len(m[0]))
-	column, op := csvColumn(m[1]), strings.ToUpper(m[4])
-	var term *csvArithmetic
-	if m[2] != "" {
-		term = &csvArithmetic{op: m[2]}
-		if m[3][0] >= '0' && m[3][0] <= '9' {
-			term.literal = m[3]
-		} else {
-			term.column = csvColumn(m[3])
+	if start := csvInStart.FindStringSubmatch(p.rest); start != nil {
+		p.advance(len(start[0]))
+		return p.inList(csvColumn(start[1]), start[2] != "")
+	}
+	if check := csvNullCheck.FindStringSubmatch(p.rest); check != nil {
+		p.advance(len(check[0]))
+		op := "IS NULL"
+		if check[2] != "" {
+			op = "IS NOT NULL"
 		}
+		return &csvPredicate{op: op, column: csvColumn(check[1])}, nil
+	}
+	if !p.keyword("NOT") {
+		return nil, errors.New("expected a CSV column comparison")
+	}
+	p.advance(3)
+	child, err := p.primary(depth + 1)
+	if err != nil {
+		return nil, err
+	}
+	return &csvPredicate{op: "NOT", left: child}, nil
+}
+
+func (p *csvPredicateParser) comparison(term *csvArithmetic, op, quoted, literal string) (*csvPredicate, error) {
+	column := term.column
+	if term.op == "" {
+		term = nil // Simple comparisons retain the column's declared type.
 	}
 	if !strings.HasSuffix(op, "BETWEEN") {
-		node, err := csvOperandPredicate(column, op, m[5], m[6])
+		node, err := csvOperandPredicate(column, op, quoted, literal)
 		if err != nil {
 			return nil, err
 		}
@@ -141,7 +142,7 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 		return nil, errors.New("BETWEEN requires an upper bound after AND")
 	}
 	p.advance(len(upper[0]))
-	lo, err := csvOperandPredicate(column, ">=", m[5], m[6])
+	lo, err := csvOperandPredicate(column, ">=", quoted, literal)
 	if err != nil {
 		return nil, err
 	}
@@ -254,12 +255,12 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 			return max(l, right(row))
 		}
 	}
+	if p.arithmetic != nil {
+		return p.bindArithmetic(table, meta)
+	}
 	column := slices.Index(table.Columns, p.column)
 	if column < 0 {
 		return func([]string) csvTruth { return csvUnknown }
-	}
-	if p.arithmetic != nil {
-		return p.bindArithmetic(table, column, meta)
 	}
 	if p.op == "IS NULL" || p.op == "IS NOT NULL" {
 		wantNull := p.op == "IS NULL"

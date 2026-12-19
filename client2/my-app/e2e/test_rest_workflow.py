@@ -844,7 +844,7 @@ class RestWorkflow(unittest.TestCase):
         expect(editor.get_by_text("Columns: local_id")).to_be_visible()
         picker.select_option(label=f"{name} (project {project})")
         expect(editor.get_by_text("Columns: sku, qty, active")).to_be_visible()
-        editor.get_by_label("Data row filter").fill("qty IS NOT NULL ORDER BY qty")
+        editor.get_by_label("Data row filter").fill("qty IS NOT NULL AND (qty + 2) / 2 BETWEEN 2 AND 11.5 ORDER BY qty")
         with editor.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as binding_update:
             editor.get_by_role("button", name="Save", exact=True).click()
         self.assertTrue(binding_update.value.ok, binding_update.value.text())
@@ -1007,7 +1007,7 @@ class RestWorkflow(unittest.TestCase):
             """{{#arrayJoin ',' data.items prefix='[' suffix=']' as |row|}}{"product":"{{row.sku}}","record":{{{toJson row}}}}{{/arrayJoin}}""")
         editor.get_by_label("Attached data source").select_option(label=f"inventory ({engine})")
         expect(editor.get_by_text(f"Relation: {schema}.available_stock")).to_be_visible()
-        editor.get_by_label("Data row filter").fill("sku LIKE '{{request.query.sku}}' AND price + 0.75 = 8 AND price - price = 0 ORDER BY price")
+        editor.get_by_label("Data row filter").fill("sku LIKE '{{request.query.sku}}' AND (price + 0.75) * 2 / 4 = 4 AND price - price = 0 ORDER BY price")
         with editor.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/stub")) as added:
             editor.locator('form.stub-form button[type="submit"]').click()
         self.assertTrue(added.value.ok, added.value.text())
