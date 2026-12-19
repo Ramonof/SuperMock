@@ -25,23 +25,41 @@ func sourceScopeClause(ctx context.Context, kind string) string {
 }
 
 func (s *Storage) AccessibleSources(ctx context.Context, userID int, admin bool, id int) ([]models.SourceEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT d.id,d.project_id,COALESCE(csv_name,database_name),
-		CASE WHEN csv_name IS NULL THEN 'database' ELSE 'csv' END, CASE WHEN $2 THEN 'admin' ELSE r.role END
-		FROM source_directory d LEFT JOIN effective_source_roles r ON r.source_id=d.id AND r.user_id=$1
-		WHERE ($2 OR r.user_id IS NOT NULL) AND ($3::int=0 OR d.id=$3) ORDER BY d.project_id,3,4`, userID, admin, id)
+	entries, _, err := s.SourcePage(ctx, userID, admin, id, "", 0, 0)
+	return entries, err
+}
+
+// Count and paginate the same authorized rows in a single snapshot. The left
+// join still returns the total when the requested page is past the last one.
+func (s *Storage) SourcePage(ctx context.Context, userID int, admin bool, id int, filter string, limit, offset int) ([]models.SourceEntry, int, error) {
+	rows, err := s.db.QueryContext(ctx, `WITH visible AS (
+        SELECT d.id,d.project_id,COALESCE(csv_name,database_name) AS name,
+            CASE WHEN csv_name IS NULL THEN 'database' ELSE 'csv' END AS kind,
+            CASE WHEN $2 THEN 'admin' ELSE r.role END AS role
+        FROM source_directory d LEFT JOIN effective_source_roles r ON r.source_id=d.id AND r.user_id=$1
+        WHERE ($2 OR r.user_id IS NOT NULL) AND ($3::int=0 OR d.id=$3)
+            AND strpos(lower(COALESCE(csv_name,database_name)),lower($4))>0
+    )
+    SELECT n.total,COALESCE(p.id,0),COALESCE(p.project_id,0),COALESCE(p.name,''),COALESCE(p.kind,''),COALESCE(p.role,'')
+    FROM (SELECT count(*) AS total FROM visible) n
+    LEFT JOIN (SELECT * FROM visible ORDER BY project_id,name,kind,id LIMIT NULLIF($5::int,0) OFFSET $6) p ON true
+    ORDER BY p.project_id,p.name,p.kind,p.id`, userID, admin, id, filter, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	entries := []models.SourceEntry{}
+	var total int
 	for rows.Next() {
 		var e models.SourceEntry
-		if err := rows.Scan(&e.ID, &e.ProjectID, &e.Name, &e.Kind, &e.Role); err != nil {
-			return nil, err
+		if err := rows.Scan(&total, &e.ID, &e.ProjectID, &e.Name, &e.Kind, &e.Role); err != nil {
+			return nil, 0, err
 		}
-		entries = append(entries, e)
+		if e.ID != 0 {
+			entries = append(entries, e)
+		}
 	}
-	return entries, rows.Err()
+	return entries, total, rows.Err()
 }
 
 // Return names and effective assignment targets only, without team membership or login details.

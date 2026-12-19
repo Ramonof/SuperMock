@@ -52,6 +52,24 @@ func TestSourceRolesFollowIdentityAndLiveMembership(t *testing.T) {
 	must(s.SetSourceRole(ctx, csv.ID, "team", 1, "editor"))
 	must(s.SetSourceRole(ctx, csv.ID, "user", 2, "viewer"))
 	list(2, false, "editor")
+	page, total, err := s.SourcePage(ctx, 2, false, 0, "TaL", 1, 0)
+	if err != nil || len(page) != 1 || page[0].ID != csv.ID || total != 1 {
+		t.Fatal(page, total, err)
+	}
+	page, total, err = s.SourcePage(ctx, 0, true, 0, "CAT", 1, 1)
+	if err != nil || len(page) != 1 || page[0].ID != db.ID || total != 2 {
+		t.Fatal(page, total, err)
+	}
+	page, total, err = s.SourcePage(ctx, 2, false, 0, "", 1, 1)
+	if err != nil || len(page) != 0 || total != 1 {
+		t.Fatal(page, total, err)
+	}
+	for _, literal := range []string{"%", "_", "'"} {
+		page, total, err = s.SourcePage(ctx, 0, true, 0, literal, 1, 0)
+		if err != nil || len(page) != 0 || total != 0 {
+			t.Fatal(page, total, err)
+		}
+	}
 	list(3, false)
 	must(s.SetSourceRole(ctx, csv.ID, "user", 2, "admin"))
 	list(2, false, "admin")

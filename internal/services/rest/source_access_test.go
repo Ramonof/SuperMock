@@ -2,6 +2,7 @@ package rest
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -13,14 +14,16 @@ import (
 
 type accessTestStore struct {
 	*testStore
-	role, grant, rename string
+	role, grant, rename, filter string
+	limit, offset               int
 }
 
-func (s *accessTestStore) AccessibleSources(_ context.Context, user int, admin bool, id int) ([]models.SourceEntry, error) {
+func (s *accessTestStore) SourcePage(_ context.Context, user int, admin bool, id int, filter string, limit, offset int) ([]models.SourceEntry, int, error) {
+	s.filter, s.limit, s.offset = filter, limit, offset
 	if user != 8 || admin || s.role == "" {
-		return nil, nil
+		return []models.SourceEntry{}, 0, nil
 	}
-	return []models.SourceEntry{{ID: 7, Name: "stock", ProjectID: 3, Kind: "database", Role: s.role}}, nil
+	return []models.SourceEntry{{ID: 7, Name: "stock", ProjectID: 3, Kind: "database", Role: s.role}}, 5, nil
 }
 func (s *accessTestStore) SourceSubjects(context.Context, int) ([]models.SourceSubject, error) {
 	return []models.SourceSubject{}, nil
@@ -87,5 +90,35 @@ func TestDelegatedSourcePermissions(t *testing.T) {
 	call("admin", "DELETE", "", true, 204)
 	if store.grant != "" {
 		t.Fatal(store.grant)
+	}
+}
+
+func TestSourceDirectoryPage(t *testing.T) {
+	store := &accessTestStore{testStore: &testStore{}, role: "viewer"}
+	service := New(nil, store, store, store, store)
+	get := func(query string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		service.accessAs(w, httptest.NewRequest("GET", "/api/v1/data-sources"+query, nil), utils.Principal{UserID: 8, Role: "user"})
+		return w
+	}
+	if w := get(""); w.Code != 200 || !strings.HasPrefix(w.Body.String(), "[") || store.limit != 0 {
+		t.Fatal(w)
+	}
+	var result struct {
+		DataSources []models.SourceEntry
+		Meta        map[string]int
+		Links       map[string]string
+	}
+	w := get("?q=Sto%26ck&page=2&limit=2")
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || store.filter != "Sto&ck" || store.limit != 2 || store.offset != 2 || len(result.DataSources) != 1 || result.Meta["start"] != 3 || result.Meta["totalPages"] != 3 || result.Links["next"] != "/api/v1/data-sources?limit=2&page=3&q=Sto%26ck" || result.Links["previous"] == "" {
+		t.Fatal(w, err)
+	}
+	if w := get("?q=stock"); w.Code != 200 || store.limit != 20 || store.offset != 0 {
+		t.Fatal(w)
+	}
+	for _, query := range []string{"?q=%00", "?q=%ff", "?page=0", "?page=-1", "?limit=101", "?limit=0", "?page=2&page=1", "?page=abc", "?page=999999999999999999999"} {
+		if w := get(query); w.Code != 400 {
+			t.Fatal(query, w)
+		}
 	}
 }

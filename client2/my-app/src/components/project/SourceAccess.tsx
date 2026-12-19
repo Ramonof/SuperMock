@@ -78,20 +78,44 @@ function SourceEditor({entry, refresh}: {entry: Entry; refresh: () => Promise<un
     </fieldset>;
 }
 
+type SourcePage = {dataSources: Entry[]; meta: {page: number; total: number; totalPages: number}};
+
 function Directory() {
     const [selected, setSelected] = useState("");
-    const sources = useQuery<Entry[]>({queryKey: ["sourceDirectory"], retry: false, gcTime: 0,
-        queryFn: async () => (await apiClient({url: root})).data});
-    if (sources.isError) return <p role="alert">Could not load source access.</p>;
-    if (!sources.data) return <p>Loading sources…</p>;
-    if (!sources.data.length) return <p>No data sources shared with you.</p>;
-    const entry = sources.data.find(e => String(e.id) === selected);
+    const [search, setSearch] = useState("");
+    const [q, setQuery] = useState("");
+    const [page, setPage] = useState(1);
+    const sources = useQuery<SourcePage>({
+        queryKey: ["sourceDirectory", q, page], retry: false, gcTime: 0,
+        queryFn: async ({signal}) => (await apiClient({url: root, params: {page, limit: 20, q}, signal})).data,
+    });
+    function navigate(number: number, query = q) {
+        setSelected("");
+        setQuery(query);
+        setPage(number);
+    }
+    const data = sources.data;
+    const entry = data?.dataSources.find(e => String(e.id) === selected);
     return <section className="request-log" aria-label="Data source access">
-        <label>Data source <select value={entry ? selected : ""} onChange={e => setSelected(e.target.value)}>
-            <option value="">Choose a source</option>
-            {sources.data.map(e => <option key={e.id} value={e.id}>Project {e.projectId} · {e.name} ({e.kind})</option>)}
-        </select></label>
-        {entry && <SourceEditor key={[entry.id,entry.name,entry.role].join(":")} entry={entry} refresh={sources.refetch}/>}
+        <form onSubmit={e => {e.preventDefault(); navigate(1, search.trim());}}>
+            <label>Source name contains <input type="search" maxLength={128} value={search}
+                onChange={e => setSearch(e.target.value)}/></label>
+            <button>Find sources</button>
+            {q && <button type="button" onClick={() => {setSearch(""); navigate(1, "");}}>Clear search</button>}
+        </form>
+        {sources.isError ? <p role="alert">Could not load source access. <button onClick={() => void sources.refetch()}>Retry</button></p>
+            : !data ? <p>Loading sources…</p> : <>
+                {data.dataSources.length ? <label>Data source <select value={entry ? selected : ""} onChange={e => setSelected(e.target.value)}>
+                    <option value="">Choose a source</option>
+                    {data.dataSources.map(e => <option key={e.id} value={e.id}>Project {e.projectId} · {e.name} ({e.kind})</option>)}
+                </select></label> : <p>{page > 1 ? "This page is empty." : q ? "No matching sources." : "No data sources shared with you."}</p>}
+                <nav aria-label="Source pages">
+                    <button disabled={page === 1} onClick={() => navigate(Math.min(page - 1, Math.max(1, data.meta.totalPages)))}>Previous</button>
+                    <span aria-live="polite"> {data.meta.total} sources{data.dataSources.length > 0 && ` · Page ${page} of ${data.meta.totalPages}`} </span>
+                    <button disabled={page >= data.meta.totalPages} onClick={() => navigate(page + 1)}>Next</button>
+                </nav>
+                {entry && <SourceEditor key={[entry.id,entry.name,entry.role].join(":")} entry={entry} refresh={sources.refetch}/>}
+            </>}
     </section>;
 }
 

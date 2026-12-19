@@ -47,10 +47,14 @@ class RestWorkflow(unittest.TestCase):
         member.click()
         expect(member).to_be_checked()
         expect(admin.get_by_text(team + " (1)", exact=True)).to_be_visible()
-        with admin.expect_response(lambda r: r.url == url) as directory:
+        with admin.expect_response(lambda r: r.url.startswith(url + "?")) as directory:
             admin.get_by_role("button", name="Data source access", exact=True).click()
         self.assertTrue(directory.value.ok, directory.value.status)
-        self.assertTrue(any(e["name"] == "inventory" for e in directory.value.json()))
+        self.assertGreaterEqual(directory.value.json()["meta"]["total"], 1)
+        admin.get_by_label("Source name contains").fill("InVeNtOrY")
+        with admin.expect_response(lambda r: "q=InVeNtOrY" in r.url) as filtered:
+            admin.get_by_role("button", name="Find sources").click()
+        self.assertTrue(any(e["name"] == "inventory" for e in filtered.value.json()["dataSources"]))
         admin.get_by_role("combobox", name="Data source", exact=True).select_option(label=f"Project {project} · inventory (csv)")
         admin.get_by_role("button", name="Read CSV").click()
         expect(admin.locator("pre")).to_contain_text("private-sample")
