@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"SuperStub/internal/domain/models/datelocale"
 )
 
 // TemplateDateOffset uses the same units and month-end arithmetic as date matchers.
@@ -32,9 +34,12 @@ func TemplateDateTruncation(boundary string) (DateAdjustment, error) {
 	return a, err
 }
 
-// FormatTemplateDate implements the numeric and English textual fields of the
-// Java SimpleDateFormat used for response templates.
+// FormatTemplateDate preserves the default English (US) locale.
 func FormatTemplateDate(t time.Time, format string) (string, error) {
+	return FormatTemplateDateLocale(t, format, nil)
+}
+
+func FormatTemplateDateLocale(t time.Time, format string, locale *datelocale.Locale) (string, error) {
 	if len(format) > 4096 {
 		return "", errors.New("date format too long")
 	}
@@ -61,7 +66,7 @@ func FormatTemplateDate(t time.Time, format string) (string, error) {
 		for end < len(format) && format[end] == c {
 			end++
 		}
-		v, err := dateTextField(t, c, end-i)
+		v, err := dateTextField(t, c, end-i, locale)
 		if err != nil {
 			return "", err
 		}
@@ -74,14 +79,14 @@ func FormatTemplateDate(t time.Time, format string) (string, error) {
 	return out.String(), nil
 }
 
-func dateTextField(t time.Time, field byte, width int) (string, error) {
+func dateTextField(t time.Time, field byte, width int, locale *datelocale.Locale) (string, error) {
 	var n int
 	switch field {
 	case 'G':
 		if t.Year() > 0 {
-			return "AD", nil
+			return locale.Names(field, width)[1], nil
 		}
-		return "BC", nil
+		return locale.Names(field, width)[0], nil
 	case 'y', 'Y', 'w':
 		y := t.Year()
 		if field != 'y' {
@@ -96,12 +101,9 @@ func dateTextField(t time.Time, field byte, width int) (string, error) {
 				n %= 100
 			}
 		}
-	case 'M':
-		if width == 3 {
-			return t.Format("Jan"), nil
-		}
-		if width >= 4 {
-			return t.Month().String(), nil
+	case 'M', 'L':
+		if width >= 3 {
+			return locale.Names(field, width)[int(t.Month())-1], nil
 		}
 		n = int(t.Month())
 	case 'W':
@@ -112,11 +114,8 @@ func dateTextField(t time.Time, field byte, width int) (string, error) {
 		n = t.Day()
 	case 'F':
 		n = (t.Day()-1)/7 + 1
-	case 'E':
-		if width >= 4 {
-			return t.Weekday().String(), nil
-		}
-		return t.Format("Mon"), nil
+	case 'E', 'c':
+		return locale.Names(field, width)[t.Weekday()], nil
 	case 'u':
 		n = (int(t.Weekday())+6)%7 + 1
 	case 'H':
@@ -134,7 +133,9 @@ func dateTextField(t time.Time, field byte, width int) (string, error) {
 			n = 12
 		}
 	case 'a':
-		return t.Format("PM"), nil
+		return locale.Names(field, width)[t.Hour()/12], nil
+	case 'B':
+		return locale.Period(t), nil
 	case 'm':
 		n = t.Minute()
 	case 's':

@@ -9,13 +9,16 @@ import (
 	"time"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/domain/models/datelocale"
 )
 
 type calendarConfig struct {
-	zone   *time.Location
-	offset models.DateAdjustment
-	format string
-	parser models.TemplateDateParser
+	locale       *datelocale.Locale
+	style, clock string
+	zone         *time.Location
+	offset       models.DateAdjustment
+	format       string
+	parser       models.TemplateDateParser
 }
 type calendarTemplate struct {
 	name    string
@@ -34,20 +37,18 @@ func (c *calendarConfig) set(name, key string, value any) error {
 		adjust, err := models.TemplateDateTruncation(text)
 		c.offset = adjust
 		return err
-	case "style":
-		switch text {
-		case "full":
-			c.format = "EEEE, MMMM d, yyyy"
-		case "long":
-			c.format = "MMMM d, yyyy"
-		case "medium":
-			c.format = "MMM d, yyyy"
-		case "short":
-			c.format = "M/d/yy"
-		default:
-			return c.set(name, "format", text)
+	case "locale":
+		locale, err := datelocale.Lookup(text)
+		c.locale = locale
+		return err
+	case "time":
+		if !datelocale.IsStyle(text) {
+			return errors.New("expected full, long, medium or short time style")
 		}
-	case "timezone":
+		c.clock = text
+	case "style":
+		return c.set(name, "format", text)
+	case "tz", "timezone":
 		if text == "Local" {
 			return errors.New("expected an IANA time zone")
 		}
@@ -63,6 +64,13 @@ func (c *calendarConfig) set(name, key string, value any) error {
 		}
 		c.offset = offset
 	case "format":
+		if name == "dateFormat" {
+			if datelocale.IsStyle(text) {
+				c.style = text
+				return nil
+			}
+			c.style = ""
+		}
 		if name == "parseDate" {
 			parser, err := models.NewTemplateDateParser(text)
 			c.parser = parser
@@ -95,7 +103,7 @@ func calendarStart(source string) (string, string) {
 func (p *templateParser) parseCalendar(name, args, close string, depth int) (*calendarTemplate, string, error) {
 	call := &calendarTemplate{name: name, base: calendarConfig{zone: time.UTC}}
 	if name == "dateFormat" {
-		call.base.format = "MMM d, yyyy"
+		call.base.style = "medium"
 	}
 	if name != "now" {
 		part, tail, err := p.operand(args, depth+1)
@@ -120,13 +128,16 @@ func (p *templateParser) parseCalendar(name, args, close string, depth int) (*ca
 		if name == "truncateDate" {
 			key, arg, ok = "boundary", args, true
 		}
-		if name == "dateFormat" && !strings.HasPrefix(args, "format=") {
+		if name == "dateFormat" && (!ok || strings.ContainsAny(key, " \t\r\n{}()'\"")) {
 			key, arg, ok = "style", args, true
+			if seen["style"] {
+				key = "locale"
+			}
 		}
 		if !ok || !validCalendarOption(name, key) {
 			return nil, "", fmt.Errorf("invalid %s option", name)
 		}
-		if seen[key] || name == "dateFormat" && len(seen) != 0 {
+		if seen[key] || (key == "style" && seen["format"]) || (key == "format" && seen["style"]) {
 			return nil, "", fmt.Errorf("duplicate %s option %s", name, key)
 		}
 		seen[key] = true
@@ -162,9 +173,9 @@ func validCalendarOption(name, key string) bool {
 	case "parseDate":
 		return key == "format"
 	case "dateFormat":
-		return key == "style" || key == "format"
+		return key == "style" || key == "format" || key == "time" || key == "locale" || key == "tz"
 	default:
-		return key == "format" || key == "timezone" || key == "offset"
+		return key == "format" || key == "timezone" || key == "offset" || key == "locale"
 	}
 }
 
@@ -210,6 +221,9 @@ func (r *templateRenderer) calendarValue(call *calendarTemplate, scope []loopIte
 	if call.name == "truncateDate" {
 		return t.Format("Mon Jan 02 15:04:05 MST 2006"), nil
 	}
+	if call.name == "dateFormat" && c.style != "" {
+		c.format = c.locale.Pattern(c.style, c.clock)
+	}
 	switch c.format {
 	case "":
 		return t.Truncate(time.Millisecond).Format(time.RFC3339Nano), nil
@@ -218,7 +232,7 @@ func (r *templateRenderer) calendarValue(call *calendarTemplate, scope []loopIte
 	case "unix":
 		return json.Number(strconv.FormatInt(t.Unix(), 10)), nil
 	default:
-		return models.FormatTemplateDate(t, c.format)
+		return models.FormatTemplateDateLocale(t, c.format, c.locale)
 	}
 }
 

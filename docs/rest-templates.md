@@ -127,3 +127,15 @@
 | `{{x509Certificate format='base64'}}` | DER в Base64 без заголовков PEM |
 
 Параметры алгоритма и формата задаются литералами. Максимум 16 подписей на ответ.
+
+## Локализация дат
+
+```handlebars
+{{dateFormat (parseDate '2024-02-29') 'full' 'ru_RU'}}
+{{dateFormat (parseDate '2024-02-29T23:07:00Z') 'full' locale='fr-FR' tz='Europe/Paris' time='short'}}
+{{now format='d MMMM yyyy' locale=request.query.lang.first}}
+```
+
+Первый шаблон выдаёт «четверг, 29 февраля 2024 г.», второй — «vendredi 1 mars 2024 00:07». Для отдельного названия месяца используйте `LLLL` («февраль»), в составе даты — `MMMM` («февраля»). В `dateFormat` параметр `time` дополняет именованный стиль даты (`full`, `long`, `medium` или `short`). Флаг `tz` задаёт часовой пояс IANA. В `date` и `now` для этого служит `timezone`.
+
+SuperMock использует григорианский календарь, по умолчанию `en-US` и UTC. Поддерживаются коды с дефисом и подчёркиванием. Названия часовых поясов остаются английскими. Форматы и названия встроены в сборку из CLDR JDK 17. [Лицензия CLDR](../internal/services/rest/numberlocale/CLDR-LICENSE.md).
