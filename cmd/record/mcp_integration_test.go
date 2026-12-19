@@ -171,8 +171,16 @@ func checkMCPSourceAccess(t *testing.T, project string, user int, admin, member 
 	t.Helper()
 	ctx := context.Background()
 	name := "stock-" + uuid.NewString()
-	if err := management.request(ctx, "POST", "/projects/"+project+"/csv-sources/"+name, []byte(`{"contents":"sku,qty\nbox,4\n"}`), nil); err != nil {
-		t.Fatal(err)
+	cols := []map[string]any{
+		{"name": "sku", "type": map[string]string{"name": "STRING"}},
+		{"name": "qty", "type": map[string]string{"name": "INTEGER"}},
+	}
+	definition := map[string]any{"name": name, "type": "CSV", "columnsMetadata": cols, "rows": [][]string{{"box", "4"}}}
+	create := map[string]any{"mockApiId": project, "dataSource": definition}
+	member.call("create_data_source", create, true)
+	admin.call("create_data_source", create, false)
+	if got := admin.call("create_data_source", create, true); !strings.Contains(got, "409") {
+		t.Fatal(got)
 	}
 	query := map[string]any{"q": strings.ToUpper(name)}
 	got := admin.call("list_data_sources", query, false)
@@ -200,8 +208,36 @@ func checkMCPSourceAccess(t *testing.T, project string, user int, admin, member 
 	if got := member.call("get_data_source_data", input, false); got != `{"csvData":"sku,qty\nbox,4\n"}` {
 		t.Fatal(got)
 	}
+	upload := map[string]any{"dataSourceId": id, "csvData": "sku,qty\nnew,5\n"}
+	rename := map[string]any{"dataSourceId": id, "dataSource": map[string]any{"name": name + "-new", "type": "CSV"}}
+	for tool, args := range map[string]map[string]any{"update_data_source": rename, "update_data_source_data": upload, "delete_data_source": input} {
+		if got := member.call(tool, args, true); !strings.Contains(got, "403") {
+			t.Fatal(tool, got)
+		}
+	}
+	if err := management.request(ctx, "PUT", grant, []byte(`{"role":"editor"}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	member.call("update_data_source", rename, false)
+	member.call("update_data_source_data", upload, false)
+	upload["csvData"] = "sku,qty\nbroken,not-an-integer\n"
+	member.call("update_data_source_data", upload, true)
+	if got := member.call("get_data_source_data", input, false); got != `{"csvData":"sku,qty\nnew,5\n"}` {
+		t.Fatal(got)
+	}
+	if got := member.call("get_data_source", input, false); !strings.Contains(got, name+"-new") || !strings.Contains(got, "INTEGER") {
+		t.Fatal(got)
+	}
+	member.call("delete_data_source", input, true)
+	definition["rows"] = [][]string{{"part", "8"}}
+	member.call("update_data_source", map[string]any{"dataSourceId": id, "dataSource": definition}, false)
+	if got := member.call("get_data_source_data", input, false); got != `{"csvData":"sku,qty\npart,8\n"}` {
+		t.Fatal(got)
+	}
 	if err := management.request(ctx, "DELETE", grant, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	member.call("get_data_source_data", input, true)
+	admin.call("delete_data_source", input, false)
+	admin.call("get_data_source", input, true)
 }

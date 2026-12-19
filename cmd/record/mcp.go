@@ -73,6 +73,7 @@ func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
 	tools.stubs()
 	tools.journal()
 	tools.sources()
+	tools.sourceChanges()
 	for name := range disabled {
 		return nil, fmt.Errorf("unknown disabled tool %q", name)
 	}
