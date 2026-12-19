@@ -17,6 +17,8 @@ import (
 )
 
 type StringMatcher struct {
+	MatchesJSONPath json.RawMessage `json:"matchesJsonPath,omitempty"`
+	pathMatcher     *BodyMatcher
 	NumberConditions
 	DateAdjustment
 	Before          *string `json:"before,omitempty"`
@@ -56,10 +58,10 @@ func matchesFullValue(pattern *regexp.Regexp, value string) bool {
 
 func (m *StringMatcher) UnmarshalJSON(data []byte) error {
 	remaining := 256
-	return m.decode(data, 0, &remaining)
+	return m.decode(data, 0, &remaining, true)
 }
 
-func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
+func (m *StringMatcher) decode(data []byte, depth int, remaining *int, allowPath bool) error {
 	if depth > 16 || *remaining == 0 {
 		return errors.New("string matcher exceeds nesting or size limit")
 	}
@@ -88,6 +90,17 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
 	if date != nil {
 		count++
 	}
+	if parsed.MatchesJSONPath != nil {
+		if !allowPath {
+			return errors.New("nested JSONPath matchers are not supported")
+		}
+		path, err := newJSONPathPattern(parsed.MatchesJSONPath)
+		if err != nil {
+			return err
+		}
+		parsed.pathMatcher = &BodyMatcher{jsonPath: path}
+		count++
+	}
 	count += parsed.NumberConditions.count()
 	for _, field := range []bool{parsed.EqualTo != nil, parsed.Contains != nil, parsed.DoesNotContain != nil, parsed.Matches != nil, parsed.DoesNotMatch != nil, parsed.Absent != nil, wire.And != nil, wire.Or != nil, wire.Not != nil, wire.HasExactly != nil, wire.Includes != nil} {
 		if field {
@@ -105,7 +118,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
 	}
 	if wire.Not != nil {
 		parsed.Not = &StringMatcher{}
-		if err := parsed.Not.decode(wire.Not, depth+1, remaining); err != nil {
+		if err := parsed.Not.decode(wire.Not, depth+1, remaining, allowPath); err != nil {
 			return err
 		}
 	}
@@ -130,7 +143,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int) error {
 		}
 		*dest = make([]StringMatcher, len(parts))
 		for i := range parts {
-			if err := (*dest)[i].decode(parts[i], depth+1, remaining); err != nil {
+			if err := (*dest)[i].decode(parts[i], depth+1, remaining, allowPath); err != nil {
 				return err
 			}
 		}
@@ -192,6 +205,8 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 		return !present
 	case !present && !body:
 		return false
+	case m.pathMatcher != nil:
+		return m.pathMatcher.matches(&bodyMatchInput{body: []byte(value)})
 	case m.date != nil:
 		return m.date.matches(value)
 	case m.NumberConditions.count() != 0:
