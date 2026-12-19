@@ -12,7 +12,22 @@ import (
 )
 
 // Cloud's response-template keys use different names from OpenAPI x-faker.
-var templateFakers = map[string]func() string{
+var templateFakers = stringFakers(baseFakers, commerceFakers)
+
+func stringFakers(groups ...map[string]func() string) map[string]func() string {
+	result := make(map[string]func() string)
+	for _, group := range groups {
+		for key, fn := range group {
+			if result[key] != nil {
+				panic("duplicate Faker key: " + key)
+			}
+			result[key] = fn
+		}
+	}
+	return result
+}
+
+var baseFakers = map[string]func() string{
 	"Number.digit": func() string { return gofakeit.DigitN(1) },
 	"Internet.url": gofakeit.URL,
 	"Internet.image": func() string {
@@ -100,6 +115,10 @@ var templateFakers = map[string]func() string{
 		n := gofakeit.Phone()
 		return "+1 " + n[:3] + "-" + n[3:6] + "-" + n[6:]
 	},
+}
+
+func fakerChoice(values ...string) func() string {
+	return func() string { return gofakeit.RandomString(values) }
 }
 
 func fakerSubscriberNumber() string { return gofakeit.DigitN(4) }
