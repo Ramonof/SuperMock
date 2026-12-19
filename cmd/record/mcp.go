@@ -131,15 +131,19 @@ func (t *mcpTools) request(ctx context.Context, method, path string, body []byte
 }
 
 func (t *mcpTools) requestWithType(ctx context.Context, method, path string, body []byte, mediaType string, dst any) error {
-	req, err := http.NewRequestWithContext(ctx, method, t.admin.base+path, bytes.NewReader(body))
+	return t.admin.requestWithType(ctx, method, path, body, mediaType, dst)
+}
+
+func (c *adminClient) requestWithType(ctx context.Context, method, path string, body []byte, mediaType string, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(body))
 	if err != nil {
 		return errors.New("invalid SuperMock request")
 	}
-	req.Header.Set("Authorization", "Bearer "+t.admin.token)
+	req.Header.Set("Authorization", "Bearer "+c.token)
 	if body != nil {
 		req.Header.Set("Content-Type", mediaType)
 	}
-	resp, err := t.admin.client.Do(req)
+	resp, err := c.client.Do(req)
 	if err != nil {
 		return errors.New("could not reach SuperMock API")
 	}

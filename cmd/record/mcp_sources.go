@@ -46,6 +46,15 @@ func (t *mcpTools) sources() {
 }
 
 func (t *mcpTools) listSources(ctx context.Context, in sourceSearch) (any, error) {
+	return t.admin.findSources(ctx, in)
+}
+
+type sourcePage struct {
+	Sources []map[string]string `json:"dataSources"`
+	Meta    map[string]int      `json:"meta"`
+}
+
+func (c *adminClient) findSources(ctx context.Context, in sourceSearch) (*sourcePage, error) {
 	q := url.Values{"q": {in.Q}}
 	if in.Page != nil {
 		q.Set("page", strconv.Itoa(*in.Page))
@@ -61,14 +70,14 @@ func (t *mcpTools) listSources(ctx context.Context, in sourceSearch) (any, error
 		Sources []models.SourceEntry `json:"dataSources"`
 		Meta    map[string]int       `json:"meta"`
 	}
-	if err := t.request(ctx, "GET", u.RequestURI(), nil, &page); err != nil {
+	if err := c.requestWithType(ctx, "GET", u.RequestURI(), nil, "", &page); err != nil {
 		return nil, err
 	}
 	entries := make([]map[string]string, 0, len(page.Sources))
 	for _, source := range page.Sources {
 		entries = append(entries, map[string]string{"id": strconv.Itoa(source.ID), "mockApiId": strconv.Itoa(source.ProjectID), "name": source.Name, "type": strings.ToUpper(source.Kind), "role": source.Role})
 	}
-	return map[string]any{"dataSources": entries, "meta": page.Meta}, nil
+	return &sourcePage{entries, page.Meta}, nil
 }
 
 func (t *mcpTools) sourceMetadata(ctx context.Context, in sourceTarget) (*models.SourceMetadata, error) {

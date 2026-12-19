@@ -204,10 +204,24 @@ func checkMCPSourceAccess(t *testing.T, project string, user int, admin, member 
 			t.Fatal(got)
 		}
 	}
+	api := os.Getenv("SUPERMOCK_MCP_TEST_API")
+	checkList := func(total int) {
+		t.Helper()
+		var out strings.Builder
+		if err := runCommand([]string{"data-sources", "list", "--api", api, "-o", "json", "--query", strings.ToUpper(name)}, &out, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		var page sourcePage
+		if json.Unmarshal([]byte(out.String()), &page) != nil || page.Meta["total"] != total || len(page.Sources) != total || total == 1 && page.Sources[0]["id"] != id {
+			t.Fatal(out.String())
+		}
+	}
+	checkList(0)
 	grant := "/data-sources/" + id + "/roles/user/" + strconv.Itoa(user)
 	if err := management.request(ctx, "PUT", grant, []byte(`{"role":"viewer"}`), nil); err != nil {
 		t.Fatal(err)
 	}
+	checkList(1)
 	if got := member.call("get_data_source", input, false); !strings.Contains(got, `"rowCount":1`) || strings.Contains(got, "box") {
 		t.Fatal(got)
 	}

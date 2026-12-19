@@ -335,6 +335,8 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 			return runPlayback(ctx, append([]string{"--admin-port=" + port}, args[1:]...), stdout, stderr)
 		case "run":
 			return runPlayback(ctx, args[1:], stdout, stderr)
+		case "data-sources":
+			return dataSourcesCommand(ctx, args[1:], os.Stdin, stdout, stderr)
 		case "mcp":
 			return runMCP(ctx, args[1:], stderr)
 		case "open-api", "graphql":
