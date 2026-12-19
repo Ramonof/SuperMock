@@ -14,6 +14,7 @@ import (
 type duplicatePolicy string
 
 const (
+	createScenarios     duplicatePolicy = "create_scenarios"
 	createNewDuplicates duplicatePolicy = "create_new"
 	ignoreDuplicates    duplicatePolicy = "ignore"
 	overwriteDuplicates duplicatePolicy = "overwrite"
@@ -42,11 +43,11 @@ func importConfigFlag(flags *flag.FlagSet, policy *duplicatePolicy) {
 			return errors.New("expected one import configuration document")
 		}
 		switch config.Import.Policy {
-		case ignoreDuplicates, overwriteDuplicates, createNewDuplicates:
+		case ignoreDuplicates, overwriteDuplicates, createNewDuplicates, createScenarios:
 			*policy = config.Import.Policy
 			return nil
 		default:
-			return errors.New("expected import.duplicatePolicy: ignore, overwrite or create_new")
+			return errors.New("expected import.duplicatePolicy: ignore, overwrite, create_new or create_scenarios")
 		}
 	})
 }

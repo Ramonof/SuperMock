@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"SuperStub/internal/storage"
+	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 )
 
@@ -88,6 +89,14 @@ func localMappingSinkWithPolicy(dir string, policy duplicatePolicy) (mappingSink
 	if _, _, err := localBundleDocument(initial); err != nil {
 		return nil, err
 	}
+	var session string
+	if policy == createScenarios {
+		id, e := uuid.NewRandom()
+		if e != nil {
+			return nil, e
+		}
+		session = id.String()
+	}
 	var mu sync.Mutex
 	return func(ctx context.Context, name string, data []byte) error {
 		mu.Lock()
@@ -123,7 +132,12 @@ func localMappingSinkWithPolicy(dir string, policy duplicatePolicy) (mappingSink
 			}
 			group = batch.Mappings
 		}
-		changed, err := bundle.merge(group, policy)
+		var changed map[int]bool
+		if policy == createScenarios {
+			changed, err = bundle.addScenarios(group, session)
+		} else {
+			changed, err = bundle.merge(group, policy)
+		}
 		if err != nil {
 			return err
 		}
