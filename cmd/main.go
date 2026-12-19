@@ -280,6 +280,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	subRouter.Handle("/database-connections/{connection_id}", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseConnections))).Methods("GET", "PUT", "PATCH", "DELETE", "OPTIONS")
 	subRouter.HandleFunc("/projects", projectService.GetAll).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects", projectService.Create).Methods("POST", "OPTIONS")
+	subRouter.HandleFunc("/users/{user_id}", userService.Profile).Methods("GET", "OPTIONS")
 	subRouter.Handle("/users", utils.AdminOnly(http.HandlerFunc(userService.List))).Methods("GET", "OPTIONS")
 	subRouter.Handle("/users", utils.AdminOnly(http.HandlerFunc(userService.Create))).Methods("POST", "OPTIONS")
 

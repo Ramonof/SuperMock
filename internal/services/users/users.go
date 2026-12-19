@@ -18,6 +18,7 @@ import (
 )
 
 type Store interface {
+	UserByID(context.Context, int) (models.User, error)
 	ListUsers(context.Context) ([]models.User, error)
 	CreateUser(context.Context, string, string, string) (models.User, error)
 	AddProjectMember(context.Context, int, int) error
