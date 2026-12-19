@@ -8,9 +8,10 @@ import (
 type principalKey struct{}
 
 type Principal struct {
-	UserID   int
-	Username string
-	Role     string
+	OIDCLinkID, APITokenID int64
+	UserID                 int
+	Username               string
+	Role                   string
 }
 
 func PrincipalFromContext(ctx context.Context) (Principal, bool) {

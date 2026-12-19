@@ -113,19 +113,9 @@ func Authenticate(w http.ResponseWriter, r *http.Request) {
 
 func AuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tokenString, ok := bearerToken(r.Header.Get("Authorization"))
+		principal, ok := requestPrincipal(r)
 		if !ok {
 			unauthorized(w, "Invalid Authorization header")
-			return
-		}
-		claims, err := verifyToken(tokenString)
-		if err != nil {
-			unauthorized(w, "Invalid bearer token")
-			return
-		}
-		principal, ok := currentPrincipal(r.Context(), claims)
-		if !ok {
-			unauthorized(w, "Invalid bearer token")
 			return
 		}
 		ctx := audit.WithActor(r.Context(), principal.Username)
@@ -150,6 +140,7 @@ func currentPrincipal(ctx context.Context, claims jwt.Claims) (Principal, bool) 
 		if !supported || parseErr != nil || linkID < 1 {
 			return Principal{}, false
 		}
+		principal.OIDCLinkID = linkID
 		user, err = provider.UserByOIDCLink(ctx, principal.UserID, linkID)
 	} else {
 		if authenticator == nil {
@@ -164,7 +155,8 @@ func currentPrincipal(ctx context.Context, claims jwt.Claims) (Principal, bool) 
 	if err != nil || user.ID != principal.UserID || user.Username != principal.Username || user.Role != "admin" && user.Role != "user" {
 		return Principal{}, false
 	}
-	return Principal{UserID: user.ID, Username: user.Username, Role: user.Role}, true
+	principal.Role = user.Role
+	return principal, true
 }
 
 type projectRoleKey struct{}

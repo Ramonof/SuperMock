@@ -124,6 +124,11 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_role("link", name="My profile")).to_contain_text(name)
                 member = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
                 self.assertEqual(page.request.get(project_url, headers=member).status, 403)
+                issued = page.request.post(root + "/users/self/regenerate-api-token", headers=member, data={})
+                self.assertEqual(issued.status, 200)
+                self.assertTrue(issued.json()["linked"])
+                automation = {"Authorization": "Token " + issued.json()["apiToken"]}
+                self.assertEqual(page.request.get(item, headers=automation).text(), "item\ntea")
                 self.assertEqual(page.request.get(item, headers=member).text(), "item\ntea")
                 self.assertEqual(page.request.put(item, headers=member, data={"name": "denied"}).status, 403)
                 self.assertEqual(page.request.delete(grant, headers=headers).status, 204)
@@ -132,6 +137,7 @@ class RestWorkflow(unittest.TestCase):
                 with operator.expect_response(lambda r: r.url.startswith(link_url + "?id=") and r.request.method == "DELETE") as revoked:
                     operator.get_by_role("button", name="Unlink SSO", exact=True).click()
                 self.assertEqual(revoked.value.status, 204)
+                self.assertEqual(page.request.get(sources, headers=automation).status, 401)
                 expect(operator.get_by_label("OIDC subject")).to_be_visible()
                 page.reload()
                 expect(page.get_by_label("Username", exact=True)).to_be_visible()
@@ -247,6 +253,37 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.delete(revoke, headers=member).status, 403)
                 self.assertEqual(client.delete(revoke, headers=admin).status, 204)
                 self.assertEqual(client.get(links, headers=admin).status, 404)
+                token_url = root + "/users/self/api-token"
+                issue_url = root + "/users/" + str(account.json()["id"]) + "/regenerate-api-token"
+                self.assertEqual(client.get(token_url, headers=member).json(), {})
+                self.assertEqual(client.post(issue_url, headers=admin, data={}).status, 403)
+                self.assertEqual(client.post(issue_url, headers=member, data={"role":"admin"}).status, 400)
+                issued = client.post(issue_url, headers=member, data={})
+                self.assertEqual(issued.status, 200)
+                self.assertEqual(issued.headers["cache-control"], "no-store")
+                first = issued.json()
+                self.assertFalse(first["linked"])
+                token_headers = {"Authorization": "Token " + first["apiToken"]}
+                self.assertEqual(client.get(root + "/users", headers=token_headers).status, 403)
+                status = client.get(token_url, headers=token_headers).json()
+                self.assertEqual(status, {k: v for k, v in first.items() if k != "apiToken"})
+                self.assertNotIn(first["apiToken"], json.dumps(status))
+                rotated = client.post(issue_url, headers=token_headers, data={})
+                self.assertEqual(rotated.status, 200)
+                second = rotated.json()
+                self.assertNotEqual(second["id"], first["id"])
+                self.assertEqual(client.get(token_url, headers=token_headers).status, 401)
+                self.assertEqual(client.delete(token_url + "?id=" + first["id"], headers=member).status, 409)
+                cli_headers = {"Authorization":"Bearer " + second["apiToken"]}
+                self.assertEqual(client.get(root + "/projects", headers=cli_headers).status, 200)
+                if os.environ.get("SUPERMOCK_E2E_RECORD_CLI"):
+                    listing = subprocess.run([os.environ["SUPERMOCK_E2E_RECORD_CLI"], "data-sources", "list",
+                        "--api", os.environ["SUPERMOCK_E2E_API"], "-o", "json"],
+                        env={**os.environ,"SUPERMOCK_TOKEN":second["apiToken"]}, capture_output=True, text=True, timeout=20)
+                    self.assertEqual(listing.returncode, 0)
+                    self.assertEqual(json.loads(listing.stdout)["dataSources"], [])
+                self.assertEqual(client.delete(token_url + "?id=" + second["id"], headers=member).status, 204)
+                self.assertEqual(client.get(root + "/projects", headers=cli_headers).status, 401)
                 personal = root + "/users/self"
                 profile = root + "/users/" + str(account.json()["id"])
                 self.assertEqual(client.get(personal, headers=member).json(),
