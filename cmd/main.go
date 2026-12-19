@@ -345,6 +345,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 
 	subRouter.Handle("/projects/{project_id}/grpc/upload-proto", projectHandler(grpcService.UploadProto)).Methods("POST")
 	subRouter.Handle("/projects/{project_id}/grpc/descriptor-set", projectHandler(grpcService.UploadDescriptor)).Methods("PUT", "OPTIONS")
+	subRouter.Handle("/projects/{project_id}/grpc/descriptor-set", projectHandler(grpcService.ProjectDescriptorSet)).Methods("GET")
 	subRouter.Handle("/projects/{project_id}/grpc/methods", projectHandler(grpcService.Methods)).Methods("GET", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/grpc/methods/{method}/descriptor", projectHandler(grpcService.MethodDescriptorSet)).Methods("GET", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/grpc/methods/{method}/examples", projectHandler(grpcService.Examples)).Methods("GET", "OPTIONS")

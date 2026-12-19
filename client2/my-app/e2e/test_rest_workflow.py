@@ -1194,6 +1194,10 @@ class RestWorkflow(unittest.TestCase):
         replaced = page.request.put(url + "/descriptor-set", headers=auth, data=descriptor.replace(b"Get", b"Put"))
         self.assertTrue(replaced.ok, replaced.text())
         self.assertEqual(page.request.get(url + "/methods", headers=auth).json(), ["demo.Items.Put"])
+        exported = page.request.get(url + "/descriptor-set", headers=auth)
+        self.assertEqual(exported.status, 200)
+        self.assertIn('filename="grpc.dsc"', exported.headers["content-disposition"])
+        self.assertIn(b"Put", exported.body())
         versions = f"{api}/api/v1/projects/{project}/versions"
         last = page.request.get(versions, headers=auth).json()["versions"][0]["id"]
         page.get_by_text("API versions", exact=True).click()
