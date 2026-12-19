@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"SuperStub/internal/domain/models/datelocale"
 )
 
 type dateComparison struct {
@@ -25,7 +27,7 @@ var actualDateLayouts = map[string]string{
 	"yyyy-MM-dd'T'HH:mm:ss.SSSXXX": "2006-01-02T15:04:05.000Z07:00",
 }
 
-func compileDate(before, after, equal *string, format string, adjust DateAdjustment) (*dateComparison, error) {
+func compileDate(before, after, equal *string, format, language string, adjust DateAdjustment) (*dateComparison, error) {
 	var rule *dateComparison
 	for _, entry := range []struct {
 		op    string
@@ -52,12 +54,23 @@ func compileDate(before, after, equal *string, format string, adjust DateAdjustm
 	if rule == nil && adjust != (DateAdjustment{}) {
 		return nil, errors.New("date adjustments require a date matcher")
 	}
+	var locale *datelocale.Locale
+	if language != "" {
+		if format == "" {
+			return nil, errors.New("actualLocale requires actualFormat")
+		}
+		var err error
+		locale, err = datelocale.Lookup(language)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if format != "" {
 		if rule == nil {
 			return nil, errors.New("actualFormat requires a date matcher")
 		}
 		var err error
-		rule.pattern, err = compileDatePattern(format)
+		rule.pattern, err = compileLocalePattern(format, false, locale)
 		if err != nil {
 			return nil, err
 		}

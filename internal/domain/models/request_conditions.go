@@ -25,6 +25,7 @@ type StringMatcher struct {
 	After           *string `json:"after,omitempty"`
 	EqualToDateTime *string `json:"equalToDateTime,omitempty"`
 	ActualFormat    string  `json:"actualFormat,omitempty"`
+	ActualLocale    string  `json:"actualLocale,omitempty"`
 	date            *dateComparison
 	EqualTo         *string         `json:"equalTo,omitempty"`
 	CaseInsensitive bool            `json:"caseInsensitive,omitempty"`
@@ -81,7 +82,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int, allowPath
 		return err
 	}
 	parsed := wire.fields
-	date, err := compileDate(parsed.Before, parsed.After, parsed.EqualToDateTime, parsed.ActualFormat, parsed.DateAdjustment)
+	date, err := compileDate(parsed.Before, parsed.After, parsed.EqualToDateTime, parsed.ActualFormat, parsed.ActualLocale, parsed.DateAdjustment)
 	if err != nil {
 		return err
 	}
