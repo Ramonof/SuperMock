@@ -236,7 +236,21 @@ class RestWorkflow(unittest.TestCase):
         defaults = page.get_by_label("Generate a fallback stub for each operation with a 2xx response")
         expect(defaults).not_to_be_checked()
         defaults.check()
+        publication = page.get_by_label("Enable public API documentation")
+        expect(publication).not_to_be_checked()
+        public_url = f"{api}/api/v1/public/openapi/{project}"
+        self.assertEqual(page.request.get(public_url).status, 404)
+        publication.check()
         save(json.dumps(doc))
+        public_link = page.get_by_role("link", name="Open public documentation")
+        expect(public_link).to_have_attribute("href", public_url)
+        with page.expect_popup() as opened:
+            public_link.click()
+        reference = opened.value
+        expect(reference.get_by_role("heading", name="Stock", exact=True)).to_be_visible()
+        reference.locator("summary").filter(has_text=header_route).click()
+        expect(reference.get_by_text("east stock", exact=True)).to_be_visible()
+        reference.close()
         regional_default = page.request.get(target, headers={"X-Region": "west"})
         self.assertEqual((regional_default.status, regional_default.text()), (200, "east stock"))
         def snapshot():
@@ -271,6 +285,16 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(invoices, [stub_id])
         self.assertTrue(snapshot()["generateDefaults"])
         self.assertEqual(order_fallback(), order_ids)
+        public = page.request.get(public_url)
+        self.assertEqual(public.status, 200)
+        self.assertIn("/invoice", public.text())
+        self.assertIn("paid", public.text())
+        revoke = page.request.put(endpoint, headers=auth,
+                                  params={"revision": snapshot()["revision"], "publicDocumentation": "false"},
+                                  data=fresh["document"])
+        self.assertEqual(revoke.status, 204, revoke.text())
+        self.assertEqual(page.request.get(public_url).status, 404)
+        self.assertTrue(snapshot()["enabled"])
         self.assertEqual(page.request.delete(endpoint, headers=auth).status, 204)
         order_url = f"{api}/projects/{project}{error_route}"
         good = page.request.post(order_url, data={"quantity": 1}, headers={"X-Site": "east"})

@@ -260,6 +260,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	router.HandleFunc("/api/v1/login", utils.Authenticate).Methods("POST", "OPTIONS")
 	router.HandleFunc("/api/v1/validate-token", utils.ValidateToken).Methods("GET", "OPTIONS")
 
+	router.HandleFunc("/api/v1/public/openapi/{project_id}", restService.PublicOpenAPIDocumentation).Methods("GET", "HEAD")
 	subRouter := router.PathPrefix("/api/v1").Subrouter()
 	stubsSubRouter := router.PathPrefix("").Subrouter()
 	subRouter.Use(utils.AuthMiddleware)

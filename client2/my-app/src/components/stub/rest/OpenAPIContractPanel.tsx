@@ -7,8 +7,8 @@ import apiClient from "@/utils/request";
 
 type ValidationMode = "hard" | "soft" | "hard-spec";
 
-type SavedContract = { enabled: boolean; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; mode: "off" | ValidationMode; document: string; revision: string };
-type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; document: string | File };
+type SavedContract = { enabled: boolean; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; mode: "off" | ValidationMode; document: string; revision: string };
+type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; document: string | File };
 
 export default function OpenAPIContractPanel({ project }: { project: string }) {
     const documentId = useId();
@@ -24,7 +24,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
     const saved = contract.data;
     const current: Draft | undefined = draft ?? (saved && {
         revision: saved.revision, mode: saved.mode === "off" ? "hard" : saved.mode,
-        validateResponses: saved.validateResponses, generateStubs: saved.generateStubs, generateDocument: saved.generateDocument, generateDefaults: saved.generateDefaults, document: saved.document,
+        validateResponses: saved.validateResponses, generateStubs: saved.generateStubs, generateDocument: saved.generateDocument, generateDefaults: saved.generateDefaults, publicDocumentation: saved.publicDocumentation, document: saved.document,
     });
     function edit(update: Partial<Draft>) {
         if (current) setDraft({...current, ...update});
@@ -39,7 +39,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
             if (remove) {
                 await apiClient({ url, method: "DELETE", params: {revision} });
             } else {
-                await apiClient({ url, method: "PUT", params: { revision, generateStubs: value.generateStubs, generateDocument: value.generateDocument, generateDefaults: value.generateDefaults, mode: value.mode, scope: value.validateResponses ? "requests-and-responses" : "requests" },
+                await apiClient({ url, method: "PUT", params: { revision, generateStubs: value.generateStubs, generateDocument: value.generateDocument, generateDefaults: value.generateDefaults, publicDocumentation: value.publicDocumentation, mode: value.mode, scope: value.validateResponses ? "requests-and-responses" : "requests" },
                     headers: { "Content-Type": "application/yaml" }, data: value.document });
             }
         },
@@ -90,6 +90,13 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
             {current?.generateDocument && <Text fontSize="sm">
                 Saving a static stub rewrites this document as JSON. YAML comments and formatting will be lost.
             </Text>}
+            <label><input type="checkbox" checked={current?.publicDocumentation ?? false}
+                onChange={e => edit({publicDocumentation: e.target.checked})}/> Enable public API documentation</label>
+            {current?.publicDocumentation && <Text fontSize="sm">
+                Anyone with the link can read operations, descriptions, schemas and examples, including future updates.
+                Review them for sensitive data before saving.
+            </Text>}
+            {saved?.publicDocumentation && <a href={BASE_URL + `/public/openapi/${project}`} target="_blank" rel="noopener noreferrer">Open public documentation ↗</a>}
             <Button disabled={!draft || !draft.document || conflict} onClick={() => draft && change.mutate({value: draft})}>
                 {editingText ? "Save document" : "Apply contract"}
             </Button>

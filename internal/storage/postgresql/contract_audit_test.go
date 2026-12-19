@@ -15,7 +15,7 @@ import (
 )
 
 func TestSchemaAndContractAudit(t *testing.T) {
-	s := auditTestStorage(t, 69)
+	s := auditTestStorage(t, 70)
 	ctx := audit.WithActor(context.Background(), "api designer")
 	check := func(err error) {
 		t.Helper()
@@ -71,7 +71,7 @@ func TestSchemaAndContractAudit(t *testing.T) {
 }
 
 func TestOpenAPIContractConditionalWrites(t *testing.T) {
-	s := auditTestStorage(t, 69)
+	s := auditTestStorage(t, 70)
 	ctx := context.Background()
 	doc := models.OpenAPIContract{Document: "original", Mode: "hard"}
 	var absent int64

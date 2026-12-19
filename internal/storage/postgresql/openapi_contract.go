@@ -12,28 +12,29 @@ import (
 
 func (s *Storage) OpenAPIContract(ctx context.Context, project int, known int64) (models.OpenAPIContract, error) {
 	var contract models.OpenAPIContract
-	err := s.db.QueryRowContext(ctx, `SELECT revision, CASE WHEN revision=$2 OR $2=-1 THEN '' ELSE document END, validate_responses, mode, generate_stubs, generate_document, generate_defaults
-		FROM project_openapi_contracts WHERE project_id=$1`, project, known).Scan(&contract.Revision, &contract.Document, &contract.ValidateResponses, &contract.Mode, &contract.GenerateStubs, &contract.GenerateDocument, &contract.GenerateDefaults)
+	err := s.db.QueryRowContext(ctx, `SELECT revision, CASE WHEN revision=$2 OR $2=-1 THEN '' ELSE document END, validate_responses, mode, generate_stubs, generate_document, generate_defaults, public_documentation
+		FROM project_openapi_contracts WHERE project_id=$1`, project, known).Scan(&contract.Revision, &contract.Document, &contract.ValidateResponses, &contract.Mode, &contract.GenerateStubs, &contract.GenerateDocument, &contract.GenerateDefaults, &contract.PublicDocumentation)
 	return contract, err
 }
 
 func (s *Storage) PutOpenAPIContract(ctx context.Context, project int, contract models.OpenAPIContract, revision *int64, generation models.OpenAPIStubGeneration) error {
-	const insert = `INSERT INTO project_openapi_contracts(project_id,document,validate_responses,mode,generate_stubs,generate_document,generate_defaults)
-		VALUES ($1,$2,$3,$4,COALESCE($5,false),COALESCE($6,false),COALESCE($7,false))`
-	args := []any{project, contract.Document, contract.ValidateResponses, contract.Mode, generation.Enabled, generation.GenerateDocument, generation.GenerateDefaults}
+	const insert = `INSERT INTO project_openapi_contracts(project_id,document,validate_responses,mode,generate_stubs,generate_document,generate_defaults,public_documentation)
+		VALUES ($1,$2,$3,$4,COALESCE($5,false),COALESCE($6,false),COALESCE($7,false),COALESCE($8,false))`
+	args := []any{project, contract.Document, contract.ValidateResponses, contract.Mode, generation.Enabled, generation.GenerateDocument, generation.GenerateDefaults, generation.PublicDocumentation}
 	var query string
 	switch {
 	case revision == nil:
 		query = insert + ` ON CONFLICT(project_id) DO UPDATE SET document=EXCLUDED.document, validate_responses=EXCLUDED.validate_responses,
 			mode=EXCLUDED.mode, revision=EXCLUDED.revision, generate_stubs=COALESCE($5,project_openapi_contracts.generate_stubs),
 			generate_document=COALESCE($6,project_openapi_contracts.generate_document),
-			generate_defaults=COALESCE($7,project_openapi_contracts.generate_defaults)`
+			generate_defaults=COALESCE($7,project_openapi_contracts.generate_defaults),
+			public_documentation=COALESCE($8,project_openapi_contracts.public_documentation)`
 	case *revision == 0:
 		query = insert + " ON CONFLICT(project_id) DO NOTHING"
 	default:
 		query = `UPDATE project_openapi_contracts SET document=$2,validate_responses=$3,mode=$4,revision=DEFAULT,generate_stubs=COALESCE($5,generate_stubs),
-			generate_document=COALESCE($6,generate_document),generate_defaults=COALESCE($7,generate_defaults)
-			WHERE project_id=$1 AND revision=$8`
+			generate_document=COALESCE($6,generate_document),generate_defaults=COALESCE($7,generate_defaults),public_documentation=COALESCE($8,public_documentation)
+			WHERE project_id=$1 AND revision=$9`
 		args = append(args, *revision)
 	}
 	tx, err := s.beginAuditedChange(ctx, nil)

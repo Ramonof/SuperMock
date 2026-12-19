@@ -8,7 +8,7 @@ import (
 )
 
 func TestOpenAPIRenamesReserveExactNamesAndRejectAmbiguity(t *testing.T) {
-	s := auditTestStorage(t, 69)
+	s := auditTestStorage(t, 70)
 	ctx := context.Background()
 	makeStub := func(group, key, body string) models.RestStub {
 		return models.RestStub{OpenAPIGroupKey: &group, OpenAPISourceKey: &key, Name: key, Path: "/" + group, Method: "GET", Type: "json", ResponseBody: body, ResponseStatus: 200, QueryParams: "{}", ResponseSequence: "[]"}

@@ -12,7 +12,7 @@ import (
 )
 
 func TestSyncOpenAPIStubsAtomically(t *testing.T) {
-	s := auditTestStorage(t, 69)
+	s := auditTestStorage(t, 70)
 	ctx := context.Background()
 	makeStub := func(name, path, body string) models.RestStub {
 		key := name + path
@@ -105,7 +105,7 @@ func TestSyncOpenAPIStubsAtomically(t *testing.T) {
 }
 
 func TestResaveUpgradesExistingOpenAPIErrorExamples(t *testing.T) {
-	s := auditTestStorage(t, 69)
+	s := auditTestStorage(t, 70)
 	ctx := context.Background()
 	keyA, keyB, keyCanonical := "previous-a", "previous-b", "canonical"
 	first := models.RestStub{OpenAPISourceKey: &keyA, Name: "invalid A", Path: "/orders", Method: "POST", Type: "text", QueryParams: "{}", ResponseStatus: 422, ResponseBody: "a", ResponseSequence: "[]"}

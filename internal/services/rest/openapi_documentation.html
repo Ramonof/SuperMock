@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Info.Title}} · API reference</title>
+<style>
+:root{color-scheme:light;--ink:#182938;--accent:#036762;--line:#dce5e6}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f6f9f9;font:16px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+main,header>div{margin:auto;max-width:64rem;padding:2rem clamp(1rem,4vw,3rem)}
+header{background:#102a38;color:white;border-bottom:4px solid #49d4b7}
+header small{color:#92e2ce;letter-spacing:.11em;font-weight:700}
+h1{margin:.35rem 0;font-size:clamp(1.6rem,5vw,2.6rem);line-height:1.2}
+h2{font-size:1.25rem;margin:0 0 1rem}
+h3{font-size:1rem;margin:1.6rem 0 .4rem}
+p{margin:.55rem 0;white-space:pre-wrap}
+details{background:white;border:1px solid var(--line);border-radius:10px;margin:0 0 .85rem}
+summary{cursor:pointer;padding:1rem;font-weight:600}
+summary:hover{background:#effaf7;border-radius:10px}
+strong{display:inline-block;background:#dff5ee;color:#01584e;border-radius:5px;padding:.14rem .55rem;margin:0 .55rem 0 .2rem;font-size:.84rem}
+code,pre{font: .93rem/1.55 ui-monospace,monospace}
+article{padding:0 1.2rem 1.2rem;border-top:1px solid var(--line)}
+section{padding:.8rem 0;border-top:1px solid var(--line)}
+ul{list-style:none;margin:.5rem 0;padding:0}
+li{padding:.4rem 0}
+small{color:#516675}
+em{color:#994115;font-size:.8rem;font-style:normal}
+pre{background:#112e3d;color:#dcf6f0;padding:1rem;border-radius:7px;overflow:auto;max-height:26rem;white-space:pre-wrap}
+.media{margin-top:.75rem;color:var(--accent)}
+</style>
+</head>
+<body>
+<header><div>
+<small>API REFERENCE · {{.Info.Version}}</small>
+<h1>{{.Info.Title}}</h1>
+{{with .Info.Description}}<p>{{.}}</p>{{end}}
+</div></header>
+<main>
+<h2>Operations ({{len .Operations}})</h2>
+{{range .Operations}}
+<details>
+<summary><strong>{{.Method}}</strong><code>{{.Path}}</code>{{with .Operation.Summary}} · {{.}}{{end}}</summary>
+<article>
+{{with .Operation.OperationID}}<p><small>{{.}}</small></p>{{end}}
+{{with .Operation.Description}}<p>{{.}}</p>{{end}}
+{{with .Parameters}}
+<h3>Parameters</h3>
+<ul>{{range .}}{{with .Value}}<li><code>{{.Name}}</code> <small>{{.In}} · {{schemaType .Schema}}</small>
+{{if .Required}}<em>required</em>{{end}}{{with .Description}}<p>{{.}}</p>{{end}}</li>{{end}}{{end}}</ul>
+{{end}}
+{{with .Operation.RequestBody}}{{with .Value}}
+<h3>Request body {{if .Required}}<em>required</em>{{end}}</h3>
+{{with .Description}}<p>{{.}}</p>{{end}}
+{{template "media" .Content}}
+{{end}}{{end}}
+<h3>Responses</h3>
+{{range $status,$ref := .Operation.Responses.Map}}
+<section><strong>{{$status}}</strong>{{with $ref.Value}}{{with .Description}}{{.}}{{end}}
+{{template "media" .Content}}{{end}}</section>
+{{end}}
+</article>
+</details>
+{{else}}<p>No operations have been defined yet.</p>{{end}}
+</main>
+</body>
+</html>
+{{define "media"}}
+{{range $name, $entry := .}}
+<div class="media"><code>{{$name}}</code> · {{schemaType $entry.Schema}}</div>
+{{with $entry.Schema}}{{with .Value}}
+{{with .Description}}<p>{{.}}</p>{{end}}
+{{$schema := .}}
+{{with .Items}}<small>Items · {{schemaType .}}</small>{{end}}
+{{with .Properties}}
+<ul>{{range $key,$prop := .}}<li><code>{{$key}}</code> <small>{{schemaType $prop}}</small>
+{{if required $schema.Required $key}}<em>required</em>{{end}}
+{{with $prop.Value.Description}}<p>{{.}}</p>{{end}}</li>{{end}}</ul>
+{{end}}
+{{end}}{{end}}
+{{if ne $entry.Example nil}}<pre>{{example $entry.Example}}</pre>{{end}}
+{{range $key,$ref := $entry.Examples}}{{with $ref.Value}}
+<small>{{if .Summary}}{{.Summary}}{{else}}{{$key}}{{end}}</small>
+{{if ne .Value nil}}<pre>{{example .Value}}</pre>{{end}}
+{{end}}{{end}}
+{{end}}
+{{end}}
