@@ -22,6 +22,15 @@ func (s *Storage) writeGrpcStub(ctx context.Context, stub models.GrpcStub, updat
 	if err := lockGrpcMatcher(ctx, tx, stub, update); err != nil {
 		return stub, err
 	}
+	stub, err = writeGrpcRow(ctx, tx, stub, update)
+	if err != nil {
+		return stub, err
+	}
+	return stub, tx.Commit()
+}
+
+func writeGrpcRow(ctx context.Context, tx *sqlx.Tx, stub models.GrpcStub, update bool) (models.GrpcStub, error) {
+	var err error
 	if update {
 		err = tx.QueryRowContext(ctx, "UPDATE grpc_stubs SET name=$1,path=$2,response_body=$3,status_code=$4,status_reason=$5,request_matcher=$8,response_template=$9 WHERE id=$6 AND project_id=$7 RETURNING created_at", stub.Name, stub.Path, stub.ResponseBody, stub.StatusCode, stub.StatusReason, stub.ID, stub.ProjectId, stub.RequestMatcher, stub.ResponseTemplate).Scan(&stub.CreatedAt)
 	} else {
@@ -34,7 +43,7 @@ func (s *Storage) writeGrpcStub(ctx context.Context, stub models.GrpcStub, updat
 		}
 		return stub, err
 	}
-	return stub, tx.Commit()
+	return stub, nil
 }
 
 func lockGrpcMatcher(ctx context.Context, tx *sqlx.Tx, stub models.GrpcStub, update bool) error {

@@ -20,6 +20,9 @@ func (s *Storage) CreateWireProjectWithDocuments(ctx context.Context, name strin
 	if err != nil {
 		return 0, nil, err
 	}
+	if err = applyWireGRPC(ctx, tx, id, docs.GRPC, true); err != nil {
+		return 0, nil, err
+	}
 	if err = applyWireDocuments(ctx, tx, id, docs); err != nil {
 		return 0, nil, err
 	}

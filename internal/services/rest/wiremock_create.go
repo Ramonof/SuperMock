@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/grpcschema"
 	"SuperStub/internal/storage"
 	"SuperStub/internal/utils"
 )
@@ -33,7 +34,7 @@ func (service *Rest) CreateWireProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected a single project name up to 512 bytes", 400)
 		return
 	}
-	stubs, docs, ok := readCompleteWireBundle(w, r, 0)
+	stubs, docs, ok := readWireUpload(w, r, 0)
 	if !ok || !service.validateWireDocuments(w, r, 0, docs) {
 		return
 	}
@@ -60,6 +61,8 @@ func (service *Rest) CreateWireProject(w http.ResponseWriter, r *http.Request) {
 		id, saved, err = writer.CreateWireProject(r.Context(), name, owner, stubs)
 	}
 	switch {
+	case errors.Is(err, grpcschema.ErrPackageConflict):
+		http.Error(w, err.Error(), 409)
 	case errors.Is(err, storage.ErrConflict):
 		http.Error(w, "project name or mappings conflict", 409)
 	case errors.Is(err, models.ErrUnknownRateLimit):
@@ -67,9 +70,7 @@ func (service *Rest) CreateWireProject(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		http.Error(w, "could not create project with mappings", 500)
 	default:
-		if _, tag, err := wireSnapshot(saved); err == nil {
-			w.Header().Set("X-SuperMock-Mappings-Version", tag)
-		}
+		wireVersionHeaders(w, saved, docs)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "name": name, "imported": len(stubs)})

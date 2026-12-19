@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/grpcschema"
 	"SuperStub/internal/storage"
 	"github.com/gorilla/mux"
 )
@@ -36,7 +37,7 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "supply the exported ETag as If-Match", 428)
 		return
 	}
-	stubs, docs, ok := readCompleteWireBundle(w, r, project)
+	stubs, docs, ok := readWireUpload(w, r, project)
 	if !ok || !service.validateWireDocuments(w, r, project, docs) {
 		return
 	}
@@ -67,8 +68,10 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 		saved, err = writer.ReplaceWireMappings(r.Context(), project, stubs, check)
 	}
 	switch {
-	case errors.Is(err, errMappingVersion):
+	case errors.Is(err, errMappingVersion), errors.Is(err, grpcschema.ErrVersionChanged):
 		http.Error(w, err.Error(), 412)
+	case errors.Is(err, grpcschema.ErrPackageConflict):
+		http.Error(w, err.Error(), 409)
 	case errors.Is(err, storage.ErrConflict):
 		http.Error(w, "mapping conflict or project uses managed or non-exportable stubs", 409)
 	case errors.Is(err, models.ErrUnknownRateLimit):
@@ -78,9 +81,7 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		http.Error(w, "could not replace mappings", 500)
 	default:
-		if _, tag, err := wireSnapshot(saved); err == nil {
-			w.Header().Set("X-SuperMock-Mappings-Version", tag)
-		}
+		wireVersionHeaders(w, saved, docs)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

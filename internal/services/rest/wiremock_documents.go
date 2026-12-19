@@ -23,6 +23,9 @@ func (s *Rest) validateWireDocuments(w http.ResponseWriter, r *http.Request, pro
 		return true
 	}
 	if docs.OpenAPI == nil && docs.GraphQL == nil {
+		if docs.GRPC != nil {
+			return true
+		}
 		http.Error(w, "expected an OpenAPI or GraphQL document", 400)
 		return false
 	}

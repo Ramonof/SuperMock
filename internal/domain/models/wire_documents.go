@@ -15,8 +15,10 @@ type WireDocument struct {
 }
 
 type WireDocuments struct {
-	OpenAPI *WireDocument `json:"openapi,omitempty"`
-	GraphQL *WireDocument `json:"graphql,omitempty"`
+	GRPC     *WireGRPC     `json:"-"`
+	GRPCOnly bool          `json:"-"`
+	OpenAPI  *WireDocument `json:"openapi,omitempty"`
+	GraphQL  *WireDocument `json:"graphql,omitempty"`
 }
 
 func WireDocumentTag(data []byte) string {

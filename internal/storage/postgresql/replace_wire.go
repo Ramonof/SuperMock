@@ -11,17 +11,21 @@ import (
 	"github.com/lib/pq"
 )
 
-func lockWireProject(ctx context.Context, tx *sqlx.Tx, project int) ([]models.RestStub, error) {
+func lockProjectForWireChange(ctx context.Context, tx *sqlx.Tx, project int) error {
 	var id int
 	err := tx.GetContext(ctx, &id, "SELECT id FROM projects WHERE id=$1 FOR UPDATE", project)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, storage.ErrAppNotFound
+		return storage.ErrAppNotFound
 	}
-	if err != nil {
+	return err
+}
+
+func lockWireProject(ctx context.Context, tx *sqlx.Tx, project int) ([]models.RestStub, error) {
+	if err := lockProjectForWireChange(ctx, tx, project); err != nil {
 		return nil, err
 	}
 	var managed bool
-	err = tx.GetContext(ctx, &managed, "SELECT generate_stubs OR generate_document FROM project_openapi_contracts WHERE project_id=$1 FOR UPDATE", project)
+	err := tx.GetContext(ctx, &managed, "SELECT generate_stubs OR generate_document FROM project_openapi_contracts WHERE project_id=$1 FOR UPDATE", project)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -55,6 +59,18 @@ func (s *Storage) ReplaceWireMappingsWithDocuments(ctx context.Context, project 
 		return nil, err
 	}
 	defer tx.Rollback()
+	if err = lockWireMethods(ctx, tx, project, docs.GRPC); err != nil {
+		return nil, err
+	}
+	if docs.GRPCOnly {
+		if err = lockProjectForWireChange(ctx, tx, project); err != nil {
+			return nil, err
+		}
+		if err = applyWireGRPC(ctx, tx, project, docs.GRPC, false); err != nil {
+			return nil, err
+		}
+		return nil, wireWriteError(tx.Commit())
+	}
 	current, err := lockWireProject(ctx, tx, project)
 	if err != nil {
 		return nil, err
@@ -64,6 +80,9 @@ func (s *Storage) ReplaceWireMappingsWithDocuments(ctx context.Context, project 
 		existing[stub.Name] = stub.ID
 	}
 	if err := check(current); err != nil {
+		return nil, err
+	}
+	if err = applyWireGRPC(ctx, tx, project, docs.GRPC, false); err != nil {
 		return nil, err
 	}
 	if err = applyWireDocuments(ctx, tx, project, docs); err != nil {

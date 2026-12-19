@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"SuperStub/internal/grpcschema"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -33,20 +34,25 @@ func (storage *Storage) ReplaceDescriptorSet(ctx context.Context, projectID int,
 	if err := tx.GetContext(ctx, &id, "SELECT id FROM projects WHERE id=$1 FOR UPDATE", projectID); err != nil {
 		return err
 	}
+	if err = replaceDescriptorTx(ctx, tx, projectID, data, packages); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func replaceDescriptorTx(ctx context.Context, tx *sqlx.Tx, projectID int, data []byte, packages []string) error {
+	var id int
 	if _, err := tx.ExecContext(ctx, "DELETE FROM grpc_descriptor_sets WHERE project_id=$1", projectID); err != nil {
 		return err
 	}
 	if err := tx.GetContext(ctx, &id, "INSERT INTO grpc_descriptor_sets(project_id,contents) VALUES ($1,$2) RETURNING id", projectID, data); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO grpc_protos(project_id, service_name, proto_file, descriptor_set_id)
+	_, err := tx.ExecContext(ctx, `INSERT INTO grpc_protos(project_id, service_name, proto_file, descriptor_set_id)
  SELECT $1, package, '', $2 FROM unnest($3::text[]) AS package`, projectID, id, pq.Array(packages))
 	var pgErr *pq.Error
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return grpcschema.ErrPackageConflict
 	}
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	return err
 }
