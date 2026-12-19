@@ -130,8 +130,18 @@ func (p *xmlBodyPattern) compare(expected, actual xmlValue) bool {
 		return false
 	}
 	if len(expected.children) == 1 && expected.children[0].kind == xmlquery.TextNode && len(actual.children) == 0 {
-		return p.acceptsValue(expected.children[0].text, "", false)
+		if p.acceptsValue(expected.children[0].text, "", false) {
+			return true
+		}
 	}
+	if p.exempt["CHILD_LOOKUP"] {
+		if len(expected.children) != len(actual.children) && !p.exempt["CHILD_NODELIST_LENGTH"] {
+			return false
+		}
+		return p.comparePairedChildren(expected.children, actual.children)
+	}
+	// Without CHILD_LOOKUP, every child must still have a partner even
+	// when the separate child count comparison was disabled.
 	if len(expected.children) != len(actual.children) {
 		return false
 	}
@@ -139,6 +149,27 @@ func (p *xmlBodyPattern) compare(expected, actual xmlValue) bool {
 		if !p.compare(child, actual.children[i]) {
 			return false
 		}
+	}
+	return true
+}
+
+// XMLUnit pairs nodes of the same type in order. CDATA and ordinary text
+// are coalesced when parsing, so NODE_TYPE adds no further distinction.
+// Skipping lookup allows unmatched nodes but never skips a paired value.
+func (p *xmlBodyPattern) comparePairedChildren(expected, actual []xmlValue) bool {
+	next := map[xmlquery.NodeType]int{}
+	for _, child := range expected {
+		i := next[child.kind]
+		for i < len(actual) && actual[i].kind != child.kind {
+			i++
+		}
+		if i < len(actual) {
+			if !p.compare(child, actual[i]) {
+				return false
+			}
+			i++
+		}
+		next[child.kind] = i
 	}
 	return true
 }
