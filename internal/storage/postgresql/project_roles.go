@@ -70,7 +70,7 @@ func (s *Storage) SetProjectRole(ctx context.Context, project int, kind string, 
 		query = upsert
 		args = append(args, role)
 	}
-	result, err := s.db.ExecContext(ctx, query, args...)
+	result, err := s.execAuditedChange(ctx, query, args...)
 	var pg *pq.Error
 	if errors.As(err, &pg) && pg.Code == "23503" {
 		return sql.ErrNoRows

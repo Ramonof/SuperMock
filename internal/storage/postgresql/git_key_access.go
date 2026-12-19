@@ -42,7 +42,7 @@ func (s *Storage) SetGitKeyAccess(ctx context.Context, key, kind string, id int,
 	if grant {
 		query = "INSERT INTO git_key_access(key_id," + column + ") VALUES ($1,$2) ON CONFLICT DO NOTHING"
 	}
-	_, err := s.db.ExecContext(ctx, query, key, id)
+	_, err := s.execAuditedChange(ctx, query, key, id)
 	if errors.Is(gitKeyError(err), storage.ErrConflict) {
 		return sql.ErrNoRows
 	}

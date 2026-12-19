@@ -15,7 +15,7 @@ import (
 )
 
 func TestWorkspaceResourceAudit(t *testing.T) {
-	s := auditTestStorage(t, 94)
+	s := auditTestStorage(t, 96)
 	ctx := audit.WithActor(context.Background(), "operator")
 	t.Setenv("SUPERMOCK_DB_CONNECTION_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	org, err := s.Organisation(ctx, "self")

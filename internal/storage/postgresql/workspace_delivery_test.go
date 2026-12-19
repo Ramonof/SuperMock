@@ -14,7 +14,7 @@ import (
 )
 
 func TestWorkspaceAuditDelivery(t *testing.T) {
-	s := auditTestStorage(t, 94)
+	s := auditTestStorage(t, 96)
 	ctx := context.Background()
 	reject := func(context.Context, models.AuditTarget, string, []byte) error {
 		t.Fatal("unexpected upload")
@@ -113,7 +113,7 @@ func TestWorkspaceAuditDelivery(t *testing.T) {
 }
 
 func TestWorkspaceAuditTestObject(t *testing.T) {
-	s := auditTestStorage(t, 94)
+	s := auditTestStorage(t, 96)
 	ctx := context.Background()
 	d, err := s.CreateAuditDestination(ctx, auditTarget)
 	if err != nil {

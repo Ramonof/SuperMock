@@ -91,9 +91,9 @@ func (s *Storage) SetSourceRole(ctx context.Context, source int, kind string, id
 		return sql.ErrNoRows
 	}
 	if role == "" {
-		return s.db.QueryRowContext(ctx, "DELETE FROM source_roles WHERE source_id=$1 AND "+column+"=$2 RETURNING source_id", source, id).Scan(&source)
+		return s.getAuditedChange(ctx, &source, "DELETE FROM source_roles WHERE source_id=$1 AND "+column+"=$2 RETURNING source_id", source, id)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO source_roles(source_id,`+column+`,role) VALUES($1,$2,$3)
+	_, err := s.execAuditedChange(ctx, `INSERT INTO source_roles(source_id,`+column+`,role) VALUES($1,$2,$3)
 		ON CONFLICT(source_id,`+column+`) DO UPDATE SET role=excluded.role`, source, id, role)
 	var pg *pq.Error
 	if errors.As(err, &pg) && pg.Code == "23503" {

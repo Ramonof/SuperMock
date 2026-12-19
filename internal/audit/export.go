@@ -17,16 +17,26 @@ type Entity struct {
 	Type string `json:"entityType"`
 }
 
+type Permission struct {
+	ID         string `json:"id"`
+	FriendlyID string `json:"friendlyId"`
+}
+type PermissionSet struct {
+	Permissions []Permission `json:"permissions"`
+}
+
 type ExportEvent struct {
-	Timestamp     time.Time `json:"timestamp"`
-	EventID       string    `json:"eventId"`
-	Entity        Entity    `json:"entity"`
-	Parent        Entity    `json:"parentEntity"`
-	Organisation  Entity    `json:"organisation"`
-	Principal     Entity    `json:"principal"`
-	ClientType    string    `json:"clientType"`
-	Action        string    `json:"action"`
-	ChangedFields []string  `json:"changedFields,omitempty"`
+	Subject       *Entity        `json:"subject,omitempty"`
+	Permission    *PermissionSet `json:"permission,omitempty"`
+	Timestamp     time.Time      `json:"timestamp"`
+	EventID       string         `json:"eventId"`
+	Entity        Entity         `json:"entity"`
+	Parent        Entity         `json:"parentEntity"`
+	Organisation  Entity         `json:"organisation"`
+	Principal     Entity         `json:"principal"`
+	ClientType    string         `json:"clientType"`
+	Action        string         `json:"action"`
+	ChangedFields []string       `json:"changedFields,omitempty"`
 }
 
 func uuidString(id []byte) string {

@@ -583,13 +583,19 @@ class RestWorkflow(unittest.TestCase):
                 url = root + "/projects/" + str(project) + "/wiremock/recordings?duplicatePolicy=overwrite"
                 stub = {"name": "audit-example", "request": {"method": "GET", "urlPath": "/audit"}, "response": {"body": "ok"}}
                 self.assertEqual(page.request.post(url, headers=headers, data=stub).status, 200)
+                member = "audit-reader-" + uuid.uuid4().hex
+                created = page.request.post(root + "/users", headers=headers, data={"username": member, "password": uuid.uuid4().hex})
+                self.assertEqual(created.status, 201)
+                access = root + "/projects/" + str(project) + "/roles/user/" + str(created.json()["id"])
+                self.assertEqual(page.request.put(access, headers=headers, data={"role": "read"}).status, 204)
+                self.assertEqual(page.request.delete(access, headers=headers).status, 204)
                 bucket, role = "test-audit-events", "arn:aws:iam::123456789012:role/workspace-audit"
                 page.get_by_label("Bucket name").fill(bucket)
                 page.get_by_label("Role ARN").fill(role)
                 page.get_by_role("button", name="Save destination").click()
                 page.get_by_role("button", name="Test destination").click()
                 expect(page.get_by_text("Test queued.", exact=False)).to_be_visible()
-                deliver(self, bucket, role)
+                deliver(self, bucket, role, member)
                 page.get_by_role("button", name="Refresh status").click()
                 expect(page.get_by_text("Test file delivered", exact=False)).to_be_visible()
                 expect(page.get_by_text("Last delivery", exact=False)).to_be_visible()

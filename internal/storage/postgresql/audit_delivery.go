@@ -121,8 +121,10 @@ func (s *Storage) prepareAuditBatch(ctx context.Context, project int, bucket str
 	// Sequence numbers can commit out of order. A high-water mark alone
 	// would skip an event from an older, still-open transaction.
 	rows, err := tx.QueryContext(ctx, `SELECT e.id,e.occurred_at,e.resource_type,e.resource_name,COALESCE(e.protocol,''),COALESCE(e.stub_id,0),
-        COALESCE(e.stub_name,''),e.action,e.changed_fields,e.actor,COALESCE(e.project_id,0),COALESCE(p.name, 'Project #' || e.project_id,''),e.workspace_entity_id
+        COALESCE(e.stub_name,''),e.action,e.changed_fields,e.actor,COALESCE(e.project_id,0),COALESCE(p.name, 'Project #' || e.project_id,''),e.workspace_entity_id,
+        COALESCE(g.subject_type,''),COALESCE(g.subject_id,''),COALESCE(g.subject_name,''),COALESCE(g.permission,'')
         FROM audit_delivery_events e LEFT JOIN projects p ON p.id=e.project_id
+        LEFT JOIN audit_grant_details g ON e.workspace_entity_id IS NOT NULL AND g.event_id=e.id
         WHERE ($1::integer=0 OR e.project_id=$1) AND e.occurred_at >= $2 AND NOT EXISTS
         (SELECT 1 FROM delivered_audit_events d WHERE d.destination_id=$3 AND d.event_id=e.id)
         ORDER BY e.id LIMIT 250`, project, since, dest)
@@ -138,7 +140,9 @@ func (s *Storage) prepareAuditBatch(ctx context.Context, project int, bucket str
 		var projectID int
 		var name string
 		var workspaceID sql.NullString
-		e, err := readAuditRow(rows, &projectID, &name, &workspaceID)
+		var subject audit.Entity
+		var permission string
+		e, err := readAuditRow(rows, &projectID, &name, &workspaceID, &subject.Type, &subject.ID, &subject.Name, &permission)
 		if err != nil {
 			return 0, err
 		}
@@ -147,6 +151,10 @@ func (s *Storage) prepareAuditBatch(ctx context.Context, project int, bucket str
 			event.Entity = audit.Entity{ID: workspaceID.String, Name: e.ResourceName, Type: e.ResourceType}
 			event.Parent = event.Organisation
 			event.Action = e.Action
+			if permission != "" {
+				event.Subject = &subject
+				event.Permission = &audit.PermissionSet{Permissions: []audit.Permission{{ID: e.ResourceType + ":" + permission, FriendlyID: permission}}}
+			}
 		}
 		if len(ids) == 0 {
 			key = event.Timestamp.Format("2006-01/02/2006-01-02T15-04-05Z") + "-" + event.EventID

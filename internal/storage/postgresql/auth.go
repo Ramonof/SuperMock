@@ -77,7 +77,7 @@ func (storage *Storage) ListUsers(ctx context.Context) ([]models.User, error) {
 }
 
 func (storage *Storage) AddProjectMember(ctx context.Context, projectID, userID int) error {
-	_, err := storage.db.ExecContext(ctx, `INSERT INTO role_models (user_id, project_id, role)
+	_, err := storage.execAuditedChange(ctx, `INSERT INTO role_models (user_id, project_id, role)
 		VALUES ($1, $2, 'write') ON CONFLICT (user_id, project_id) DO NOTHING`, userID, projectID)
 	var pg *pq.Error
 	if errors.As(err, &pg) && pg.Code == "23503" {
@@ -87,7 +87,7 @@ func (storage *Storage) AddProjectMember(ctx context.Context, projectID, userID 
 }
 
 func (storage *Storage) RemoveProjectMember(ctx context.Context, projectID, userID int) (int64, error) {
-	result, err := storage.db.ExecContext(ctx, `DELETE FROM role_models WHERE project_id=$1 AND user_id=$2`, projectID, userID)
+	result, err := storage.execAuditedChange(ctx, `DELETE FROM role_models WHERE project_id=$1 AND user_id=$2`, projectID, userID)
 	if err != nil {
 		return 0, err
 	}

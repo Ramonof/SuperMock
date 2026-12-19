@@ -13,7 +13,7 @@ import (
 )
 
 func TestWorkspaceIdentityAudit(t *testing.T) {
-	s := auditTestStorage(t, 95)
+	s := auditTestStorage(t, 96)
 	ctx := audit.WithActor(context.Background(), "manager")
 	u, err := s.CreateUser(ctx, "alice", "private-password", "user")
 	if err != nil {

@@ -8,7 +8,7 @@ from threading import Thread
 from urllib.parse import parse_qs
 
 
-def deliver(test, bucket, role):
+def deliver(test, bucket, role, member):
     objects = {}
 
     class Receiver(BaseHTTPRequestHandler):
@@ -61,6 +61,11 @@ def deliver(test, bucket, role):
     test.assertTrue(any(e["entity"]["name"] == "audit-example" for e in events))
     test.assertTrue(any(e["entity"]["entityType"] == "USER" and e["action"] == "LOGIN" and
                         e["principal"]["name"] == os.environ["SUPERMOCK_E2E_USER"] for e in events))
+    access = [e for e in events if e.get("subject", {}).get("name") == member]
+    test.assertEqual([e["action"] for e in access], ["ACL_GRANT", "ACL_REVOKE"])
+    for event in access:
+        test.assertEqual(event["permission"]["permissions"], [{"id": "MOCK_API:read", "friendlyId": "read"}])
+        test.assertEqual(event["principal"]["name"], os.environ["SUPERMOCK_E2E_USER"])
     for kind in ("MOCK_API", "S3_AUDIT_SINK"):
         test.assertTrue(any(e["entity"]["entityType"] == kind and e["action"] == "CREATE" and
                             e["principal"]["name"] == os.environ["SUPERMOCK_E2E_USER"] for e in events))
