@@ -112,6 +112,24 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 		default:
 			return fmt.Errorf("service %q: push supports only HTTP mappings", key)
 		}
+		if to == "cloud:new" {
+			if len(keys) != 1 {
+				return errors.New("--to=cloud:new needs one service")
+			}
+			dir, err := pullDirectory(config, key, svc.Path)
+			if err != nil {
+				return err
+			}
+			body, err := readMappingBundle(dir, true)
+			if err != nil {
+				return err
+			}
+			name := svc.Name
+			if name == "" {
+				name = key
+			}
+			return c.pushNewProject(ctx, out, name, body)
+		}
 		if to != "" {
 			if len(keys) != 1 {
 				return errors.New("--to needs a single service")

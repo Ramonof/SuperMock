@@ -41,7 +41,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	var to string
 	var overwrite, allowEmpty bool
 	if push {
-		flags.Func("to", "target one existing project using cloud:ID", func(value string) error {
+		flags.Func("to", "target cloud:ID or create a project with cloud:new", func(value string) error {
 			if value == "" || to != "" {
 				return errors.New("expected one destination project")
 			}

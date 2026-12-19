@@ -202,6 +202,16 @@ class RestWorkflow(unittest.TestCase):
                                      payload["services"][key] + " [" + username + "]")
                     self.assertEqual(client.get(project_url + "/roles", headers=member).json()["role"], "admin")
                 self.assertEqual(client.post(environments, headers=admin, data=payload).status, 409)
+                create_url = root + "/projects/from-wiremock?name=copy-" + username
+                self.assertEqual(client.post(create_url, data=replacement).status, 401)
+                self.assertEqual(client.post(create_url, headers=member, data={"mappings": [{}]}).status, 400)
+                copied = client.post(create_url, headers=member, data=replacement)
+                self.assertEqual(copied.status, 201)
+                self.assertEqual(copied.json()["imported"], 1)
+                copied_url = root + "/projects/" + str(copied.json()["id"])
+                self.assertEqual(client.get(copied_url + "/roles", headers=member).json()["role"], "admin")
+                self.assertEqual(client.get(copied_url + "/wiremock", headers=member).json()["mappings"][0]["name"], "scheduled")
+                self.assertEqual(client.post(create_url, headers=admin, data=replacement).status, 409)
             finally:
                 client.dispose()
 

@@ -32,28 +32,7 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "supply the exported ETag as If-Match", 428)
 		return
 	}
-	var bundle wireBundle
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wireProjectLimit))
-	dec.DisallowUnknownFields()
-	err = dec.Decode(&bundle)
-	if err == nil && bundle.Mappings != nil {
-		if next := dec.Decode(new(any)); next != io.EOF {
-			if next == nil {
-				next = errors.New("multiple documents")
-			}
-			err = next
-		}
-	}
-	if err != nil || bundle.Mappings == nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			http.Error(w, "mapping bundle exceeds 20 MiB", 413)
-			return
-		}
-		http.Error(w, "expected one WireMock mappings bundle", 400)
-		return
-	}
-	stubs, ok := validateWireMappings(w, project, bundle.Mappings)
+	stubs, ok := readCompleteWireBundle(w, r, project)
 	if !ok {
 		return
 	}
@@ -89,4 +68,29 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+func readCompleteWireBundle(w http.ResponseWriter, r *http.Request, project int) ([]models.RestStub, bool) {
+	var bundle wireBundle
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wireProjectLimit))
+	dec.DisallowUnknownFields()
+	err := dec.Decode(&bundle)
+	if err == nil && bundle.Mappings != nil {
+		if next := dec.Decode(new(any)); next != io.EOF {
+			if next == nil {
+				next = errors.New("multiple documents")
+			}
+			err = next
+		}
+	}
+	if err != nil || bundle.Mappings == nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "mapping bundle exceeds 20 MiB", 413)
+			return nil, false
+		}
+		http.Error(w, "expected one WireMock mappings bundle", 400)
+		return nil, false
+	}
+	return validateWireMappings(w, project, bundle.Mappings)
 }
