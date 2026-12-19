@@ -124,6 +124,19 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.put(direct, headers=admin, data={"role": "read"}).status, 204)
                 directory = client.get(roles, headers=member).json()
                 self.assertEqual(directory["role"], "read")
+                mappings = target + "/wiremock"
+                snapshot = client.get(mappings, headers=member)
+                self.assertEqual(snapshot.status, 200)
+                version = {"If-Match": snapshot.headers["etag"]}
+                replacement = {"mappings": [{"name": "scheduled", "request": {"urlPath": "/scheduled"},
+                                              "response": {"body": "ok"}}]}
+                self.assertEqual(client.put(mappings, headers={**member, **version}, data=replacement).status, 403)
+                self.assertEqual(client.put(mappings, headers=admin, data=replacement).status, 428)
+                self.assertEqual(client.put(mappings, headers={**admin, **version}, data=replacement).status, 204)
+                self.assertEqual(client.put(mappings, headers={**admin, **version}, data={"mappings": []}).status, 412)
+                updated = client.get(mappings, headers=member)
+                self.assertEqual(updated.json()["mappings"][0]["name"], "scheduled")
+                self.assertNotEqual(updated.headers["etag"], version["If-Match"])
                 self.assertEqual(directory["subjects"], [{"kind": "user", "id": account.json()["id"],
                                                            "name": username, "role": "read"}])
                 self.assertEqual(client.get(target + "/stub", headers=member).status, 200)

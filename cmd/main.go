@@ -334,6 +334,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	subRouter.Handle("/projects/{project_id}/recording", projectHandler(restService.ManageProxyRecording)).Methods("GET", "POST", "DELETE", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/wiremock", projectHandler(restService.ImportWireMock)).Methods("POST", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/wiremock", projectHandler(restService.ExportWireMock)).Methods("GET", "OPTIONS")
+	subRouter.Handle("/projects/{project_id}/wiremock", projectHandler(restService.ReplaceWireMock)).Methods("PUT")
 	subRouter.Handle("/projects/{project_id}/postman", projectHandler(restService.ImportPostman)).Methods("POST", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/mountebank", projectHandler(restService.ImportMountebank)).Methods("POST", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/stub/{id}", projectHandler(restService.GetRestStubById)).Methods("GET", "OPTIONS")

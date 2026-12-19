@@ -497,18 +497,32 @@ func (service *Rest) ExportWireMock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot load stubs", 500)
 		return
 	}
+	data, tag, err := wireSnapshot(stubs)
+	if err != nil {
+		http.Error(w, err.Error(), 422)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("ETag", tag)
+	_, _ = w.Write(data)
+}
+
+func wireSnapshot(stubs []models.RestStub) ([]byte, string, error) {
 	sort.SliceStable(stubs, func(i, j int) bool { return stubs[i].ID < stubs[j].ID })
 	bundle := wireBundle{Mappings: make([]wireMapping, 0, len(stubs))}
 	for _, s := range stubs {
 		m, err := mappingFromStub(s)
 		if err != nil {
-			http.Error(w, fmt.Sprintf("%s: %v", s.Name, err), 422)
-			return
+			return nil, "", fmt.Errorf("%s: %w", s.Name, err)
 		}
 		bundle.Mappings = append(bundle.Mappings, m)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(bundle)
+	data, err := json.Marshal(bundle)
+	if err != nil {
+		return nil, "", err
+	}
+	data = append(data, '\n')
+	return data, fmt.Sprintf("\"%x\"", sha256.Sum256(data)), nil
 }
 
 func (service *Rest) ImportWireMock(w http.ResponseWriter, r *http.Request) {
@@ -527,21 +541,28 @@ func (service *Rest) ImportWireMock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
+	stubs, ok := validateWireMappings(w, project, mappings)
+	if ok {
+		service.saveImportedStubs(w, r, stubs)
+	}
+}
+
+func validateWireMappings(w http.ResponseWriter, project int, mappings []wireMapping) ([]models.RestStub, bool) {
 	stubs := make([]models.RestStub, 0, len(mappings))
 	names, routes := map[string]bool{}, map[string]bool{}
 	for i, m := range mappings {
 		s, err := m.stub(project)
 		if err != nil {
 			http.Error(w, fmt.Sprintf("mapping %d: %v", i+1, err), 400)
-			return
+			return nil, false
 		}
 		key := importRouteKey(s)
 		if names[s.Name] || routes[key] {
 			http.Error(w, "duplicate mapping name or route", 409)
-			return
+			return nil, false
 		}
 		names[s.Name], routes[key] = true, true
 		stubs = append(stubs, s)
 	}
-	service.saveImportedStubs(w, r, stubs)
+	return stubs, true
 }
