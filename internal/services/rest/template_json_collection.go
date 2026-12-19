@@ -45,7 +45,24 @@ func parseJSONProperties(s string) ([]string, error) {
 }
 
 func scopedJSONValue(p templatePart, scope []loopItem) any {
-	return jsonPropertyValue(scope[len(scope)-1-p.depth].jsonValue, p.properties)
+	item := scope[len(scope)-1-p.depth]
+	if item.requestList && len(p.properties) == 1 {
+		index := 0
+		switch p.properties[0] {
+		case "first":
+		case "last":
+			index = -1
+		default:
+			var err error
+			index, err = strconv.Atoi(p.properties[0])
+			if err != nil {
+				return nil
+			}
+		}
+		v, _ := indexedValue(item.jsonValue.([]any), index)
+		return v
+	}
+	return jsonPropertyValue(item.jsonValue, p.properties)
 }
 
 func jsonPropertyValue(value any, path []string) any {

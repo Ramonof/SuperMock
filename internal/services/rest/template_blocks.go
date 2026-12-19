@@ -231,7 +231,11 @@ func (p *templateParser) parseLoop(kind, args string, part *templatePart) error 
 		options = strings.TrimSpace(options[:m[0]])
 	}
 	if part.field == "" {
-		if options == "errors" && p.contract {
+		// Whole request collections are valid in each without becoming scalar expressions.
+		root, key, _ := strings.Cut(options, ".")
+		if (root == "request" || root == "originalRequest") && (key == "query" || key == "cookies" || key == "headers" || key == "path") {
+			part.field, part.key, part.collection = "requestCollection", key, true
+		} else if options == "errors" && p.contract {
 			part.field = "errors"
 		} else if err := p.field(options, part); err != nil || (part.field != "jsonItem" && part.field != "variable" && part.field != "parts" && part.field != "csvRows" && !part.collection) {
 			return errors.New("each requires a collection")

@@ -74,3 +74,38 @@ func TestEachRequestValuesBounds(t *testing.T) {
 		t.Fatalf("got %d %.50q", w.Code, w.Body.String())
 	}
 }
+
+func TestEachWholeRequestCollections(t *testing.T) {
+	req := httptest.NewRequest("GET", "/users/ada?z=last&a.b=one&a.b=%26&a.b=", nil)
+	req.Header.Add("X-Tag", "a,b")
+	req.Header.Add("X-Tag", "c")
+	req.Header.Set("Cookie", "sid=first; sid=second")
+	r := templateRenderer{request: newRequestMetadata(req, "/users/ada")}
+	for _, tc := range []struct{ expr, want string }{
+		{`{{#each request.query as |values key|}}{{key}}={{values}}[{{#each values}}{{../@key}}:{{this}};{{/each}}]{{/each}}`, "a.b=one[a.b:one;a.b:&amp;;a.b:;]z=last[z:last;]"},
+		{`{{#each originalRequest.cookies}}{{@key}}={{this.first}}/{{this.last}}/{{this.[-2]}}/{{this.2}}{{/each}}`, "sid=first/second/first/"},
+		{`{{#each request.headers as |values name|}}{{name}}={{values}}:{{size values}};{{/each}}`, "Cookie=sid=first; sid=second:1;X-Tag=a,b:2;"},
+		{`{{#each request.path as |part i|}}{{i}}={{part}};{{/each}}`, "0=users;1=ada;"},
+		{`{{request.path}}`, "/users/ada"},
+	} {
+		got, err := r.render(tc.expr, 4096)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: got %q, want %q, err=%v", tc.expr, got, tc.want, err)
+		}
+	}
+	empty := templateRenderer{request: newRequestMetadata(httptest.NewRequest("GET", "/", nil), "/")}
+	for _, key := range []string{"query", "cookies", "headers", "path"} {
+		got, err := empty.render("{{#each request."+key+"}}bad{{else}}empty{{/each}}", 100)
+		if err != nil || got != "empty" {
+			t.Fatal(key, got, err)
+		}
+	}
+}
+
+func TestRequestCollectionIterationLimits(t *testing.T) {
+	req := httptest.NewRequest("GET", "/?"+strings.Repeat("key=a&", 4097), nil)
+	r := templateRenderer{request: newRequestMetadata(req, "/")}
+	if _, err := r.render("{{#each request.query}}{{this}}{{/each}}", 100); err == nil {
+		t.Fatal("unbounded grouped values")
+	}
+}

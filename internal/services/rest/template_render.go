@@ -6,6 +6,7 @@ import (
 	"errors"
 	"html"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,7 @@ type templateRenderer struct {
 
 type loopItem struct {
 	jsonValue    any
+	requestList  bool
 	key          *string
 	node         models.XMLTemplateNode
 	detail       *string
@@ -220,6 +222,53 @@ func (r *templateRenderer) each(out *strings.Builder, p templatePart, scope []lo
 	return writeLiteral(suffix)
 }
 
+func (m requestMetadata) collectionItems(key string, remaining int) ([]loopItem, error) {
+	if key == "path" {
+		if m.path == "/" || m.path == "" {
+			return nil, nil
+		}
+		if len(m.segments) > remaining {
+			return nil, errors.New("too many template loop iterations")
+		}
+		items := make([]loopItem, len(m.segments))
+		for i, v := range m.segments {
+			items[i].jsonValue = v
+		}
+		return items, nil
+	}
+	var groups map[string][]string
+	switch key {
+	case "query":
+		groups = m.query
+	case "headers":
+		if m.request != nil {
+			groups = m.request.Header
+		}
+	case "cookies":
+		groups = m.cookies
+	}
+	if len(groups) > remaining {
+		return nil, errors.New("too many template loop iterations")
+	}
+	keys := slices.Sorted(maps.Keys(groups))
+	items := make([]loopItem, len(keys))
+	// Bound allocations even if only the outer loop visits the value lists.
+	total := 0
+	for i, k := range keys {
+		values := groups[k]
+		total += len(values)
+		if total > 4096 {
+			return nil, errors.New("too many template request values")
+		}
+		list := make([]any, len(values))
+		for j, v := range values {
+			list[j] = v
+		}
+		items[i] = loopItem{key: &keys[i], jsonValue: list, requestList: true}
+	}
+	return items, nil
+}
+
 func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopItem, error) {
 	remaining := 4096 - r.iterations
 	switch p.field {
@@ -296,7 +345,13 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 		return items, nil
 	}
 	var items []loopItem
-	if p.field == "jsonPath" {
+	if p.field == "requestCollection" {
+		var err error
+		items, err = r.request.collectionItems(p.key, remaining)
+		if err != nil {
+			return nil, err
+		}
+	} else if p.field == "jsonPath" {
 		doc, err := r.pathDocument(p, scope)
 		if err != nil {
 			return nil, err
@@ -318,7 +373,7 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 			items[i].node = n
 		}
 	}
-	// Only absolute body selections are invariant across outer iterations.
+	// Whole request collections and absolute body selections are invariant across outer iterations.
 	if len(scope) > 0 && p.pathSource == nil {
 		if r.loopItems == nil {
 			r.loopItems = make(map[*templateLoop][]loopItem)
@@ -387,7 +442,11 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		}
 		return jsonTemplateText(v)
 	case "jsonItem":
-		return jsonTemplateText(scopedJSONValue(p, scope))
+		value := scopedJSONValue(p, scope)
+		if scope[len(scope)-1-p.depth].requestList && len(p.properties) == 0 {
+			value, _ = indexedValue(value.([]any), 0)
+		}
+		return jsonTemplateText(value)
 	case "@key", "loopKey":
 		item := scope[len(scope)-1-p.depth]
 		if item.key != nil {
