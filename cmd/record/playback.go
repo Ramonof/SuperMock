@@ -16,12 +16,15 @@ type playbackConfig struct {
 	manifest  string
 	profile   string
 	adminPort int
+	watch     bool
 }
 
 func parsePlayback(args []string, stderr io.Writer) (playbackConfig, error) {
 	var cfg playbackConfig
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.BoolVar(&cfg.watch, "watch", false, "reload changed mapping files while serving")
+	fs.BoolVar(&cfg.watch, "w", false, "short form of --watch")
 	fs.IntVar(&cfg.adminPort, "admin-port", 0, "loopback reload endpoint (-1 selects a free port, 0 disables)")
 	dir := fs.String("wiremock-dir", ".wiremock", "directory containing wiremock.yaml")
 	fs.StringVar(&cfg.manifest, "config", "", "explicit service manifest")
@@ -68,7 +71,7 @@ func runPlayback(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		if err != nil {
 			return fmt.Errorf("service %q: %w", key, err)
 		}
-		instance := &playbackService{config: cfg.manifest, key: key, path: svc.Path, name: opt.name}
+		instance := &playbackService{config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch}
 		if _, err := instance.reload(); err != nil {
 			return fmt.Errorf("service %q: %w", key, err)
 		}
@@ -78,6 +81,12 @@ func runPlayback(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	}
 	if cfg.adminPort != 0 {
 		services = append(services, options{name: "Runner admin", port: cfg.adminPort, playback: &group})
+	}
+	if cfg.watch {
+		watchCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); group.watch(watchCtx, stderr) }()
+		defer func() { cancel(); <-done }()
 	}
 	return run(ctx, services, stdout, stderr)
 }
