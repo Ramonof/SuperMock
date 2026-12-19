@@ -14,11 +14,12 @@ import (
 )
 
 type playbackConfig struct {
-	manifest   string
-	tlsCertOut string
-	profile    string
-	adminPort  int
-	watch      bool
+	requestLogLevel string
+	manifest        string
+	tlsCertOut      string
+	profile         string
+	adminPort       int
+	watch           bool
 }
 
 func parsePlayback(args []string, stderr io.Writer) (playbackConfig, error) {
@@ -29,6 +30,7 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	var cfg playbackConfig
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	requestLogFlags(fs, &cfg.requestLogLevel)
 	fs.StringVar(&cfg.tlsCertOut, "tls-cert-out", "", "write the generated public localhost certificate to a new PEM file")
 	fs.BoolVar(&cfg.watch, "watch", false, "reload changed mapping files while serving")
 	fs.BoolVar(&cfg.watch, "w", false, "short form of --watch")
@@ -43,7 +45,7 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
-	if err := runnerDefaults(fs, "WMC_RUN_", "wiremock-dir", "config", "profile", "watch"); err != nil {
+	if err := runnerDefaults(fs, "WMC_RUN_", "request-log-level", "wiremock-dir", "config", "profile", "watch"); err != nil {
 		return cfg, err
 	}
 	if serve {
@@ -119,6 +121,7 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 			opt.playback = instance
 		}
 		opt.tlsCertOut = cfg.tlsCertOut
+		opt.requestLog.level = cfg.requestLogLevel
 		services = append(services, opt)
 	}
 	return &runnerPlan{services: services, group: &group, watch: cfg.watch}, nil

@@ -27,6 +27,7 @@ import (
 )
 
 type options struct {
+	requestLog   requestLog
 	grpcPlayback *localGRPC
 	adminPort    int
 	control      *recordingAdmin
@@ -55,6 +56,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	var o options
 	flags := flag.NewFlagSet("record", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	requestLogFlags(flags, &o.requestLog.level)
 	o.batchLimits.flags(flags)
 	importConfigFlag(flags, &o.policy, &o.target.Rules)
 	var to string
@@ -386,6 +388,11 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	input, statErr := os.Stdin.Stat()
 	terminal := statErr == nil && input.Mode()&os.ModeCharDevice != 0
+	for i := range services {
+		if services[i].requestLog.level == "" && terminal {
+			services[i].requestLog.level = defaultRequestLog(stderr)
+		}
+	}
 	if len(services) == 1 && services[0].interactive != nil {
 		if !terminal {
 			return errors.New("--to=local requires a terminal; use --to=local:SERVICE for unattended recording")

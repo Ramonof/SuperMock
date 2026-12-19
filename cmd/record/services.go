@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -28,6 +29,8 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	flags := flag.NewFlagSet("record many", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	var adminPort int
+	var level string
+	requestLogFlags(flags, &level)
 	certOut := flags.String("tls-cert-out", "", "write the generated public localhost certificate to a new PEM file")
 	defaultConfig := "record.yaml"
 	if args[0] == "record-many" {
@@ -76,7 +79,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		if adminPort < -1 || adminPort > 65535 {
 			return nil, errors.New("invalid admin port")
 		}
-		if err := runnerDefaults(flags, "WMC_RECORD_MANY_", "wiremock-dir", "config", "local", "profile", "include-services", "max-batch-bytes", "max-batch-requests", "import-config-file"); err != nil {
+		if err := runnerDefaults(flags, "WMC_RECORD_MANY_", "request-log-level", "wiremock-dir", "config", "local", "profile", "include-services", "max-batch-bytes", "max-batch-requests", "import-config-file"); err != nil {
 			return nil, err
 		}
 	}
@@ -167,6 +170,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 			}
 		}
 		o.tlsCertOut = *certOut
+		o.requestLog.level = level
 		o.batchLimits = limits
 		o.policy = policy
 		if !o.forwardOnly {
@@ -216,13 +220,16 @@ func (o options) prepare(stderr io.Writer) (recorderServer, error) {
 		return recorderServer{serve: grpcListener(o.grpcPlayback.handle)}, nil
 	}
 	if o.playback != nil {
-		return serviceHandler(o.playback, nil), nil
+		return serviceHandler(o.loggedHTTP(o.playback), nil), nil
 	}
 	if o.descriptor != "" {
 		return o.grpcRecorder(stderr)
 	}
 	handler, flush, err := o.handler(stderr)
-	return serviceHandler(handler, flush), err
+	if err != nil {
+		return recorderServer{}, err
+	}
+	return serviceHandler(o.loggedHTTP(handler), flush), nil
 }
 
 func serviceHandler(handler http.Handler, flush func(context.Context) error) recorderServer {
@@ -249,6 +256,7 @@ func runBound(ctx context.Context, services []options, stdout, stderr io.Writer,
 		services = append(services[:len(services):len(services)], options{name: "Runner admin", port: services[0].adminPort, playback: control})
 	}
 	endpoints := make([]endpoint, 0, len(services))
+	requestLogger := log.New(stderr, "", 0)
 	var generated *tls.Certificate
 	for _, o := range services {
 		var cfg *tls.Config
@@ -269,6 +277,7 @@ func runBound(ctx context.Context, services []options, stdout, stderr io.Writer,
 			cfg = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 		}
 		o.control = control
+		o.requestLog.output = requestLogger
 		server, err := o.prepare(stderr)
 		if err != nil {
 			return fmt.Errorf("prepare service %q: %w", o.name, err)

@@ -38,7 +38,7 @@ func runnerDefaults(fs *flag.FlagSet, prefix string, names ...string) error {
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	for _, name := range names {
-		if set[name] || name == "watch" && set["w"] || name == "profile" && set["p"] ||
+		if set[name] || name == "request-log-level" && (set["v"] || set["q"]) || name == "watch" && set["w"] || name == "profile" && set["p"] ||
 			name == "wiremock-dir" && set["config"] || name == "config" && set["wiremock-dir"] {
 			continue
 		}
