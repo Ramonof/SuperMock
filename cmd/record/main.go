@@ -327,7 +327,13 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	defer stop()
 	if len(args) > 0 {
 		switch args[0] {
-		case "run", "serve":
+		case "serve":
+			port := os.Getenv("WMC_ADMIN_PORT")
+			if port == "" {
+				port = "-1"
+			}
+			return runPlayback(ctx, append([]string{"--admin-port=" + port}, args[1:]...), stdout, stderr)
+		case "run":
 			return runPlayback(ctx, args[1:], stdout, stderr)
 		case "mcp":
 			return runMCP(ctx, args[1:], stderr)

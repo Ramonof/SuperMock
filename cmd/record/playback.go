@@ -6,29 +6,31 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
-
-	"SuperStub/internal/services/rest"
 )
 
 type playbackConfig struct {
-	manifest string
-	profile  string
+	manifest  string
+	profile   string
+	adminPort int
 }
 
 func parsePlayback(args []string, stderr io.Writer) (playbackConfig, error) {
 	var cfg playbackConfig
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.IntVar(&cfg.adminPort, "admin-port", 0, "loopback reload endpoint (-1 selects a free port, 0 disables)")
 	dir := fs.String("wiremock-dir", ".wiremock", "directory containing wiremock.yaml")
 	fs.StringVar(&cfg.manifest, "config", "", "explicit service manifest")
 	fs.StringVar(&cfg.profile, "profile", "", "named sibling profile")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
+	}
+	if cfg.adminPort < -1 || cfg.adminPort > 65535 {
+		return cfg, errors.New("invalid admin port")
 	}
 	var configSet, dirSet bool
 	fs.Visit(func(f *flag.Flag) {
@@ -58,14 +60,24 @@ func runPlayback(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		names = append(names, key)
 	}
 	sort.Strings(names)
-	services := make([]options, 0, len(names))
+	services := make([]options, 0, len(names)+1)
+	var group playbackGroup
 	for _, key := range names {
 		svc := manifest.Services[key]
 		opt, err := playbackOptions(cfg.manifest, key, svc)
 		if err != nil {
 			return fmt.Errorf("service %q: %w", key, err)
 		}
+		instance := &playbackService{config: cfg.manifest, key: key, path: svc.Path, name: opt.name}
+		if _, err := instance.reload(); err != nil {
+			return fmt.Errorf("service %q: %w", key, err)
+		}
+		group.services = append(group.services, instance)
+		opt.playback = instance
 		services = append(services, opt)
+	}
+	if cfg.adminPort != 0 {
+		services = append(services, options{name: "Runner admin", port: cfg.adminPort, playback: &group})
 	}
 	return run(ctx, services, stdout, stderr)
 }
@@ -98,22 +110,5 @@ func playbackOptions(config, key string, s recorderService) (options, error) {
 			opt.serverPEM = filepath.Join(filepath.Dir(config), opt.serverPEM)
 		}
 	}
-	handler, err := loadPlayback(config, key, s.Path)
-	if err != nil {
-		return opt, err
-	}
-	opt.playback = handler
 	return opt, nil
-}
-
-func loadPlayback(config, key, path string) (http.Handler, error) {
-	dir, err := pullDirectory(config, key, path)
-	if err != nil {
-		return nil, err
-	}
-	data, err := readMappingBundle(dir, true)
-	if err != nil {
-		return nil, err
-	}
-	return rest.NewPlayback(data)
 }
