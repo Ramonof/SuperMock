@@ -108,6 +108,8 @@ mappings:
 
 ## Сохранение пакетов во время записи
 
+В командах `record` и `record-many` флаг `--batch-size 100` равнозначен `--max-batch-requests 100`. Лимит задаётся в запросах. Если он равен нулю, количество запросов не ограничивает пакет. Для ограничения размера в байтах используйте `--max-batch-bytes`.
+
 ```sh
 go run ./cmd/record record-many --local --max-batch-requests 100 --admin-port 9999
 curl -X POST http://127.0.0.1:9999/v1/record-many/flush

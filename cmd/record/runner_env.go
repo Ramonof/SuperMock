@@ -36,10 +36,25 @@ func runnerMode() (string, error) {
 // explicit --config replaces a directory from the environment and vice versa.
 func runnerDefaults(fs *flag.FlagSet, prefix string, names ...string) error {
 	set := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	fs.Visit(func(f *flag.Flag) {
+		set[f.Name] = true
+		switch f.Name {
+		case "q", "v":
+			set["request-log-level"] = true
+		case "p":
+			set["profile"] = true
+		case "w":
+			set["watch"] = true
+		case "batch-size":
+			set["max-batch-requests"] = true
+		case "config":
+			set["wiremock-dir"] = true
+		case "wiremock-dir":
+			set["config"] = true
+		}
+	})
 	for _, name := range names {
-		if set[name] || name == "request-log-level" && (set["v"] || set["q"]) || name == "watch" && set["w"] || name == "profile" && set["p"] ||
-			name == "wiremock-dir" && set["config"] || name == "config" && set["wiremock-dir"] {
+		if set[name] {
 			continue
 		}
 		key := prefix + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))

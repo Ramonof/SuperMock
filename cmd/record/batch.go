@@ -19,7 +19,21 @@ import (
 type batchLimits struct{ requests, bytes int }
 
 func (b *batchLimits) flags(f *flag.FlagSet) {
-	f.IntVar(&b.requests, "max-batch-requests", 0, "flush after this many recorded requests")
+	set := false
+	setRequests := func(raw string) error {
+		if set {
+			return errors.New("choose only one batch request limit")
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			return errors.New("expected a nonnegative batch request limit")
+		}
+		b.requests = n
+		set = true
+		return nil
+	}
+	f.Func("max-batch-requests", "flush after this many recorded requests", setRequests)
+	f.Func("batch-size", "alias for --max-batch-requests", setRequests)
 	f.Func("max-batch-bytes", "maximum encoded batch size in bytes or with a unit, e.g. 128 MB", func(raw string) error {
 		size, err := parseBatchSize(raw)
 		if err == nil {

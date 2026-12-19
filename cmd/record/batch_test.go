@@ -68,11 +68,11 @@ func TestRecorderBatchThresholdAndShutdown(t *testing.T) {
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, r.URL.Path) }))
 			defer up.Close()
 			dir := t.TempDir()
-			args := []string{"-target", up.URL, "-port", "0", "-max-batch-requests", "2"}
+			args := []string{"-target", up.URL, "-port", "0"}
 			if remote {
-				args = append(args, "-project", "7", "-api", admin.URL)
+				args = append(args, "-max-batch-requests", "2", "-project", "7", "-api", admin.URL)
 			} else {
-				args = append(args, "-out", dir)
+				args = append(args, "--batch-size", "2", "-out", dir)
 			}
 			services, err := parseServices(args, io.Discard)
 			if err != nil {
@@ -310,6 +310,21 @@ func TestPartialBatchRecoveryExcludesSuccessfulCaptures(t *testing.T) {
 		data, err := os.ReadFile(paths[i])
 		if err != nil || string(data) != want {
 			t.Fatal(string(data), err)
+		}
+	}
+}
+
+func TestBatchSizeAlias(t *testing.T) {
+	cfg := writeManifest(t, "services:\n  a: {out: a, target: 'https://example.org'}\n")
+	t.Setenv("WMC_RECORD_MANY_MAX_BATCH_REQUESTS", "invalid")
+	base := []string{"record-many", "--config", cfg}
+	opts, err := parseServices(append(base, "--batch-size=7"), io.Discard)
+	if err != nil || opts[0].requests != 7 {
+		t.Fatal(opts, err)
+	}
+	for _, args := range [][]string{{"--batch-size=-1"}, {"--batch-size=1MB"}, {"--batch-size=3", "--max-batch-requests=4"}, {"--max-batch-requests=0", "--batch-size=1"}} {
+		if _, err := parseServices(append(base, args...), io.Discard); err == nil {
+			t.Fatal(args)
 		}
 	}
 }
