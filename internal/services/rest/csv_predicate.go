@@ -11,7 +11,7 @@ import (
 
 const csvOperand = `(?:'((?:''|[^'])*)'|(true\b|false\b|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?))`
 
-const csvArithmeticTerm = `(?:\s*([+-])\s*(` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?))?`
+const csvArithmeticTerm = `(?:\s*([+*/-])\s*(` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?))?`
 
 var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)` + csvArithmeticTerm + `\s*(==|=|<>|!=|<=|>=|<|>|\b(?:NOT\s+)?BETWEEN\b)\s*` + csvOperand)
 var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*` + csvOperand)

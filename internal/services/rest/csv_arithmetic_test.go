@@ -74,3 +74,52 @@ func TestDatabaseArithmeticUsesQuotedColumnsAndBoundDecimals(t *testing.T) {
 		}
 	}
 }
+
+func TestCSVProductsAndQuotients(t *testing.T) {
+	table, err := (models.CSVSourceData{Contents: "id,a,b\nx,0.1,3\ny,1,0\nz,,5\nw,6,\nu,-3,2\nv,9007199254740993,2\n",
+		ColumnTypes: models.CSVColumnTypes{"a": {Type: "DECIMAL"}, "b": {Type: "INTEGER"}}}).Table()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, want := range map[string]string{
+		"a * b = 0.3": "x", "a / b BETWEEN -2 AND -1": "u", "a / b > 0": "xv",
+		"NOT a / b > 0": "u", "NOT (b / 0 = 1)": "", "a * 2 = 18014398509481986": "v",
+		"b / 2 = 1.5": "x", "a / 0.2 = 0.5": "x",
+	} {
+		f, err := parseCSVFilter(&models.CSVBinding{Name: "data", Where: where})
+		if err != nil {
+			t.Fatal(where, err)
+		}
+		var got string
+		for _, row := range f.selectRows(table, requestMetadata{}).Rows {
+			got += row[0]
+		}
+		if got != want {
+			t.Error(where, got, want)
+		}
+	}
+}
+
+func TestExternalProductsAndQuotients(t *testing.T) {
+	filter, err := parseCSVFilter(&models.CSVBinding{Name: "q", Kind: "database", Where: "NOT (a / b < 1.5) AND a * 0.1 = 0.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, driver := range []string{"postgresql", "mysql", "sqlserver", "oracle"} {
+		sel := filter.databaseSelection(requestMetadata{}, driver)
+		if !strings.Contains(sel.Clause, " / NULLIF(") || !reflect.DeepEqual(sel.Args, []any{"1.5", "0.1", "0.3"}) {
+			t.Fatal(driver, sel)
+		}
+		if driver != "postgresql" && driver != "mysql" {
+			continue
+		}
+		t.Run(driver, func(t *testing.T) {
+			db := testFilterDB(t, driver)
+			var count int
+			err := db.QueryRow("SELECT COUNT(*) FROM (SELECT 3 AS a,2 AS b UNION ALL SELECT 3,0 UNION ALL SELECT 3,NULL UNION ALL SELECT 3,4) AS t"+sel.Clause, sel.Args...).Scan(&count)
+			if err != nil || count != 1 {
+				t.Fatal(count, err)
+			}
+		})
+	}
+}

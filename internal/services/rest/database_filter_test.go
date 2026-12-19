@@ -51,30 +51,8 @@ func TestExternalOrderingUsesSourceColumnWhenProjectionSharesItsName(t *testing.
 	}
 	for _, driver := range []string{"postgresql", "mysql"} {
 		t.Run(driver, func(t *testing.T) {
-			var db *sql.DB
+			db := testFilterDB(t, driver)
 			var err error
-			if driver == "mysql" {
-				password := os.Getenv("SUPERMOCK_TEST_MYSQL_PASSWORD")
-				if password == "" {
-					t.Skip("requires a disposable MySQL database")
-				}
-				port, errPort := strconv.Atoi(os.Getenv("SUPERMOCK_TEST_MYSQL_PORT"))
-				if errPort != nil {
-					t.Fatal(errPort)
-				}
-				cfg := dbsource.Config{Name: "sort", Driver: "mysql", Host: "127.0.0.1", Port: port, Username: "reader", Database: "stock", SSLMode: "disable"}
-				db, err = cfg.Open(password)
-			} else {
-				url := os.Getenv("SUPERMOCK_TEST_DATABASE_URL")
-				if url == "" {
-					t.Skip("requires a disposable PostgreSQL database")
-				}
-				db, err = sql.Open("postgres", url)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
 			var id int
 			selection := filter.databaseSelection(requestMetadata{}, driver)
 			err = db.QueryRow("SELECT id AS j FROM (SELECT 1 AS id, 2 AS j UNION ALL SELECT 2,1) AS t"+selection.Clause, selection.Args...).Scan(&id)
@@ -83,4 +61,33 @@ func TestExternalOrderingUsesSourceColumnWhenProjectionSharesItsName(t *testing.
 			}
 		})
 	}
+}
+
+func testFilterDB(t *testing.T, driver string) *sql.DB {
+	t.Helper()
+	var db *sql.DB
+	var err error
+	if driver == "mysql" {
+		password := os.Getenv("SUPERMOCK_TEST_MYSQL_PASSWORD")
+		if password == "" {
+			t.Skip("requires a disposable MySQL database")
+		}
+		port, errPort := strconv.Atoi(os.Getenv("SUPERMOCK_TEST_MYSQL_PORT"))
+		if errPort != nil {
+			t.Fatal(errPort)
+		}
+		cfg := dbsource.Config{Name: "sort", Driver: "mysql", Host: "127.0.0.1", Port: port, Username: "reader", Database: "stock", SSLMode: "disable"}
+		db, err = cfg.Open(password)
+	} else {
+		url := os.Getenv("SUPERMOCK_TEST_DATABASE_URL")
+		if url == "" {
+			t.Skip("requires a disposable PostgreSQL database")
+		}
+		db, err = sql.Open("postgres", url)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
 }

@@ -73,10 +73,18 @@ func (p csvPredicate) bindArithmetic(table models.CSVTable, column int, meta req
 		if right == nil {
 			return csvUnknown
 		}
-		if term.op == "+" {
+		switch term.op {
+		case "+":
 			left.Add(left, right)
-		} else {
+		case "-":
 			left.Sub(left, right)
+		case "*":
+			left.Mul(left, right)
+		case "/":
+			if right.Sign() == 0 {
+				return csvUnknown
+			}
+			left.Quo(left, right)
 		}
 		if csvCompare(left.Cmp(bound), p.op) {
 			return csvTrue

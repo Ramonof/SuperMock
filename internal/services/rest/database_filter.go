@@ -64,7 +64,13 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 		}
 		sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column))
 		if term := p.arithmetic; term != nil {
-			sql.WriteString(" " + term.op + " ")
+			if term.op == "/" {
+				// Promote integer division to decimal and preserve SQL UNKNOWN
+				// for a zero divisor even inside a negated comparison.
+				sql.WriteString(" * 1.0 / NULLIF(")
+			} else {
+				sql.WriteString(" " + term.op + " ")
+			}
 			if term.literal != "" {
 				// Bind decimal literals too. Specify scale so an integer column in
 				// PostgreSQL cannot force a fractional parameter to an integer.
@@ -74,6 +80,9 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 				sql.WriteString(" AS DECIMAL(" + strconv.Itoa(len(whole)+len(fraction)) + "," + strconv.Itoa(len(fraction)) + "))")
 			} else {
 				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, term.column))
+			}
+			if term.op == "/" {
+				sql.WriteString(", 0)")
 			}
 			sql.WriteByte(')')
 		}
