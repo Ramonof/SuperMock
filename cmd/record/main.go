@@ -25,6 +25,7 @@ import (
 )
 
 type options struct {
+	policy duplicatePolicy
 	batchLimits
 	forwardOnly    bool
 	bundle         bool
@@ -40,6 +41,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags := flag.NewFlagSet("record", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	o.batchLimits.flags(flags)
+	importConfigFlag(flags, &o.policy)
 	var to string
 	flags.Func("to", "destination local:SERVICE or cloud:PROJECT", func(value string) error {
 		if value == "" || to != "" {
@@ -96,6 +98,9 @@ func (o *options) validate() error {
 	if o.forwardOnly {
 		return nil
 	}
+	if o.policy != "" && !o.bundle {
+		return errors.New("--import-config-file requires --to=local:SERVICE or many --local")
+	}
 	local, remote := o.directory != "", o.project > 0
 	if o.project < 0 || local == remote || local && o.api != "" {
 		return errors.New("choose -out DIRECTORY or -project ID with optional -api URL")
@@ -141,7 +146,7 @@ type mappingSink func(context.Context, string, []byte) error
 
 func (o options) sink() (mappingSink, error) {
 	if o.bundle {
-		return localMappingSink(o.directory)
+		return localMappingSinkWithPolicy(o.directory, o.policy)
 	}
 	if o.directory != "" {
 		if err := os.MkdirAll(o.directory, 0700); err != nil {

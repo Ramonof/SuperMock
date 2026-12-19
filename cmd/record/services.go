@@ -37,6 +37,8 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	})
 	var limits batchLimits
 	limits.flags(flags)
+	var policy duplicatePolicy
+	importConfigFlag(flags, &policy)
 	var selected map[string]bool
 	flags.Func("include-services", "comma-separated service names to record; other services still forward traffic", func(value string) error {
 		if selected == nil {
@@ -119,6 +121,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 			o.project, o.directory, o.bundle = 0, dir, true
 		}
 		o.batchLimits = limits
+		o.policy = policy
 		rewrite := manifest.Global.RewriteOriginHostname
 		if s.RewriteOriginHostname != nil {
 			rewrite = *s.RewriteOriginHostname
