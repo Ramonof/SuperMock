@@ -216,6 +216,59 @@ class RestWorkflow(unittest.TestCase):
                 browser.close()
 
     @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
+    def test_team_delegation(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        root = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                owner, peer = browser.new_page(), browser.new_page()
+                admin = owner.request.post(root + "/login", data={
+                    "user": os.environ["SUPERMOCK_E2E_USER"], "pwd": os.environ["SUPERMOCK_E2E_PASSWORD"]})
+                headers = {"Authorization": "Bearer " + admin.json()["accessToken"]}
+
+                def sign_in(page):
+                    name, password = "staff-" + uuid.uuid4().hex, uuid.uuid4().hex
+                    created = owner.request.post(root + "/users", headers=headers, data={"username": name, "password": password})
+                    self.assertEqual(created.status, 201)
+                    page.goto(f"{ui}/login?redirect=/projects")
+                    page.get_by_label("Username", exact=True).fill(name)
+                    page.get_by_label("Password", exact=True).fill(password)
+                    page.get_by_role("button", name="Sign in", exact=True).click()
+                    expect(page.get_by_role("button", name="Teams", exact=True)).to_be_visible()
+                    return name
+
+                first, second = sign_in(owner), sign_in(peer)
+                team = "delegated-" + uuid.uuid4().hex
+                owner.get_by_role("button", name="Teams", exact=True).click()
+                owner.get_by_label("Team name", exact=True).fill(team)
+                owner.get_by_role("button", name="Create team").click()
+                owner.get_by_text(team + " (1)", exact=True).click()
+                expect(owner.get_by_label("Team role for " + first + " in " + team)).to_have_value("team_admin")
+                membership = owner.get_by_role("checkbox", name=second, exact=True)
+                membership.click()
+                expect(membership).to_be_checked()
+                role = owner.get_by_label("Team role for " + second + " in " + team)
+                expect(role).to_have_value("team_member")
+                peer.get_by_role("button", name="Teams", exact=True).click()
+                peer.get_by_text(team + " (2)", exact=True).click()
+                expect(peer.get_by_text(first + " · Administrator", exact=True)).to_be_visible()
+                expect(peer.get_by_role("button", name="Rename " + team)).to_have_count(0)
+                owner.once("dialog", lambda dialog: dialog.accept())
+                role.select_option("team_admin")
+                expect(role).to_have_value("team_admin")
+                peer.reload()
+                peer.get_by_role("button", name="Teams", exact=True).click()
+                peer.get_by_text(team + " (2)", exact=True).click()
+                peer.get_by_role("button", name="Rename " + team).click()
+                peer.get_by_label("Team name", exact=True).fill(team + "-updated")
+                peer.get_by_role("button", name="Save name").click()
+                expect(peer.get_by_text(team + "-updated (2)", exact=True)).to_be_visible()
+                expect(peer.get_by_role("button", name="Users", exact=True)).to_have_count(0)
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
     def test_admin_removes_regular_user(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         with sync_playwright() as playwright:
