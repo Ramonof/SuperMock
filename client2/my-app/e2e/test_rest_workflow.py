@@ -591,12 +591,12 @@ class RestWorkflow(unittest.TestCase):
             """{{#arrayJoin ',' data.items prefix='[' suffix=']' as |row|}}{"product":"{{row.sku}}","record":{{{toJson row}}}}{{/arrayJoin}}""")
         editor.get_by_label("Attached data source").select_option(label=f"inventory ({engine})")
         expect(editor.get_by_text(f"Relation: {schema}.available_stock")).to_be_visible()
-        editor.get_by_label("Data row filter").fill("sku = '{{request.query.sku}}' ORDER BY price")
+        editor.get_by_label("Data row filter").fill("sku LIKE '{{request.query.sku}}' ORDER BY price")
         with editor.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/stub")) as added:
             editor.locator('form.stub-form button[type="submit"]').click()
         self.assertTrue(added.value.ok, added.value.text())
         mock = f"{api}/projects/{project}/external-stock-{driver}"
-        self.assertEqual(page.request.get(mock, params={"sku": "box"}).json(),
+        self.assertEqual(page.request.get(mock, params={"sku": "b_x%"}).json(),
                          [{"product": "box", "record": {"sku": "box", "price": 7.25, "note": None}}])
         editor.close()
 

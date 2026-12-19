@@ -19,6 +19,7 @@ var csvNullCheck = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+IS\s+(NOT\
 
 type csvPredicate struct {
 	op, column, operand string
+	escape              rune
 	ref                 *templatePart
 	list                []csvPredicate
 	left, right         *csvPredicate
@@ -88,6 +89,9 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 	}
 	m := csvComparison.FindStringSubmatch(p.rest)
 	if m == nil {
+		if like := csvLikeStart.FindStringSubmatch(p.rest); like != nil {
+			return p.like(like)
+		}
 		if start := csvInStart.FindStringSubmatch(p.rest); start != nil {
 			p.advance(len(start[0]))
 			return p.inList(csvColumn(start[1]), start[2] != "")
@@ -236,6 +240,9 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 			}
 			return csvFalse
 		}
+	}
+	if p.op == "LIKE" {
+		return p.bindLike(table, column, meta)
 	}
 	if p.op == "IN" {
 		return p.bindList(table, column, meta)

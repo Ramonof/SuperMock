@@ -12,7 +12,12 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 	var args []any
 	operand := func(p csvPredicate) {
 		var v any = p.operand
-		if p.op == "NULL" {
+		if p.op == "LIKE" {
+			v = nil
+			if pattern, ok := p.likePattern(meta, driver); ok {
+				v = pattern
+			}
+		} else if p.op == "NULL" {
 			v = nil
 		} else if p.ref != nil {
 			if s, ok := meta.lookup(*p.ref); ok {
@@ -69,6 +74,9 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 		default:
 			sql.WriteByte(' ')
 			operand(*p)
+			if op == "LIKE" {
+				sql.WriteString(" ESCAPE '!'")
+			}
 		}
 	}
 	if f.predicate != nil {
