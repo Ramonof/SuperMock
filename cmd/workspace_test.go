@@ -1,0 +1,152 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"SuperStub/internal/storage/postgresql"
+	"SuperStub/internal/utils"
+	"SuperStub/migrations"
+	"github.com/gorilla/mux"
+	"github.com/lib/pq"
+	"google.golang.org/grpc/metadata"
+)
+
+func TestPersonalWorkspaceRoutes(t *testing.T) {
+	dsn := os.Getenv("SUPERMOCK_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set SUPERMOCK_TEST_DATABASE_URL for PostgreSQL integration")
+	}
+	t.Setenv("SUPERMOCK_MOCK_DOMAIN", "mock.localhost")
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Contains(dsn, "://") {
+		parsed, err := pq.ParseURL(dsn)
+		must(err)
+		dsn = parsed
+	}
+	schema := fmt.Sprintf("workspace_http_%d", time.Now().UnixNano())
+	dsn += " search_path=" + schema
+	db, err := sql.Open("postgres", dsn)
+	must(err)
+	defer db.Close()
+	_, err = db.Exec("CREATE SCHEMA " + schema)
+	must(err)
+	defer db.Exec("DROP SCHEMA " + schema + " CASCADE")
+	tx, err := db.Begin()
+	must(err)
+	defer tx.Rollback()
+	must(migrations.InitializeWorkspace(ctx, tx))
+	directory, err := os.ReadFile("../migrations/103_workspace_directory.up.sql")
+	must(err)
+	_, err = tx.Exec(string(directory))
+	must(err)
+	must(tx.Commit())
+	root, err := postgresql.New(dsn)
+	must(err)
+	defer root.Close()
+	utils.ConfigureIdentityAuth("test-secret", root.EnableWorkspaces(dsn))
+	defer utils.ConfigureAuth("", "", "")
+	manager, err := root.CreateUser(ctx, "owner", "local-password", "admin")
+	must(err)
+	member, err := root.CreateUser(ctx, "peer", "local-password", "user")
+	must(err)
+	original, err := root.CreateMockAPI(ctx, "Shared", "team", manager.ID)
+	must(err)
+	must(root.AddProjectMember(ctx, original.ID, member.ID))
+	router := newWorkspaceHTTP(mux.NewRouter(), root, 0)
+	call := func(method, path, token, body string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s: %d want %d, %s", method, path, rec.Code, want, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+	login := func(name string) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		utils.Authenticate(rec, httptest.NewRequest("POST", "/", strings.NewReader(`{"user":"`+name+`","pwd":"local-password"}`)))
+		if rec.Code != 200 {
+			t.Fatal(rec.Code, rec.Body.String())
+		}
+		return strings.TrimPrefix(rec.Header().Get("Authorization"), "Bearer ")
+	}
+	admin, old := login("owner"), login("peer")
+	const base = "/api/v1"
+	shared := base + "/mock-apis/" + strconv.Itoa(original.ID)
+	call("GET", shared, old, "", 200)
+	oldKey, digest, err := utils.NewAPIToken()
+	must(err)
+	_, err = root.RotateAPIToken(ctx, member.ID, 0, 0, digest)
+	must(err)
+	call("GET", shared, oldKey, "", 200)
+	call("DELETE", base+"/organisations/self/members/"+strconv.Itoa(member.ID), admin, "", 204)
+	private, err := root.WorkspaceForAccount(ctx, member.ID)
+	must(err)
+	if !strings.HasPrefix(private, "sm_personal_") {
+		t.Fatal("missing private schema")
+	}
+	defer db.Exec("DROP SCHEMA " + pq.QuoteIdentifier(private) + " CASCADE")
+	call("GET", shared, old, "", 401)
+	call("GET", shared, oldKey, "", 401)
+	fresh := login("peer")
+	call("GET", shared, fresh, "", 403)
+	call("GET", shared, admin, "", 200)
+	call("GET", base+"/users", fresh, "", 403)
+	if body := call("GET", base+"/projects", fresh, "", 200); strings.TrimSpace(body) != "[]" {
+		t.Fatal(body)
+	}
+	data := call("POST", base+"/mock-apis", fresh, `{"mockApi":{"name":"Shared","hostname":"mine"}}`, 201)
+	var created struct {
+		MockAPI struct {
+			ID string `json:"id"`
+		} `json:"mockApi"`
+	}
+	must(json.Unmarshal([]byte(data), &created))
+	id := created.MockAPI.ID
+	call("GET", base+"/mock-apis/"+id, admin, "", 404)
+	call("GET", base+"/mock-apis/"+id, fresh, "", 200)
+	stub := `{"name":"hello","request":{"method":"GET","urlPath":"/hello"},"response":{"body":"private reply"}}`
+	call("POST", base+"/projects/"+id+"/wiremock/recordings?duplicatePolicy=overwrite", fresh, stub, 200)
+	for _, path := range []string{"/projects/" + id + "/hello", "http://mine.mock.localhost/hello"} {
+		if body := call("GET", path, "", "", 200); body != "private reply" {
+			t.Fatal(body)
+		}
+	}
+	call("GET", "http://team.mock.localhost/hello", "", "", 404)
+	call("GET", "http://mine.mock.localhost/api/v1/projects", admin, "", 404)
+	grpcCtx := metadata.NewIncomingContext(ctx, metadata.Pairs("x-project-id", id))
+	child, err := grpcWorkspace(grpcCtx, root)
+	must(err)
+	key, digest, err := utils.NewAPIToken()
+	must(err)
+	_, err = child.RotateAPIToken(ctx, member.ID, 0, 0, digest)
+	must(err)
+	call("GET", base+"/mock-apis/"+id, key, "", 200)
+	call("GET", shared, key, "", 403)
+	if got, err := grpcWorkspace(ctx, root); err != nil || got != root {
+		t.Fatal(err)
+	}
+	if _, err = grpcWorkspace(metadata.NewIncomingContext(ctx, metadata.Pairs("x-project-id", "90001")), root); err == nil {
+		t.Fatal("unknown project reached primary workspace")
+	}
+}

@@ -59,7 +59,6 @@ func App() {
 	if err := storage.BootstrapAdmin(context.Background(), cfg.Auth.User, cfg.Auth.Password); err != nil {
 		panic(err)
 	}
-	utils.ConfigureIdentityAuth(cfg.Auth.JWTSecret, storage)
 
 	srvRest := startRestServer(storage, logger, cfg.GRPC.Port)
 	srvGrpc := startGrpcServer(storage, logger, cfg.GRPC)
@@ -115,6 +114,10 @@ func serveGrpcOn(lis net.Listener, storage *postgresql.Storage, log *slog.Logger
 		protoName := string(protoreflect.FullName(service).Parent())
 		log.Info(fmt.Sprintf("service: %s, method: %s, proto: %s", service, method, protoName))
 
+		storage, err := grpcWorkspace(stream.Context(), storage)
+		if err != nil {
+			return status.Error(codes.NotFound, "project unavailable")
+		}
 		entry := grpcJournalEntry{path: "/" + service + "/" + method}
 		defer func() { entry.record(stream.Context(), storage, log, rpcErr) }()
 		protoRecord, err := getProtoForRPC(stream.Context(), storage, protoName)
@@ -255,11 +258,6 @@ func startRestServer(storage *postgresql.Storage, log *slog.Logger, grpcPort int
 }
 
 func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *mux.Router {
-	projectService := project.New(nil, storage, storage, storage, storage)
-	restService := r.New(nil, storage, storage, storage, storage)
-	grpcService := g.New(nil, storage, storage, storage, storage, storage)
-
-	userService := usersvc.New(storage)
 	router := mux.NewRouter()
 	router.Use(CORSMiddleware(log))
 	router.Use(ContentTypeMiddleware())
@@ -268,10 +266,13 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	usersvc.RegisterInvitations(router, storage)
 	router.HandleFunc("/api/v1/validate-token", utils.ValidateToken).Methods("GET", "OPTIONS")
 
-	router.HandleFunc("/api/v1/public/openapi/{project_id}", restService.PublicOpenAPIDocumentation).Methods("GET", "HEAD")
-	subRouter := router.PathPrefix("/api/v1").Subrouter()
-	stubsSubRouter := router.PathPrefix("").Subrouter()
-	subRouter.Use(utils.AuthMiddleware)
+	return newWorkspaceHTTP(router, storage, grpcPort)
+}
+
+func registerWorkspaceAPI(subRouter *mux.Router, storage *postgresql.Storage, grpcPort int, restService *r.Rest) {
+	projectService := project.New(nil, storage, storage, storage, storage)
+	grpcService := g.New(nil, storage, storage, storage, storage, storage)
+	userService := usersvc.New(storage)
 
 	teams.Register(subRouter, storage)
 	restService.RegisterGitKeys(subRouter)
@@ -370,16 +371,6 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	subRouter.Handle("/projects/{project_id}/grpc/stub/{id}", projectHandler(grpcService.UpdateGrpcStub)).Methods("PUT")
 	subRouter.Handle("/projects/{project_id}/grpc/stub/{id}", projectHandler(grpcService.DeleteGrpcStub)).Methods("DELETE")
 
-	//TODO post, etc...
-	//stubsSubRouter.HandleFunc("/projects/{project_id}/{path}", restService.ServeStub)
-	stubsSubRouter.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		restService.ServeStub(w, r)
-	})
-	gateway, err := project.MockRouter(router, subRouter, storage, restService.ServeStub, os.Getenv("SUPERMOCK_MOCK_DOMAIN"))
-	if err != nil {
-		panic(err)
-	}
-	return gateway
 }
 
 func CORSMiddleware(log *slog.Logger) func(next http.Handler) http.Handler {
@@ -419,6 +410,7 @@ func setupStorage(cfg *config.Config) *postgresql.Storage {
 	if err != nil {
 		panic(err)
 	}
+	utils.ConfigureIdentityAuth(cfg.Auth.JWTSecret, storage.EnableWorkspaces(psqlInfo))
 	return storage
 }
 

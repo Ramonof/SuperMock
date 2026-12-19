@@ -92,6 +92,9 @@ func TestOrganisationDirectory(t *testing.T) {
 	call("PUT", "abc/members/12/role", grant, 404)
 	call("PUT", "abc/members/8/role", grant, 204)
 	call("PUT", "self/members/8/role", demote, 204)
+	call("DELETE", "abc/members/7", "", 409)
+	call("DELETE", "abc/members/10", "", 403)
+	call("DELETE", "abc/members/12", "", 404)
 	call("DELETE", "abc/members/8", "", 204)
 	if s.listedID != 8 {
 		t.Fatal("wrong member")
@@ -116,7 +119,16 @@ func (s *organisationFixture) OrganisationMembers(_ context.Context, q string, l
 	return []models.OrganisationMember{{ID: 8, Username: "name", Role: "user", Email: "user@example.org"}}, 3, nil
 }
 
-func (s *organisationFixture) DeleteRegularUser(_ context.Context, id int) error {
+func (s *organisationFixture) RemoveOrganisationMember(_ context.Context, actor, id int) error {
+	if actor != 7 || id == 10 {
+		return storage.ErrNotWorkspaceAdmin
+	}
+	if id == 7 {
+		return storage.ErrConflict
+	}
+	if id != 8 {
+		return sql.ErrNoRows
+	}
 	s.listedID = id
 	return nil
 }

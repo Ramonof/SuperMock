@@ -36,7 +36,24 @@ func registerOrganisationMembers(router *mux.Router, store organisationStore) {
 			return
 		}
 		if r.Method == http.MethodDelete {
-			deleteMember(w, r, store.DeleteRegularUser)
+			id, err := strconv.ParseInt(mux.Vars(r)["user_id"], 10, 32)
+			if err != nil || id < 1 {
+				http.Error(w, "invalid member ID", 400)
+				return
+			}
+			actor, _ := utils.PrincipalFromContext(r.Context())
+			switch err = store.RemoveOrganisationMember(r.Context(), actor.UserID, int(id)); {
+			case errors.Is(err, sql.ErrNoRows):
+				http.NotFound(w, r)
+			case errors.Is(err, storage.ErrConflict):
+				http.Error(w, "make the administrator a member first", 409)
+			case errors.Is(err, storage.ErrNotWorkspaceAdmin):
+				http.Error(w, "workspace administrator required", 403)
+			case err != nil:
+				http.Error(w, "could not remove member", 503)
+			default:
+				w.WriteHeader(204)
+			}
 			return
 		}
 		p, err := directory.Paginated(r.URL)

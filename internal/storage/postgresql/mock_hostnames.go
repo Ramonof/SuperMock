@@ -50,6 +50,10 @@ func (s *Storage) MockAPI(ctx context.Context, id int) (models.MockAPI, error) {
 
 func (s *Storage) MockProjectID(ctx context.Context, hostname string) (int, error) {
 	var id int
-	err := s.db.GetContext(ctx, &id, "SELECT project_id FROM mock_hostnames WHERE hostname=$1", hostname)
+	query := "SELECT project_id FROM mock_hostnames WHERE hostname=$1"
+	if s.directory != nil {
+		query = "SELECT project_id FROM workspace_project_routes WHERE hostname=$1"
+	}
+	err := s.db.GetContext(ctx, &id, query, hostname)
 	return id, err
 }
