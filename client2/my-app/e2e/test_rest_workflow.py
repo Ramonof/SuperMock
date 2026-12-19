@@ -82,6 +82,31 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(account.status, 201)
                 self.assertEqual(set(account.json()), {"id", "user", "role"})
                 member = sign_in(username, password)
+                if os.environ.get("SUPERMOCK_E2E_GIT_SETTINGS"):
+                    keys = root + "/git-keys"
+                    payload = {"name": username, "repository": "git@example.invalid:team/api.git"}
+                    self.assertEqual(client.get(keys).status, 401)
+                    self.assertEqual(client.get(keys, headers=member).status, 403)
+                    self.assertEqual(client.post(keys, headers=member, data=payload).status, 403)
+                    self.assertEqual(client.get(keys + "?limit=0", headers=admin).status, 400)
+                    for bad in [{"name": " "}, {"repository": "file:///tmp"}, {"privateKey": "never"}]:
+                        self.assertEqual(client.post(keys, headers=admin, data={**payload, **bad}).status, 400)
+                    created = client.post(keys, headers=admin, data=payload)
+                    self.assertEqual(created.status, 201, created.text())
+                    key = created.json()
+                    self.assertEqual(set(key), {"id", "name", "repository", "publicKey"})
+                    self.assertTrue(key["publicKey"].startswith("ssh-ed25519 "))
+                    self.assertEqual(client.post(keys, headers=admin, data=payload).status, 409)
+                    key_url = keys + "/" + key["id"]
+                    self.assertEqual(client.put(key_url, headers=admin, data=payload).status, 400)
+                    self.assertEqual(client.delete(key_url, headers=member).status, 403)
+                    renamed = client.put(key_url, headers=admin, data={"name": "new-" + username})
+                    self.assertEqual(renamed.json(), {**key, "name": "new-" + username})
+                    result = client.get(keys + "?limit=1&q=" + username.upper(), headers=admin)
+                    self.assertEqual(result.headers["cache-control"], "no-store")
+                    self.assertEqual(result.json()["keys"], [renamed.json()])
+                    self.assertEqual(client.delete(key_url, headers=admin).status, 204)
+                    self.assertEqual(client.delete(key_url, headers=admin).status, 404)
                 profile = root + "/users/" + str(account.json()["id"])
                 redirect = client.get(root + "/users/self", headers=member, max_redirects=0)
                 self.assertEqual(redirect.status, 307)

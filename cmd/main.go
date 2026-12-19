@@ -272,6 +272,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	subRouter.Use(utils.AuthMiddleware)
 
 	teams.Register(subRouter, storage)
+	restService.RegisterGitKeys(subRouter)
 	restService.RegisterSourceAccess(subRouter)
 	subRouter.Handle("/projects/{project_id}/settings/certificate", utils.AdminOnly(http.HandlerFunc(restService.TemplateSigningSettings))).Methods("GET", "PUT", "DELETE", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/jwt-settings", utils.AdminOnly(http.HandlerFunc(restService.MockJWTSettings))).Methods("GET", "OPTIONS")

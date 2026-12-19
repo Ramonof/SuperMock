@@ -108,23 +108,31 @@ func NewSettings(project int, c Config) (Settings, error) {
 	if err := c.Validate(); err != nil {
 		return Settings{}, err
 	}
-	_, private, err := ed25519.GenerateKey(rand.Reader)
+	public, envelope, err := generateDeployKey(c.keyID(project))
 	if err != nil {
 		return Settings{}, err
+	}
+	return Settings{Config: c, PublicKey: public, Envelope: envelope}, nil
+}
+
+func generateDeployKey(scope string) (string, []byte, error) {
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", nil, err
 	}
 	public, err := ssh.NewPublicKey(private.Public())
 	if err != nil {
-		return Settings{}, err
+		return "", nil, err
 	}
 	block, err := ssh.MarshalPrivateKey(private, "SuperMock OpenAPI")
 	if err != nil {
-		return Settings{}, err
+		return "", nil, err
 	}
-	envelope, err := dbsource.SealPassword(c.keyID(project), string(pem.EncodeToMemory(block)))
+	envelope, err := dbsource.SealPassword(scope, string(pem.EncodeToMemory(block)))
 	if err != nil {
-		return Settings{}, err
+		return "", nil, err
 	}
-	return Settings{Config: c, PublicKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public))), Envelope: envelope}, nil
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public))), envelope, nil
 }
 
 func (s Settings) privateKey(project int) (string, error) {
