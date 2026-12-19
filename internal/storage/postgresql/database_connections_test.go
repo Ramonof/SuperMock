@@ -30,6 +30,22 @@ func TestExternalDatabaseConnectionLifecycle(t *testing.T) {
 	if err != nil || !dbsource.ValidID(c.ID) {
 		t.Fatal("save failed", err)
 	}
+	byID, err := s.DatabaseConnection(ctx, c.ID)
+	if err != nil || byID != c {
+		t.Fatal(byID, err)
+	}
+	matches, total, err := s.DatabaseConnectionPage(ctx, "teST", 1, 0)
+	if err != nil || total != 1 || len(matches) != 1 || matches[0] != c {
+		t.Fatal(matches, total, err)
+	}
+	matches, total, err = s.DatabaseConnectionPage(ctx, "teST", 1, 1)
+	if err != nil || total != 1 || matches == nil || len(matches) != 0 {
+		t.Fatal(matches, total, err)
+	}
+	matches, total, err = s.DatabaseConnectionPage(ctx, "%", 1, 0)
+	if err != nil || total != 0 || len(matches) != 0 {
+		t.Fatal(matches, total, err)
+	}
 	var envelope []byte
 	if err = s.db.Get(&envelope, "SELECT password_envelope FROM external_database_connections WHERE id=$1", c.ID); err != nil {
 		t.Fatal(err)

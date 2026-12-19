@@ -548,6 +548,15 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(created.value.json()["driver"], driver)
         self.assertNotIn("password", created.value.json())
         cid = created.value.json()["id"]
+        details = page.request.get(registry + "/" + cid, headers=auth)
+        self.assertEqual(details.json(), created.value.json())
+        self.assertEqual(page.request.get(registry + "/" + cid).status, 401)
+        matches = page.request.get(registry, headers=auth, params={"q": config["name"].upper(), "limit": 1}).json()
+        self.assertEqual(matches["databaseConnections"], [details.json()])
+        admin.get_by_label("Filter connections by name").fill(config["name"].upper())
+        with admin.expect_response(lambda r: r.url.startswith(registry + "?") and config["name"].upper() in r.url) as filtered:
+            admin.get_by_role("button", name="Find connections").click()
+        self.assertEqual(filtered.value.json()["meta"]["total"], 1)
         admin.get_by_role("button", name=f"Edit {config['name']}").click()
         expect(admin.get_by_label("Database password")).to_have_value("")
         config["name"] += "-renamed"

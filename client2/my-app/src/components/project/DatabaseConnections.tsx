@@ -16,8 +16,12 @@ const defaults: DatabaseConnection = {id: "", name: "", driver: "postgresql", ho
 
 function ConnectionEditor() {
     const url = BASE_URL + "/database-connections";
-    const connections = useQuery<DatabaseConnection[]>({queryKey: ["databaseConnections"],
-        queryFn: async () => (await apiClient({url})).data, retry: false, gcTime: 0});
+    const [search, setSearch] = useState("");
+    const [q, setQuery] = useState("");
+    const [page, setPage] = useState(1);
+    const connections = useQuery<{databaseConnections: DatabaseConnection[]; meta: {total: number; totalPages: number}}>({
+        queryKey: ["databaseConnections", q, page],
+        queryFn: async ({signal}) => (await apiClient({url, params: {q, page, limit: 20}, signal})).data, retry: false, gcTime: 0});
     const [draft, setDraft] = useState<DatabaseConnection>(defaults);
     const [password, setPassword] = useState("");
     const [busy, setBusy] = useState(false);
@@ -54,10 +58,21 @@ function ConnectionEditor() {
     };
     if (connections.isError) return <Text role="alert">{isAxiosError(connections.error) && connections.error.response?.status === 403
         ? "Administrator access is required to manage database connections." : "Could not load database connections."}</Text>;
-    if (!connections.data) return <Text>Loading connections…</Text>;
+    const meta = connections.data?.meta;
     const complete = !!(draft.name.trim() && draft.host.trim() && draft.database.trim() && draft.username.trim() && draft.port > 0 && draft.port < 65536);
     return <section className="request-log" aria-label="Database connections">
-        {connections.data.map(c => <div key={c.id}>
+        <form onSubmit={e => {e.preventDefault(); setQuery(search.trim()); setPage(1);}}>
+            <label>Filter connections by name <input type="search" maxLength={128} value={search}
+                onChange={e => setSearch(e.target.value)}/></label>
+            <Button type="submit">Find connections</Button>
+            {q && <Button type="button" onClick={() => {setQuery(""); setSearch(""); setPage(1);}}>Clear search</Button>}
+        </form>
+        {!meta ? <Text>Loading connections…</Text> : <nav aria-label="Connection pages">
+            <Button disabled={page <= 1} onClick={() => setPage(Math.min(page - 1, Math.max(1, meta.totalPages)))}>Previous</Button>
+            <span aria-live="polite"> {meta.total} connections{page <= meta.totalPages && ` · Page ${page} of ${meta.totalPages}`} </span>
+            <Button disabled={page >= meta.totalPages} onClick={() => setPage(page + 1)}>Next</Button>
+        </nav>}
+        {connections.data?.databaseConnections.map(c => <div key={c.id}>
             <strong>{c.name}</strong> · {databaseDriverName(c.driver)} · {c.host}:{c.port}/{c.database}
             <Button disabled={busy} onClick={() => edit(c)}>Edit {c.name}</Button>
             <Button disabled={busy} onClick={() => {if (window.confirm(`Delete connection ${c.name}?`)) void run("delete", c.id);}}>Delete {c.name}</Button>

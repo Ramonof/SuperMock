@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"SuperStub/internal/dbsource"
@@ -22,20 +23,31 @@ func scanConnection(row interface{ Scan(...any) error }, envelope *[]byte) (dbso
 }
 
 func (s *Storage) DatabaseConnections(ctx context.Context) ([]dbsource.Connection, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+connectionColumns+" FROM external_database_connections ORDER BY name")
+	entries, _, err := s.DatabaseConnectionPage(ctx, "", 0, 0)
+	return entries, err
+}
+
+func (s *Storage) DatabaseConnection(ctx context.Context, id string) (dbsource.Connection, error) {
+	return scanConnection(s.db.QueryRowContext(ctx, "SELECT "+connectionColumns+" FROM external_database_connections WHERE id=$1", id), nil)
+}
+
+func (s *Storage) DatabaseConnectionPage(ctx context.Context, filter string, limit, offset int) ([]dbsource.Connection, int, error) {
+	// Project only public connection settings. The wrapped password must never
+	// be included in the aggregate, even when returning the unpaged catalog.
+	var payload []byte
+	var total int
+	err := s.db.QueryRowContext(ctx, `WITH matches AS (
+        SELECT id,name,driver,host,port,database_name AS database,username,ssl_mode AS "sslMode"
+        FROM external_database_connections WHERE strpos(lower(name),lower($1))>0
+    )
+    SELECT (SELECT count(*) FROM matches), COALESCE(json_agg(p ORDER BY name,id),'[]')
+    FROM (SELECT * FROM matches ORDER BY name,id LIMIT NULLIF($2::int,0) OFFSET $3) p`, filter, limit, offset).Scan(&total, &payload)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	defer rows.Close()
-	list := []dbsource.Connection{}
-	for rows.Next() {
-		c, err := scanConnection(rows, nil)
-		if err != nil {
-			return nil, err
-		}
-		list = append(list, c)
-	}
-	return list, rows.Err()
+	var entries []dbsource.Connection
+	err = json.Unmarshal(payload, &entries)
+	return entries, total, err
 }
 
 func (s *Storage) SaveDatabaseConnection(ctx context.Context, id string, input dbsource.Input) (dbsource.Connection, error) {

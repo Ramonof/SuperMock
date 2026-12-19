@@ -9,8 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
-	"unicode/utf8"
 
 	"SuperStub/internal/dbsource"
 	"SuperStub/internal/domain/models"
@@ -127,59 +125,17 @@ func (s *Rest) accessAs(w http.ResponseWriter, r *http.Request, p utils.Principa
 }
 
 func listAuthorizedSources(w http.ResponseWriter, r *http.Request, p utils.Principal, store sourceAccessStore) {
-	var filter string
-	var limit, page int
-	q, parseErr := url.ParseQuery(r.URL.RawQuery)
-	if parseErr != nil {
-		http.Error(w, "invalid query", 400)
+	page, err := parseDirectoryPage(r.URL)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
 		return
 	}
-	if q.Has("q") || q.Has("page") || q.Has("limit") {
-		filter = q.Get("q")
-		limit, page = 20, 1
-		if q.Has("limit") {
-			limit, _ = strconv.Atoi(q.Get("limit"))
-		}
-		if q.Has("page") {
-			page, _ = strconv.Atoi(q.Get("page"))
-		}
-		if len(q["q"]) > 1 || len(q["page"]) > 1 || len(q["limit"]) > 1 ||
-			len(filter) > 512 || !utf8.ValidString(filter) || strings.ContainsRune(filter, 0) ||
-			limit < 1 || limit > 100 || page < 1 || page > 1000000 {
-			http.Error(w, "invalid source filter, page (1-1000000) or limit (1-100)", 400)
-			return
-		}
-	}
-	offset := (page - 1) * limit
-	entries, total, err := store.SourcePage(r.Context(), p.UserID, p.Role == "admin", 0, filter, limit, offset)
+	entries, total, err := store.SourcePage(r.Context(), p.UserID, p.Role == "admin", 0, page.filter, page.limit, page.offset())
 	if err != nil {
 		http.Error(w, "could not read source access", 500)
 		return
 	}
-	if limit > 0 {
-		pages := (total + limit - 1) / limit
-		start, end := 0, 0
-		if len(entries) > 0 {
-			start, end = offset+1, offset+len(entries)
-		}
-		link := func(number int) string {
-			params := url.Values{"page": {strconv.Itoa(number)}, "limit": {strconv.Itoa(limit)}}
-			if filter != "" {
-				params.Set("q", filter)
-			}
-			return r.URL.EscapedPath() + "?" + params.Encode()
-		}
-		links := map[string]string{"self": link(page)}
-		if page > 1 {
-			links["previous"] = link(page - 1)
-		}
-		if page < pages {
-			links["next"] = link(page + 1)
-		}
-		writeJSON(w, map[string]any{"dataSources": entries, "links": links, "meta": map[string]int{"page": page, "totalPages": pages, "start": start, "end": end, "total": total}})
-		return
-	}
-	writeJSON(w, entries)
+	writeJSON(w, directoryResult(page, "dataSources", entries, total))
 }
 
 func decodeSourceChange(w http.ResponseWriter, r *http.Request, v any) bool {

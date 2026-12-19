@@ -3,6 +3,7 @@ package rest
 import (
 	"SuperStub/internal/dbsource"
 	"context"
+	"database/sql"
 	"github.com/gorilla/mux"
 	"net/http/httptest"
 	"strings"
@@ -15,8 +16,14 @@ type connectionTestStore struct {
 	failure error
 }
 
-func (s *connectionTestStore) DatabaseConnections(context.Context) ([]dbsource.Connection, error) {
-	return []dbsource.Connection{{ID: "test", Config: s.inputs[0].Config}}, s.failure
+func (s *connectionTestStore) DatabaseConnection(_ context.Context, id string) (dbsource.Connection, error) {
+	return dbsource.Connection{ID: id, Config: s.inputs[0].Config}, s.failure
+}
+func (s *connectionTestStore) DatabaseConnectionPage(_ context.Context, q string, limit, offset int) ([]dbsource.Connection, int, error) {
+	if limit > 0 && (q != "St&ock" || limit != 2 || offset != 2) {
+		return nil, 0, sql.ErrNoRows
+	}
+	return []dbsource.Connection{{ID: "test", Config: s.inputs[0].Config}}, 5, s.failure
 }
 func (s *connectionTestStore) DeleteDatabaseConnection(context.Context, string) error {
 	return s.failure
@@ -61,4 +68,33 @@ func TestConnectionAPIExcludesPasswordsAndValidatesBeforeSaving(t *testing.T) {
 	if w.Code != 400 {
 		t.Fatal(w.Code)
 	}
+}
+
+func TestBrowseConnectionsByNameAndID(t *testing.T) {
+	store := &connectionTestStore{testStore: &testStore{}, inputs: []dbsource.Input{{Config: dbsource.Config{Name: "Inventory"}, Password: "sensitive"}}}
+	service := New(nil, store, store, store, store)
+	get := func(path, id string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest("GET", path, nil)
+		if id != "" {
+			req = mux.SetURLVars(req, map[string]string{"connection_id": id})
+		}
+		w := httptest.NewRecorder()
+		service.ManageDatabaseConnections(w, req)
+		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "sensitive") {
+			t.Fatal(w)
+		}
+		return w.Body.String()
+	}
+	id := "bb794157-e588-41ae-972f-cc1fa7fbe7a1"
+	if got := get("/database-connections/"+id, id, 200); !strings.Contains(got, id) || !strings.HasPrefix(got, "{") {
+		t.Fatal(got)
+	}
+	got := get("/database-connections?q=St%26ock&page=2&limit=2", "", 200)
+	if !strings.Contains(got, `"databaseConnections":[`) || !strings.Contains(got, `"totalPages":3`) || !strings.Contains(got, "page=3") {
+		t.Fatal(got)
+	}
+	get("/database-connections?page=0", "", 400)
+	store.failure = sql.ErrNoRows
+	get("/database-connections/"+id, id, 404)
 }

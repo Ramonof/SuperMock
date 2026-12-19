@@ -13,7 +13,8 @@ import (
 )
 
 type databaseConnectionStore interface {
-	DatabaseConnections(context.Context) ([]dbsource.Connection, error)
+	DatabaseConnection(context.Context, string) (dbsource.Connection, error)
+	DatabaseConnectionPage(context.Context, string, int, int) ([]dbsource.Connection, int, error)
 	SaveDatabaseConnection(context.Context, string, dbsource.Input) (dbsource.Connection, error)
 	DeleteDatabaseConnection(context.Context, string) error
 }
@@ -50,6 +51,7 @@ func (s *Rest) ManageDatabaseConnections(w http.ResponseWriter, r *http.Request)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	id, individual := mux.Vars(r)["connection_id"]
 	if individual && !dbsource.ValidID(id) {
 		http.Error(w, "invalid connection ID", 400)
@@ -65,7 +67,18 @@ func (s *Rest) ManageDatabaseConnections(w http.ResponseWriter, r *http.Request)
 	status := http.StatusOK
 	switch r.Method {
 	case http.MethodGet:
-		result, err = store.DatabaseConnections(r.Context())
+		if individual {
+			result, err = store.DatabaseConnection(r.Context(), id)
+			break
+		}
+		page, parseErr := parseDirectoryPage(r.URL)
+		if parseErr != nil {
+			http.Error(w, parseErr.Error(), 400)
+			return
+		}
+		entries, total, readErr := store.DatabaseConnectionPage(r.Context(), page.filter, page.limit, page.offset())
+		err = readErr
+		result = directoryResult(page, "databaseConnections", entries, total)
 	case http.MethodPost, http.MethodPut:
 		input, parseErr := readConnection(w, r)
 		if parseErr != nil {
