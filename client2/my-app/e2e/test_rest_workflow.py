@@ -251,6 +251,15 @@ class RestWorkflow(unittest.TestCase):
         expect(role).to_have_value("viewer")
         entries = page.request.get(url, headers=user).json()
         self.assertEqual(len(entries), 1)
+        own_sources = root + "/users/self/data-sources"
+        member_sources = root + "/users/" + str(created.value.json()["id"]) + "/data-sources"
+        self.assertEqual(page.request.get(own_sources, headers=user).json()["dataSources"], entries)
+        by_admin = page.request.get(member_sources + "?q=INVENTORY&limit=1", headers=auth).json()
+        self.assertEqual(by_admin["dataSources"], entries)
+        self.assertEqual(by_admin["meta"]["total"], 1)
+        self.assertEqual(page.request.get(own_sources + "?page=2", headers=user).json()["dataSources"], [])
+        self.assertEqual(page.request.get(own_sources + "?limit=0", headers=user).status, 400)
+        self.assertEqual(page.request.get(root + "/users/999999/data-sources", headers=user).status, 403)
         item = url + "/" + str(entries[0]["id"])
         self.assertEqual(page.request.get(item, headers=user).text(), "item\nprivate-sample\n")
         self.assertEqual(page.request.put(item, headers=user, data={"name": "denied"}).status, 403)
@@ -271,6 +280,7 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(item, headers=user).status, 404)
         self.assertEqual(page.request.get(item + "/metadata?data-view=preview", headers=user).status, 404)
         self.assertEqual(page.request.get(url, headers=user).json(), [])
+        self.assertEqual(page.request.get(member_sources, headers=auth).json()["dataSources"], [])
         admin.close()
 
     def check_webhook_editor(self, page, ui, api, project):

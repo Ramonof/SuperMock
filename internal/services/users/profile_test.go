@@ -15,7 +15,14 @@ import (
 
 type profileStore struct {
 	Store
-	role string
+	role        string
+	listedID    int
+	listedAdmin bool
+}
+
+func (s *profileStore) SourcePage(_ context.Context, id int, admin bool, _ int, _ string, _, _ int) ([]models.SourceEntry, int, error) {
+	s.listedID, s.listedAdmin = id, admin
+	return []models.SourceEntry{}, 0, nil
 }
 
 func (s *profileStore) AuthenticateUser(ctx context.Context, _, _ string) (models.User, error) {
@@ -45,6 +52,7 @@ func TestProfileAccessUsesCurrentIdentity(t *testing.T) {
 	router := mux.NewRouter()
 	router.Use(utils.AuthMiddleware)
 	router.HandleFunc("/api/v1/users/{user_id}", New(store).Profile)
+	router.HandleFunc("/api/v1/users/{user_id}/{collection:data-sources}", New(store).Profile)
 	get := func(id string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest("GET", "/api/v1/users/"+id, nil)
@@ -66,9 +74,25 @@ func TestProfileAccessUsesCurrentIdentity(t *testing.T) {
 	get("0", 400)
 	get("8", 403)
 	get("900", 403)
+	get("8/data-sources", 403)
+	if store.listedID != 0 {
+		t.Fatal("directory queried before authorization")
+	}
+	get("self/data-sources", 200)
+	if store.listedID != 7 || store.listedAdmin {
+		t.Fatal("incorrect self permissions")
+	}
 	store.role = "admin"
 	if !strings.Contains(get("8", 200).Body.String(), `"user":"other"`) {
 		t.Fatal("administrator could not look up account")
 	}
 	get("900", 404)
+	get("self/data-sources", 200)
+	if store.listedID != 7 || !store.listedAdmin {
+		t.Fatal("missing administrator permissions")
+	}
+	get("8/data-sources", 200)
+	if store.listedID != 8 || store.listedAdmin {
+		t.Fatal("administrator privileges leaked into another account's directory")
+	}
 }

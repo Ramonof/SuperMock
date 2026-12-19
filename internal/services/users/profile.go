@@ -56,6 +56,20 @@ func (s *Service) Profile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if vars["collection"] == "data-sources" {
+		page, err := directory.Paginated(r.URL)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		entries, total, err := s.store.SourcePage(r.Context(), user.ID, user.Role == "admin", 0, page.Filter, page.Limit, page.Offset())
+		if err != nil {
+			http.Error(w, "could not list accessible data sources", http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(directory.Result(page, "dataSources", entries, total))
+		return
+	}
 	if vars["collection"] == "apis" {
 		s.projects(w, r, user.ID)
 		return
