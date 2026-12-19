@@ -112,6 +112,7 @@ func TestMCPProjectPermissions(t *testing.T) {
 	}
 	checkMCPJournal(t, api, p.ID, admin, member, &management)
 	checkMCPSourceAccess(t, p.ID, reader.ID, admin, member, &management)
+	checkMCPLocalizedDateColumn(t, p.ID, admin)
 	admin.call("delete_stub_mapping", remove, false)
 	admin.call("import_stubs_to_mock_api", input, false)
 	if got := admin.call("clear_mock_api", search, false); got != `{"deleted":1}` {
@@ -374,4 +375,31 @@ func checkMCPExamples(t *testing.T, api string, admin *mcpTestSession) {
 			t.Fatal(example.path, err, res.StatusCode, string(data))
 		}
 	}
+}
+
+func checkMCPLocalizedDateColumn(t *testing.T, project string, admin *mcpTestSession) {
+	t.Helper()
+	name := "dates-" + uuid.NewString()
+	source := sourceDefinition{Name: name, Type: "CSV", Columns: []models.SourceColumn{
+		{Name: "due", Type: models.SourceColumnType{Name: "DATE", Format: "d MMMM yyyy", Locale: "ru-RU"}},
+	}, Rows: [][]string{{"29 февраля 2024"}}}
+	admin.call("create_data_source", map[string]any{"mockApiId": project, "dataSource": source}, false)
+	list := admin.call("list_data_sources", map[string]any{"q": name}, false)
+	var page sourcePage
+	if json.Unmarshal([]byte(list), &page) != nil || len(page.Sources) != 1 {
+		t.Fatal(list)
+	}
+	id := page.Sources[0]["id"]
+	target := map[string]any{"dataSourceId": id}
+	if got := admin.call("get_data_source", target, false); !strings.Contains(got, `"locale":"ru-RU"`) {
+		t.Fatal(got)
+	}
+	change := map[string]any{"dataSourceId": id, "csvData": "due\n1 марта 2024\n"}
+	admin.call("update_data_source_data", change, false)
+	change["csvData"] = "due\n1 March 2024\n"
+	admin.call("update_data_source_data", change, true)
+	if got := admin.call("get_data_source_data", target, false); got != `{"csvData":"due\n1 марта 2024\n"}` {
+		t.Fatal(got)
+	}
+	admin.call("delete_data_source", target, false)
 }

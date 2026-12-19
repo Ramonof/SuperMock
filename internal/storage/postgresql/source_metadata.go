@@ -43,7 +43,7 @@ func (s *Storage) SourceMetadata(ctx context.Context, e models.SourceEntry, prev
 		if spec.Type == "" {
 			spec.Type = "STRING"
 		}
-		m.Columns = append(m.Columns, models.SourceColumn{Name: name, Type: models.SourceColumnType{Name: spec.Type, Format: spec.Format}})
+		m.Columns = append(m.Columns, models.SourceColumn{Name: name, Type: models.SourceColumnType{Name: spec.Type, Format: spec.Format, Locale: spec.Locale}})
 	}
 	return m, data, nil
 }

@@ -1,6 +1,7 @@
 package models
 
 import (
+	"SuperStub/internal/domain/models/datelocale"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 type CSVColumnType struct {
 	Type   string `json:"type"`
 	Format string `json:"format,omitempty"`
+	Locale string `json:"locale,omitempty"`
 }
 type CSVColumnTypes map[string]CSVColumnType
 
@@ -113,6 +115,16 @@ func (s CSVSourceData) Table() (CSVTable, error) {
 			return t, fmt.Errorf("unknown CSV column %q", name)
 		}
 		c := &csvTypedColumn{CSVColumnType: spec}
+		var loc *datelocale.Locale
+		if spec.Locale != "" {
+			if spec.Format == "" {
+				return t, fmt.Errorf("column %q: locale requires a temporal format", name)
+			}
+			loc, err = datelocale.Lookup(spec.Locale)
+			if err != nil {
+				return t, fmt.Errorf("column %q: %w", name, err)
+			}
+		}
 		switch spec.Type {
 		case "DATE", "TIME", "TIME_TZ", "DATETIME", "DATETIME_TZ":
 			if spec.Format != "" {
@@ -120,7 +132,7 @@ func (s CSVSourceData) Table() (CSVTable, error) {
 				if spec.Type == "TIME" || spec.Type == "TIME_TZ" {
 					pattern = "yyyy-MM-dd " + pattern
 				}
-				c.pattern, err = compileCSVDatePattern(pattern)
+				c.pattern, err = compileCSVDatePattern(pattern, loc)
 				if err != nil {
 					return t, fmt.Errorf("column %q: %w", name, err)
 				}
@@ -209,12 +221,12 @@ func (c csvTypedColumn) parse(raw string) (CSVValue, error) {
 // Keep previously accepted CSV formats (including uuuu years, optional
 // sections and fractional seconds) on their original parser. The additional
 // clock and week fields in WireMock CSV use SimpleDateFormat semantics.
-func compileCSVDatePattern(pattern string) (*datePattern, error) {
-	original, err := compileDatePattern(pattern)
+func compileCSVDatePattern(pattern string, loc *datelocale.Locale) (*datePattern, error) {
+	original, err := compileLocalePattern(pattern, false, loc)
 	if err == nil || strings.ContainsAny(pattern, "[]{}#") {
 		return original, err
 	}
-	alternate, altErr := compilePattern(pattern, true)
+	alternate, altErr := compileLocalePattern(pattern, true, loc)
 	if altErr == nil {
 		for _, token := range alternate.fields {
 			if dateFieldExpression(token) == "" {

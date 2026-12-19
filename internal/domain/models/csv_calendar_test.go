@@ -47,3 +47,28 @@ func TestCSVCalendarRejectsInvalidClockAndWeekFields(t *testing.T) {
 		}
 	}
 }
+
+func TestCSVDateLocaleValidation(t *testing.T) {
+	for _, spec := range []CSVColumnType{
+		{Type: "STRING", Locale: "fr"},
+		{Type: "INTEGER", Format: "d MMM yyyy", Locale: "fr"},
+		{Type: "DATE", Locale: "fr"},
+		{Type: "DATE", Locale: "???", Format: "d MMM yyyy"},
+	} {
+		if _, err := (CSVSourceData{Contents: "x\n", ColumnTypes: CSVColumnTypes{"x": spec}}).Table(); err == nil {
+			t.Fatal(spec)
+		}
+	}
+	data := CSVSourceData{Contents: "x\n29 févr. 2024 23:00 -0200\n", ColumnTypes: CSVColumnTypes{"x": {Type: "DATETIME_TZ", Format: "d MMM yyyy HH:mm Z", Locale: "fr-FR"}}}
+	table, err := data.Table()
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, err := table.Operand(0, "1 mars 2024 01:00 +0000")
+	if err != nil || table.Cell(0, table.Rows[0][0]).Compare(op) != 0 {
+		t.Fatal(op, err)
+	}
+	if _, err = table.Operand(0, "1 March 2024 01:00 +0000"); err == nil {
+		t.Fatal("wrong locale accepted")
+	}
+}

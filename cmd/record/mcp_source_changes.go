@@ -71,7 +71,7 @@ func (d sourceDefinition) csvChange(create bool) (models.CSVSourceChange, error)
 	for i, col := range d.Columns {
 		header[i] = col.Name
 		key := strings.ToLower(strings.TrimSpace(col.Name))
-		change.Types[key] = models.CSVColumnType{Type: strings.ToUpper(col.Type.Name), Format: col.Type.Format}
+		change.Types[key] = models.CSVColumnType{Type: strings.ToUpper(col.Type.Name), Format: col.Type.Format, Locale: col.Type.Locale}
 	}
 	var buf strings.Builder
 	writer := csv.NewWriter(&buf)

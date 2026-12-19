@@ -210,3 +210,32 @@ func TestPlaybackCSVRefreshRetainsGoodRowsAndRecovers(t *testing.T) {
 		t.Fatal(buf.String())
 	}
 }
+
+func TestPlaybackCSVLocalizedDates(t *testing.T) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", `services:
+  dates: {port: -1}
+data_sources:
+  schedule:
+    name: Schedule
+    type: CSV
+    columns: [{name: due, type: DATE, format: d MMMM yyyy, locale: ru_RU}]
+`)
+	writePlayback(t, dir, "data-sources/schedule.csv", "due\n1 марта 2024\n30 января 2024\n29 февраля 2024\n")
+	writePlayback(t, dir, "dates/stub-mappings.yaml", `mappings:
+  - request:
+      method: GET
+      urlPath: /dates
+      customMatcher:
+        name: data-exists
+        parameters: {id: schedule, query: "due >= '29 февраля 2024' ORDER BY due"}
+    response:
+      headers: {Content-Type: application/json}
+      body: '{{{data.items}}}'
+      transformers: [response-template]
+`)
+	base := startPlayback(t, 1, "--wiremock-dir", dir)["dates"]
+	if got := playbackRequest(t, "GET", base+"/dates", "", 200); got != `[{"due":"29 февраля 2024"},{"due":"1 марта 2024"}]` {
+		t.Fatal(got)
+	}
+}

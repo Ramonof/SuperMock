@@ -28,6 +28,7 @@ type localColumn struct {
 	Name   string `yaml:"name"`
 	Type   string `yaml:"type"`
 	Format string `yaml:"format,omitempty"`
+	Locale string `yaml:"locale,omitempty"`
 }
 type playbackCatalog struct {
 	byID    rest.PlaybackSources
@@ -124,7 +125,7 @@ func prepareLocalCSV(config, key string, spec localSourceSpec) (*localCSV, error
 			return nil, errors.New("invalid column name")
 		}
 		s.header = append(s.header, col.Name)
-		s.types[name] = models.CSVColumnType{Type: strings.ToUpper(col.Type), Format: col.Format}
+		s.types[name] = models.CSVColumnType{Type: strings.ToUpper(col.Type), Format: col.Format, Locale: col.Locale}
 	}
 	// Validate the declaration even if the source file is missing.
 	var header strings.Builder

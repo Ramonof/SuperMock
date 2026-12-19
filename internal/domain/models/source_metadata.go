@@ -20,4 +20,5 @@ type SourceColumn struct {
 type SourceColumnType struct {
 	Name   string `json:"name"`
 	Format string `json:"format,omitempty"`
+	Locale string `json:"locale,omitempty"`
 }
