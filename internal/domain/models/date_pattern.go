@@ -15,6 +15,7 @@ import (
 // 'Jan 2006' must match verbatim, even though it has special meaning to Go.
 type datePattern struct {
 	template      bool
+	hasEra        bool
 	timestampUnit string
 	match         *regexp.Regexp
 	fields        []string
@@ -78,6 +79,8 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 			field := dateFieldExpression(token)
 			if template {
 				switch c {
+				case 'G':
+					field = "(?i:AD|BC)"
 				case 'S':
 					field = "[0-9]{1,3}"
 				case 'u':
@@ -100,6 +103,7 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 			if field == "" {
 				return nil, fmt.Errorf("unsupported date field %q", token)
 			}
+			p.hasEra = p.hasEra || c == 'G'
 			p.fields = append(p.fields, token)
 			expr.WriteString("(" + field + ")")
 			i = end
@@ -126,6 +130,12 @@ func compilePattern(pattern string, template bool) (*datePattern, error) {
 
 func dateFieldExpression(token string) string {
 	switch token {
+	case "G", "GG", "GGG":
+		return "AD|BC"
+	case "GGGG":
+		return "Anno Domini|Before Christ"
+	case "GGGGG":
+		return "A|B"
 	case "yyyy", "uuuu", "YYYY":
 		return "[0-9]{4}"
 	case "yy", "uu", "YY", "ww", "ee", "MM", "dd", "HH", "hh", "mm", "ss":
@@ -191,6 +201,49 @@ func dateZoneOffset(value string) (int, error) {
 	return n, nil
 }
 
+type dateEra struct {
+	present bool
+	shift   int
+}
+
+// Go's layout parser accepts unsigned four-digit years. Shift BC dates by
+// complete 400-year Gregorian cycles so leap days and weekdays stay intact.
+// 1 BC is astronomical year zero, 2 BC is year -1, and so on.
+func (p *datePattern) readEra(values []string) (dateEra, error) {
+	var era dateEra
+	if !p.hasEra {
+		return era, nil
+	}
+	bc := false
+	year := 1970
+	for i, token := range p.fields {
+		value := values[i]
+		if value == "" {
+			continue
+		}
+		switch token[0] {
+		case 'G':
+			before := value[0] == 'B' || value[0] == 'b'
+			if era.present && before != bc {
+				return era, errors.New("conflicting eras")
+			}
+			era.present, bc = true, before
+		case 'y', 'Y':
+			year, _ = strconv.Atoi(value)
+			if len(token) == 2 {
+				year += 2000
+			}
+		}
+	}
+	if bc {
+		if year == 0 {
+			return era, errors.New("zero is not a year of era")
+		}
+		era.shift = ((year + 399) / 400) * 400
+	}
+	return era, nil
+}
+
 func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	if p.timestampUnit != "" {
 		n, err := strconv.ParseInt(input, 10, 64)
@@ -217,6 +270,10 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	if match == nil {
 		return time.Time{}, false, errors.New("date does not match pattern")
 	}
+	era, err := p.readEra(match[1:])
+	if err != nil {
+		return time.Time{}, false, err
+	}
 	var layout, values strings.Builder
 	loc := time.UTC
 	var offset *int
@@ -231,10 +288,15 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		}
 		field := ""
 		switch token[0] {
+		case 'G':
+			continue
 		case 'Y', 'w', 'W', 'F':
 			n, _ := strconv.Atoi(v)
 			if token == "YY" {
 				n += 2000
+			}
+			if token[0] == 'Y' && era.shift != 0 {
+				n = 1 - n + era.shift
 			}
 			if err := week.setNumber(token[0], n, p.template); err != nil {
 				return time.Time{}, false, err
@@ -255,6 +317,23 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			hasYear = true
 			if len(v) == 2 {
 				v = "20" + v
+			}
+			if era.present {
+				year, _ := strconv.Atoi(v)
+				if token[0] == 'y' {
+					if year == 0 {
+						return time.Time{}, false, errors.New("zero is not a year of era")
+					}
+					if era.shift != 0 {
+						year = 1 - year + era.shift
+					}
+				} else {
+					if (year == 0) != (era.shift != 0) {
+						return time.Time{}, false, errors.New("year conflicts with era")
+					}
+					year += era.shift
+				}
+				v = fmt.Sprintf("%04d", year)
 			}
 		case 'M':
 			hasMonth = true
@@ -344,6 +423,9 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		layout.WriteString(field + "|")
 		values.WriteString(v + "|")
 	}
+	if era.shift != 0 && !hasYear && week.year == 0 && p.template {
+		seen["2006"] = strconv.Itoa(era.shift + 1 - 1970)
+	}
 	if !hasYear || !(hasMonth && hasDay || hasOrdinal) {
 		var inferred time.Time
 		var err error
@@ -372,14 +454,20 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	if err != nil {
 		return time.Time{}, false, err
 	}
+	if err := week.validate(t); err != nil {
+		return time.Time{}, false, err
+	}
+	if era.shift != 0 {
+		t = t.AddDate(-era.shift, 0, 0)
+	}
+	if era.present && (t.Year() <= 0) != (era.shift != 0) {
+		return time.Time{}, false, errors.New("date conflicts with era")
+	}
 	if hasZone && offset != nil {
 		t = t.In(loc)
 		if _, actual := t.Zone(); actual != *offset {
 			return time.Time{}, false, errors.New("offset does not match named zone")
 		}
-	}
-	if err := week.validate(t); err != nil {
-		return time.Time{}, false, err
 	}
 	return t, hasZone || offset != nil, nil
 }

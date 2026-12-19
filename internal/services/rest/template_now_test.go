@@ -56,3 +56,11 @@ func TestNowWireMappingReturnsOneInstantInHeaderAndBody(t *testing.T) {
 		t.Fatal(string(jsonBody), err)
 	}
 }
+
+func TestParseDateWithEraInResponse(t *testing.T) {
+	r := templateRenderer{}
+	got, err := r.render(`{{dateFormat (parseDate '15 Mar 0044 BC' format='dd MMM yyyy G') 'G yyyy-MM-dd'}}`, 128)
+	if err != nil || got != "BC 0044-03-15" {
+		t.Fatal(got, err)
+	}
+}
