@@ -283,3 +283,9 @@ details.recording-options textarea { font-family: monospace; resize: vertical; }
   .site-header__inner { flex-wrap: wrap; padding-block: 8px; }
   .site-nav { order: 3; flex-basis: 100%; justify-content: center; }
 }
+
+.api-token { min-width: 0; overflow-wrap: anywhere; }
+.api-token p { margin-block: 10px; }
+.api-token button:not(.primary-action) { margin: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); }
+.token-secret { background: var(--panel-muted); padding: 12px; border-radius: 12px; }
+.token-secret input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-solid); color: var(--ink); font-family: monospace; }

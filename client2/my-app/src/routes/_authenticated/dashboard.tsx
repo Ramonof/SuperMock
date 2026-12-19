@@ -1,3 +1,4 @@
+import APIToken from '@/components/generic/APIToken'
 import ContactPreferences from '@/components/generic/ContactPreferences'
 import { createFileRoute, Link } from '@tanstack/react-router'
 
@@ -15,6 +16,7 @@ function DashboardComponent() {
       </div>
       <div className="dashboard-grid">
         {auth.user && <ContactPreferences userId={auth.user.id} key={auth.user.id} />}
+        {auth.user && <APIToken userId={auth.user.id} key={'token-' + auth.user.id} />}
         <div className="surface-card dashboard-card">
           <div className="empty-state__mark">SM</div>
           <h2 className="section-title">Continue building</h2>
