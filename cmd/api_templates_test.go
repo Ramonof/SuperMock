@@ -2,6 +2,9 @@ package app
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -56,5 +59,81 @@ func checkCatalogue(t *testing.T, call workspaceCall, owner, reader, slug string
 	call("POST", syncPath, owner, `{"revision":"`+saved.Revision+`","templates":[`+raw+`,{}],"prune":true}`, 400)
 	if snapshot().Revision != saved.Revision {
 		t.Fatal("bad template published")
+	}
+}
+
+func checkTemplateProject(t *testing.T, call workspaceCall, owner, member string) {
+	t.Helper()
+	const contract = "openapi: 3.0.3\ninfo: {title: Demo, version: '1'}\npaths:\n  /demo:\n    get:\n      responses:\n        '200': {description: OK}\n"
+	item := models.APITemplate{
+		TemplateMetadata: models.TemplateMetadata{Slug: "rest-demo", Name: "Demo", Type: "REST"},
+		OpenAPI:          contract, Mappings: []json.RawMessage{json.RawMessage(`{"request":{"method":"GET","urlPath":"/demo"},"response":{"body":"from template"}}`)},
+	}
+	sync := func(items []models.APITemplate, prune bool) {
+		t.Helper()
+		var view models.TemplateCatalogue
+		if err := json.Unmarshal([]byte(call("GET", catalogueAPI, owner, "", 200)), &view); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(models.TemplateSync{Templates: items, Prune: prune, Revision: view.Revision})
+		if err != nil {
+			t.Fatal(err)
+		}
+		call("POST", catalogueAPI+"/sync", owner, string(raw), 200)
+	}
+	sync([]models.APITemplate{item}, false)
+	const path = catalogueAPI + "/rest-demo/projects"
+	call("POST", path, member, "", 400)
+	call("POST", path+"?name=example&name=second", member, "", 400)
+	call("POST", catalogueAPI+"/absent/projects?name=example", member, "", 404)
+	var created struct {
+		ID, Imported int
+		Name         string
+	}
+	if err := json.Unmarshal([]byte(call("POST", path+"?name=example", member, "", 201)), &created); err != nil || created.ID < 1 || created.Imported != 1 || created.Name != "example" {
+		t.Fatal(created, err)
+	}
+	id := strconv.Itoa(created.ID)
+	if got := call("GET", "/api/v1/projects/"+id+"/openapi-contract", member, "", 200); got != contract {
+		t.Fatal(got)
+	}
+	if got := call("GET", "/projects/"+id+"/demo", "", "", 200); got != "from template" {
+		t.Fatal(got)
+	}
+	var keep models.APITemplate
+	if err := json.Unmarshal([]byte(call("GET", catalogueAPI+"/shared-template", owner, "", 200)), &keep); err != nil {
+		t.Fatal(err)
+	}
+	sync([]models.APITemplate{keep}, true)
+	call("GET", catalogueAPI+"/rest-demo", member, "", 404)
+	if got := call("GET", "/projects/"+id+"/demo", "", "", 200); got != "from template" {
+		t.Fatal("removed template changed project", got)
+	}
+	call("DELETE", "/api/v1/mock-apis/"+id, member, "", 204)
+}
+
+func checkTemplateVersion(t *testing.T, router http.Handler, token string) {
+	t.Helper()
+	const path = catalogueAPI + "/shared-template"
+	req := httptest.NewRequest("GET", path, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	tag := w.Header().Get("ETag")
+	if w.Code != 200 || len(tag) != 66 {
+		t.Fatal(w.Code, tag)
+	}
+	for _, test := range []struct {
+		tag    string
+		status int
+	}{{`"old"`, 412}, {tag, 201}} {
+		req := httptest.NewRequest("POST", path+"/projects?name=pinned", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("If-Match", test.tag)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != test.status {
+			t.Fatal(test.tag, rec.Code, rec.Body.String())
+		}
 	}
 }

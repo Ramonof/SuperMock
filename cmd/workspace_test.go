@@ -92,6 +92,8 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	}
 	admin, old := login("owner"), login("peer")
 	checkCatalogue(t, call, admin, old, "shared-template")
+	checkTemplateProject(t, call, admin, old)
+	checkTemplateVersion(t, router, old)
 	const base = "/api/v1"
 	shared := base + "/mock-apis/" + strconv.Itoa(original.ID)
 	call("GET", shared, old, "", 200)

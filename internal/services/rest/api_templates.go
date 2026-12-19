@@ -31,6 +31,7 @@ type templateStore interface {
 func (s *Rest) RegisterAPITemplates(api *mux.Router) {
 	api.HandleFunc("/api-templates", s.apiTemplates).Methods("GET", "OPTIONS")
 	api.HandleFunc("/api-templates/sync", s.apiTemplates).Methods("POST", "OPTIONS")
+	api.HandleFunc("/api-templates/{slug}/projects", s.apiTemplates).Methods("POST", "OPTIONS")
 	api.HandleFunc("/api-templates/{slug}", s.apiTemplates).Methods("GET", "OPTIONS")
 }
 
@@ -50,7 +51,7 @@ func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "catalogue unavailable", 503)
 		return
 	}
-	if r.Method == http.MethodPost {
+	if r.Method == http.MethodPost && mux.Vars(r)["slug"] == "" {
 		if p.Role != "admin" && p.Workspace == "" {
 			http.Error(w, "workspace administrator required", 403)
 			return
@@ -68,6 +69,34 @@ func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "cannot read template", 500)
 			return
 		}
+		_, summary, err := item.Encode()
+		if err != nil {
+			http.Error(w, "cannot read template", 500)
+			return
+		}
+		tag := fmt.Sprintf("%q", summary.Digest)
+		if r.Method == http.MethodPost {
+			if match := r.Header.Get("If-Match"); match != "" && match != tag {
+				http.Error(w, "template changed", 412)
+				return
+			}
+			name, ok := wireProjectName(w, r)
+			if !ok {
+				return
+			}
+			stubs, err := compileAPITemplate(r.Context(), &item)
+			if err != nil {
+				http.Error(w, "stored template cannot be instantiated", 422)
+				return
+			}
+			var docs *models.WireDocuments
+			if item.OpenAPI != "" {
+				docs = &models.WireDocuments{OpenAPI: &models.WireDocument{Data: []byte(item.OpenAPI)}}
+			}
+			s.saveWireProject(w, r, p, name, stubs, docs)
+			return
+		}
+		w.Header().Set("ETag", tag)
 		writeJSON(w, item)
 		return
 	}

@@ -22,22 +22,34 @@ type wireProjectCreator interface {
 	CreateWireProject(context.Context, string, int, []models.RestStub) (int, []models.RestStub, error)
 }
 
+func wireProjectName(w http.ResponseWriter, r *http.Request) (string, bool) {
+	query := r.URL.Query()
+	name := strings.TrimSpace(query.Get("name"))
+	if len(query) != 1 || len(query["name"]) != 1 || name == "" || len(name) > 512 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		http.Error(w, "expected a single project name up to 512 bytes", 400)
+		return "", false
+	}
+	return name, true
+}
+
 func (service *Rest) CreateWireProject(w http.ResponseWriter, r *http.Request) {
 	principal, ok := utils.PrincipalFromContext(r.Context())
 	if !ok || principal.Role != "admin" && (principal.Role != "user" || principal.UserID <= 0) {
 		http.Error(w, "authentication required", 401)
 		return
 	}
-	query := r.URL.Query()
-	name := strings.TrimSpace(query.Get("name"))
-	if len(query) != 1 || len(query["name"]) != 1 || name == "" || len(name) > 512 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		http.Error(w, "expected a single project name up to 512 bytes", 400)
+	name, ok := wireProjectName(w, r)
+	if !ok {
 		return
 	}
 	stubs, docs, ok := readWireUpload(w, r, 0)
 	if !ok || !service.validateWireDocuments(w, r, 0, docs) {
 		return
 	}
+	service.saveWireProject(w, r, principal, name, stubs, docs)
+}
+
+func (service *Rest) saveWireProject(w http.ResponseWriter, r *http.Request, principal utils.Principal, name string, stubs []models.RestStub, docs *models.WireDocuments) {
 	writer, ok := service.stubSaver.(wireProjectCreator)
 	if !ok {
 		http.Error(w, "project creation unavailable", 500)
