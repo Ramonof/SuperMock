@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,11 +23,13 @@ func mockAPIsCommand(ctx context.Context, args []string, stdin io.Reader, stdout
 			return syncAPIs(ctx, args, stdout, stderr)
 		case "create":
 			return createMockAPICommand(ctx, args[1:], stdout, stderr)
+		case "delete":
+			return deleteMockAPICommand(ctx, args[1:], stdin, stdout, stderr)
 		case "list":
 			return listMockAPIs(ctx, args[1:], stdout, stderr)
 		}
 	}
-	return errors.New("use mock-apis list|create|pull|push")
+	return errors.New("use mock-apis list|create|delete|pull|push")
 }
 
 // Both MCP and the CLI filter the authenticated account's project list.
@@ -169,4 +172,52 @@ func (c *adminClient) createMockAPI(ctx context.Context, in projectCreate) (mode
 		return empty, errors.New("check project list before retrying creation")
 	}
 	return models.MockAPI{ID: p.ID, Name: p.Name}, nil
+}
+
+func deleteMockAPICommand(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("mock-apis delete", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	api := flags.String("api", "", "SuperMock server URL, using SUPERMOCK_TOKEN")
+	var force bool
+	flags.BoolVar(&force, "force", false, "permanently delete without confirmation")
+	flags.BoolVar(&force, "f", false, "alias for --force")
+	ids, err := commandOperands(flags, args)
+	if err != nil {
+		return err
+	}
+	if len(ids) != 1 {
+		return errors.New("expected one mock API ID")
+	}
+	id, err := (apiTarget{MockAPIID: ids[0]}).projectID()
+	if err != nil {
+		return err
+	}
+	client, err := newAdminClient(*api)
+	if err != nil {
+		return err
+	}
+	path := "/mock-apis/" + id
+	if !force {
+		var result struct {
+			API mockAPI `json:"mockApi"`
+		}
+		if err = client.requestWithType(ctx, "GET", path, nil, "", &result); err != nil {
+			return err
+		}
+		if result.API.ID != id || result.API.Name == "" {
+			return errors.New("could not verify the selected mock API")
+		}
+		if _, err = fmt.Fprintf(stderr, "Permanently delete %q (ID %s) at %s, including stubs and request history? Type yes to confirm: ", sourceLabel(result.API.Name), id, client.base); err != nil {
+			return err
+		}
+		answer := bufio.NewScanner(stdin)
+		if !answer.Scan() || !strings.EqualFold(strings.TrimSpace(answer.Text()), "yes") {
+			return errors.New("deletion cancelled")
+		}
+	}
+	if err = client.requestWithType(ctx, "DELETE", path, nil, "", nil); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, "Deleted mock API", id)
+	return err
 }

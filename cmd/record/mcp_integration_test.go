@@ -78,6 +78,7 @@ func TestMCPProjectPermissions(t *testing.T) {
 		t.Fatal("unshared project metadata should be inaccessible", err)
 	}
 	checkMCPMockHost(t, api, member, memberClient)
+	checkMockAPICommands(t, api, p.ID)
 	if err := memberClient.requestWithType(ctx, "POST", "/users/self/regenerate-api-token", []byte("{}"), "application/json", &personal); err != nil || personal.Token == "" {
 		t.Fatal("could not create test token", err)
 	}
@@ -446,4 +447,34 @@ func checkMCPLocalizedDateColumn(t *testing.T, project string, admin *mcpTestSes
 		t.Fatal(got)
 	}
 	admin.call("delete_data_source", target, false)
+}
+
+// Exercise the same authenticated server with a regular user's CLI session.
+func checkMockAPICommands(t *testing.T, api, unsharedID string) {
+	t.Helper()
+	run := func(args ...string) string {
+		t.Helper()
+		var out strings.Builder
+		if err := runCommand(append(append([]string{"mock-apis"}, args...), "--api", api), &out, io.Discard); err != nil {
+			t.Fatal(args, err)
+		}
+		return out.String()
+	}
+	name := "cli-" + uuid.NewString()
+	if out := run("create", name, "--type=GraphQL", "--hostname", name); !strings.Contains(out, name+".") {
+		t.Fatal(out)
+	}
+	var page struct {
+		APIs []mockAPI `json:"mockApis"`
+	}
+	if err := json.Unmarshal([]byte(run("list", "--query", name, "-o", "json")), &page); err != nil || len(page.APIs) != 1 || page.APIs[0].Name != name {
+		t.Fatal(page, err)
+	}
+	if err := runCommand([]string{"mock-apis", "delete", unsharedID, "--force", "--api", api}, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatal("unauthorized deletion", err)
+	}
+	run("delete", page.APIs[0].ID, "--force")
+	if out := run("list", "--query", name, "-o", "json"); !strings.Contains(out, `"total":0`) {
+		t.Fatal(out)
+	}
 }

@@ -25,6 +25,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026. [Управление mock API из CLI](mock-apis-cli.md).** По [справочнику WireMock Cloud](https://docs.wiremock.io/cli/command-reference) добавлены `mock-apis list`, `create` и `delete`. Список поддерживает поиск, страницы и JSON, создание — поддомен. Для удаления нужны права администратора проекта или области и подтверждение, которое можно отключить флагом `--force`.
+
 **20 декабря 2026. Интеграции редакторов.** Для VS Code WireMock [документирует подключение через MCP](https://www.wiremock.io/platform/agentic). Отдельного официального расширения WireMock Cloud для VS Code при проверке не найдено. [Расширение well-ar](https://marketplace.visualstudio.com/items?itemName=well-ar.vscode-wiremock) выпущено сторонним разработчиком. Отдельный плагин IDE в план не входит. В SuperMock уже есть [локальный сервер MCP](mcp.md).
 
 **20 декабря 2026. [Исключение участника](https://docs.wiremock.io/organisation-info-and-members).** Миграция 103 разделяет исключение и удаление аккаунта. Команда `Remove from organisation` сохраняет логин в [личной рабочей области](personal-workspaces.md), отзывает прежние сеансы и права. Для необратимого удаления служит отдельная команда `Delete account`.

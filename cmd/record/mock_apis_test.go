@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -95,5 +97,62 @@ func TestMockAPICreateRejectsBadFlags(t *testing.T) {
 		if err := runCommand(append([]string{"mock-apis", "create", "--api", server.URL}, args...), io.Discard, io.Discard); err == nil {
 			t.Fatal(args)
 		}
+	}
+}
+
+func TestMockAPIDeleteCLI(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test-delete")
+	var reads, deletes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-delete" {
+			t.Error("missing credential")
+		}
+		switch r.Method + " " + r.URL.RequestURI() {
+		case "GET /api/v1/mock-apis/7":
+			reads.Add(1)
+			io.WriteString(w, `{"mockApi":{"id":"7","name":"Shop\u001b"}}`)
+		case "GET /api/v1/mock-apis/8":
+			io.WriteString(w, `{"mockApi":{"id":"7","name":"Wrong"}}`)
+		case "DELETE /api/v1/mock-apis/7":
+			deletes.Add(1)
+			w.WriteHeader(204)
+		case "DELETE /api/v1/mock-apis/9":
+			http.Error(w, "test-delete", 403)
+		default:
+			t.Error(r.Method, r.URL)
+		}
+	}))
+	defer server.Close()
+	call := func(answer string, ok bool, args ...string) {
+		t.Helper()
+		var out, prompt bytes.Buffer
+		err := mockAPIsCommand(context.Background(), append([]string{"delete", "--api", server.URL}, args...), strings.NewReader(answer), &out, &prompt)
+		if (err == nil) != ok || ok && out.String() != "Deleted mock API 7\n" || !ok && out.Len() != 0 {
+			t.Fatal(args, out.String(), err)
+		}
+		if strings.Contains(prompt.String(), "\x1b") || err != nil && strings.Contains(err.Error(), "test-delete") {
+			t.Fatal("unsafe diagnostics")
+		}
+		if len(args) == 1 && args[0] == "7" && !strings.Contains(prompt.String(), "Shop") {
+			t.Fatal("project not shown")
+		}
+	}
+	for _, answer := range []string{"", "no\n", "y\n", "yes please\n"} {
+		call(answer, false, "7")
+	}
+	for _, id := range []string{"0", "-1", "7?force", "7/../8", "2147483648"} {
+		call("yes", false, "--force", id)
+	}
+	call("yes", false, "8")
+	call("yes", false, "7", "8")
+	call("", false, "--force", "9")
+	if deletes.Load() != 0 {
+		t.Fatal("unexpected deletion")
+	}
+	call("YES\r\n", true, "7")
+	call("", true, "7", "--force")
+	call("", true, "-f", "7")
+	if reads.Load() != 5 || deletes.Load() != 3 {
+		t.Fatal(reads.Load(), deletes.Load())
 	}
 }
