@@ -23,14 +23,14 @@ func (expr *csvArithmetic) hasColumn() bool {
 
 // Parse only identifiers, unsigned decimal constants and the four arithmetic
 // operators. The caller uses a copy of the parser for speculative grouping.
-func (p *csvPredicateParser) numberExpression(minPrecedence, depth int) *csvArithmetic {
+func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool) *csvArithmetic {
 	if depth > 64 || p.nodes > 256 {
 		return nil
 	}
 	var left *csvArithmetic
 	if strings.HasPrefix(p.rest, "(") {
 		p.advance(1)
-		left = p.numberExpression(1, depth+1)
+		left = p.numberExpression(1, depth+1, rhs)
 		if left == nil || !strings.HasPrefix(p.rest, ")") {
 			return nil
 		}
@@ -39,6 +39,15 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int) *csvArit
 		atom := csvNumericAtom.FindString(p.rest)
 		if atom == "" {
 			return nil
+		}
+		// On the right, missing operands must not consume a keyword as a
+		// column. Keep the existing identifier rules for the left side.
+		if rhs {
+			switch strings.ToUpper(atom) {
+			case "AND", "OR", "NOT", "NULL", "TRUE", "FALSE", "SELECT", "FROM", "WHERE",
+				"BETWEEN", "ORDER", "BY", "LIMIT", "OFFSET", "IS", "IN", "LIKE", "UNION":
+				return nil
+			}
 		}
 		p.advance(len(atom))
 		left = &csvArithmetic{}
@@ -62,7 +71,7 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int) *csvArit
 		}
 		p.nodes++
 		p.advance(1)
-		right := p.numberExpression(precedence+1, depth)
+		right := p.numberExpression(precedence+1, depth, rhs)
 		if right == nil {
 			return nil
 		}
@@ -92,6 +101,10 @@ func arithmeticCell(v models.CSVValue) *big.Rat {
 }
 
 func (p csvPredicate) bindArithmetic(table models.CSVTable, meta requestMetadata) func([]string) csvTruth {
+	evaluate := p.arithmetic.bind(table)
+	if p.rhs != nil {
+		return p.compareNumbers(evaluate, p.rhs.bind(table))
+	}
 	unknown := func([]string) csvTruth { return csvUnknown }
 	text := p.operand
 	if p.ref != nil {
@@ -105,10 +118,13 @@ func (p csvPredicate) bindArithmetic(table models.CSVTable, meta requestMetadata
 	if bound == nil {
 		return unknown
 	}
-	evaluate := p.arithmetic.bind(table)
+	return p.compareNumbers(evaluate, func([]string) *big.Rat { return bound })
+}
+
+func (p csvPredicate) compareNumbers(left, right func([]string) *big.Rat) func([]string) csvTruth {
 	return func(row []string) csvTruth {
-		value := evaluate(row)
-		if value == nil {
+		value, bound := left(row), right(row)
+		if value == nil || bound == nil {
 			return csvUnknown
 		}
 		if csvCompare(value.Cmp(bound), p.op) {

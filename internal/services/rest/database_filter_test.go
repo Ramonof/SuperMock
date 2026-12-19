@@ -67,16 +67,27 @@ func testFilterDB(t *testing.T, driver string) *sql.DB {
 	t.Helper()
 	var db *sql.DB
 	var err error
-	if driver == "mysql" {
-		password := os.Getenv("SUPERMOCK_TEST_MYSQL_PASSWORD")
-		if password == "" {
-			t.Skip("requires a disposable MySQL database")
+	if driver != "postgresql" {
+		var prefix, database string
+		switch driver {
+		case "mysql":
+			prefix, database = "MYSQL", "stock"
+		case "oracle":
+			prefix, database = "ORACLE", "FREEPDB1"
+		case "sqlserver":
+			prefix, database = "MSSQL", "inventory"
+		default:
+			t.Fatal("unknown test driver", driver)
 		}
-		port, errPort := strconv.Atoi(os.Getenv("SUPERMOCK_TEST_MYSQL_PORT"))
+		password := os.Getenv("SUPERMOCK_TEST_" + prefix + "_PASSWORD")
+		if password == "" {
+			t.Skip("requires a disposable " + driver + " database")
+		}
+		port, errPort := strconv.Atoi(os.Getenv("SUPERMOCK_TEST_" + prefix + "_PORT"))
 		if errPort != nil {
 			t.Fatal(errPort)
 		}
-		cfg := dbsource.Config{Name: "sort", Driver: "mysql", Host: "127.0.0.1", Port: port, Username: "reader", Database: "stock", SSLMode: "disable"}
+		cfg := dbsource.Config{Name: "sort", Driver: driver, Host: "127.0.0.1", Port: port, Username: "reader", Database: database, SSLMode: "disable"}
 		db, err = cfg.Open(password)
 	} else {
 		url := os.Getenv("SUPERMOCK_TEST_DATABASE_URL")

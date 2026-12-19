@@ -11,15 +11,16 @@ import (
 
 const csvOperand = `(?:'((?:''|[^'])*)'|(true\b|false\b|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?))`
 
-var csvComparison = regexp.MustCompile(`(?i)^(==|=|<>|!=|<=|>=|<|>|(?:NOT\s+)?BETWEEN\b)\s*` + csvOperand)
-var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*` + csvOperand)
+var csvComparison = regexp.MustCompile(`(?i)^(==|=|<>|!=|<=|>=|<|>|(?:NOT\s+)?BETWEEN\b)\s*`)
+var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*`)
+var csvScalar = regexp.MustCompile(`(?i)^` + csvOperand)
 var csvInStart = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+(NOT\s+)?IN\s*\(`)
 var csvInItem = regexp.MustCompile(`(?i)^(?:` + csvOperand + `|(NULL\b))`)
 var csvNullCheck = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+IS\s+(NOT\s+)?NULL\b`)
 
 type csvPredicate struct {
 	op, column, operand string
-	arithmetic          *csvArithmetic
+	arithmetic, rhs     *csvArithmetic
 	escape              rune
 	ref                 *templatePart
 	list                []csvPredicate
@@ -79,11 +80,11 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 	// A parenthesis can open a numeric expression or a boolean group.
 	// Commit the numeric parse only if a comparison follows it.
 	probe := *p
-	if lhs := probe.numberExpression(1, depth); lhs != nil && lhs.hasColumn() {
+	if lhs := probe.numberExpression(1, depth, false); lhs != nil && lhs.hasColumn() {
 		if m := csvComparison.FindStringSubmatch(probe.rest); m != nil {
 			*p = probe
 			p.advance(len(m[0]))
-			return p.comparison(lhs, strings.ToUpper(m[1]), m[2], m[3])
+			return p.comparison(lhs, strings.ToUpper(m[1]), depth)
 		}
 	}
 	if strings.HasPrefix(p.rest, "(") {
@@ -124,36 +125,54 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 	return &csvPredicate{op: "NOT", left: child}, nil
 }
 
-func (p *csvPredicateParser) comparison(term *csvArithmetic, op, quoted, literal string) (*csvPredicate, error) {
-	column := term.column
-	if term.op == "" {
-		term = nil // Simple comparisons retain the column's declared type.
-	}
+func (p *csvPredicateParser) comparison(term *csvArithmetic, op string, depth int) (*csvPredicate, error) {
 	if !strings.HasSuffix(op, "BETWEEN") {
-		node, err := csvOperandPredicate(column, op, quoted, literal)
-		if err != nil {
-			return nil, err
-		}
-		node.arithmetic = term
-		return node, nil
+		return p.compareTo(term, op, depth)
 	}
-	upper := csvUpperBound.FindStringSubmatch(p.rest)
-	if upper == nil {
+	lo, err := p.compareTo(term, ">=", depth)
+	if err != nil {
+		return nil, err
+	}
+	upper := csvUpperBound.FindString(p.rest)
+	if upper == "" {
 		return nil, errors.New("BETWEEN requires an upper bound after AND")
 	}
-	p.advance(len(upper[0]))
-	lo, err := csvOperandPredicate(column, ">=", quoted, literal)
+	p.advance(len(upper))
+	hi, err := p.compareTo(term, "<=", depth)
 	if err != nil {
 		return nil, err
 	}
-	hi, err := csvOperandPredicate(column, "<=", upper[1], upper[2])
-	if err != nil {
-		return nil, err
-	}
-	lo.arithmetic, hi.arithmetic = term, term
 	node := &csvPredicate{op: "AND", left: lo, right: hi}
 	if strings.HasPrefix(op, "NOT") {
 		return &csvPredicate{op: "NOT", left: node}, nil
+	}
+	return node, nil
+}
+
+func (p *csvPredicateParser) compareTo(lhs *csvArithmetic, op string, depth int) (*csvPredicate, error) {
+	// Keep a single literal on the existing typed path, including signed
+	// numbers, exponents, booleans and quoted request substitutions.
+	if m := csvScalar.FindStringSubmatch(p.rest); m != nil {
+		tail := strings.TrimLeft(p.rest[len(m[0]):], " \t\r\n")
+		if tail == "" || !strings.ContainsAny(tail[:1], "+-*/") {
+			p.advance(len(m[0]))
+			node, err := csvOperandPredicate(lhs.column, op, m[1], m[2])
+			if err != nil {
+				return nil, err
+			}
+			if lhs.op != "" {
+				node.arithmetic = lhs
+			}
+			return node, nil
+		}
+	}
+	rhs := p.numberExpression(1, depth, true)
+	if rhs == nil {
+		return nil, errors.New("expected a comparison value or column expression")
+	}
+	node := &csvPredicate{op: op, column: lhs.column, rhs: rhs}
+	if lhs.op != "" || rhs.op != "" || rhs.literal != "" {
+		node.arithmetic = lhs
 	}
 	return node, nil
 }
@@ -276,6 +295,23 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 	}
 	if p.op == "IN" {
 		return p.bindList(table, column, meta)
+	}
+	if p.rhs != nil {
+		other := slices.Index(table.Columns, p.rhs.column)
+		if other < 0 {
+			return func([]string) csvTruth { return csvUnknown }
+		}
+		return func(row []string) csvTruth {
+			a, b := table.Cell(column, row[column]), table.Cell(other, row[other])
+			cmp, ok := a.CompareColumn(b)
+			if !ok {
+				return csvUnknown
+			}
+			if csvCompare(cmp, p.op) {
+				return csvTrue
+			}
+			return csvFalse
+		}
 	}
 	value, valid := p.boundValue(table, column, meta)
 	if !valid {

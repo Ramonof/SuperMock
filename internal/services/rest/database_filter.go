@@ -108,6 +108,10 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 			sql.WriteByte(')')
 		default:
 			sql.WriteByte(' ')
+			if p.rhs != nil {
+				writeNumber(p.rhs)
+				return
+			}
 			operand(*p)
 			if op == "LIKE" {
 				sql.WriteString(" ESCAPE '!'")

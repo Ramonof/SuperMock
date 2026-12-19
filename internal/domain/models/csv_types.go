@@ -59,6 +59,19 @@ func (v CSVValue) JSON() any {
 	}
 }
 
+// CompareColumn keeps SQL NULL and incompatible column types unknown in
+// predicates. Compare alone also defines a total order for sorting nulls.
+func (v CSVValue) CompareColumn(other CSVValue) (int, bool) {
+	if v.null || other.null {
+		return 0, false
+	}
+	numeric := func(kind string) bool { return kind == "INTEGER" || kind == "DECIMAL" }
+	if v.kind != other.kind && !(numeric(v.kind) && numeric(other.kind)) {
+		return 0, false
+	}
+	return v.Compare(other), true
+}
+
 func (v CSVValue) Compare(other CSVValue) int {
 	if v.null || other.null {
 		if v.null == other.null {
