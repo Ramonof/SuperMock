@@ -2,6 +2,7 @@ package project
 
 import (
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/utils"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -27,6 +28,14 @@ type Provider interface {
 	GetAllProjects(
 		ctx context.Context,
 	) ([]models.Project, error)
+}
+
+type UserProjectLister interface {
+	GetProjectsForUser(ctx context.Context, userID int) ([]models.Project, error)
+}
+
+type UserProjectSaver interface {
+	CreateProjectForUser(ctx context.Context, project models.Project, userID int) (models.Project, error)
 }
 
 type Updater interface {
@@ -58,7 +67,18 @@ func New(log *slog.Logger, saver Saver, provider Provider, updater Updater, dele
 
 func (service *Project) GetAll(w http.ResponseWriter, r *http.Request) {
 	var stubs []models.Project
-	stubs, err := service.provider.GetAllProjects(context.TODO())
+	principal, authenticated := utils.PrincipalFromContext(r.Context())
+	var err error
+	if authenticated && principal.Role == "user" {
+		lister, ok := service.provider.(UserProjectLister)
+		if !ok {
+			http.Error(w, "project listing unavailable", http.StatusInternalServerError)
+			return
+		}
+		stubs, err = lister.GetProjectsForUser(r.Context(), principal.UserID)
+	} else {
+		stubs, err = service.provider.GetAllProjects(r.Context())
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -95,7 +115,16 @@ func (service *Project) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stub, err = service.saver.SaveProject(r.Context(), stub)
+	if principal, authenticated := utils.PrincipalFromContext(r.Context()); authenticated && principal.Role == "user" {
+		ownerSaver, ok := service.saver.(UserProjectSaver)
+		if !ok {
+			http.Error(w, "project creation unavailable", http.StatusInternalServerError)
+			return
+		}
+		stub, err = ownerSaver.CreateProjectForUser(r.Context(), stub, principal.UserID)
+	} else {
+		stub, err = service.saver.SaveProject(r.Context(), stub)
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

@@ -2,19 +2,42 @@ package utils
 
 import (
 	"SuperStub/internal/audit"
+	"SuperStub/internal/domain/models"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"github.com/golang-jwt/jwt"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt"
+	"github.com/gorilla/mux"
 )
 
-var authUser, authPassword, jwtSecret string
+var legacyUser, legacyPassword, jwtSecret string
+var authenticator Authenticator
+
+type Authenticator interface {
+	AuthenticateUser(context.Context, string, string) (models.User, error)
+}
+
+type CurrentUserProvider interface {
+	UserByID(context.Context, int) (models.User, error)
+}
+
+type ProjectAuthorizer interface {
+	HasProjectAccess(context.Context, int, int) (bool, error)
+}
 
 func ConfigureAuth(user, password, secret string) {
-	authUser, authPassword, jwtSecret = user, password, secret
+	legacyUser, legacyPassword, jwtSecret, authenticator = user, password, secret, nil
+}
+
+func ConfigureIdentityAuth(secret string, auth Authenticator) {
+	legacyUser, legacyPassword, jwtSecret, authenticator = "", "", secret, auth
 }
 
 type ErrorMessage struct {
@@ -35,126 +58,224 @@ type AuthRequest struct {
 }
 
 type AuthResponse struct {
+	ID          int    `json:"id"`
 	User        string `json:"user"`
+	Role        string `json:"role"`
 	Roles       []int  `json:"roles"`
 	AccessToken string `json:"accessToken"`
 }
 
 func Authenticate(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	var req AuthRequest
-	err := json.NewDecoder(r.Body).Decode(&req)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	w.Header().Set("Cache-Control", "no-store")
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	if dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF {
+		http.Error(w, "invalid login payload", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.User) == "" || req.Pwd == "" {
+		http.Error(w, "username and password are required", http.StatusBadRequest)
 		return
 	}
 
-	//name := r.FormValue("programName")
-	//password := r.FormValue("programPassword")
-	name := req.User
-	password := req.Pwd
-
-	if len(name) == 0 || len(password) == 0 {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("Please provide name and password to obtain the token"))
+	// bcrypt only authenticates up to 72 bytes. Do not allow a longer
+	// supplied password to be accepted as a matching prefix.
+	if authenticator != nil && (len(req.Pwd) > 72 || len(req.User) > 80) {
+		unauthorized(w, "invalid username or password")
 		return
 	}
-	if authUser != "" && authPassword != "" && subtle.ConstantTimeCompare([]byte(name), []byte(authUser)) == 1 && subtle.ConstantTimeCompare([]byte(password), []byte(authPassword)) == 1 {
-		token, err := getToken(name)
+
+	var user models.User
+	if authenticator != nil {
+		var err error
+		user, err = authenticator.AuthenticateUser(r.Context(), req.User, req.Pwd)
 		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte("Error generating JWT token: " + err.Error()))
-		} else {
-			w.Header().Set("Authorization", "Bearer "+token)
-			w.WriteHeader(http.StatusOK)
-			res := AuthResponse{name, []int{2001}, token}
-			err := json.NewEncoder(w).Encode(res)
-			if err != nil {
-				w.WriteHeader(http.StatusInternalServerError)
-			}
-			//w.Write([]byte("Token: " + token))
+			http.Error(w, "invalid username or password", http.StatusUnauthorized)
+			return
 		}
+	} else if legacyUser != "" && legacyPassword != "" && subtle.ConstantTimeCompare([]byte(req.User), []byte(legacyUser)) == 1 && subtle.ConstantTimeCompare([]byte(req.Pwd), []byte(legacyPassword)) == 1 {
+		user = models.User{ID: 1, Username: req.User, Role: "admin"}
 	} else {
-		w.WriteHeader(http.StatusUnauthorized)
-		w.Write([]byte("Name and password do not match"))
+		http.Error(w, "invalid username or password", http.StatusUnauthorized)
 		return
 	}
+
+	token, err := getIdentityToken(user)
+	if err != nil {
+		http.Error(w, "failed to create access token", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Authorization", "Bearer "+token)
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(responseFor(user, token))
 }
 
 func AuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-
-		tokenString := r.Header.Get("Authorization")
-		if len(tokenString) == 0 {
-			w.WriteHeader(http.StatusUnauthorized)
-
-			w.Write(WriteError("Missing Authorization Header"))
+		tokenString, ok := bearerToken(r.Header.Get("Authorization"))
+		if !ok {
+			unauthorized(w, "Invalid Authorization header")
 			return
 		}
-		tokenString = strings.Replace(tokenString, "Bearer ", "", 1)
 		claims, err := verifyToken(tokenString)
 		if err != nil {
-			w.WriteHeader(http.StatusUnauthorized)
-			w.Write([]byte("Error verifying JWT token: " + err.Error()))
+			unauthorized(w, "Invalid bearer token")
 			return
 		}
-		name, nameOK := claims.(jwt.MapClaims)["name"].(string)
-		role, roleOK := claims.(jwt.MapClaims)["role"].(string)
-		if !nameOK || !roleOK || name == "" {
-			http.Error(w, "invalid token claims", http.StatusUnauthorized)
+		principal, ok := currentPrincipal(r.Context(), claims)
+		if !ok {
+			unauthorized(w, "Invalid bearer token")
 			return
 		}
-
-		r.Header.Set("name", name)
-		r.Header.Set("role", role)
-
-		ctx := audit.WithActor(r.Context(), name)
-		// The configured operator is the administrator in single-account mode.
-		if authUser != "" && name == authUser && role == "redpill" {
-			ctx = context.WithValue(ctx, principalKey{}, Principal{Username: name, Role: "admin"})
-		}
-		next.ServeHTTP(w, r.WithContext(ctx))
+		ctx := audit.WithActor(r.Context(), principal.Username)
+		r = r.WithContext(context.WithValue(ctx, principalKey{}, principal))
+		next.ServeHTTP(w, r)
 	})
 }
 
-func getToken(name string) (string, error) {
-	signingKey := []byte(jwtSecret)
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"name": name,
-		"role": "redpill",
+func currentPrincipal(ctx context.Context, claims jwt.Claims) (Principal, bool) {
+	principal, ok := principalFromClaims(claims)
+	if !ok || authenticator == nil {
+		return principal, ok
+	}
+	provider, ok := authenticator.(CurrentUserProvider)
+	if !ok {
+		return Principal{}, false
+	}
+	user, err := provider.UserByID(ctx, principal.UserID)
+	if err != nil || user.ID != principal.UserID || user.Username != principal.Username || user.Role != "admin" && user.Role != "user" {
+		return Principal{}, false
+	}
+	return Principal{UserID: user.ID, Username: user.Username, Role: user.Role}, true
+}
+
+func ProjectAccess(authorizer ProjectAuthorizer, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := PrincipalFromContext(r.Context())
+		if !ok {
+			unauthorized(w, "Invalid bearer token")
+			return
+		}
+		if principal.Role == "admin" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if principal.Role != "user" {
+			http.Error(w, "project access denied", http.StatusForbidden)
+			return
+		}
+		projectID, err := strconv.Atoi(mux.Vars(r)["project_id"])
+		if err != nil || projectID < 1 {
+			http.Error(w, "invalid project id", http.StatusBadRequest)
+			return
+		}
+		allowed, err := authorizer.HasProjectAccess(r.Context(), principal.UserID, projectID)
+		if err != nil {
+			http.Error(w, "failed to verify project access", http.StatusInternalServerError)
+			return
+		}
+		if !allowed {
+			http.Error(w, "project access denied", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
-	tokenString, err := token.SignedString(signingKey)
-	return tokenString, err
 }
 
 func ValidateToken(w http.ResponseWriter, r *http.Request) {
-	tokenString := r.Header.Get("Authorization")
-	tokenString = strings.Replace(tokenString, "Bearer ", "", 1)
-	claims, err := verifyToken(tokenString)
-	if err != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		w.Write([]byte("Error verifying JWT token: " + err.Error()))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	tokenString, ok := bearerToken(r.Header.Get("Authorization"))
+	if !ok {
+		unauthorized(w, "Invalid Authorization header")
 		return
 	}
-	name := claims.(jwt.MapClaims)["name"].(string)
-	//role := claims.(jwt.MapClaims)["role"].(string)
-
-	res := AuthResponse{name, []int{2001}, tokenString}
-	err = json.NewEncoder(w).Encode(res)
+	claims, err := verifyToken(tokenString)
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
+		unauthorized(w, "Invalid bearer token")
+		return
 	}
+	user, ok := currentPrincipal(r.Context(), claims)
+	if !ok {
+		unauthorized(w, "Invalid bearer token")
+		return
+	}
+	_ = json.NewEncoder(w).Encode(responseFor(models.User{ID: user.UserID, Username: user.Username, Role: user.Role}, tokenString))
+}
+
+func responseFor(user models.User, token string) AuthResponse {
+	roleID := 2002
+	if user.Role == "admin" {
+		roleID = 2001
+	}
+	return AuthResponse{ID: user.ID, User: user.Username, Role: user.Role, Roles: []int{roleID}, AccessToken: token}
+}
+
+func getToken(name string) (string, error) {
+	return getIdentityToken(models.User{ID: 1, Username: name, Role: "admin"})
+}
+
+func getIdentityToken(user models.User) (string, error) {
+	if user.ID < 1 || user.Username == "" || user.Role != "admin" && user.Role != "user" || jwtSecret == "" {
+		return "", errors.New("invalid user identity or JWT configuration")
+	}
+	now := time.Now()
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub": strconv.Itoa(user.ID), "name": user.Username, "role": user.Role,
+		"iat": now.Unix(), "exp": now.Add(12 * time.Hour).Unix(),
+	})
+	return token.SignedString([]byte(jwtSecret))
 }
 
 func verifyToken(tokenString string) (jwt.Claims, error) {
 	if jwtSecret == "" {
 		return nil, errors.New("JWT secret is not configured")
 	}
-	signingKey := []byte(jwtSecret)
 	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-		return signingKey, nil
+		if token.Method != jwt.SigningMethodHS256 {
+			return nil, errors.New("unexpected signing method")
+		}
+		return []byte(jwtSecret), nil
 	})
-	if err != nil {
+	if err != nil || token == nil || !token.Valid {
+		if err == nil {
+			err = errors.New("invalid token")
+		}
 		return nil, err
 	}
-	return token.Claims, err
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok || !claims.VerifyExpiresAt(time.Now().Unix(), true) {
+		return nil, errors.New("token has no valid expiration")
+	}
+	return claims, nil
+}
+
+func principalFromClaims(claims jwt.Claims) (Principal, bool) {
+	mapClaims, ok := claims.(jwt.MapClaims)
+	if !ok {
+		return Principal{}, false
+	}
+	name, nameOK := mapClaims["name"].(string)
+	role, roleOK := mapClaims["role"].(string)
+	sub, subOK := mapClaims["sub"].(string)
+	userID, err := strconv.Atoi(sub)
+	if !nameOK || name == "" || !roleOK || role != "admin" && role != "user" || !subOK || err != nil || userID < 1 {
+		return Principal{}, false
+	}
+	return Principal{UserID: userID, Username: name, Role: role}, true
+}
+
+func bearerToken(header string) (string, bool) {
+	parts := strings.Fields(header)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return "", false
+	}
+	return parts[1], true
+}
+
+func unauthorized(w http.ResponseWriter, message string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = w.Write(WriteError(message))
 }

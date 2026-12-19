@@ -58,6 +58,47 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 client.dispose()
 
+    @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
+    def test_project_membership(self):
+        root = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
+        with sync_playwright() as playwright:
+            client = playwright.request.new_context()
+            try:
+                def sign_in(name, password):
+                    login = client.post(root + "/login", data={"user": name, "pwd": password})
+                    self.assertEqual(login.status, 200)
+                    self.assertEqual(login.headers["cache-control"], "no-store")
+                    return {"Authorization": "Bearer " + login.json()["accessToken"]}
+
+                admin = sign_in(os.environ["SUPERMOCK_E2E_USER"], os.environ["SUPERMOCK_E2E_PASSWORD"])
+                username, password = "member-" + uuid.uuid4().hex, uuid.uuid4().hex
+                account = client.post(root + "/users", headers=admin, data={"username": username, "password": password})
+                self.assertEqual(account.status, 201)
+                self.assertEqual(set(account.json()), {"id", "user", "role"})
+                member = sign_in(username, password)
+                self.assertEqual(client.get(root + "/validate-token", headers=member).json()["role"], "user")
+                self.assertEqual(client.post(root + "/login", data={"user": username, "pwd": "incorrect"}).status, 401)
+                self.assertEqual(client.get(root + "/users", headers=member).status, 403)
+                self.assertEqual(client.get(root + "/projects", headers=member).json(), [])
+                foreign = client.post(root + "/projects", headers=admin, data={"name": "other-" + username}).json()["id"]
+                own = client.post(root + "/projects", headers=member, data={"name": "own-" + username}).json()["id"]
+                self.assertEqual([p["id"] for p in client.get(root + "/projects", headers=member).json()], [own])
+                target = f"{root}/projects/{foreign}"
+                grant = target + "/users/" + str(account.json()["id"])
+                for path in ("", "/stub", "/stub-requests", "/versions", "/grpc/stub", "/csv-sources", "/openapi-contract"):
+                    self.assertEqual(client.get(target + path, headers=member).status, 403, path)
+                self.assertEqual(client.put(grant, headers=member).status, 403)
+                self.assertEqual(client.put(grant, headers=admin).status, 204)
+                self.assertEqual(client.get(target, headers=member).status, 200)
+                self.assertEqual(client.get(target + "/stub", headers=member).status, 200)
+                self.assertEqual(client.get(target + "/settings/certificate", headers=member).status, 403)
+                self.assertEqual(client.delete(grant, headers=member).status, 403)
+                self.assertEqual(client.delete(grant, headers=admin).status, 204)
+                self.assertEqual(client.get(target, headers=member).status, 403)
+                self.assertEqual([p["id"] for p in client.get(root + "/projects", headers=member).json()], [own])
+            finally:
+                client.dispose()
+
     def check_source_access(self, page, ui, api, project, auth):
         if not os.environ.get("SUPERMOCK_E2E_MULTI_USER"):
             return
