@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+
+	"github.com/oasdiff/yaml"
 )
 
 // ImportMappings is a complete import batch. Keep the wire representation
@@ -27,6 +29,14 @@ func ReadImportFile(data []byte) (ImportMappings, error) {
 		}
 		return readWireZIP(archive)
 	}
+	isYAML := !json.Valid(data)
+	if isYAML {
+		var err error
+		data, err = yaml.YAMLToJSON(data)
+		if err != nil || len(data) > wireProjectLimit {
+			return nil, errors.New("invalid or oversized YAML document")
+		}
+	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(data, &fields) == nil {
 		format := ""
@@ -39,7 +49,12 @@ func ReadImportFile(data []byte) (ImportMappings, error) {
 			}
 			format = key
 		}
+		if isYAML && format != "openapi" && format != "swagger" {
+			return nil, errors.New("YAML import requires an API specification")
+		}
 		switch format {
+		case "openapi":
+			return readOpenAPIImport(data)
 		case "log":
 			return readHARImport(data)
 		case "item":
@@ -149,6 +164,24 @@ func readHARImport(data []byte) (ImportMappings, error) {
 		m, err := mappingFromStub(stub)
 		if err != nil {
 			return nil, fmt.Errorf("HAR entry %d: %w", i+1, err)
+		}
+		mappings = append(mappings, m)
+	}
+	return mappings, nil
+}
+
+func readOpenAPIImport(data []byte) (ImportMappings, error) {
+	// Preserve path templates. The schema generator supplies a response when
+	// there is no example, without fixing path parameters to sample values.
+	stubs, err := openAPIStubs(data, 1, false)
+	if err != nil {
+		return nil, err
+	}
+	mappings := make(ImportMappings, 0, len(stubs))
+	for _, stub := range stubs {
+		m, err := mappingFromStub(stub)
+		if err != nil {
+			return nil, err
 		}
 		mappings = append(mappings, m)
 	}

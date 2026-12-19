@@ -225,3 +225,45 @@ func TestImportPostmanForms(t *testing.T) {
 		}
 	}
 }
+
+func TestImportOpenAPI(t *testing.T) {
+	store, api := importServer(t)
+	root := t.TempDir()
+	writePlayback(t, root, "spec.yaml", `openapi: 3.0.3
+info: {title: CLI, version: '1'}
+paths:
+  /things/{id}:
+    get:
+      operationId: lookup
+      responses:
+        '200':
+          description: found
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Thing'}
+components:
+  schemas:
+    Thing:
+      type: object
+      required: [tag]
+      properties:
+        tag: {type: string, enum: [blue]}
+`)
+	runImport(t, api, filepath.Join(root, "spec.yaml"))
+	if len(store.saved) != 1 || store.saved[0].Name != "lookup" || store.saved[0].Path != "/things/{id}" || store.saved[0].ResponseBody != `{"tag":"blue"}` {
+		t.Fatal(store.saved)
+	}
+	const raw = `{"openapi":"3.1.0","paths":{"/items":{"post":{"responses":{"201":{"content":{"text/plain":{"example":"created"}}}}}}}}`
+	writePlayback(t, root, "spec.json", raw)
+	runImport(t, api, filepath.Join(root, "spec.json"))
+	if len(store.saved) != 2 || store.saved[1].Method != "POST" || store.saved[1].ResponseStatus != 201 || store.saved[1].ResponseBody != "created" {
+		t.Fatal(store.saved)
+	}
+	for _, bad := range []string{`{"openapi":"3.0.0","paths":null}`, `{"openapi":"2.0","paths":{}}`, `openapi: 3.0.1
+paths: {"/bad": {get: {responses: {"200": {$ref: 'file:///other.yaml'}}}}}`} {
+		writePlayback(t, root, "bad.yml", bad)
+		if _, err := readImport(filepath.Join(root, "bad.yml")); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
