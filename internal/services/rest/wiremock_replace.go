@@ -13,6 +13,10 @@ import (
 	"github.com/gorilla/mux"
 )
 
+type wireDocumentReplacer interface {
+	ReplaceWireMappingsWithDocuments(context.Context, int, []models.RestStub, func([]models.RestStub) error, models.WireDocuments) ([]models.RestStub, error)
+}
+
 type wireReplacer interface {
 	ReplaceWireMappings(context.Context, int, []models.RestStub, func([]models.RestStub) error) ([]models.RestStub, error)
 }
@@ -32,8 +36,8 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "supply the exported ETag as If-Match", 428)
 		return
 	}
-	stubs, ok := readCompleteWireBundle(w, r, project)
-	if !ok {
+	stubs, docs, ok := readCompleteWireBundle(w, r, project)
+	if !ok || !service.validateWireDocuments(w, r, project, docs) {
 		return
 	}
 	writer, ok := service.stubSaver.(wireReplacer)
@@ -41,7 +45,7 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "mapping replacement unavailable", 500)
 		return
 	}
-	saved, err := writer.ReplaceWireMappings(r.Context(), project, stubs, func(current []models.RestStub) error {
+	check := func(current []models.RestStub) error {
 		_, tag, err := wireSnapshot(current)
 		if err != nil {
 			return storage.ErrConflict
@@ -50,7 +54,18 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 			return errMappingVersion
 		}
 		return nil
-	})
+	}
+	var saved []models.RestStub
+	if docs != nil {
+		publisher, ok := service.stubSaver.(wireDocumentReplacer)
+		if !ok {
+			http.Error(w, "atomic document replacement unavailable", 500)
+			return
+		}
+		saved, err = publisher.ReplaceWireMappingsWithDocuments(r.Context(), project, stubs, check, *docs)
+	} else {
+		saved, err = writer.ReplaceWireMappings(r.Context(), project, stubs, check)
+	}
 	switch {
 	case errors.Is(err, errMappingVersion):
 		http.Error(w, err.Error(), 412)
@@ -70,8 +85,11 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func readCompleteWireBundle(w http.ResponseWriter, r *http.Request, project int) ([]models.RestStub, bool) {
-	var bundle wireBundle
+func readCompleteWireBundle(w http.ResponseWriter, r *http.Request, project int) ([]models.RestStub, *models.WireDocuments, bool) {
+	var bundle struct {
+		wireBundle
+		Documents *models.WireDocuments `json:"documents"`
+	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wireProjectLimit))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(&bundle)
@@ -87,10 +105,11 @@ func readCompleteWireBundle(w http.ResponseWriter, r *http.Request, project int)
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			http.Error(w, "mapping bundle exceeds 20 MiB", 413)
-			return nil, false
+			return nil, nil, false
 		}
 		http.Error(w, "expected one WireMock mappings bundle", 400)
-		return nil, false
+		return nil, nil, false
 	}
-	return validateWireMappings(w, project, bundle.Mappings)
+	stubs, ok := validateWireMappings(w, project, bundle.Mappings)
+	return stubs, bundle.Documents, ok
 }

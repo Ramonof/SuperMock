@@ -46,6 +46,10 @@ func lockWireProject(ctx context.Context, tx *sqlx.Tx, project int) ([]models.Re
 // The project lock blocks new FK references while the current stub rows are
 // locked and checked. Keep IDs for matching names, including route swaps.
 func (s *Storage) ReplaceWireMappings(ctx context.Context, project int, stubs []models.RestStub, check func([]models.RestStub) error) ([]models.RestStub, error) {
+	return s.ReplaceWireMappingsWithDocuments(ctx, project, stubs, check, models.WireDocuments{})
+}
+
+func (s *Storage) ReplaceWireMappingsWithDocuments(ctx context.Context, project int, stubs []models.RestStub, check func([]models.RestStub) error, docs models.WireDocuments) ([]models.RestStub, error) {
 	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -60,6 +64,9 @@ func (s *Storage) ReplaceWireMappings(ctx context.Context, project int, stubs []
 		existing[stub.Name] = stub.ID
 	}
 	if err := check(current); err != nil {
+		return nil, err
+	}
+	if err = applyWireDocuments(ctx, tx, project, docs); err != nil {
 		return nil, err
 	}
 	for _, stub := range stubs {

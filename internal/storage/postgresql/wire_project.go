@@ -7,6 +7,10 @@ import (
 )
 
 func (s *Storage) CreateWireProject(ctx context.Context, name string, owner int, stubs []models.RestStub) (int, []models.RestStub, error) {
+	return s.CreateWireProjectWithDocuments(ctx, name, owner, stubs, models.WireDocuments{})
+}
+
+func (s *Storage) CreateWireProjectWithDocuments(ctx context.Context, name string, owner int, stubs []models.RestStub, docs models.WireDocuments) (int, []models.RestStub, error) {
 	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return 0, nil, err
@@ -14,6 +18,9 @@ func (s *Storage) CreateWireProject(ctx context.Context, name string, owner int,
 	defer tx.Rollback()
 	id, err := insertOwnedProject(ctx, tx, name, owner)
 	if err != nil {
+		return 0, nil, err
+	}
+	if err = applyWireDocuments(ctx, tx, id, docs); err != nil {
 		return 0, nil, err
 	}
 	for _, stub := range stubs {

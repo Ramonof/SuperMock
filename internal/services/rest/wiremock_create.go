@@ -13,6 +13,10 @@ import (
 	"SuperStub/internal/utils"
 )
 
+type wireDocumentCreator interface {
+	CreateWireProjectWithDocuments(context.Context, string, int, []models.RestStub, models.WireDocuments) (int, []models.RestStub, error)
+}
+
 type wireProjectCreator interface {
 	CreateWireProject(context.Context, string, int, []models.RestStub) (int, []models.RestStub, error)
 }
@@ -29,8 +33,8 @@ func (service *Rest) CreateWireProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected a single project name up to 512 bytes", 400)
 		return
 	}
-	stubs, ok := readCompleteWireBundle(w, r, 0)
-	if !ok {
+	stubs, docs, ok := readCompleteWireBundle(w, r, 0)
+	if !ok || !service.validateWireDocuments(w, r, 0, docs) {
 		return
 	}
 	writer, ok := service.stubSaver.(wireProjectCreator)
@@ -42,7 +46,19 @@ func (service *Rest) CreateWireProject(w http.ResponseWriter, r *http.Request) {
 	if principal.Role == "user" {
 		owner = principal.UserID
 	}
-	id, saved, err := writer.CreateWireProject(r.Context(), name, owner, stubs)
+	var id int
+	var saved []models.RestStub
+	var err error
+	if docs != nil {
+		publisher, ok := service.stubSaver.(wireDocumentCreator)
+		if !ok {
+			http.Error(w, "atomic document creation unavailable", 500)
+			return
+		}
+		id, saved, err = publisher.CreateWireProjectWithDocuments(r.Context(), name, owner, stubs, *docs)
+	} else {
+		id, saved, err = writer.CreateWireProject(r.Context(), name, owner, stubs)
+	}
 	switch {
 	case errors.Is(err, storage.ErrConflict):
 		http.Error(w, "project name or mappings conflict", 409)
