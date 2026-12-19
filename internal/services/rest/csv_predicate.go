@@ -11,7 +11,9 @@ import (
 
 const csvOperand = `(?:'((?:''|[^'])*)'|(true\b|false\b|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?))`
 
-var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s*(==|=|<>|!=|<=|>=|<|>|\b(?:NOT\s+)?BETWEEN\b)\s*` + csvOperand)
+const csvArithmeticTerm = `(?:\s*([+-])\s*(` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?))?`
+
+var csvComparison = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)` + csvArithmeticTerm + `\s*(==|=|<>|!=|<=|>=|<|>|\b(?:NOT\s+)?BETWEEN\b)\s*` + csvOperand)
 var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*` + csvOperand)
 var csvInStart = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+(NOT\s+)?IN\s*\(`)
 var csvInItem = regexp.MustCompile(`(?i)^(?:` + csvOperand + `|(NULL\b))`)
@@ -19,6 +21,7 @@ var csvNullCheck = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+IS\s+(NOT\
 
 type csvPredicate struct {
 	op, column, operand string
+	arithmetic          *csvArithmetic
 	escape              rune
 	ref                 *templatePart
 	list                []csvPredicate
@@ -115,16 +118,30 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 		return &csvPredicate{op: "NOT", left: child}, nil
 	}
 	p.advance(len(m[0]))
-	column, op := csvColumn(m[1]), strings.ToUpper(m[2])
+	column, op := csvColumn(m[1]), strings.ToUpper(m[4])
+	var term *csvArithmetic
+	if m[2] != "" {
+		term = &csvArithmetic{op: m[2]}
+		if m[3][0] >= '0' && m[3][0] <= '9' {
+			term.literal = m[3]
+		} else {
+			term.column = csvColumn(m[3])
+		}
+	}
 	if !strings.HasSuffix(op, "BETWEEN") {
-		return csvOperandPredicate(column, op, m[3], m[4])
+		node, err := csvOperandPredicate(column, op, m[5], m[6])
+		if err != nil {
+			return nil, err
+		}
+		node.arithmetic = term
+		return node, nil
 	}
 	upper := csvUpperBound.FindStringSubmatch(p.rest)
 	if upper == nil {
 		return nil, errors.New("BETWEEN requires an upper bound after AND")
 	}
 	p.advance(len(upper[0]))
-	lo, err := csvOperandPredicate(column, ">=", m[3], m[4])
+	lo, err := csvOperandPredicate(column, ">=", m[5], m[6])
 	if err != nil {
 		return nil, err
 	}
@@ -132,6 +149,7 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 	if err != nil {
 		return nil, err
 	}
+	lo.arithmetic, hi.arithmetic = term, term
 	node := &csvPredicate{op: "AND", left: lo, right: hi}
 	if strings.HasPrefix(op, "NOT") {
 		return &csvPredicate{op: "NOT", left: node}, nil
@@ -231,6 +249,9 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 	column := slices.Index(table.Columns, p.column)
 	if column < 0 {
 		return func([]string) csvTruth { return csvUnknown }
+	}
+	if p.arithmetic != nil {
+		return p.bindArithmetic(table, column, meta)
 	}
 	if p.op == "IS NULL" || p.op == "IS NOT NULL" {
 		wantNull := p.op == "IS NULL"

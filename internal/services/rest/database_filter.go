@@ -26,6 +26,11 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 				v = nil
 			}
 		}
+		if p.arithmetic != nil {
+			if raw, ok := v.(string); ok && arithmeticValue(raw) == nil {
+				v = nil
+			}
+		}
 		args = append(args, v)
 		switch driver {
 		case "mysql":
@@ -54,7 +59,24 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 			sql.WriteByte(')')
 			return
 		}
+		if p.arithmetic != nil {
+			sql.WriteByte('(')
+		}
 		sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column))
+		if term := p.arithmetic; term != nil {
+			sql.WriteString(" " + term.op + " ")
+			if term.literal != "" {
+				// Bind decimal literals too. Specify scale so an integer column in
+				// PostgreSQL cannot force a fractional parameter to an integer.
+				whole, fraction, _ := strings.Cut(term.literal, ".")
+				sql.WriteString("CAST(")
+				operand(csvPredicate{operand: term.literal})
+				sql.WriteString(" AS DECIMAL(" + strconv.Itoa(len(whole)+len(fraction)) + "," + strconv.Itoa(len(fraction)) + "))")
+			} else {
+				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, term.column))
+			}
+			sql.WriteByte(')')
+		}
 		op := p.op
 		if op == "==" {
 			op = "="
