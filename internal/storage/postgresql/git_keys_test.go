@@ -14,7 +14,7 @@ import (
 )
 
 func TestGitKeyDirectory(t *testing.T) {
-	s := auditTestStorage(t, 80)
+	s := auditTestStorage(t, 82)
 	ctx := context.Background()
 	t.Setenv("SUPERMOCK_DB_CONNECTION_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	const repo = "git@example.org:team/api.git"
@@ -40,7 +40,7 @@ func TestGitKeyDirectory(t *testing.T) {
 	}{
 		{"api", 0, 2, b.ID}, {"API", 1, 2, a.ID}, {"%", 0, 1, b.ID}, {"_", 0, 1, a.ID}, {"api", 2, 2, ""},
 	} {
-		keys, total, err := s.GitKeys(ctx, tc.q, 1, tc.offset)
+		keys, total, err := s.GitKeys(ctx, 0, true, tc.q, 1, tc.offset)
 		if err != nil || total != tc.total || keys == nil || (tc.id == "" && len(keys) != 0) || (tc.id != "" && (len(keys) != 1 || keys[0].ID != tc.id)) {
 			t.Fatal(tc, keys, total, err)
 		}
@@ -57,6 +57,20 @@ func TestGitKeyDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = s.DeleteGitKey(ctx, a.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	access, err := os.ReadFile("../../../migrations/82_git_key_access.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(string(access)); err != nil {
+		t.Fatal(err)
+	}
+	binding, err := os.ReadFile("../../../migrations/81_project_git_key.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(string(binding)); err != nil {
 		t.Fatal(err)
 	}
 	down, err := os.ReadFile("../../../migrations/80_git_ssh_keys.down.sql")

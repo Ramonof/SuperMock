@@ -86,7 +86,7 @@ class RestWorkflow(unittest.TestCase):
                     keys = root + "/git-keys"
                     payload = {"name": username, "repository": "git@example.invalid:team/api.git"}
                     self.assertEqual(client.get(keys).status, 401)
-                    self.assertEqual(client.get(keys, headers=member).status, 403)
+                    self.assertEqual(client.get(keys, headers=member).json()["keys"], [])
                     self.assertEqual(client.post(keys, headers=member, data=payload).status, 403)
                     self.assertEqual(client.get(keys + "?limit=0", headers=admin).status, 400)
                     for bad in [{"name": " "}, {"repository": "file:///tmp"}, {"privateKey": "never"}]:
@@ -200,6 +200,26 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.put(team_member, headers=admin).status, 204)
                 summary = [{"id": team, "name": username}]
                 self.assertEqual(client.get(my_teams + "?q=MEMBER-", headers=member).json()["teams"], summary)
+                if os.environ.get("SUPERMOCK_E2E_GIT_SETTINGS"):
+                    shared = client.post(keys, headers=admin, data=payload).json()
+                    shared_url = keys + "/" + shared["id"]
+                    grants = shared_url + "/roles"
+                    member_url = grants + "/user/" + str(account.json()["id"])
+                    team_url = grants + "/team/" + str(team)
+                    self.assertEqual(client.get(grants, headers=member).status, 403)
+                    self.assertEqual(client.put(team_url, headers=member).status, 403)
+                    self.assertEqual(client.put(member_url, headers=admin).status, 204)
+                    self.assertEqual(client.get(keys, headers=member).json()["keys"], [shared])
+                    self.assertEqual(client.put(team_url, headers=admin).status, 204)
+                    self.assertEqual(client.delete(member_url, headers=admin).status, 204)
+                    subjects = client.get(grants, headers=admin).json()
+                    self.assertIn({"id": team, "kind": "team", "name": username, "role": "use"}, subjects)
+                    config["keyId"] = shared["id"]
+                    bound = client.put(project_git, headers=member, data=config)
+                    self.assertEqual(bound.status, 200, bound.text())
+                    saved_url = project_git + "?revision=" + bound.json()["revision"]
+                    self.assertEqual(client.post(saved_url, headers=member).status, 422)
+                    self.assertEqual(client.delete(shared_url, headers=member).status, 403)
                 self.assertEqual(client.get(profile + "/teams", headers=admin).json()["teams"], summary)
                 self.assertEqual(client.get(my_teams + "?q=unknown", headers=member).json()["teams"], [])
                 self.assertEqual(client.get(my_teams + "?q=a&q=b", headers=member).status, 400)
@@ -231,6 +251,11 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.delete(team_member, headers=admin).status, 204)
                 self.assertEqual(client.get(my_teams, headers=member).json()["teams"], [])
                 self.assertEqual(client.get(scoped, headers=admin).json()["mockApis"], [])
+                if os.environ.get("SUPERMOCK_E2E_GIT_SETTINGS"):
+                    self.assertEqual(client.get(keys, headers=member).json()["meta"]["total"], 0)
+                    self.assertEqual(client.post(saved_url, headers=member).status, 403)
+                    self.assertEqual(client.delete(saved_url, headers=admin).status, 204)
+                    self.assertEqual(client.delete(shared_url, headers=admin).status, 204)
                 self.assertEqual(client.get(target, headers=member).status, 403)
                 self.assertEqual(client.delete(root + "/teams/" + str(team), headers=admin).status, 204)
                 self.assertEqual([p["id"] for p in client.get(root + "/projects", headers=member).json()], [own])

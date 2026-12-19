@@ -7,10 +7,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"SuperStub/internal/dbsource"
 	"SuperStub/internal/directory"
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/openapigit"
 	"SuperStub/internal/storage"
 	"SuperStub/internal/utils"
@@ -19,7 +21,9 @@ import (
 )
 
 type gitKeyStore interface {
-	GitKeys(context.Context, string, int, int) ([]openapigit.SSHKey, int, error)
+	GitKeySubjects(context.Context, string) ([]models.SourceSubject, error)
+	SetGitKeyAccess(context.Context, string, string, int, bool) error
+	GitKeys(context.Context, int, bool, string, int, int) ([]openapigit.SSHKey, int, error)
 	CreateGitKey(context.Context, string, string) (openapigit.SSHKey, error)
 	RenameGitKey(context.Context, string, string) (openapigit.SSHKey, error)
 	DeleteGitKey(context.Context, string) error
@@ -27,7 +31,10 @@ type gitKeyStore interface {
 
 func (s *Rest) RegisterGitKeys(router *mux.Router) {
 	admin := utils.AdminOnly(http.HandlerFunc(s.manageGitKeys))
-	router.Handle("/git-keys", admin).Methods("GET", "POST", "OPTIONS")
+	router.HandleFunc("/git-keys", s.manageGitKeys).Methods("GET", "OPTIONS")
+	router.Handle("/git-keys", admin).Methods("POST")
+	router.Handle("/git-keys/{key_id}/roles", admin).Methods("GET", "OPTIONS")
+	router.Handle("/git-keys/{key_id}/roles/{kind:user|team}/{subject_id}", admin).Methods("PUT", "DELETE", "OPTIONS")
 	router.Handle("/git-keys/{key_id}", admin).Methods("PUT", "DELETE", "OPTIONS")
 }
 
@@ -50,6 +57,10 @@ func (s *Rest) manageGitKeys(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if id != "" && (r.Method == http.MethodGet || mux.Vars(r)["kind"] != "") {
+		gitKeyAccess(w, r, store, id)
+		return
+	}
 	var key openapigit.SSHKey
 	var err error
 	switch r.Method {
@@ -59,7 +70,12 @@ func (s *Rest) manageGitKeys(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, e.Error(), 400)
 			return
 		}
-		keys, total, e := store.GitKeys(ctx, page.Filter, page.Limit, page.Offset())
+		actor, ok := utils.PrincipalFromContext(ctx)
+		if !ok || (actor.Role != "admin" && (actor.UserID <= 0 || actor.Role != "user")) {
+			http.Error(w, "authentication required", 401)
+			return
+		}
+		keys, total, e := store.GitKeys(ctx, actor.UserID, actor.Role == "admin", page.Filter, page.Limit, page.Offset())
 		if e != nil {
 			http.Error(w, "Could not list Git keys", 500)
 			return
@@ -120,4 +136,33 @@ func (s *Rest) manageGitKeys(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, key)
 	}
+}
+
+func gitKeyAccess(w http.ResponseWriter, r *http.Request, store gitKeyStore, key string) {
+	vars := mux.Vars(r)
+	var err error
+	if r.Method == http.MethodGet {
+		var subjects []models.SourceSubject
+		subjects, err = store.GitKeySubjects(r.Context(), key)
+		if err == nil {
+			writeJSON(w, subjects)
+			return
+		}
+	} else {
+		id, e := strconv.ParseInt(vars["subject_id"], 10, 32)
+		if e != nil || id <= 0 {
+			http.Error(w, "Invalid user or team", 400)
+			return
+		}
+		err = store.SetGitKeyAccess(r.Context(), key, vars["kind"], int(id), r.Method == http.MethodPut)
+		if err == nil {
+			w.WriteHeader(204)
+			return
+		}
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "Key, user or team not found", 404)
+		return
+	}
+	http.Error(w, "Git key access unavailable", 500)
 }

@@ -27,7 +27,7 @@ func (s *Storage) CreateGitKey(ctx context.Context, name, repository string) (op
 	return key, gitKeyError(err)
 }
 
-func (s *Storage) GitKeys(ctx context.Context, filter string, limit, offset int) ([]openapigit.SSHKey, int, error) {
+func (s *Storage) GitKeys(ctx context.Context, user int, admin bool, filter string, limit, offset int) ([]openapigit.SSHKey, int, error) {
 	keys := []openapigit.SSHKey{}
 	// Keep the count and page consistent even for an empty last page.
 	tx, err := s.db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -35,12 +35,12 @@ func (s *Storage) GitKeys(ctx context.Context, filter string, limit, offset int)
 		return nil, 0, err
 	}
 	defer tx.Rollback()
-	const from = ` FROM git_ssh_keys WHERE strpos(lower(name),lower($1))>0`
+	const from = ` FROM git_ssh_keys WHERE strpos(lower(name),lower($1))>0 AND ($2 OR id IN (SELECT key_id FROM effective_git_key_access WHERE user_id=$3))`
 	var total int
-	if err = tx.GetContext(ctx, &total, "SELECT count(*)"+from, filter); err != nil {
+	if err = tx.GetContext(ctx, &total, "SELECT count(*)"+from, filter, admin, user); err != nil {
 		return nil, 0, err
 	}
-	err = tx.SelectContext(ctx, &keys, "SELECT id,name,repository,public_key"+from+" ORDER BY lower(name),id LIMIT $2 OFFSET $3", filter, limit, offset)
+	err = tx.SelectContext(ctx, &keys, "SELECT id,name,repository,public_key"+from+" ORDER BY lower(name),id LIMIT $4 OFFSET $5", filter, admin, user, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}

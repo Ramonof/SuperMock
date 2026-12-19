@@ -19,6 +19,7 @@ import (
 )
 
 type gitSettingsStore interface {
+	CanUseGitKey(context.Context, string, int) (bool, error)
 	OpenAPIGit(context.Context, int) (openapigit.Settings, error)
 	SaveOpenAPIGit(context.Context, int, openapigit.Config, string) (openapigit.Settings, error)
 	DeleteOpenAPIGit(context.Context, int, string) error
@@ -45,6 +46,20 @@ func (s *Rest) ManageOpenAPIGit(w http.ResponseWriter, r *http.Request) {
 	revision := r.URL.Query().Get("revision")
 	var result openapigit.Settings
 	actor, _ := utils.PrincipalFromContext(ctx)
+	authorized := func(id string) bool {
+		if id == "" || actor.Role == "admin" {
+			return true
+		}
+		allowed, err := store.CanUseGitKey(ctx, id, actor.UserID)
+		if err != nil {
+			http.Error(w, "Could not check SSH key access", 500)
+			return false
+		}
+		if !allowed {
+			http.Error(w, "SSH key access required", 403)
+		}
+		return allowed
+	}
 	if (r.Method == http.MethodDelete || r.Method == http.MethodPut) && actor.Role != "admin" && revision != "" {
 		// A replacement or disconnect must also be authorized for the saved key.
 		// The revision check in storage prevents a swap after this read.
@@ -53,8 +68,7 @@ func (s *Rest) ManageOpenAPIGit(w http.ResponseWriter, r *http.Request) {
 			gitOperationError(w, e)
 			return
 		}
-		if current.KeyID != "" {
-			http.Error(w, "SSH key access required", 403)
+		if !authorized(current.KeyID) {
 			return
 		}
 	}
@@ -79,15 +93,13 @@ func (s *Rest) ManageOpenAPIGit(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		if input.KeyID != "" && actor.Role != "admin" {
-			http.Error(w, "SSH key access required", 403)
+		if !authorized(input.KeyID) {
 			return
 		}
 		result, err = store.SaveOpenAPIGit(ctx, project, input, revision)
 	case http.MethodPost:
 		result, err = store.OpenAPIGit(ctx, project)
-		if err == nil && result.KeyID != "" && actor.Role != "admin" {
-			http.Error(w, "SSH key access required", 403)
+		if err == nil && !authorized(result.KeyID) {
 			return
 		}
 		if err == nil && result.Revision != revision {
