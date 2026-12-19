@@ -13,20 +13,20 @@ import (
 	"github.com/gorilla/mux"
 )
 
-type directory struct {
+type userDirectory struct {
 	Store
 	user models.User
 	err  error
 }
 
-func (d *directory) CreateUser(_ context.Context, name, password, role string) (models.User, error) {
+func (d *userDirectory) CreateUser(_ context.Context, name, password, role string) (models.User, error) {
 	d.user = models.User{ID: 7, Username: name, Role: role, PasswordHash: "never-publish"}
 	return d.user, d.err
 }
-func (d *directory) AddProjectMember(context.Context, int, int) error { return d.err }
+func (d *userDirectory) AddProjectMember(context.Context, int, int) error { return d.err }
 
 func TestUserPayloadAndRole(t *testing.T) {
-	db := &directory{}
+	db := &userDirectory{}
 	service := New(db)
 	create := func(body string, want int) {
 		t.Helper()
@@ -55,7 +55,7 @@ func TestUserPayloadAndRole(t *testing.T) {
 }
 
 func TestAssignmentErrors(t *testing.T) {
-	db := &directory{}
+	db := &userDirectory{}
 	service := New(db)
 	for _, tc := range []struct {
 		err    error

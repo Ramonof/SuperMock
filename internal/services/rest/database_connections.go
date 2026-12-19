@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"SuperStub/internal/dbsource"
+	"SuperStub/internal/directory"
 	"github.com/gorilla/mux"
 )
 
@@ -72,14 +73,14 @@ func (s *Rest) ManageDatabaseConnections(w http.ResponseWriter, r *http.Request)
 			result, err = store.DatabaseConnection(r.Context(), id)
 			break
 		}
-		page, parseErr := parseDirectoryPage(r.URL)
+		page, parseErr := directory.Parse(r.URL)
 		if parseErr != nil {
 			http.Error(w, parseErr.Error(), 400)
 			return
 		}
-		entries, total, readErr := store.DatabaseConnectionPage(r.Context(), page.filter, page.limit, page.offset())
+		entries, total, readErr := store.DatabaseConnectionPage(r.Context(), page.Filter, page.Limit, page.Offset())
 		err = readErr
-		result = directoryResult(page, "databaseConnections", entries, total)
+		result = directory.Result(page, "databaseConnections", entries, total)
 	case http.MethodPost, http.MethodPut:
 		input, parseErr := readConnection(w, r)
 		if parseErr != nil {

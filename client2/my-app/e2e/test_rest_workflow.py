@@ -89,6 +89,13 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(root + "/validate-token", headers=member).json()["role"], "user")
                 self.assertEqual(client.post(root + "/login", data={"user": username, "pwd": "incorrect"}).status, 401)
                 self.assertEqual(client.get(root + "/users", headers=member).status, 403)
+                self.assertEqual(client.get(root + "/users?page=1", headers=member).status, 403)
+                self.assertEqual(client.get(root + "/users?page=0", headers=admin).status, 400)
+                accounts = client.get(root + "/users?q=" + username.upper() + "&limit=1", headers=admin).json()
+                self.assertEqual(accounts["users"], [account.json()])
+                self.assertEqual(accounts["meta"]["total"], 1)
+                self.assertIn("page=1", accounts["links"]["self"])
+                self.assertIn(account.json(), client.get(root + "/users", headers=admin).json())
                 self.assertEqual(client.get(root + "/projects", headers=member).json(), [])
                 foreign = client.post(root + "/projects", headers=admin, data={"name": "other-" + username}).json()["id"]
                 own = client.post(root + "/projects", headers=member, data={"name": "own-" + username}).json()["id"]

@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"SuperStub/internal/directory"
 	"SuperStub/internal/domain/models"
 	storageerrors "SuperStub/internal/storage"
 	"github.com/gorilla/mux"
@@ -19,7 +20,7 @@ import (
 
 type Store interface {
 	UserByID(context.Context, int) (models.User, error)
-	ListUsers(context.Context) ([]models.User, error)
+	UserPage(context.Context, string, int, int) ([]models.User, int, error)
 	CreateUser(context.Context, string, string, string) (models.User, error)
 	AddProjectMember(context.Context, int, int) error
 	RemoveProjectMember(context.Context, int, int) (int64, error)
@@ -30,13 +31,19 @@ type Service struct{ store Store }
 func New(store Store) *Service { return &Service{store: store} }
 
 func (service *Service) List(w http.ResponseWriter, r *http.Request) {
-	users, err := service.store.ListUsers(r.Context())
+	w.Header().Set("Cache-Control", "no-store")
+	page, err := directory.Parse(r.URL)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	users, total, err := service.store.UserPage(r.Context(), page.Filter, page.Limit, page.Offset())
 	if err != nil {
 		http.Error(w, "failed to list users", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(users)
+	_ = json.NewEncoder(w).Encode(directory.Result(page, "users", users, total))
 }
 
 func (service *Service) Create(w http.ResponseWriter, r *http.Request) {

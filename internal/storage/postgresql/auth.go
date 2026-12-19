@@ -73,8 +73,7 @@ func (storage *Storage) CreateUser(ctx context.Context, username, password, role
 }
 
 func (storage *Storage) ListUsers(ctx context.Context) ([]models.User, error) {
-	var users []models.User
-	err := storage.db.SelectContext(ctx, &users, `SELECT id, username, role FROM users ORDER BY id`)
+	users, _, err := storage.UserPage(ctx, "", 0, 0)
 	return users, err
 }
 

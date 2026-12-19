@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"SuperStub/internal/dbsource"
+	"SuperStub/internal/directory"
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/utils"
 	"github.com/gorilla/mux"
@@ -125,17 +126,17 @@ func (s *Rest) accessAs(w http.ResponseWriter, r *http.Request, p utils.Principa
 }
 
 func listAuthorizedSources(w http.ResponseWriter, r *http.Request, p utils.Principal, store sourceAccessStore) {
-	page, err := parseDirectoryPage(r.URL)
+	page, err := directory.Parse(r.URL)
 	if err != nil {
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	entries, total, err := store.SourcePage(r.Context(), p.UserID, p.Role == "admin", 0, page.filter, page.limit, page.offset())
+	entries, total, err := store.SourcePage(r.Context(), p.UserID, p.Role == "admin", 0, page.Filter, page.Limit, page.Offset())
 	if err != nil {
 		http.Error(w, "could not read source access", 500)
 		return
 	}
-	writeJSON(w, directoryResult(page, "dataSources", entries, total))
+	writeJSON(w, directory.Result(page, "dataSources", entries, total))
 }
 
 func decodeSourceChange(w http.ResponseWriter, r *http.Request, v any) bool {
