@@ -1587,6 +1587,13 @@ class RestWorkflow(unittest.TestCase):
         snapshots = iter([[older], [older], [older, expected]])
         result, row = self.call_with_new_entry(lambda: "response", lambda: next(snapshots))
         self.assertEqual((result, row), ("response", expected))
+        # The clock in a container can move backwards. A just-persisted error
+        # may sort behind an older response with the same path and status.
+        earlier = {"request_id": "3", "status": 400, "matched": True}
+        rejected = {"request_id": "4", "status": 400, "matched": False}
+        snapshots = iter([[earlier], [earlier, rejected]])
+        _, row = self.call_with_new_entry(lambda: 400, lambda: next(snapshots))
+        self.assertEqual(row, rejected)
 
     def check_stateful_set(self, page, api, project):
         page.get_by_role("button", name="Create stateful set").click()
@@ -3135,20 +3142,23 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(wrong_method.status, 405)
                 self.assertEqual(wrong_method.headers["allow"], "POST")
                 self.assertEqual(page.request.post(endpoint, data=b"x" * (1024*1024+1)).status, 413)
-                inspect = page.request.get(endpoint, params={"query": '{__type(name:"Book"){fields{name}}}'})
+                journal = management + "/stub-requests"
+                inspect, inspected = call_with_entry(journal, lambda: page.request.get(
+                    endpoint, params={"query": '{__type(name:"Book"){fields{name}}}'}), "/graphql", 200)
                 self.assertEqual({f["name"] for f in inspect.json()["data"]["__type"]["fields"]}, {"isbn", "title"})
-                invalid = page.request.post(endpoint, data={"query": "{books{missing}}"})
+                invalid, rejected = call_with_entry(journal, lambda: page.request.post(
+                    endpoint, data={"query": "{books{missing}}"}), "/graphql", 400)
                 self.assertEqual(invalid.status, 400)
                 self.assertIn("missing", invalid.json()["errors"][0]["message"])
-                log = page.request.get(management + "/stub-requests", headers=auth).json()
-                self.assertEqual([(e["status"], e["matched"]) for e in log[:2]], [(400, False), (200, True)])
+                self.assertEqual((inspected["status"], inspected["matched"]), (200, True))
+                self.assertEqual((rejected["status"], rejected["matched"]), (400, False))
+                log = page.request.get(journal, headers=auth).json()
                 page.goto(f"{ui}/project/{mock_id}/rest/stubs")
                 page.get_by_role("button", name="GraphQL schema", exact=True).click()
                 recording = page.get_by_label("Record GraphQL queries and responses for stub conversion")
                 expect(recording).not_to_be_checked()
-                journal = management + "/stub-requests"
                 self.assertFalse(any(e.get("can_convert") for e in log))
-                self.assertEqual(page.request.post(journal + "/" + log[0]["request_id"] + "/convert", headers=auth).status, 409)
+                self.assertEqual(page.request.post(journal + "/" + rejected["request_id"] + "/convert", headers=auth).status, 409)
                 with page.expect_response(lambda r: r.request.method == "PUT" and "view=recording" in r.url):
                     recording.check()
                 query = {"query": "query Archived { books { title isbn } }"}
