@@ -21,17 +21,33 @@ type playbackConfig struct {
 }
 
 func parsePlayback(args []string, stderr io.Writer) (playbackConfig, error) {
+	return playbackFlags(args, stderr, false)
+}
+
+func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig, error) {
 	var cfg playbackConfig
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.BoolVar(&cfg.watch, "watch", false, "reload changed mapping files while serving")
 	fs.BoolVar(&cfg.watch, "w", false, "short form of --watch")
-	fs.IntVar(&cfg.adminPort, "admin-port", 0, "loopback reload endpoint (-1 selects a free port, 0 disables)")
+	defaultPort := 0
+	if serve {
+		defaultPort = -1
+	}
+	fs.IntVar(&cfg.adminPort, "admin-port", defaultPort, "loopback reload endpoint (-1 selects a free port, 0 disables)")
 	dir := fs.String("wiremock-dir", ".wiremock", "directory containing wiremock.yaml")
 	fs.StringVar(&cfg.manifest, "config", "", "explicit service manifest")
 	fs.StringVar(&cfg.profile, "profile", "", "named sibling profile")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
+	}
+	if err := runnerDefaults(fs, "WMC_RUN_", "wiremock-dir", "config", "profile", "watch"); err != nil {
+		return cfg, err
+	}
+	if serve {
+		if err := runnerDefaults(fs, "WMC_", "admin-port"); err != nil {
+			return cfg, err
+		}
 	}
 	if cfg.adminPort < -1 || cfg.adminPort > 65535 {
 		return cfg, errors.New("invalid admin port")
@@ -51,7 +67,11 @@ func parsePlayback(args []string, stderr io.Writer) (playbackConfig, error) {
 }
 
 func runPlayback(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	cfg, err := parsePlayback(args, stderr)
+	return runPlaybackMode(ctx, args, stdout, stderr, false)
+}
+
+func runPlaybackMode(ctx context.Context, args []string, stdout, stderr io.Writer, serve bool) error {
+	cfg, err := playbackFlags(args, stderr, serve)
 	if err != nil {
 		return err
 	}

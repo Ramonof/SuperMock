@@ -325,14 +325,19 @@ func main() {
 func runCommand(args []string, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if len(args) == 0 {
+		mode, err := runnerMode()
+		if err != nil {
+			return err
+		}
+		if mode != "" {
+			args = []string{mode}
+		}
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "serve":
-			port := os.Getenv("WMC_ADMIN_PORT")
-			if port == "" {
-				port = "-1"
-			}
-			return runPlayback(ctx, append([]string{"--admin-port=" + port}, args[1:]...), stdout, stderr)
+			return runPlaybackMode(ctx, args[1:], stdout, stderr, true)
 		case "run":
 			return runPlayback(ctx, args[1:], stdout, stderr)
 		case "data-sources":
