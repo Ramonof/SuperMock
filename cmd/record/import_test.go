@@ -322,3 +322,81 @@ responses:
 		}
 	}
 }
+
+func TestImportRuleTransformations(t *testing.T) {
+	store, api := importServer(t)
+	root := t.TempDir()
+	writePlayback(t, root, "input.json", `{"mappings":[{"name":"match","request":{"method":"POST","url":"/before?q=blue","headers":{"x-plan":{"equalTo":"original"}},"bodyPatterns":[{"equalToJson":"{\"id\":1}"}]},"response":{"status":201,"body":"result"}},{"name":"unchanged","request":{"method":"GET","urlPath":"/other"},"response":{"status":200}}]}`)
+	rules := `import:
+  stubTemplateTransformationRules:
+    - filter:
+        request:
+          method: POST
+          urlPath: /before
+          bodyPatterns: [{matchesJsonPath: "$.id"}]
+      template:
+        request:
+          urlPath: /after
+          headers: {X-Plan: {equalTo: first}, X-New: {equalTo: added}}
+          queryParameters: {q: {equalTo: "{{recordedValue}}"}}
+    - filter:
+        request:
+          urlPath: /before
+          headers: {X-Plan: {equalTo: original}}
+      template:
+        request:
+          headers: {X-Plan: {equalTo: final}}
+`
+	writePlayback(t, root, "settings.yaml", rules)
+	runImport(t, api, filepath.Join(root, "input.json"), "--import-config-file", filepath.Join(root, "settings.yaml"))
+	if len(store.saved) != 2 {
+		t.Fatal(store.sizes)
+	}
+	s := store.saved[0]
+	if s.Path != "/after" || s.Name != "match" || s.ResponseBody != "result" || s.ResponseStatus != 201 || s.QueryParams != `{"q":"blue"}` || store.saved[1].Path != "/other" || store.saved[1].RequestConditions != nil {
+		t.Fatal(store.saved)
+	}
+	h := s.RequestConditions.Headers
+	if len(h) != 2 || h["X-Plan"].EqualTo == nil || *h["X-Plan"].EqualTo != "final" || h["X-New"].EqualTo == nil || *h["X-New"].EqualTo != "added" {
+		t.Fatal(h)
+	}
+}
+
+func TestImportRulesAcrossFormats(t *testing.T) {
+	for name, data := range map[string]string{
+		"example.har":          `{"log":{"entries":[{"request":{"method":"GET","url":"https://host/one"},"response":{"status":200}}]}}`,
+		"example.postman.json": `{"info":{"schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[{"name":"one","request":"/one"}]}`,
+		"spec.yaml": `openapi: 3.0.3
+paths: {"/one": {get: {responses: {"200": {description: OK}}}}}`,
+		"swagger.json": `{"swagger":"2.0","paths":{"/one":{"get":{"responses":{"200":{"description":"OK"}}}}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, api := importServer(t)
+			root := t.TempDir()
+			writePlayback(t, root, name, data)
+			config := writeManifest(t, `import:
+  stubTemplateTransformationRules:
+    - filter: {request: {method: GET}}
+      template: {request: {urlPath: /renamed}}
+`)
+			runImport(t, api, filepath.Join(root, name), "--import-config-file", config)
+			if len(store.saved) != 1 || store.saved[0].Path != "/renamed" {
+				t.Fatal(store.saved)
+			}
+		})
+	}
+}
+
+func TestImportMissingCapturePreventsUpload(t *testing.T) {
+	store, api := importServer(t)
+	root := t.TempDir()
+	writePlayback(t, root, "mappings/a.json", singleImport)
+	config := writeManifest(t, `import:
+  stubTemplateTransformationRules:
+    - template: {request: {headers: {X-Absent: {equalTo: "{{recordedValue}}"}}}}
+`)
+	err := runCommand([]string{"import", root, "--api", api, "--to", "42", "--import-config-file", config}, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "recordedValue") || len(store.saved) != 0 {
+		t.Fatal(err, store.sizes)
+	}
+}

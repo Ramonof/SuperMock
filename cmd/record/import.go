@@ -39,15 +39,15 @@ func importCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if len(paths) != 1 || paths[0] == "" || o.project == 0 {
 		return errors.New("usage: import FILE_OR_DIRECTORY --to PROJECT_ID [--api URL] [--import-config-file FILE]")
 	}
-	if o.target.Rules != nil {
-		return errors.New("request transformations are not supported for this import")
-	}
 	admin, err := newAdminClient(o.api)
 	if err != nil {
 		return err
 	}
 	mappings, err := readImport(paths[0])
 	if err != nil {
+		return err
+	}
+	if err := mappings.Transform(o.target.Rules); err != nil {
 		return err
 	}
 	data, media, err := mappings.Payload(o.policy != "")
