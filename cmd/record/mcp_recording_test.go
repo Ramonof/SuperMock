@@ -95,8 +95,22 @@ func checkMCPRecording(t *testing.T, api string, management *mcpTools) {
 			t.Fatal(got)
 		}
 	}
-	if got := session.call("stop_recording", map[string]any{}, false); got != `{"recorded":2,"saved":1}` {
+	event := map[string]any{
+		"request":  map[string]any{"method": "POST", "url": "/manual?id=4", "body": "hello", "headers": map[string]string{"Authorization": "private-token"}},
+		"response": map[string]any{"status": 201, "bodyAsBase64": "AP8=", "headers": map[string]string{"set-cookie": "private-token", "X-Sample": "1"}},
+	}
+	if got := session.call("capture_record_event", event, false); !strings.Contains(got, "created") {
 		t.Fatal(got)
+	}
+	if got := session.call("capture_record_event", event, false); !strings.Contains(got, "ignored") {
+		t.Fatal(got)
+	}
+	if got := session.call("stop_recording", map[string]any{}, false); got != `{"recorded":4,"saved":2}` {
+		t.Fatal(got)
+	}
+	replayed := session.call("make_http_request", map[string]any{"method": "POST", "absoluteUrl": api + "/projects/" + project.ID + "/manual?id=4", "body": "hello"}, false)
+	if !strings.Contains(replayed, `"status":201`) || !strings.Contains(replayed, `"bodyAsBase64":"AP8="`) || !strings.Contains(replayed, "X-Sample") || strings.Contains(replayed, "Set-Cookie") {
+		t.Fatal(replayed)
 	}
 	res, err := http.Get(api + "/projects/" + project.ID + "/recorded")
 	if err != nil {

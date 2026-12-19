@@ -89,3 +89,25 @@ func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte)
 		forwardRecording(w, r, 0, target, *base, client, rewrite, saveMapping)
 	}), nil
 }
+
+// RecordedExchangeMapping applies the same matcher, response header and
+// binary body rules as the recording proxy without issuing an HTTP request.
+func RecordedExchangeMapping(method, target string, body []byte, status int, headers http.Header, reply []byte) ([]byte, error) {
+	switch method {
+	case "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE":
+	default:
+		return nil, errors.New("unsupported recorded method")
+	}
+	if status < 200 || status > 599 || len(body) > 1<<20 || len(reply) > 5<<20 {
+		return nil, errors.New("invalid recorded status or exchange size")
+	}
+	stub, err := proxyRecordedStub(0, target, method, body, status, recordingHeaders(headers), reply)
+	if err != nil {
+		return nil, errors.New("cannot represent this exchange as a stub")
+	}
+	mapping, err := mappingFromStub(stub)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(mapping)
+}

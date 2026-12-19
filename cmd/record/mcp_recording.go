@@ -34,6 +34,7 @@ type recordStart struct {
 
 func (t *mcpTools) recordingTools(origins httpOrigins) {
 	r := &t.recording
+	registerTool(t, "capture_record_event", "Add an HTTP exchange to the active session without contacting the upstream. Request headers do not become matchers.", changeTool, r.capture)
 	registerTool(t, "start_recording", "Start one loopback proxy. Send traffic to the returned proxyUrl including its private path. Existing mappings are preserved.", changeTool, func(ctx context.Context, in recordStart) (any, error) {
 		u, err := url.Parse(in.URL)
 		if err != nil || !validHTTPURL(u) || !origins[originKey(u)] {
