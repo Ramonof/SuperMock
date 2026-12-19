@@ -55,3 +55,23 @@ func CatalogueSnapshot(ordered []TemplateSummary) TemplateCatalogue {
 	}
 	return TemplateCatalogue{Templates: ordered, Revision: fmt.Sprintf("%x", h.Sum(nil))}
 }
+
+const TemplateSyncLimit = 64 << 20
+
+type TemplateSync struct {
+	Templates []APITemplate `json:"templates"`
+	DryRun    bool          `json:"dryRun"`
+	Prune     bool          `json:"prune"`
+	Revision  string        `json:"revision,omitempty"`
+}
+
+type TemplateAction struct {
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
+	Action string `json:"action"`
+}
+
+type TemplatePlan struct {
+	Revision string           `json:"revision"`
+	Actions  []TemplateAction `json:"actions"`
+}

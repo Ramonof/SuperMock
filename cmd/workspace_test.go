@@ -91,6 +91,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		return strings.TrimPrefix(rec.Header().Get("Authorization"), "Bearer ")
 	}
 	admin, old := login("owner"), login("peer")
+	checkCatalogue(t, call, admin, old, "shared-template")
 	const base = "/api/v1"
 	shared := base + "/mock-apis/" + strconv.Itoa(original.ID)
 	call("GET", shared, old, "", 200)
@@ -109,6 +110,9 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	call("GET", shared, old, "", 401)
 	call("GET", shared, oldKey, "", 401)
 	fresh := login("peer")
+	checkCatalogue(t, call, fresh, fresh, "private-template")
+	call("GET", catalogueAPI+"/shared-template", fresh, "", 404)
+	call("GET", catalogueAPI+"/private-template", admin, "", 404)
 	call("GET", shared, fresh, "", 403)
 	call("GET", shared, admin, "", 200)
 	call("GET", base+"/users", fresh, "", 403)

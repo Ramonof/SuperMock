@@ -1,0 +1,254 @@
+package rest
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
+	"SuperStub/internal/utils"
+	"github.com/gorilla/mux"
+)
+
+type templateStore interface {
+	ListAPITemplates(context.Context) (models.TemplateCatalogue, error)
+	APITemplate(context.Context, string) (models.APITemplate, error)
+	UpdateAPITemplates(context.Context, string, []models.APITemplate, []string) error
+}
+
+func (s *Rest) RegisterAPITemplates(api *mux.Router) {
+	api.HandleFunc("/api-templates", s.apiTemplates).Methods("GET", "OPTIONS")
+	api.HandleFunc("/api-templates/sync", s.apiTemplates).Methods("POST", "OPTIONS")
+	api.HandleFunc("/api-templates/{slug}", s.apiTemplates).Methods("GET", "OPTIONS")
+}
+
+func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(204)
+		return
+	}
+	p, ok := utils.PrincipalFromContext(r.Context())
+	if !ok || p.Role != "admin" && (p.Role != "user" || p.UserID <= 0) {
+		http.Error(w, "authentication required", 401)
+		return
+	}
+	store, ok := s.stubSaver.(templateStore)
+	if !ok {
+		http.Error(w, "catalogue unavailable", 503)
+		return
+	}
+	if r.Method == http.MethodPost {
+		if p.Role != "admin" && p.Workspace == "" {
+			http.Error(w, "workspace administrator required", 403)
+			return
+		}
+		syncTemplates(w, r, store)
+		return
+	}
+	if slug := mux.Vars(r)["slug"]; slug != "" {
+		item, err := store.APITemplate(r.Context(), slug)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			http.Error(w, "cannot read template", 500)
+			return
+		}
+		writeJSON(w, item)
+		return
+	}
+	list, err := store.ListAPITemplates(r.Context())
+	if err != nil {
+		http.Error(w, "cannot read catalogue", 500)
+		return
+	}
+	writeJSON(w, list)
+}
+
+var templateSlug = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
+
+func templateText(text string, limit int) bool {
+	return text != "" && len(text) <= limit && strings.TrimSpace(text) == text && strings.IndexFunc(text, unicode.IsControl) < 0
+}
+
+func validTemplateLogo(logo *models.TemplateLogo) bool {
+	if logo == nil {
+		return true
+	}
+	if len(logo.Data) == 0 || len(logo.Data) > 1<<20 {
+		return false
+	}
+	switch logo.ContentType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		return http.DetectContentType(logo.Data) == logo.ContentType
+	case "image/svg+xml":
+		// Logos are stored and returned only as base64 in JSON, never as an
+		// executable document on the application's origin.
+		var svg struct {
+			XMLName xml.Name `xml:"svg"`
+		}
+		return xml.Unmarshal(logo.Data, &svg) == nil
+	}
+	return false
+}
+
+func compileAPITemplate(ctx context.Context, item *models.APITemplate) ([]models.RestStub, error) {
+	if !templateSlug.MatchString(item.Slug) || !templateText(item.Name, 512) || len(item.Description) > 4096 || strings.ContainsRune(item.Description, 0) || len(item.Tags) > 64 || !validTemplateLogo(item.Logo) {
+		return nil, errors.New("invalid template metadata or logo")
+	}
+	for _, tag := range item.Tags {
+		if !templateText(tag, 128) {
+			return nil, errors.New("invalid template tag")
+		}
+	}
+	switch item.Type {
+	case "REST":
+		if len(item.OpenAPI) == 0 || len(item.OpenAPI) > 2<<20 || !utf8.ValidString(item.OpenAPI) {
+			return nil, errors.New("expected an OpenAPI document up to 2 MiB")
+		}
+		if _, err := compileContract(ctx, item.OpenAPI, false); err != nil {
+			return nil, errors.New("invalid OpenAPI 3.0 document")
+		}
+	case "Unstructured":
+		if item.OpenAPI != "" {
+			return nil, errors.New("only REST templates accept OpenAPI")
+		}
+	default:
+		return nil, errors.New("expected REST or Unstructured template")
+	}
+	if item.Mappings == nil {
+		item.Mappings = []json.RawMessage{}
+	}
+	mappings := make([]wireMapping, len(item.Mappings))
+	size := 0
+	for i, raw := range item.Mappings {
+		size += len(raw)
+		if size > wireProjectLimit {
+			return nil, errors.New("template mappings exceed 20 MiB")
+		}
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.DisallowUnknownFields()
+		if d.Decode(&mappings[i]) != nil {
+			return nil, fmt.Errorf("invalid mapping %d", i+1)
+		}
+	}
+	stubs, _, err := compileWireMappings(0, mappings)
+	if err != nil {
+		return nil, err
+	}
+	for _, stub := range stubs {
+		if stub.RateLimitName != nil || stub.CSVBinding() != nil {
+			return nil, errors.New("template cannot depend on project-specific rate limits or data sources")
+		}
+	}
+	return stubs, nil
+}
+
+func planTemplates(ctx context.Context, current models.TemplateCatalogue, in models.TemplateSync) (models.TemplatePlan, []models.APITemplate, []string, error) {
+	plan := models.TemplatePlan{Revision: current.Revision, Actions: []models.TemplateAction{}}
+	remote := make(map[string]models.TemplateSummary, len(current.Templates))
+	for _, item := range current.Templates {
+		remote[item.Slug] = item
+	}
+	var changes []models.APITemplate
+	var remove []string
+	seen := map[string]bool{}
+	for i, item := range in.Templates {
+		if seen[item.Slug] {
+			return plan, nil, nil, errors.New("duplicate template slug")
+		}
+		seen[item.Slug] = true
+		if _, err := compileAPITemplate(ctx, &item); err != nil {
+			return plan, nil, nil, fmt.Errorf("template %d: %w", i+1, err)
+		}
+		_, summary, err := item.Encode()
+		if err != nil {
+			return plan, nil, nil, err
+		}
+		action := "create"
+		if old, ok := remote[item.Slug]; ok {
+			action = "update"
+			if old.Digest == summary.Digest {
+				action = "unchanged"
+			}
+			delete(remote, item.Slug)
+		}
+		if action != "unchanged" {
+			changes = append(changes, item)
+		}
+		plan.Actions = append(plan.Actions, models.TemplateAction{Slug: item.Slug, Name: item.Name, Action: action})
+	}
+	if !in.Prune && len(remote)+len(in.Templates) > 500 {
+		return plan, nil, nil, errors.New("catalogue exceeds 500 templates")
+	}
+	for _, item := range remote {
+		action := "keep"
+		if in.Prune {
+			action = "delete"
+			remove = append(remove, item.Slug)
+		}
+		plan.Actions = append(plan.Actions, models.TemplateAction{Slug: item.Slug, Name: item.Name, Action: action})
+	}
+	sort.Slice(plan.Actions, func(i, j int) bool { return plan.Actions[i].Slug < plan.Actions[j].Slug })
+	return plan, changes, remove, nil
+}
+
+func syncTemplates(w http.ResponseWriter, r *http.Request, store templateStore) {
+	var in models.TemplateSync
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, models.TemplateSyncLimit))
+	dec.DisallowUnknownFields()
+	err := dec.Decode(&in)
+	var large *http.MaxBytesError
+	if errors.As(err, &large) {
+		http.Error(w, "template sync exceeds 64 MiB", 413)
+		return
+	}
+	if err != nil || dec.Decode(new(any)) != io.EOF || in.Templates == nil || len(in.Templates) > 500 {
+		http.Error(w, "expected an array of up to 500 templates", 400)
+		return
+	}
+	if !in.DryRun && in.Revision == "" {
+		http.Error(w, "preview the catalogue before publishing", 428)
+		return
+	}
+	current, err := store.ListAPITemplates(r.Context())
+	if err != nil {
+		http.Error(w, "cannot read catalogue", 500)
+		return
+	}
+	if !in.DryRun && current.Revision != in.Revision {
+		http.Error(w, "catalogue changed; preview again", 412)
+		return
+	}
+	plan, changes, remove, err := planTemplates(r.Context(), current, in)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	if !in.DryRun {
+		err = store.UpdateAPITemplates(r.Context(), in.Revision, changes, remove)
+		if errors.Is(err, storage.ErrConflict) {
+			http.Error(w, "catalogue changed; preview again", 412)
+			return
+		}
+		if err != nil {
+			http.Error(w, "could not publish catalogue", 500)
+			return
+		}
+	}
+	writeJSON(w, plan)
+}
