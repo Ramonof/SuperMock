@@ -169,17 +169,19 @@ func pullDirectory(config, key, path string) (string, error) {
 }
 
 func (c *adminClient) readService(ctx context.Context, svc recorderService, dir string) ([]pullFile, error) {
+	base := "/projects/" + strconv.Itoa(svc.Project)
 	var document, endpoint string
 	switch strings.ToLower(svc.Type) {
 	case "", "rest", "http":
 		document, endpoint = "openapi.yaml", "/openapi-contract"
 	case "graphql":
 		document, endpoint = "schema.graphql", "/graphql-schema"
+	case "grpc":
+		return c.readGRPCService(ctx, base, dir, svc.Project)
 	case "unstructured":
 	default:
 		return nil, fmt.Errorf("unsupported pull type %q", svc.Type)
 	}
-	base := "/projects/" + strconv.Itoa(svc.Project)
 	data, err := c.download(ctx, base+"/wiremock", 20<<20, false)
 	if err != nil {
 		return nil, err
