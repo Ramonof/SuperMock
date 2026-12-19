@@ -4,7 +4,7 @@ import apiClient from "@/utils/request";
 
 type Mode = "off" | "soft" | "hard";
 
-export default function GraphQLValidationMode({ url }: { url: string }) {
+export default function GraphQLValidationMode({url, onSaved}: {url: string; onSaved: () => void}) {
     const params = { view: "validation" };
     const key = ["graphqlValidation", url];
     const client = useQueryClient();
@@ -12,7 +12,7 @@ export default function GraphQLValidationMode({ url }: { url: string }) {
     const update = useMutation({ mutationFn: async (mode: Mode) => {
         await apiClient({ url, params, method: "PUT", data: { mode } });
         return mode;
-    }, onSuccess: mode => { client.setQueryData(key, mode); } });
+    }, onSuccess: mode => { client.setQueryData(key, mode); onSaved(); } });
     return <>
         <label>GraphQL validation mode <select value={query.data ?? ""} disabled={!query.isSuccess || update.isPending}
             onChange={event => update.mutate(event.target.value as Mode)}>

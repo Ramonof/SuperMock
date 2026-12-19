@@ -23,7 +23,7 @@ function TextFields({ name, rule }: {name: string; rule?: TextRule}) {
     </fieldset>;
 }
 
-export default function GraphQLGenerationPanel({ url }: {url: string}) {
+export default function GraphQLGenerationPanel({url, onSaved}: {url: string; onSaved: () => void}) {
     const key = ["graphqlGeneration", url];
     const client = useQueryClient();
     const [saved, setSaved] = useState(0);
@@ -32,7 +32,7 @@ export default function GraphQLGenerationPanel({ url }: {url: string}) {
     const save = useMutation({mutationFn: async (settings: Settings) => {
         await apiClient({ url, params, method: "PUT", data: settings });
         return settings;
-    }, onSuccess: value => { client.setQueryData(key, value); setSaved(s => s + 1); }});
+    }, onSuccess: value => { client.setQueryData(key, value); setSaved(s => s + 1); onSaved(); }});
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         const data = new FormData(event.currentTarget);

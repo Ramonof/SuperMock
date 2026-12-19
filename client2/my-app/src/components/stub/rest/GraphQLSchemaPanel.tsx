@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Box, Button, Text } from "@chakra-ui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
@@ -8,66 +8,87 @@ import GraphQLGenerationPanel from "./GraphQLGenerationPanel";
 import GraphQLValidationMode from "./GraphQLValidationMode";
 import GraphQLRecording from "./GraphQLRecording";
 
+type Schema = {document: string; federated: boolean; revision: string};
+
 export default function GraphQLSchemaPanel({ project }: { project: string }) {
     const url = BASE_URL + `/projects/${project}/graphql-schema`;
     const key = ["graphqlSchema", project];
-    const client = useQueryClient();
-    const [draft, setDraft] = useState<string>();
-    const [modeDraft, setModeDraft] = useState<boolean>();
+    const [draft, setDraft] = useState<Schema>();
     const [reading, setReading] = useState(false);
     const [fileError, setFileError] = useState("");
-    const schema = useQuery<{document: string; federated: boolean}>({ queryKey: key, queryFn: async () => {
+    const schema = useQuery<Schema>({ queryKey: key, queryFn: async () => {
         const response = await apiClient({ url, params: {view: "configuration"} });
-        return response.status === 204 ? {document:"", federated:false} : response.data;
+        if (response.status === 204) return {document: "", federated: false, revision: "0"};
+        if (!/^[1-9][0-9]*$/.test(response.data.revision)) throw new Error("Missing schema revision");
+        return response.data;
     }});
-    const federated = modeDraft ?? schema.data?.federated ?? false;
+    // Pin text, federation mode and revision together on the first edit.
+    const current = draft ?? schema.data;
+    const federated = current?.federated ?? false;
+    const value = current?.document ?? "";
     const change = useMutation({
         mutationFn: async (document: string | null) => {
-            if (document === null) await apiClient({ url, method: "DELETE" });
-            else await apiClient({ url, method: "PUT", params: {federation: federated}, data: document, headers: { "Content-Type": "application/graphql" } });
-            return {document: document ?? "", federated: document !== null && federated};
+            const revision = current?.revision;
+            if (!revision) throw new Error("Missing schema revision");
+            if (document === null) await apiClient({ url, method: "DELETE", params: {revision} });
+            else await apiClient({ url, method: "PUT", params: {federation: federated, revision}, data: document, headers: { "Content-Type": "application/graphql" } });
+            return document;
         },
-        onSuccess: value => {
-            client.setQueryData(key, value);
-            setDraft(undefined);
-            setModeDraft(undefined);
+        onSuccess: async () => {
+            const result = await schema.refetch();
+            if (result.isSuccess) setDraft(undefined);
             setFileError("");
         },
     });
+    const conflict = (isAxiosError(change.error) && change.error.response?.status === 409) ||
+        (draft !== undefined && schema.data !== undefined && draft.revision !== schema.data.revision);
+    async function reload() {
+        if (draft && !window.confirm("Discard your draft and load the saved schema?")) return;
+        const result = await schema.refetch();
+        if (result.isSuccess) {
+            setDraft(undefined);
+            setFileError("");
+            change.reset();
+        }
+    }
+    function refreshRevision() {
+        void schema.refetch();
+    }
     async function readFile(file?: File) {
-        if (!file) return;
+        if (!file || !current) return;
         setFileError("");
         if (file.size > 2 * 1024 * 1024) { setFileError("Schema exceeds 2 MiB."); return; }
         setReading(true);
-        try { setDraft(await file.text()); }
+        try { setDraft({...current, document: await file.text()}); }
         catch { setFileError("Could not read the schema file."); }
         finally { setReading(false); }
     }
-    const value = draft ?? schema.data?.document ?? "";
-    const busy = !schema.isSuccess || reading || change.isPending;
+    const busy = !schema.isSuccess || schema.isFetching || reading || change.isPending;
     return <Box className="request-log" aria-label="Project GraphQL schema">
         {schema.data?.document && <Text>GraphQL endpoint <code>/projects/{project}/graphql</code></Text>}
-        {schema.data?.document && <GraphQLGenerationPanel url={url} />}
-        {schema.data?.document && <GraphQLValidationMode url={url} />}
-        {schema.data?.document && <GraphQLRecording url={url} />}
+        {schema.data?.document && <GraphQLGenerationPanel url={url} onSaved={refreshRevision} />}
+        {schema.data?.document && <GraphQLValidationMode url={url} onSaved={refreshRevision} />}
+        {schema.data?.document && <GraphQLRecording url={url} onSaved={refreshRevision} />}
         {schema.isLoading && <Text>Loading schema…</Text>}
         {schema.isError && <Text role="alert">Could not load the project schema.</Text>}
-        <label><input type="checkbox" checked={federated} disabled={busy} onChange={e => setModeDraft(e.target.checked)} /> Apollo Federation subgraph</label>
+        <label><input type="checkbox" checked={federated} disabled={busy} onChange={e => current && setDraft({...current, federated: e.target.checked})} /> Apollo Federation subgraph</label>
         <label>GraphQL schema file <input type="file" accept=".graphql,.graphqls,.gql,.txt" disabled={busy} onChange={event => {
             const file = event.target.files?.[0];
             event.target.value = "";
             void readFile(file);
         }} /></label>
         <label>Schema definition (SDL)
-            <textarea rows={10} value={value} disabled={busy} onChange={event => setDraft(event.target.value)} />
+            <textarea rows={10} value={value} disabled={busy} onChange={event => current && setDraft({...current, document: event.target.value})} />
         </label>
-        <Button disabled={busy || !value.trim() || (value === schema.data?.document && federated === schema.data?.federated)} onClick={() => change.mutate(value)}>Save schema</Button>
-        {schema.data?.document && <Button disabled={busy} onClick={() => {
+        <Button disabled={busy || conflict || !value.trim() || (value === schema.data?.document && federated === schema.data?.federated)} onClick={() => change.mutate(value)}>Save schema</Button>
+        {schema.data?.document && <Button disabled={busy || conflict} onClick={() => {
             if (window.confirm("Remove this project's GraphQL schema?")) change.mutate(null);
         }}>Remove schema</Button>}
-        {change.isSuccess && draft === undefined && <Text role="status">{change.data.document ? "Schema saved." : "Schema removed."}</Text>}
+        {change.isSuccess && draft === undefined && !schema.isError && <Text role="status">{change.data ? "Schema saved." : "Schema removed."}</Text>}
         {fileError && <Text role="alert">{fileError}</Text>}
-        {change.isError && <Text role="alert">{isAxiosError(change.error) && typeof change.error.response?.data === "string"
+        {conflict && <Text role="alert">The saved schema or its settings changed. Copy any edits you want to keep before reloading.</Text>}
+        {(conflict || schema.isError) && <Button disabled={schema.isFetching || reading || change.isPending} onClick={() => void reload()}>Reload saved schema</Button>}
+        {change.isError && !conflict && <Text role="alert">{isAxiosError(change.error) && typeof change.error.response?.data === "string"
             ? change.error.response.data.trim() : "Could not update the schema."}</Text>}
     </Box>;
 }
