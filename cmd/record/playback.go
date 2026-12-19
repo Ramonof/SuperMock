@@ -108,12 +108,14 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 		if err != nil {
 			return nil, fmt.Errorf("service %q: %w", key, err)
 		}
-		instance := &playbackService{config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
+		instance := &playbackService{rpc: opt.grpcPlayback, config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
 		if _, err := instance.reload(); err != nil {
 			return nil, fmt.Errorf("service %q: %w", key, err)
 		}
 		group.services = append(group.services, instance)
-		opt.playback = instance
+		if opt.grpcPlayback == nil {
+			opt.playback = instance
+		}
 		services = append(services, opt)
 	}
 	return &runnerPlan{services: services, group: &group, watch: cfg.watch}, nil
@@ -122,6 +124,11 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 func playbackOptions(config, key string, s recorderService) (options, error) {
 	var opt options
 	switch strings.ToLower(s.Type) {
+	case "grpc":
+		if s.Descriptor != "" {
+			return opt, errors.New("local gRPC playback expects grpc.dsc in the service directory")
+		}
+		opt.grpcPlayback = new(localGRPC)
 	case "", "rest", "http", "graphql", "unstructured":
 	default:
 		return opt, fmt.Errorf("unsupported local service type %q", s.Type)

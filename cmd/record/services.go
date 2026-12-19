@@ -207,6 +207,9 @@ type recorderServer struct {
 }
 
 func (o options) prepare(stderr io.Writer) (recorderServer, error) {
+	if o.grpcPlayback != nil {
+		return recorderServer{serve: grpcListener(o.grpcPlayback.handle)}, nil
+	}
 	if o.playback != nil {
 		return serviceHandler(o.playback, nil), nil
 	}
@@ -259,7 +262,7 @@ func runBound(ctx context.Context, services []options, stdout, stderr io.Writer,
 			defer server.close()
 		}
 		label := "Recording"
-		if o.playback != nil {
+		if o.playback != nil || o.grpcPlayback != nil {
 			label = "Serving"
 		}
 		if o.forwardOnly {
@@ -269,11 +272,16 @@ func runBound(ctx context.Context, services []options, stdout, stderr io.Writer,
 			label += " " + o.name
 		}
 		scheme := "http"
-		if o.descriptor != "" {
+		if o.descriptor != "" || o.grpcPlayback != nil {
 			scheme = "grpc"
 		}
 		if cfg != nil {
-			endpoints = append(endpoints, endpoint{label: label, scheme: "https", port: o.httpsPort, tlsConfig: cfg, recorderServer: server})
+			secureScheme := "https"
+			if o.grpcPlayback != nil {
+				secureScheme = "grpcs"
+				cfg.NextProtos = []string{"h2"}
+			}
+			endpoints = append(endpoints, endpoint{label: label, scheme: secureScheme, port: o.httpsPort, tlsConfig: cfg, recorderServer: server})
 			// No plaintext fallback unless a separate fixed port was requested.
 			if o.port == 0 {
 				continue

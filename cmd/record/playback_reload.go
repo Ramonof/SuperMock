@@ -22,6 +22,7 @@ type playbackSnapshot struct {
 }
 
 type playbackService struct {
+	rpc                     *localGRPC
 	config, key, path, name string
 	catalog                 *playbackCatalog
 	logger                  *log.Logger
@@ -41,6 +42,9 @@ func (s *playbackService) reload() (bool, error) {
 	dir, err := pullDirectory(s.config, s.key, s.path)
 	if err != nil {
 		return false, err
+	}
+	if s.rpc != nil {
+		return s.rpc.reload(dir)
 	}
 	file := filepath.Join(dir, "stub-mappings.yaml")
 	raw, err := readExchangeFile(file, bundleLimit)

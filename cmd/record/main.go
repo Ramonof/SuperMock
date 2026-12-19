@@ -27,14 +27,15 @@ import (
 )
 
 type options struct {
-	adminPort   int
-	control     *recordingAdmin
-	playback    http.Handler
-	interactive *interactiveRecording
-	backfill    *localServiceRef
-	httpsPort   int
-	serverPEM   string
-	policy      duplicatePolicy
+	grpcPlayback *localGRPC
+	adminPort    int
+	control      *recordingAdmin
+	playback     http.Handler
+	interactive  *interactiveRecording
+	backfill     *localServiceRef
+	httpsPort    int
+	serverPEM    string
+	policy       duplicatePolicy
 	batchLimits
 	forwardOnly    bool
 	bundle         bool

@@ -114,8 +114,13 @@ func (o options) grpcRecorder(stderr io.Writer) (recorderServer, error) {
 	result.close = conn.Close
 
 	recorder := grpcProxy{schema, conn, sink, disposition, stderr}
-	server := grpc.NewServer(grpc.UnknownServiceHandler(recorder.handle))
-	result.serve = func(ctx context.Context, listener net.Listener) error {
+	result.serve = grpcListener(recorder.handle)
+	return result, nil
+}
+
+func grpcListener(handle grpc.StreamHandler) func(context.Context, net.Listener) error {
+	return func(ctx context.Context, listener net.Listener) error {
+		server := grpc.NewServer(grpc.UnknownServiceHandler(handle))
 		stopped := make(chan struct{})
 		stop := context.AfterFunc(ctx, func() {
 			defer close(stopped)
@@ -132,7 +137,6 @@ func (o options) grpcRecorder(stderr io.Writer) (recorderServer, error) {
 		}
 		return err
 	}
-	return result, nil
 }
 
 type grpcProxy struct {
