@@ -49,7 +49,11 @@ func CompileRecordingRules(data []byte) (*RecordingRules, error) {
 			return nil, fmt.Errorf("template %d: %w", i+1, err)
 		}
 		raw, _ := json.Marshal(rule)
-		if bytes.Contains(raw, []byte("{{")) {
+		captures, err := recordingCaptures(patch)
+		if err != nil {
+			return nil, fmt.Errorf("template %d: %w", i+1, err)
+		}
+		if bytes.Count(raw, []byte("{{")) != len(captures) {
 			return nil, errors.New("unsupported recording macro")
 		}
 		result.rules = append(result.rules, recordingRule{stub, *patch})
@@ -120,6 +124,21 @@ func (rules *RecordingRules) transform(m *wireMapping, r *http.Request, target r
 	}
 	if !applied {
 		return true, nil
+	}
+	// Resolve only the winning matchers. A rule may override an earlier
+	// capture of a field that is absent on this request.
+	captures, err := recordingCaptures(m.Request)
+	if err != nil {
+		return false, err
+	}
+	for _, capture := range captures {
+		err = capture.apply(m.Request, r)
+		if errors.Is(err, errMissingRecordedValue) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
 	}
 	stub, err := m.stub(1)
 	if err != nil {

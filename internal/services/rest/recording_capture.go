@@ -1,0 +1,131 @@
+package rest
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"SuperStub/internal/domain/models"
+	"github.com/ohler55/ojg/jp"
+)
+
+var errMissingRecordedValue = errors.New("no scalar value to record")
+
+var recordedValueToken = regexp.MustCompile(`^\{\{\s*recordedValue\s*\}\}$`)
+
+type recordingCapture struct {
+	field, name string
+	path        jp.Expr
+}
+
+func recordingCaptures(req *wireRequest) ([]recordingCapture, error) {
+	var captures []recordingCapture
+	for field, matchers := range map[string]map[string]models.StringMatcher{
+		"header": req.Headers, "cookie": req.Cookies, "query": req.Query,
+	} {
+		for name, matcher := range matchers {
+			capture := recordingCapture{field: field, name: name}
+			switch {
+			case matcher.EqualTo != nil && recordedValueToken.MatchString(*matcher.EqualTo):
+			case matcher.MatchesJSONPath != nil:
+				var spec struct{ Expression, EqualTo string }
+				if json.Unmarshal(matcher.MatchesJSONPath, &spec) != nil || !recordedValueToken.MatchString(spec.EqualTo) {
+					continue
+				}
+				path, err := jp.ParseString(spec.Expression)
+				if err != nil || !path.Normal() {
+					return nil, errors.New("recordedValue requires a single JSONPath location")
+				}
+				capture.path = path
+			default:
+				continue
+			}
+			captures = append(captures, capture)
+		}
+	}
+	return captures, nil
+}
+
+// Resolve against a fresh request map. Never splice a recorded value into
+// JSON source, evaluate it as a template or mutate the shared rule.
+func (capture recordingCapture) apply(dst *wireRequest, r *http.Request) error {
+	name := capture.name
+	var fields map[string]models.StringMatcher
+	var values []string
+	switch capture.field {
+	case "header":
+		name = http.CanonicalHeaderKey(name)
+		fields, values = dst.Headers, r.Header.Values(name)
+		if name == "Host" {
+			values = []string{r.Host}
+		}
+	case "query":
+		fields, values = dst.Query, r.URL.Query()[name]
+	case "cookie":
+		fields = dst.Cookies
+		if cookie, err := r.Cookie(name); err == nil {
+			values = []string{cookie.Value}
+		}
+	}
+	matcher := fields[name]
+	if capture.path == nil {
+		if len(values) == 0 {
+			return errMissingRecordedValue
+		}
+		value := values[0]
+		matcher.EqualTo = &value
+	} else {
+		var value string
+		captured := false
+		for _, raw := range values {
+			if !json.Valid([]byte(raw)) {
+				continue
+			}
+			dec := json.NewDecoder(strings.NewReader(raw))
+			dec.UseNumber()
+			var doc any
+			if dec.Decode(&doc) != nil {
+				continue
+			}
+			selected, found := capture.path.FirstFound(doc)
+			if !found || selected == nil {
+				continue
+			}
+			switch v := selected.(type) {
+			case string:
+				value = v
+			case json.Number:
+				value = v.String()
+			case bool:
+				if v {
+					value = "true"
+				} else {
+					value = "false"
+				}
+			default:
+				continue
+			}
+			captured = true
+			break
+		}
+		if !captured {
+			return errMissingRecordedValue
+		}
+		var spec map[string]json.RawMessage
+		if err := json.Unmarshal(matcher.MatchesJSONPath, &spec); err != nil {
+			return err
+		}
+		spec["equalTo"], _ = json.Marshal(value)
+		raw, err := json.Marshal(map[string]any{"matchesJsonPath": spec})
+		if err != nil {
+			return err
+		}
+		if err = json.Unmarshal(raw, &matcher); err != nil {
+			return err
+		}
+	}
+	fields[name] = matcher
+	return nil
+}
