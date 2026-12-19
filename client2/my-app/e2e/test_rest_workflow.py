@@ -139,6 +139,23 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(my_teams + "?q=a&q=b", headers=member).status, 400)
                 self.assertEqual(client.get(root + "/users/" + str(admin_id) + "/teams", headers=member).status, 403)
                 self.assertEqual(client.get(roles, headers=member).json()["role"], "write")
+                accessible = root + "/users/self/apis"
+                self.assertEqual(client.get(root + "/users/" + str(admin_id) + "/apis", headers=member).status, 403)
+                for invalid in ("sort=id", "sort=name&sort=name", "subjectId=1", "subjectType=user",
+                                "subjectType=group&subjectId=2", "page=0", "limit=101"):
+                    self.assertEqual(client.get(accessible + "?" + invalid, headers=member).status, 400)
+                listed = client.get(accessible + "?sort=name&limit=1&q=" + username.upper(), headers=member).json()
+                self.assertEqual(listed["meta"]["total"], 2)
+                self.assertEqual(listed["mockApis"][0]["id"], foreign)
+                self.assertEqual(listed["mockApis"][0]["role"], "write")
+                next_page = listed["links"]["next"]
+                self.assertIn("sort=name", next_page)
+                self.assertIn("q=" + username.upper(), next_page)
+                following = client.get(os.environ["SUPERMOCK_E2E_API"].rstrip("/") + next_page, headers=member).json()
+                self.assertEqual(following["mockApis"][0]["id"], own)
+                self.assertEqual(following["mockApis"][0]["role"], "admin")
+                scoped = profile + f"/apis?subjectType=team&subjectId={team}"
+                self.assertEqual([p["id"] for p in client.get(scoped, headers=admin).json()["mockApis"]], [foreign])
                 self.assertEqual(client.delete(direct, headers=member).status, 403)
                 self.assertEqual(client.delete(target + "/stub-requests", headers=member).status, 204)
                 self.assertEqual(client.put(group, headers=admin, data={"role": "admin"}).status, 204)
@@ -147,6 +164,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(root + "/users", headers=member).status, 403)
                 self.assertEqual(client.delete(team_member, headers=admin).status, 204)
                 self.assertEqual(client.get(my_teams, headers=member).json()["teams"], [])
+                self.assertEqual(client.get(scoped, headers=admin).json()["mockApis"], [])
                 self.assertEqual(client.get(target, headers=member).status, 403)
                 self.assertEqual(client.delete(root + "/teams/" + str(team), headers=admin).status, 204)
                 self.assertEqual([p["id"] for p in client.get(root + "/projects", headers=member).json()], [own])

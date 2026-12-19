@@ -10,22 +10,42 @@ import (
 
 type Page struct {
 	path   string
+	params url.Values
 	number int
 	Filter string
 	Limit  int
 }
 
 func Parse(u *url.URL) (Page, error) {
+	return parse(u, false, nil)
+}
+
+// Paginated always returns a page, including for requests without a query.
+// Only known extra filters should be carried into navigation links.
+func Paginated(u *url.URL, preserve ...string) (Page, error) {
+	return parse(u, true, preserve)
+}
+
+func parse(u *url.URL, always bool, preserve []string) (Page, error) {
 	var p Page
 	q, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
 		return p, errors.New("invalid query")
 	}
 	// Without pagination parameters preserve the original array response.
-	if !q.Has("q") && !q.Has("page") && !q.Has("limit") {
+	if !always && !q.Has("q") && !q.Has("page") && !q.Has("limit") {
 		return p, nil
 	}
 	p = Page{path: u.EscapedPath(), Filter: q.Get("q"), number: 1, Limit: 20}
+	p.params = url.Values{}
+	for _, key := range preserve {
+		if len(q[key]) > 1 {
+			return p, errors.New("duplicate filter")
+		}
+		if q.Has(key) {
+			p.params.Set(key, q.Get(key))
+		}
+	}
 	if q.Has("limit") {
 		p.Limit, _ = strconv.Atoi(q.Get("limit"))
 	}
@@ -44,6 +64,9 @@ func (p Page) Offset() int { return (p.number - 1) * p.Limit }
 
 func (p Page) link(number int) string {
 	params := url.Values{"page": {strconv.Itoa(number)}, "limit": {strconv.Itoa(p.Limit)}}
+	for key, values := range p.params {
+		params[key] = values
+	}
 	if p.Filter != "" {
 		params.Set("q", p.Filter)
 	}

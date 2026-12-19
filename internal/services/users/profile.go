@@ -56,6 +56,10 @@ func (s *Service) Profile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if vars["collection"] == "apis" {
+		s.projects(w, r, user.ID)
+		return
+	}
 	if vars["collection"] == "teams" {
 		page, err := directory.Parse(r.URL)
 		if err != nil || r.URL.Query().Has("page") || r.URL.Query().Has("limit") {

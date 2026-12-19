@@ -281,7 +281,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	subRouter.HandleFunc("/projects", projectService.GetAll).Methods("GET", "OPTIONS")
 	subRouter.HandleFunc("/projects", projectService.Create).Methods("POST", "OPTIONS")
 	subRouter.HandleFunc("/users/{user_id}", userService.Profile).Methods("GET", "OPTIONS")
-	subRouter.HandleFunc("/users/{user_id}/{collection:teams}", userService.Profile).Methods("GET", "OPTIONS")
+	subRouter.HandleFunc("/users/{user_id}/{collection:teams|apis}", userService.Profile).Methods("GET", "OPTIONS")
 	subRouter.Handle("/users", utils.AdminOnly(http.HandlerFunc(userService.List))).Methods("GET", "OPTIONS")
 	subRouter.Handle("/users", utils.AdminOnly(http.HandlerFunc(userService.Create))).Methods("POST", "OPTIONS")
 

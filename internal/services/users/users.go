@@ -19,6 +19,7 @@ import (
 )
 
 type Store interface {
+	UserProjects(context.Context, int, models.UserProjectFilter) ([]models.AccessibleProject, int, error)
 	UserTeams(context.Context, int, string) ([]models.TeamSummary, error)
 	UserByID(context.Context, int) (models.User, error)
 	UserPage(context.Context, string, int, int) ([]models.User, int, error)
