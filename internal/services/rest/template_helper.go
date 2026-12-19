@@ -28,7 +28,7 @@ func templateHelperStart(source string) (string, string) {
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	switch source[:i] {
-	case "jwt", "jwks", "hash", "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "formatXml", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "sign", "x509Certificate", "jwt", "jwks", "hash", "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "formatXml", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -42,6 +42,12 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 		return p.parseFaker(args, close, depth)
 	}
 	call, tail, err := p.parseHelperArguments(name, args, close, depth, nil)
+	if err == nil && (name == "sign" || name == "x509Certificate") {
+		if name == "sign" && len(call.args) != 1 || name == "x509Certificate" && len(call.args) != 0 {
+			return nil, "", errors.New("invalid signing arguments")
+		}
+		err = validateSigningOptions(call)
+	}
 	if err == nil && name == "jwt" {
 		err = validateJWTOptions(call)
 	}
@@ -211,6 +217,10 @@ func validHelperOption(name, key string) bool {
 		return key != "" && len(key) <= 256
 	case "jwks":
 		return false
+	case "sign":
+		return key == "" || key == "algorithm" || key == "encoding"
+	case "x509Certificate":
+		return key == "format"
 	case "hash":
 		return key == "algorithm" || key == "encoding"
 	case "numberFormat":
@@ -266,6 +276,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.encodingValue(call, scope, limit)
 	}
 	switch call.name {
+	case "sign", "x509Certificate":
+		return r.signingValue(call, scope)
 	case "jwt", "jwks":
 		return r.jwtValue(call, scope, limit)
 	case "hash":

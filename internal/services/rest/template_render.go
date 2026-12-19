@@ -13,9 +13,12 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/mockjwt"
+	"SuperStub/internal/mocksign"
 )
 
 type templateRenderer struct {
+	signer               func() (*mocksign.Signer, error)
+	signatures           int
 	mockKeys             func() (*mockjwt.Keys, error)
 	signedTokens         int
 	multipartParts       *templateJSONObject
