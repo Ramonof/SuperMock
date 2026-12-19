@@ -59,27 +59,31 @@ function Accounts() {
         } catch (cause) {
             const status = isAxiosError(cause) ? cause.response?.status : undefined;
             if (status === 409) setError("Make another member an administrator before removing the last administrator.");
-            else if (status === 404) setError("This account no longer exists.");
+            else if (status === 404) setError("This account is no longer in this organisation.");
             else setError("Could not change this role. Check your administrator access.");
             if (status === 404 || status === 409) await refresh();
         } finally { setBusy(false); }
     }
 
-    async function remove(account: UserPage["users"][number]) {
+    async function remove(account: UserPage["users"][number], action: "remove" | "delete") {
         if (busy || account.role !== "user") return;
-        if (!window.confirm("Permanently delete the account “" + account.username + "”? Its access and memberships will be removed. Projects and shared resources will be kept.")) return;
+        const permanent = action === "delete";
+        const prompt = permanent
+            ? "Permanently delete the account “" + account.username + "”? This cannot be undone. Projects stay in this organisation."
+            : "Remove “" + account.username + "” from this organisation? They keep their login and get an empty personal workspace. Projects stay here. Current sessions and API tokens will stop working.";
+        if (!window.confirm(prompt)) return;
         setBusy(true);
         setError(""); setMessage("");
         try {
-            await apiClient({method: "DELETE", url: organisation + "/members/" + account.id});
-            setMessage("Deleted " + account.username + ".");
+            await apiClient({method: "DELETE", url: (permanent ? url + "/" : organisation + "/members/") + account.id});
+            setMessage(permanent ? "Deleted " + account.username + "." : "Removed " + account.username + " from this organisation.");
             await refreshAfterRemoval();
         } catch (cause) {
             if (isAxiosError(cause) && cause.response?.status === 404) {
-                setError("This account no longer exists.");
+                setError("This account is no longer in this organisation.");
                 await refreshAfterRemoval();
             } else {
-                setError("Could not delete the account. Check your access and try again.");
+                setError(permanent ? "Could not delete the account. Check your access and try again." : "Could not remove the member. Check your access and try again.");
             }
         } finally { setBusy(false); }
     }
@@ -140,8 +144,12 @@ function Accounts() {
                     {user.role === "user" ? "Make administrator" : "Make member"}
                 </button>{" "}
                 <OIDCLinkEditor account={{id: Number(user.id), user: user.username, role: user.role}} />{" "}
-                {user.role === "user" && <button type="button" disabled={busy}
-                    aria-label={"Delete account " + user.username} onClick={() => void remove(user)}>Delete account</button>}
+                {user.role === "user" && <>
+                    <button type="button" disabled={busy} aria-label={"Remove from organisation " + user.username}
+                        onClick={() => void remove(user, "remove")}>Remove from organisation</button>{" "}
+                    <button type="button" disabled={busy} aria-label={"Delete account " + user.username}
+                        onClick={() => void remove(user, "delete")}>Delete account</button>
+                </>}
             </li>)}</ul>
             <button disabled={busy || page <= 1} onClick={() => setPage(page - 1)}>Previous users</button>
             <button disabled={busy || page >= directory.data.meta.totalPages} onClick={() => setPage(page + 1)}>Next users</button>

@@ -90,8 +90,23 @@ it("requires confirmation and targets only the selected regular account by id", 
     request.mockResolvedValueOnce({status: 204}).mockResolvedValue({data: {users: [], meta: {total: 0, totalPages: 0, page: 1}}});
     fireEvent.click(button);
     await screen.findByText("Deleted alex.");
-    expect(request).toHaveBeenCalledWith({method: "DELETE", url: "/api/v1/organisations/self/members/7"});
+    expect(request).toHaveBeenCalledWith({method: "DELETE", url: "/api/v1/users/7"});
     await waitFor(() => expect(screen.queryByText("alex · user")).toBeNull());
+});
+
+it("keeps the login when removing a member from the organisation", async () => {
+    await openWithMember();
+    const remove = screen.getByRole("button", {name: "Remove from organisation alex"});
+    expect(screen.queryByRole("button", {name: "Remove from organisation operator"})).toBeNull();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(remove);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("empty personal workspace"));
+    expect(request).toHaveBeenCalledTimes(1);
+    request.mockResolvedValueOnce({status: 204}).mockResolvedValue({data: {users: [], meta: {total: 0, totalPages: 0, page: 1}}});
+    fireEvent.click(remove);
+    await screen.findByText("Removed alex from this organisation.");
+    expect(request).toHaveBeenCalledWith({method: "DELETE", url: "/api/v1/organisations/self/members/7"});
+    expect(request).not.toHaveBeenCalledWith({method: "DELETE", url: "/api/v1/users/7"});
 });
 
 it("keeps the account visible if removal fails and permits a retry", async () => {

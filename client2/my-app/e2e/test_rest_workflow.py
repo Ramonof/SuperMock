@@ -324,7 +324,10 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_role("button", name="Users", exact=True).click()
                 page.get_by_label("Username or shared email contains", exact=True).fill(username)
                 page.get_by_role("button", name="Find users", exact=True).click()
-                remove = page.get_by_role("button", name="Delete account " + username, exact=True)
+                root = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
+                old = {"Authorization": "Bearer " + peer.evaluate("localStorage.getItem('auth-token')")}
+                original = peer.request.get(root + "/organisations/self", headers=old).json()["organisation"]["id"]
+                remove = page.get_by_role("button", name="Remove from organisation " + username, exact=True)
                 page.once("dialog", lambda dialog: dialog.dismiss())
                 remove.click()
                 expect(remove).to_be_visible()
@@ -332,8 +335,21 @@ class RestWorkflow(unittest.TestCase):
                 with page.expect_response(lambda r: r.request.method == "DELETE" and "/organisations/self/members/" in r.url) as removed:
                     remove.click()
                 self.assertEqual(removed.value.status, 204)
-                expect(page.get_by_text("Deleted " + username + ".", exact=True)).to_be_visible()
+                expect(page.get_by_text("Removed " + username + " from this organisation.", exact=True)).to_be_visible()
                 expect(remove).to_have_count(0)
+                self.assertEqual(peer.request.get(root + "/validate-token", headers=old).status, 401)
+                fresh = browser.new_page()
+                fresh.goto(f"{ui}/login?redirect=/projects")
+                fresh.get_by_label("Username", exact=True).fill(username)
+                fresh.get_by_label("Password", exact=True).fill(password)
+                fresh.get_by_role("button", name="Sign in", exact=True).click()
+                expect(fresh.get_by_role("link", name="My profile")).to_be_visible()
+                expect(fresh.get_by_role("button", name="Users", exact=True)).to_have_count(0)
+                token = {"Authorization": "Bearer " + fresh.evaluate("localStorage.getItem('auth-token')")}
+                current = fresh.request.get(root + "/organisations/self", headers=token).json()["organisation"]["id"]
+                self.assertNotEqual(original, current)
+                self.assertEqual(fresh.request.get(root + "/projects", headers=token).json(), [])
+                self.assertEqual(fresh.request.get(root + "/organisations/" + original, headers=token).status, 404)
             finally:
                 browser.close()
 
