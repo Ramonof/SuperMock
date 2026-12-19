@@ -23,6 +23,7 @@ type period struct {
 
 // Locale is shared by all requests for the same set of CLDR symbols.
 type Locale struct {
+	zones                            func() *zoneProfile
 	styles, months, days, ampm, eras []string
 	periods                          []period
 	first                            time.Weekday
@@ -31,6 +32,7 @@ type Locale struct {
 
 var locales = func() map[string]*Locale {
 	data := map[string]*Locale{}
+	profiles := zoneProfiles()
 	for _, row := range strings.Split(strings.TrimSuffix(table, "\n"), "\n") {
 		f := strings.Split(strings.TrimSuffix(row, "\r"), "\t")
 		loc := &Locale{styles: f[1:21], months: f[21:69], days: f[69:97], ampm: f[97:99], eras: f[99:105], first: time.Weekday(f[106][0] - '0'), minimum: int(f[107][0] - '0')}
@@ -41,7 +43,10 @@ var locales = func() map[string]*Locale {
 			}
 		}
 		for _, tag := range strings.Fields(f[0]) {
-			data[strings.ToLower(tag)] = loc
+			// Calendar symbols may be identical even when zone labels differ.
+			regional := *loc
+			regional.zones = profiles[tag]
+			data[strings.ToLower(tag)] = &regional
 		}
 	}
 	return data

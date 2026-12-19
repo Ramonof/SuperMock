@@ -79,3 +79,22 @@ func TestParseDateLocaleFromRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalizedZoneRendering(t *testing.T) {
+	req := httptest.NewRequest("GET", "/calendar?lang=de_DE&zone=Europe%2FBerlin", nil)
+	r := templateRenderer{request: newRequestMetadata(req, "/calendar"), instant: time.Date(2024, 7, 1, 12, 0, 0, 0, time.UTC)}
+	for source, want := range map[string]string{
+		`{{now locale=request.query.lang.first timezone=request.query.zone.first format='HH:mm z / zzzz'}}`: "14:00 MESZ / Mitteleuropäische Sommerzeit",
+		`{{date '2024-01-01T12:00:00Z' timezone='Europe/Berlin' locale='de' format='HH:mm zzz / zzzz'}}`:    "13:00 MEZ / Mitteleuropäische Normalzeit",
+		`{{dateFormat (parseDate '2024-07-01T12:00:00Z') 'zzzz' 'ru-RU' tz='Europe/Moscow'}}`:               "Москва, стандартное время",
+		`{{now timezone='America/Los_Angeles' locale='fr-FR' format='z / zzzz'}}`:                           "UTC−07:00 / heure d’été du Pacifique",
+		`{{now timezone='Asia/Shanghai' locale='ja' format='zzzz'}}`:                                        "中国標準時",
+		`{{now locale='ar-EG' format='zzzz'}}`:                                                              "التوقيت العالمي المنسق",
+		`{{now locale='en-US' timezone='Australia/Sydney' format='zzzz'}}`:                                  "Australian Eastern Standard Time",
+	} {
+		got, err := r.render(source, 512)
+		if err != nil || got != want {
+			t.Errorf("%s: got %q (%v), want %q", source, got, err, want)
+		}
+	}
+}

@@ -143,6 +143,9 @@ func dateTextField(t time.Time, field byte, width int, locale *datelocale.Locale
 	case 'S':
 		n = t.Nanosecond() / int(time.Millisecond)
 	case 'z':
+		if locale != nil {
+			return locale.ZoneName(t, width), nil
+		}
 		return formatDateZone(t, width), nil
 	case 'Z':
 		return t.Format("-0700"), nil

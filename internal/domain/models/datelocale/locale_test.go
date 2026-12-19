@@ -21,8 +21,14 @@ func TestDateLocaleStyles(t *testing.T) {
 		var profile *datelocale.Locale
 		for _, id := range strings.Fields(ids) {
 			l, err := datelocale.Lookup(id)
-			if err != nil || seen[id] || profile != nil && profile != l {
+			if err != nil || seen[id] {
 				t.Fatal(id, err)
+			}
+			if profile != nil && (&profile.Names('M', 1)[0] != &l.Names('M', 1)[0]) {
+				t.Fatal("inconsistent calendar profile", id)
+			}
+			if l.ZoneName(day, 4) == "" {
+				t.Fatal("missing UTC label", id)
 			}
 			seen[id] = true
 			profile = l
