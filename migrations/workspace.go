@@ -15,7 +15,10 @@ import (
 var workspaceFiles embed.FS
 
 func InitializeWorkspace(ctx context.Context, tx *sql.Tx) error {
-	for version := 1; version <= 102; version++ {
+	for version := 1; version <= 104; version++ {
+		if version == 103 {
+			continue
+		}
 		pattern := fmt.Sprintf("%d_*.up.sql", version)
 		names, err := fs.Glob(workspaceFiles, pattern)
 		if err != nil || len(names) != 1 {

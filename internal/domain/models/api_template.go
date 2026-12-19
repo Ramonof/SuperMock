@@ -1,0 +1,57 @@
+package models
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+)
+
+type TemplateMetadata struct {
+	Slug        string   `json:"slug"`
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`
+	Description string   `json:"description,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+}
+
+type TemplateLogo struct {
+	ContentType string `json:"contentType"`
+	Data        []byte `json:"data"`
+}
+
+type APITemplate struct {
+	TemplateMetadata
+	Logo     *TemplateLogo     `json:"logo,omitempty"`
+	OpenAPI  string            `json:"openapi,omitempty"`
+	Mappings []json.RawMessage `json:"mappings"`
+}
+
+type TemplateSummary struct {
+	TemplateMetadata
+	Digest  string `json:"digest"`
+	Count   int    `json:"count"`
+	HasLogo bool   `json:"hasLogo"`
+}
+
+func (t APITemplate) Encode() ([]byte, TemplateSummary, error) {
+	data, err := json.Marshal(t)
+	if err != nil {
+		return nil, TemplateSummary{}, err
+	}
+	return data, TemplateSummary{TemplateMetadata: t.TemplateMetadata, Digest: fmt.Sprintf("%x", sha256.Sum256(data)), Count: len(t.Mappings), HasLogo: t.Logo != nil}, nil
+}
+
+type TemplateCatalogue struct {
+	Templates []TemplateSummary `json:"templates"`
+	Revision  string            `json:"revision"`
+}
+
+// A snapshot covers the entire ordered catalogue, including remote-only
+// templates. Confirming a prune must never delete a concurrent addition.
+func CatalogueSnapshot(ordered []TemplateSummary) TemplateCatalogue {
+	h := sha256.New()
+	for _, item := range ordered {
+		fmt.Fprintf(h, "%s\x00%s\n", item.Slug, item.Digest)
+	}
+	return TemplateCatalogue{Templates: ordered, Revision: fmt.Sprintf("%x", h.Sum(nil))}
+}
