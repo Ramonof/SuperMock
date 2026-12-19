@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 
+	"SuperStub/internal/services/rest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -20,14 +21,15 @@ const (
 	overwriteDuplicates duplicatePolicy = "overwrite"
 )
 
-func importConfigFlag(flags *flag.FlagSet, policy *duplicatePolicy) {
-	flags.Func("import-config-file", "YAML import rules for local service recordings", func(path string) error {
-		if *policy != "" || path == "" {
+func importConfigFlag(flags *flag.FlagSet, policy *duplicatePolicy, rules **rest.RecordingRules) {
+	flags.Func("import-config-file", "YAML request transformations and local duplicate policy", func(path string) error {
+		if *policy != "" || *rules != nil || path == "" {
 			return errors.New("expected one import configuration file")
 		}
 		var config struct {
 			Import struct {
-				Policy duplicatePolicy `yaml:"duplicatePolicy"`
+				Policy duplicatePolicy  `yaml:"duplicatePolicy"`
+				Rules  []map[string]any `yaml:"stubTemplateTransformationRules"`
 			} `yaml:"import"`
 		}
 		raw, err := readSyncFile(path, 1<<20)
@@ -41,6 +43,19 @@ func importConfigFlag(flags *flag.FlagSet, policy *duplicatePolicy) {
 		}
 		if dec.Decode(new(any)) != io.EOF {
 			return errors.New("expected one import configuration document")
+		}
+		if config.Import.Rules != nil {
+			data, err := json.Marshal(config.Import.Rules)
+			if err != nil {
+				return err
+			}
+			*rules, err = rest.CompileRecordingRules(data)
+			if err != nil {
+				return err
+			}
+			if config.Import.Policy == "" {
+				return nil
+			}
 		}
 		switch config.Import.Policy {
 		case ignoreDuplicates, overwriteDuplicates, createNewDuplicates, createScenarios:

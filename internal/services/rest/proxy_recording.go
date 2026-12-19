@@ -178,13 +178,13 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 	if client == nil {
 		client = recordingClient
 	}
-	return forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub) (string, error) {
+	return forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub, _ []byte) (string, error) {
 		_, err := s.stubSaver.SaveStub(ctx, stub)
 		return "created", err
 	})
 }
 
-func forwardRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget, base url.URL, client *http.Client, rewrite *originRewrite, save func(context.Context, models.RestStub) (string, error)) int {
+func forwardRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget, base url.URL, client *http.Client, rewrite *originRewrite, save func(context.Context, models.RestStub, []byte) (string, error)) int {
 	fail := func(status int, message string) int { http.Error(w, message, status); return status }
 	if r.Header.Get(recorderHop) != "" {
 		return fail(508, "recording loop")
@@ -281,7 +281,7 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 	if err != nil {
 		return fail(422, "cannot represent the upstream exchange as a stub")
 	}
-	disposition, err := save(r.Context(), stub)
+	disposition, err := save(r.Context(), stub, body)
 	if err != nil && !errors.Is(err, storage.ErrConflict) {
 		return fail(500, "upstream replied but the recording could not be saved")
 	}
@@ -338,12 +338,16 @@ func proxyRecordedStub(project int, target, method string, body []byte, status i
 	if !utf8.Valid(reply) || bytes.IndexByte(reply, 0) >= 0 {
 		stub.Type, stub.ResponseBody = "base64", base64.StdEncoding.EncodeToString(reply)
 	}
+	stub.Name = recordedStubName(stub, target)
+	return stub, validateRestStub(stub)
+}
+
+func recordedStubName(stub models.RestStub, target string) string {
 	digest := sha256.Sum256([]byte(importRouteKey(stub)))
 	path, _, _ := strings.Cut(target, "?")
 	label := []rune(path)
 	if len(label) > 100 {
 		label = label[:100]
 	}
-	stub.Name = fmt.Sprintf("Recorded %s %s [%x]", method, string(label), digest[:8])
-	return stub, validateRestStub(stub)
+	return fmt.Sprintf("Recorded %s %s [%x]", stub.Method, string(label), digest[:8])
 }

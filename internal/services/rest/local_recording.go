@@ -13,6 +13,7 @@ import (
 )
 
 type LocalRecordingTarget struct {
+	Rules                          *RecordingRules
 	URL, CertFile, KeyFile, CAFile string
 	NoRewriteOriginHostname        bool
 }
@@ -48,20 +49,6 @@ func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte)
 	if cfg != nil {
 		client = newRecordingClient(cfg)
 	}
-	var saveMapping func(context.Context, models.RestStub) (string, error)
-	if save != nil {
-		saveMapping = func(ctx context.Context, stub models.RestStub) (string, error) {
-			m, err := mappingFromStub(stub)
-			if err != nil {
-				return "", err
-			}
-			data, err := json.Marshal(m)
-			if err != nil {
-				return "", err
-			}
-			return save(ctx, stub.Name, data)
-		}
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.IsAbs() || r.URL.Host != "" || r.URL.Path == "*" {
 			http.Error(w, "expected a relative request path", 400)
@@ -71,6 +58,29 @@ func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte)
 		var rewrite *originRewrite
 		if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && !t.NoRewriteOriginHostname {
 			rewrite = newOriginRewrite(base, addr.String())
+		}
+		var saveMapping func(context.Context, models.RestStub, []byte) (string, error)
+		if save != nil {
+			saveMapping = func(ctx context.Context, stub models.RestStub, body []byte) (string, error) {
+				m, err := mappingFromStub(stub)
+				if err != nil {
+					return "", err
+				}
+				if t.Rules != nil {
+					keep, err := t.Rules.transform(&m, r, target, body)
+					if err != nil {
+						return "", err
+					}
+					if !keep {
+						return "discarded", nil
+					}
+				}
+				data, err := json.Marshal(m)
+				if err != nil {
+					return "", err
+				}
+				return save(ctx, m.Name, data)
+			}
 		}
 		forwardRecording(w, r, 0, target, *base, client, rewrite, saveMapping)
 	}), nil

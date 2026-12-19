@@ -38,7 +38,8 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	var limits batchLimits
 	limits.flags(flags)
 	var policy duplicatePolicy
-	importConfigFlag(flags, &policy)
+	var rules *rest.RecordingRules
+	importConfigFlag(flags, &policy, &rules)
 	var selected map[string]bool
 	flags.Func("include-services", "comma-separated service names to record; other services still forward traffic", func(value string) error {
 		if selected == nil {
@@ -122,6 +123,12 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		}
 		o.batchLimits = limits
 		o.policy = policy
+		if !o.forwardOnly {
+			if rules != nil && o.descriptor != "" {
+				return nil, fmt.Errorf("service %s: HTTP transformations do not support gRPC", name)
+			}
+			o.target.Rules = rules
+		}
 		rewrite := manifest.Global.RewriteOriginHostname
 		if s.RewriteOriginHostname != nil {
 			rewrite = *s.RewriteOriginHostname

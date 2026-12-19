@@ -41,7 +41,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags := flag.NewFlagSet("record", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	o.batchLimits.flags(flags)
-	importConfigFlag(flags, &o.policy)
+	importConfigFlag(flags, &o.policy, &o.target.Rules)
 	var to string
 	flags.Func("to", "destination local:SERVICE or cloud:PROJECT", func(value string) error {
 		if value == "" || to != "" {
@@ -99,7 +99,7 @@ func (o *options) validate() error {
 		return nil
 	}
 	if o.policy != "" && !o.bundle {
-		return errors.New("--import-config-file requires --to=local:SERVICE or many --local")
+		return errors.New("duplicatePolicy requires --to=local:SERVICE or many --local")
 	}
 	local, remote := o.directory != "", o.project > 0
 	if o.project < 0 || local == remote || local && o.api != "" {
