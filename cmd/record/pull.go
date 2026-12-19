@@ -43,7 +43,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			to = value
 			return nil
 		})
-		flags.BoolVar(&allowEmpty, "allow-empty", false, "allow an empty bundle to remove all HTTP mappings")
+		flags.BoolVar(&allowEmpty, "allow-empty", false, "allow an empty bundle to clear all stubs of its protocol")
 		flags.BoolVar(&overwrite, "overwrite", false, "replace remote mappings and local document counterparts without a previous pull")
 	} else {
 		flags.StringVar(&initialAPI, "api", "", "SuperMock server URL for a new manifest")

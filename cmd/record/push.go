@@ -105,6 +105,8 @@ func parseMappingBundle(data []byte, allowEmpty bool) ([]byte, error) {
 }
 
 type mappingUpload struct {
+	rpc                       *grpcUpload
+	grpcOnly                  bool
 	documents                 []pullFile
 	previous                  map[string]string
 	key, dir, path, tag, name string
@@ -117,7 +119,6 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 	var edit *syncManifestEdit
 	createdNames := make(map[string]bool)
 	var total int
-	projects := map[int]bool{}
 	dirs := map[string]bool{}
 	for _, key := range keys {
 		svc, ok := m.Services[key]
@@ -125,9 +126,9 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 			return fmt.Errorf("unknown service %q", key)
 		}
 		switch strings.ToLower(svc.Type) {
-		case "", "rest", "http", "graphql", "unstructured":
+		case "", "rest", "http", "graphql", "unstructured", "grpc":
 		default:
-			return fmt.Errorf("service %q: push supports only HTTP mappings", key)
+			return fmt.Errorf("service %q: unsupported push type", key)
 		}
 		if to == "cloud:new" {
 			if len(keys) != 1 {
@@ -144,11 +145,8 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 			}
 			svc.Project = id
 		}
-		if svc.Project < 0 || svc.Project != 0 && projects[svc.Project] {
+		if svc.Project < 0 {
 			return fmt.Errorf("service %q needs a distinct destination project", key)
-		}
-		if svc.Project != 0 {
-			projects[svc.Project] = true
 		}
 		dir, err := pullDirectory(config, key, svc.Path)
 		if err != nil {
@@ -158,33 +156,26 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 			return fmt.Errorf("duplicate service directory %s", dir)
 		}
 		dirs[strings.ToLower(dir)] = true
-		body, err := readMappingBundle(dir, allowEmpty || svc.Project == 0)
+		u, size, err := readLocalUpload(dir, key, svc.Type, allowEmpty || svc.Project == 0)
 		if err != nil {
 			return fmt.Errorf("service %q: %w", key, err)
 		}
-		docs, err := localDocuments(dir, svc.Type)
-		if err != nil {
-			return fmt.Errorf("service %q: %w", key, err)
-		}
-		total += len(body)
-		for _, doc := range docs {
-			total += len(doc.body)
-		}
+		total += size
 		if total > 64<<20 {
 			return errors.New("push exceeds 64 MiB; select fewer services")
 		}
-		path := "/projects/" + strconv.Itoa(svc.Project) + "/wiremock"
-		u := mappingUpload{documents: docs, key: key, dir: dir, path: path, project: svc.Project, body: body}
+		u.project = svc.Project
+		u.path = "/projects/" + strconv.Itoa(svc.Project) + "/wiremock"
 		if svc.Project == 0 {
 			u.name = strings.TrimSpace(svc.Name)
 			if svc.Name == "" {
 				u.name = strings.TrimSpace(key)
 			}
 			if to == "cloud:new" {
-				if err := c.attachDocuments(ctx, &u, false); err != nil {
+				if err := c.prepareUpload(ctx, &u, false); err != nil {
 					return err
 				}
-				_, _, err = c.pushNewProject(ctx, out, u.name, u.body)
+				_, _, err = c.pushNewProject(ctx, out, u)
 				return err
 			}
 			if edit == nil {
@@ -205,15 +196,23 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 			}
 			createdNames[u.name] = true
 		} else if !overwrite {
-			data, err := readSyncFile(filepath.Join(dir, mappingVersionName), 16<<10)
+			data, err := readSyncFile(filepath.Join(dir, u.versionName()), 16<<10)
 			var v mappingVersion
 			if err != nil || json.Unmarshal(data, &v) != nil || v.API != c.base || v.Project != svc.Project || !mappingTagPattern.MatchString(v.Tag) {
 				return fmt.Errorf("service %q: pull from this destination first or explicitly use --overwrite", key)
 			}
 			u.previous = v.Documents
 			u.tag = v.Tag
+			if u.grpcOnly {
+				u.rpc.bundle.IfMatch = v.Tag
+			}
 		}
 		uploads = append(uploads, u)
+	}
+	var err error
+	uploads, err = pairUploads(uploads)
+	if err != nil {
+		return err
 	}
 	if edit != nil {
 		unlock, err := edit.lock()
@@ -232,10 +231,10 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 	// changes between this read and the PUT for each independent project.
 	for i := range uploads {
 		u := &uploads[i]
-		if err := c.attachDocuments(ctx, u, overwrite); err != nil {
+		if err := c.prepareUpload(ctx, u, overwrite); err != nil {
 			return fmt.Errorf("service %q: %w", u.key, err)
 		}
-		if u.project == 0 {
+		if u.project == 0 || u.grpcOnly {
 			continue
 		}
 		current, err := c.download(ctx, u.path, 20<<20, false)
@@ -259,12 +258,14 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 		if err != nil {
 			return fmt.Errorf("service %q: %w", u.key, err)
 		}
-		fmt.Fprintf(out, "Updated HTTP mappings for %s in project %d\n", u.key, u.project)
+		if !u.grpcOnly {
+			fmt.Fprintf(out, "Updated HTTP mappings for %s in project %d\n", u.key, u.project)
+		}
+		if u.rpc != nil {
+			fmt.Fprintf(out, "Updated gRPC descriptor and stubs for %s in project %d\n", u.rpc.key, u.project)
+		}
 		if to == "" {
-			if !mappingTagPattern.MatchString(tag) {
-				return errors.New("project updated without a saved version; pull before pushing again")
-			}
-			if err := mappingVersionFile(u.dir, c.base, u.project, tag, u.documents).publish(true); err != nil {
+			if err := u.saveVersions(c.base, u.project, tag); err != nil {
 				return fmt.Errorf("project updated but could not save local version: %w", err)
 			}
 		}
@@ -278,7 +279,7 @@ func (c *adminClient) replaceMappings(ctx context.Context, u mappingUpload) (str
 		return "", err
 	}
 	r.Header.Set("Authorization", "Bearer "+c.token)
-	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Content-Type", u.mediaType())
 	r.Header.Set("If-Match", u.tag)
 	response, err := c.client.Do(r)
 	if err != nil {
@@ -290,6 +291,9 @@ func (c *adminClient) replaceMappings(ctx context.Context, u mappingUpload) (str
 	}
 	if response.StatusCode != 204 {
 		return "", fmt.Errorf("mapping replacement returned HTTP %d", response.StatusCode)
+	}
+	if u.rpc != nil {
+		u.rpc.bundle.SavedTag = response.Header.Get("X-SuperMock-GRPC-Version")
 	}
 	return response.Header.Get("X-SuperMock-Mappings-Version"), nil
 }

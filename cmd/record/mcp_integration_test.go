@@ -531,6 +531,7 @@ func checkMockAPICommands(t *testing.T, api, unsharedID string) {
 	if got := playbackRequest(t, "GET", api+"/projects/"+linkedID+"/hello", "", 200); got != "ok" {
 		t.Fatal("partial project published", got)
 	}
+	checkPublishedGRPC(t, api, name+"-grpc", linkedID)
 	run("delete", linkedID, "--force")
 	run("delete", page.APIs[0].ID, "--force")
 	if out := run("list", "--query", name, "-o", "json"); !strings.Contains(out, `"total":0`) {

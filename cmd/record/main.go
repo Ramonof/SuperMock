@@ -186,12 +186,16 @@ func newAdminClient(api string) (*adminClient, error) {
 }
 
 func (c *adminClient) post(ctx context.Context, path string, data []byte) (*http.Response, error) {
+	return c.postAs(ctx, path, data, "application/json")
+}
+
+func (c *adminClient) postAs(ctx context.Context, path string, data []byte, mediaType string) (*http.Response, error) {
 	r, err := http.NewRequestWithContext(ctx, "POST", c.base+path, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
 	r.Header.Set("Authorization", "Bearer "+c.token)
-	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Content-Type", mediaType)
 	return c.client.Do(r)
 }
 

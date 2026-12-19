@@ -30,7 +30,7 @@ func (e *syncManifestEdit) checkBinding(u mappingUpload, profile bool) error {
 	if u.name == "" || len(u.name) > 512 || strings.IndexFunc(u.name, unicode.IsControl) >= 0 {
 		return errors.New("invalid project name")
 	}
-	info, err := os.Lstat(filepath.Join(u.dir, mappingVersionName))
+	info, err := os.Lstat(filepath.Join(u.dir, u.versionName()))
 	if err == nil && !info.Mode().IsRegular() {
 		return errors.New("invalid mapping version file")
 	}
@@ -44,7 +44,7 @@ func (c *adminClient) createAndLink(ctx context.Context, out io.Writer, e *syncM
 	if err := e.unchanged(); err != nil {
 		return err
 	}
-	id, tag, err := c.pushNewProject(ctx, out, u.name, u.body)
+	id, tag, err := c.pushNewProject(ctx, out, u)
 	if err != nil {
 		return err
 	}
@@ -55,10 +55,7 @@ func (c *adminClient) createAndLink(ctx context.Context, out io.Writer, e *syncM
 		// recover the binding without repeating the create request.
 		return fmt.Errorf("project %d created; set cloud_id to %d in %s for %q before retrying: %w", id, id, e.path, u.key, err)
 	}
-	if !mappingTagPattern.MatchString(tag) {
-		return fmt.Errorf("project %d linked without a server version; pull before pushing again", id)
-	}
-	if err = mappingVersionFile(u.dir, c.base, id, tag, u.documents).publish(true); err != nil {
+	if err = u.saveVersions(c.base, id, tag); err != nil {
 		return fmt.Errorf("project %d linked; could not save its version: %w", id, err)
 	}
 	return nil
