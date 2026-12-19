@@ -2,12 +2,12 @@ import { BASE_URL } from '@/main'
 import React, { createContext, useContext, useState, useEffect } from 'react'
 
 interface User {
-  id: string
+  id: number
   user: string
-  email: string
+  role: "admin" | "user"
 }
 
-interface AuthState {
+export interface AuthState {
   isAuthenticated: boolean
   user: User | null
   login: (username: string, password: string) => Promise<void>

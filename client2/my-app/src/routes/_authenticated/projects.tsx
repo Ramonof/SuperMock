@@ -3,6 +3,7 @@ import ProjectForm from '@/components/project/ProjectForm'
 import DatabaseConnections from '@/components/project/DatabaseConnections'
 import SourceAccess from '@/components/project/SourceAccess'
 import Teams from '@/components/project/Teams'
+import Users from '@/components/project/Users'
 import ProjectList from '@/components/project/ProjectList'
 
 export const Route = createFileRoute('/_authenticated/projects')({ component: Projects })
@@ -17,6 +18,7 @@ function Projects() {
       </div>
       <ProjectForm />
       <DatabaseConnections />
+      <Users />
       <Teams />
       <SourceAccess />
       <ProjectList />

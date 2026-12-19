@@ -3,12 +3,7 @@ import { createRootRouteWithContext, Link, Outlet, useLocation, useNavigate } fr
 import { IoMoon } from 'react-icons/io5'
 import { LuSun } from 'react-icons/lu'
 
-interface AuthState {
-  isAuthenticated: boolean
-  user: { id: string; user: string; email: string } | null
-  login: (username: string, password: string) => Promise<void>
-  logout: () => void
-}
+import type { AuthState } from '@/context/auth'
 
 interface MyRouterContext {
   auth: AuthState

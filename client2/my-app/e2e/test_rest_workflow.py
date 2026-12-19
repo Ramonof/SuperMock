@@ -149,8 +149,22 @@ class RestWorkflow(unittest.TestCase):
             return
         root = api + "/api/v1"
         username, password = "reader-" + uuid.uuid4().hex, uuid.uuid4().hex
-        created = page.request.post(root + "/users", headers=auth, data={"username": username, "password": password})
-        self.assertEqual(created.status, 201)
+        admin = page.context.new_page()
+        admin.goto(ui + "/projects")
+        admin.get_by_role("button", name="Users", exact=True).click()
+        admin.get_by_label("New username", exact=True).fill(username)
+        admin.get_by_label("New password", exact=True).fill(password)
+        with admin.expect_response(lambda r: r.url == root + "/users" and r.request.method == "POST") as created:
+            admin.get_by_role("button", name="Create account", exact=True).click()
+        self.assertEqual(created.value.status, 201)
+        expect(admin.get_by_text("Created " + username + ".", exact=True)).to_be_visible()
+        expect(admin.get_by_label("New password", exact=True)).to_have_value("")
+        expect(admin.get_by_text(username + " · user", exact=True)).to_be_visible()
+        admin.get_by_label("Username contains", exact=True).fill(username.upper())
+        with admin.expect_response(lambda r: "q=" + username.upper() in r.url) as searched:
+            admin.get_by_role("button", name="Find users", exact=True).click()
+        self.assertEqual(searched.value.json()["meta"]["total"], 1)
+        admin.get_by_role("button", name="Users", exact=True).click()
         login = page.request.post(root + "/login", data={"user": username, "pwd": password})
         user = {"Authorization": "Bearer " + login.json()["accessToken"]}
         self.assertEqual(page.request.get(root + "/teams", headers=user).status, 403)
@@ -158,8 +172,6 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(root + "/projects/" + str(project), headers=user).status, 403)
         url = root + "/data-sources"
         self.assertEqual(page.request.get(url, headers=user).json(), [])
-        admin = page.context.new_page()
-        admin.goto(ui + "/projects")
         admin.get_by_role("button", name="Teams", exact=True).click()
         team = "QA-" + uuid.uuid4().hex
         admin.get_by_label("Team name", exact=True).fill(team)

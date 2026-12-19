@@ -1,0 +1,90 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isAxiosError } from "axios";
+import { BASE_URL } from "@/main";
+import { useAuth } from "@/context/auth";
+import apiClient from "@/utils/request";
+
+type UserPage = {
+    users: {id: number; user: string; role: "admin" | "user"}[];
+    meta: {page: number; total: number; totalPages: number};
+};
+
+const url = BASE_URL + "/users";
+
+function Accounts() {
+    const client = useQueryClient();
+    const [filter, setFilter] = useState("");
+    const [q, setQuery] = useState("");
+    const [page, setPage] = useState(1);
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState("");
+    const [error, setError] = useState("");
+    const directory = useQuery<UserPage>({
+        queryKey: ["users", q, page], retry: false, gcTime: 0,
+        queryFn: async ({signal}) => (await apiClient({url, params: {q, page, limit: 20}, signal})).data,
+    });
+    async function create(form: HTMLFormElement) {
+        if (busy) return;
+        const fields = new FormData(form);
+        const username = String(fields.get("username")).trim();
+        const password = String(fields.get("password"));
+        const role = String(fields.get("role"));
+        const bytes = (s: string) => new TextEncoder().encode(s).length;
+        setMessage(""); setError("");
+        if (!username || bytes(username) > 80 || bytes(password) < 12 || bytes(password) > 72) {
+            setError("Use a username of up to 80 bytes and a password of 12 to 72 bytes.");
+            return;
+        }
+        if (role === "admin" && !window.confirm("Give " + username + " administrator access to all projects and accounts?")) return;
+        setBusy(true);
+        try {
+            await apiClient({method: "POST", url, data: {username, password, role}});
+            form.reset();
+            setMessage("Created " + username + ".");
+            setFilter(username); setQuery(username); setPage(1);
+            await Promise.all(["users", "teams", "projectRoles", "sourceRoles"].map(key =>
+                client.invalidateQueries({queryKey: [key]})));
+        } catch (cause) {
+            setError(isAxiosError(cause) && cause.response?.status === 409
+                ? "This username is already in use." : "Could not create the account. Check your access and try again.");
+        } finally { setBusy(false); }
+    }
+    if (directory.isError) return <p role="alert">Could not load users. Check your administrator access.</p>;
+    return <section aria-label="Workspace users" className="request-log">
+        <fieldset disabled={busy || !directory.data}>
+            <legend>Create a local account</legend>
+            <form onSubmit={e => {e.preventDefault(); void create(e.currentTarget);}}>
+                <label>New username <input name="username" autoComplete="off" required maxLength={80}/></label>
+                <label>New password <input name="password" type="password" autoComplete="new-password" required maxLength={72}/></label>
+                <label>Workspace role <select name="role" defaultValue="user">
+                    <option value="user">User</option><option value="admin">Administrator</option>
+                </select></label>
+                <p>Passwords must be 12 to 72 bytes. Administrators can manage every project and account.</p>
+                <button>Create account</button>
+            </form>
+            {error && <p role="alert">{error}</p>}
+            {message && <p role="status">{message}</p>}
+        </fieldset>
+        <form onSubmit={e => {e.preventDefault(); setPage(1); setQuery(filter.trim());}}>
+            <label>Username contains <input type="search" maxLength={80} value={filter} onChange={e => setFilter(e.target.value)}/></label>
+            <button>Find users</button>
+        </form>
+        {!directory.data ? <p>Loading users…</p> : <>
+            <p>{directory.data.meta.total} accounts · Page {page} of {Math.max(directory.data.meta.totalPages, 1)}</p>
+            <ul>{directory.data.users.map(user => <li key={user.id}>{user.user} · {user.role}</li>)}</ul>
+            <button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous users</button>
+            <button disabled={page >= directory.data.meta.totalPages} onClick={() => setPage(page + 1)}>Next users</button>
+        </>}
+    </section>;
+}
+
+export default function Users() {
+    const {user} = useAuth();
+    const [open, setOpen] = useState(false);
+    if (user?.role !== "admin") return null;
+    return <>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>Users</button>
+        {open && <Accounts/>}
+    </>;
+}
