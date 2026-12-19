@@ -27,6 +27,7 @@ import (
 type options struct {
 	batchLimits
 	forwardOnly    bool
+	bundle         bool
 	descriptor     string
 	name           string
 	target         rest.LocalRecordingTarget
@@ -112,6 +113,9 @@ func (c *adminClient) post(ctx context.Context, path string, data []byte) (*http
 type mappingSink func(context.Context, string, []byte) error
 
 func (o options) sink() (mappingSink, error) {
+	if o.bundle {
+		return localMappingSink(o.directory)
+	}
 	if o.directory != "" {
 		if err := os.MkdirAll(o.directory, 0700); err != nil {
 			return nil, err
@@ -194,7 +198,7 @@ func (o options) handler(stderr io.Writer) (http.Handler, func(context.Context) 
 	disposition := "created"
 	var flush func(context.Context) error
 	if o.requests > 0 || o.bytes > 0 {
-		b := recordingBatch{limits: o.batchLimits, sink: sink, project: o.project > 0}
+		b := recordingBatch{limits: o.batchLimits, sink: sink, project: o.project > 0, bundle: o.bundle}
 		sink, flush = b.add, b.flush
 		disposition = "accepted"
 	}

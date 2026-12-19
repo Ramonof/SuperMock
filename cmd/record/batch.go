@@ -30,6 +30,7 @@ type recordingBatch struct {
 	limits       batchLimits
 	sink         mappingSink
 	project      bool
+	bundle       bool
 	pending      []capture
 	payloadBytes int
 }
@@ -99,7 +100,7 @@ func (b *recordingBatch) flushLocked(ctx context.Context) error {
 	if len(b.pending) == 0 {
 		return nil
 	}
-	if b.project {
+	if b.project || b.bundle {
 		if err := b.upload(ctx, b.pending); err != nil {
 			return err
 		}
@@ -115,7 +116,7 @@ func (b *recordingBatch) flushLocked(ctx context.Context) error {
 	return nil
 }
 
-// The project import is transactional. Split conflicting groups so new
+// Project imports and local bundle updates are atomic. Split conflicting groups so new
 // mappings are still imported and the earliest existing capture wins.
 func (b *recordingBatch) upload(ctx context.Context, group []capture) error {
 	if len(group) == 1 {

@@ -26,6 +26,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	flags := flag.NewFlagSet("record many", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	config := flags.String("config", "record.yaml", "YAML file with service targets, ports and destinations")
+	local := flags.Bool("local", false, "record HTTP services into local stub-mappings.yaml bundles instead of project or out destinations")
 	var profile string
 	flags.Func("profile", "overlay a named profile from a sibling YAML file", func(value string) error {
 		if profile != "" || !models.ValidProfileName(value) {
@@ -78,6 +79,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	}
 	var services []options
 	ports := make(map[int]string)
+	bundles := make(map[string]string)
 	for _, name := range names {
 		if strings.TrimSpace(name) == "" || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 			return nil, errors.New("invalid recording service name")
@@ -100,6 +102,21 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 			}
 		default:
 			return nil, fmt.Errorf("service %s: unknown type %q", name, s.Type)
+		}
+		if *local && !o.forwardOnly {
+			if o.descriptor != "" {
+				return nil, fmt.Errorf("service %s: --local requires HTTP mappings, not gRPC", name)
+			}
+			dir, e := pullDirectory(*config, name, s.Path)
+			if e != nil {
+				return nil, fmt.Errorf("service %s: %w", name, e)
+			}
+			normalized := strings.ToLower(filepath.Clean(dir))
+			if other, exists := bundles[normalized]; exists {
+				return nil, fmt.Errorf("services %s and %s share a local recording directory", other, name)
+			}
+			bundles[normalized] = name
+			o.project, o.directory, o.bundle = 0, dir, true
 		}
 		o.batchLimits = limits
 		rewrite := manifest.Global.RewriteOriginHostname

@@ -25,6 +25,8 @@
 
 ### Журнал изменений проекта
 
+**19 декабря 2026. [Локальная запись нескольких сервисов](https://docs.wiremock.io/cli/multi-domain-recording).** Команда `go run ./cmd/record many --config record.yaml --local --include-services billing,orders` дописывает HTTP-заглушки в `stub-mappings.yaml` каждого выбранного сервиса. Каталог берётся из `path` или имени сервиса рядом с манифестом. Сам манифест не меняется. Остальные сервисы только передают трафик. В режиме `--local` токен и проект не нужны, `project` и `out` игнорируются. Имена уже записанных заглушек пропускаются. Ограничение файла 20 МиБ. Поддерживаются пакеты `--max-batch-requests` и `--max-batch-bytes`. Для записи gRPC используйте прежний режим с `out` или `project`.
+
 **19 декабря 2026. [Спортивные данные](https://docs.wiremock.io/response-templating/random-faker).** Добавлены 32 ключа `random` из `Team`, `Baseball`, `Basketball`, `Cricket`, `EnglandFootBall`, `Football`, `Formula1` и `Volleyball`. Названия команд, имена игроков и тренеров взяты из разных сезонов. Вызовы независимы, поэтому игрок и команда могут оказаться из разных составов.
 
 **19 декабря 2026. [Данные об образовании и отраслях](https://docs.wiremock.io/response-templating/random-faker).** Помощник `random` поддерживает ещё 12 ключей из `Educator`, `University` и `IndustrySegments`. Например, `{{random 'Educator.subjectWithNumber'}}` выдаёт предмет с трёхзначным номером курса. Используются локальные примеры на английском языке.

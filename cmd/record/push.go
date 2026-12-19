@@ -59,10 +59,15 @@ func readSyncFile(path string, limit int64) ([]byte, error) {
 }
 
 func readMappingBundle(dir string, allowEmpty bool) ([]byte, error) {
-	data, err := readSyncFile(filepath.Join(dir, "stub-mappings.yaml"), 20<<20)
+	data, err := readSyncFile(filepath.Join(dir, "stub-mappings.yaml"), bundleLimit)
 	if err != nil {
 		return nil, err
 	}
+	return parseMappingBundle(data, allowEmpty)
+}
+
+func parseMappingBundle(data []byte, allowEmpty bool) ([]byte, error) {
+	var err error
 	if !json.Valid(data) {
 		var doc any
 		dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -82,7 +87,7 @@ func readMappingBundle(dir string, allowEmpty bool) ([]byte, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if len(data) > 20<<20 || dec.Decode(&bundle) != nil || bundle.Mappings == nil {
+	if len(data) > bundleLimit || dec.Decode(&bundle) != nil || bundle.Mappings == nil {
 		return nil, errors.New("expected a mappings array within 20 MiB")
 	}
 	if len(bundle.Mappings) == 0 && !allowEmpty {
