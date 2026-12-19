@@ -51,6 +51,8 @@ func (s *Rest) journalDataExists(r *http.Request, binding *models.CSVBinding, ru
 	return match, nil
 }
 
+func (m *journalCSV) NeedsRequestBody() bool { return m.filter.predicate.needsJSONBody() }
+
 func (m *journalCSV) MatchRecord(ctx context.Context, entry models.RestRequestLog) (bool, error) {
 	if m.filter.limit == 0 || m.filter.offset >= len(m.table.Rows) {
 		return false, nil
@@ -66,6 +68,12 @@ func (m *journalCSV) MatchRecord(ctx context.Context, entry models.RestRequestLo
 		recorded: fields, request: &http.Request{Method: entry.Method, Header: http.Header(fields.Headers)},
 		path: entry.Path, segments: strings.Split(strings.TrimPrefix(entry.Path, "/"), "/"),
 		query: fields.Query, cookies: fields.Cookies,
+	}
+	if m.NeedsRequestBody() && entry.RequestBody != nil {
+		meta.dataJSON = new(templateJSONDocument)
+		if err := meta.dataJSON.parse(*entry.RequestBody); err != nil {
+			return false, err
+		}
 	}
 	if m.template != nil {
 		path, _, _ := strings.Cut(fields.URL, "?")

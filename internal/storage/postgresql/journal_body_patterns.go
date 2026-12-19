@@ -21,6 +21,9 @@ func recordedFieldsQuery(selection squirrel.SelectBuilder, filter models.Request
 	needsContentType := len(rules.FormParameters)+len(rules.MultipartPatterns) > 0
 	if needsContentType || len(rules.BodyPatterns) > 0 {
 		selection = selection.Columns("request_body", "binary_body").Where("(request_body IS NOT NULL OR binary_body IS NOT NULL)")
+	} else if reader, ok := filter.Custom.(interface{ NeedsRequestBody() bool }); ok && reader.NeedsRequestBody() {
+		// Keep rows without captured bodies for other branches of an OR filter.
+		selection = selection.Column("request_body")
 	}
 	if needsContentType || rules.BasicAuthCredentials != nil || rules.URL != nil || len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0 {
 		selection = selection.Column("request_fields").Where("request_fields IS NOT NULL")

@@ -203,9 +203,17 @@ func csvOperandPredicate(column, op, quoted, literal string) (*csvPredicate, err
 	if strings.Contains(node.operand, "{{") {
 		raw, ok := strings.CutPrefix(node.operand, "{{")
 		raw, closed := strings.CutSuffix(raw, "}}")
+		if args, found := cutTemplateWord(raw, "jsonPath"); ok && closed && found {
+			field, err := csvJSONPath(args)
+			if err != nil {
+				return nil, err
+			}
+			node.ref = field
+			return node, nil
+		}
 		var field templatePart
 		if !ok || !closed || field.parseRequestField(raw) != nil || field.field == "body" || field.field == "bodyAsBase64" {
-			return nil, errors.New("CSV lookup expects a request metadata field or a literal string")
+			return nil, errors.New("data lookup expects a request field, a scalar JSONPath or a literal")
 		}
 		node.ref = &field
 	}

@@ -170,6 +170,7 @@ func withRequestIdentity(r *http.Request) *http.Request {
 }
 
 type requestMetadata struct {
+	dataJSON       *templateJSONDocument
 	recorded       *models.JournalFields
 	id             string
 	request        *http.Request
@@ -227,6 +228,9 @@ func effectivePort(authority url.URL, standardPort string) string {
 }
 
 func (m requestMetadata) lookup(part templatePart) (string, bool) {
+	if part.field == "dataJSONPath" {
+		return m.dataJSONValue(part)
+	}
 	if m.recorded != nil {
 		switch part.field {
 		case "scheme", "host", "port", "baseUrl", "url":

@@ -193,6 +193,18 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 			if err != nil {
 				return nil, nil, nil, err
 			}
+			if filter.predicate.needsJSONBody() && meta.dataJSON == nil {
+				meta.dataJSON = new(templateJSONDocument)
+				if r.Body != nil && r.Body != http.NoBody {
+					data, err := peekRequestBody(r, 1<<20)
+					if err != nil {
+						return nil, nil, nil, err
+					}
+					if err := meta.dataJSON.parse(string(data)); err != nil {
+						return nil, nil, nil, err
+					}
+				}
+			}
 			boundMeta := meta.withStubPath(stub, escapedPath)
 			var rows models.CSVTable
 			owner := binding.SourceProjectID

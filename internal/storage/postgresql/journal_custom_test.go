@@ -53,3 +53,34 @@ func TestJournalCustomMatcherRespectsLimitScopeAndRollback(t *testing.T) {
 		}
 	}
 }
+
+type journalBodyMatcher struct{}
+
+func (journalBodyMatcher) NeedsRequestBody() bool { return true }
+func (journalBodyMatcher) MatchRecord(_ context.Context, entry models.RestRequestLog) (bool, error) {
+	return entry.RequestBody != nil && *entry.RequestBody == `{"id":7}` || entry.Path == "/other", nil
+}
+
+func TestJournalCustomBodyIsOptionalAndNotReturned(t *testing.T) {
+	db := journalTestDB(t)
+	_, err := db.Exec(`INSERT INTO rest_request_logs(project_id,method,path,status,matched,request_body) VALUES
+ (1,'POST','/one',200,true,'{"id":7}'),
+ (1,'POST','/two',200,true,'{"id":8}'),
+ (1,'POST','/other',200,true,NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Storage{db: db}
+	ctx := context.Background()
+	filter := models.RequestLogFilter{Custom: journalBodyMatcher{}}
+	entries, err := s.FindRestRequests(ctx, "1", filter, 10)
+	if err != nil || len(entries) != 2 || entries[0].Path != "/other" || entries[1].Path != "/one" || entries[1].RequestBody != nil {
+		t.Fatal(entries, err)
+	}
+	if n, err := s.CountRestRequests(ctx, "1", filter); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	if n, err := s.DeleteFilteredRestRequests(ctx, "1", filter); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+}
