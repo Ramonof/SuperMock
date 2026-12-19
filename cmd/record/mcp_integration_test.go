@@ -232,6 +232,12 @@ func checkMCPSourceAccess(t *testing.T, project string, user int, admin, member 
 	if got := member.call("get_data_source_data", input, false); got != `{"csvData":"sku,qty\nbox,4\n"}` {
 		t.Fatal(got)
 	}
+	pushCSV := func(values string) error {
+		return dataSourcesCommand(ctx, []string{"push", id, "--api", api}, strings.NewReader(values), io.Discard, io.Discard)
+	}
+	if err := pushCSV("sku,qty\nviewer,6\n"); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatal(err)
+	}
 	upload := map[string]any{"dataSourceId": id, "csvData": "sku,qty\nnew,5\n"}
 	rename := map[string]any{"dataSourceId": id, "dataSource": map[string]any{"name": name + "-new", "type": "CSV"}}
 	for tool, args := range map[string]map[string]any{"update_data_source": rename, "update_data_source_data": upload, "delete_data_source": input} {
@@ -241,6 +247,15 @@ func checkMCPSourceAccess(t *testing.T, project string, user int, admin, member 
 	}
 	if err := management.request(ctx, "PUT", grant, []byte(`{"role":"editor"}`), nil); err != nil {
 		t.Fatal(err)
+	}
+	if err := pushCSV("sku,qty\neditor,7\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pushCSV("sku,qty\nbad,not-an-integer\n"); err == nil {
+		t.Fatal("lost integer column")
+	}
+	if got := member.call("get_data_source_data", input, false); got != `{"csvData":"sku,qty\neditor,7\n"}` {
+		t.Fatal(got)
 	}
 	member.call("update_data_source", rename, false)
 	member.call("update_data_source_data", upload, false)

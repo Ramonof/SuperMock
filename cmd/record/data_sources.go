@@ -7,17 +7,20 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"text/tabwriter"
 	"unicode"
+
+	"SuperStub/internal/domain/models"
 )
 
 func dataSourcesCommand(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
-	if len(args) > 0 && args[0] == "pull" {
+	if len(args) > 0 && (args[0] == "pull" || args[0] == "push") {
 		return transferCSV(ctx, args, stdin, stdout, stderr)
 	}
 	if len(args) == 0 || args[0] != "list" {
-		return errors.New("usage: data-sources list [options] | pull [options] ID")
+		return errors.New("usage: data-sources list [options] | pull ID [options] | push ID [options]")
 	}
 	flags := flag.NewFlagSet("data-sources list", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -82,7 +85,9 @@ func transferCSV(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	flags.Func("file", "local CSV file", choose)
 	flags.Func("f", "alias for --file", choose)
 	var overwrite bool
-	flags.BoolVar(&overwrite, "overwrite", false, "replace an existing local file")
+	if args[0] == "pull" {
+		flags.BoolVar(&overwrite, "overwrite", false, "replace an existing local file")
+	}
 	ids, err := commandOperands(flags, args[1:])
 	if err != nil {
 		return err
@@ -106,6 +111,9 @@ func transferCSV(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	if meta.Kind != "csv" {
 		return errors.New("data transfer requires a CSV source")
 	}
+	if args[0] == "push" {
+		return client.pushCSV(ctx, path, file, stdin, stderr)
+	}
 	var data []byte
 	if err := client.requestWithType(ctx, "GET", path+"/data", nil, "", &data); err != nil {
 		return err
@@ -118,4 +126,31 @@ func transferCSV(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	}
 	_, err = stdout.Write(data)
 	return err
+}
+
+func (c *adminClient) pushCSV(ctx context.Context, path, file string, stdin io.Reader, stderr io.Writer) error {
+	var data []byte
+	var err error
+	if file != "" {
+		data, err = readExchangeFile(file, models.MaxCSVBytes)
+	} else {
+		if f, ok := stdin.(*os.File); ok {
+			if info, e := f.Stat(); e == nil && info.Mode()&os.ModeCharDevice != 0 {
+				fmt.Fprintln(stderr, "Enter CSV including the header, then finish with EOF (Ctrl+D or Ctrl+Z and Enter on Windows).")
+			}
+		}
+		data, err = io.ReadAll(io.LimitReader(stdin, models.MaxCSVBytes+1))
+	}
+	if err != nil {
+		return err
+	}
+	contents := string(data)
+	if _, err := models.ParseCSVTable(contents); err != nil {
+		return err
+	}
+	body, err := json.Marshal(models.CSVSourceChange{Contents: &contents})
+	if err != nil {
+		return err
+	}
+	return c.requestWithType(ctx, "PUT", path, body, "application/json", nil)
 }

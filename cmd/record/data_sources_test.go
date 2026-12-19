@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -112,5 +115,59 @@ func TestSourceCLIPull(t *testing.T) {
 	}
 	if got, err := os.ReadFile(file); err != nil || string(got) != data {
 		t.Fatal(err, string(got))
+	}
+}
+
+func TestSourceCLIPush(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test")
+	var writes atomic.Int32
+	const csv = "sku,qty\n\"box,1\",4\n"
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test" {
+			t.Error("missing token")
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/data-sources/1/metadata":
+			io.WriteString(w, `{"dataSource":{"id":1,"kind":"csv"}}`)
+		case "GET /api/v1/data-sources/2/metadata":
+			io.WriteString(w, `{"dataSource":{"id":2,"kind":"database"}}`)
+		case "PUT /api/v1/data-sources/1":
+			var change map[string]any
+			if r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&change) != nil || change["contents"] != csv || change["column_types"] != nil || change["name"] != nil {
+				t.Error(change)
+			}
+			writes.Add(1)
+			w.WriteHeader(204)
+		default:
+			t.Error(r.URL)
+		}
+	}))
+	defer s.Close()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "stock.csv")
+	if err := os.WriteFile(file, []byte(csv), 0600); err != nil {
+		t.Fatal(err)
+	}
+	push := func(input string, opts ...string) error {
+		return dataSourcesCommand(context.Background(), append([]string{"push", "--api", s.URL}, opts...), strings.NewReader(input), io.Discard, io.Discard)
+	}
+	if err := push(csv, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCommand([]string{"data-sources", "push", "1", "--file", file, "--api", s.URL}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "a,A\n1,2\n", "x,y\n1\n", strings.Repeat("x", (2<<20)+1), "\xff"} {
+		if err := push(bad, "1"); err == nil {
+			t.Fatal("accepted bad CSV")
+		}
+	}
+	for _, args := range [][]string{{"2"}, {"1", "--overwrite"}, {"-f", dir, "1"}, {"1", "-f", file, "--file", file}} {
+		if err := push(csv, args...); err == nil {
+			t.Fatal(args)
+		}
+	}
+	if writes.Load() != 2 {
+		t.Fatal(writes.Load())
 	}
 }
