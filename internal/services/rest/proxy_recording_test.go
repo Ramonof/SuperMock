@@ -26,11 +26,11 @@ func (s *recordingTestStore) ProxyRecording(_ context.Context, project int) (mod
 	}
 	return s.session, nil
 }
-func (s *recordingTestStore) StartProxyRecording(_ context.Context, _ int, target string) (models.ProxyRecording, error) {
+func (s *recordingTestStore) StartProxyRecording(_ context.Context, _ int, target, policy string) (models.ProxyRecording, error) {
 	if s.session.ID != 0 {
 		return s.session, storage.ErrConflict
 	}
-	s.session = models.ProxyRecording{ID: 11, Target: target}
+	s.session = models.ProxyRecording{ID: 11, Target: target, DuplicatePolicy: policy}
 	return s.session, nil
 }
 func (s *recordingTestStore) StopProxyRecording(_ context.Context, _ int, id int64) error {
@@ -203,5 +203,75 @@ func TestRecordingFailuresDoNotCreateStubs(t *testing.T) {
 	store.session = models.ProxyRecording{}
 	if w := call("HEAD", ""); w.Code != 200 || w.Header().Get("Content-Length") != "9876" {
 		t.Fatal(w)
+	}
+}
+
+func (s *recordingTestStore) ApplyProxyMappings(ctx context.Context, project int, session models.ProxyRecording, plan func([]models.RestStub) ([]models.RestStub, error)) (int, error) {
+	if session != s.session {
+		return 0, storage.ErrConflict
+	}
+	writer := captureStore{testStore: *s.testStore}
+	n, err := writer.ApplyRecordedMappings(ctx, project, plan)
+	s.stubs = writer.stubs
+	return n, err
+}
+
+func TestProxyRecordingPolicies(t *testing.T) {
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		_, _ = io.WriteString(w, strconv.Itoa(calls))
+	}))
+	defer upstream.Close()
+	t.Setenv("SUPERMOCK_RECORDING_ORIGINS", upstream.URL)
+	for _, policy := range []string{"invalid", "overwrite", "ignore", "create_new", "create_scenarios"} {
+		store := &recordingTestStore{testStore: &testStore{}}
+		service := New(nil, store, store, store, store)
+		data := `{"target":` + strconv.Quote(upstream.URL) + `,"duplicatePolicy":"` + policy + `"}`
+		w := httptest.NewRecorder()
+		service.ManageProxyRecording(w, mux.SetURLVars(httptest.NewRequest("POST", "/", strings.NewReader(data)), map[string]string{"project_id": "1"}))
+		if policy == "invalid" {
+			if w.Code != 400 || store.session.ID != 0 {
+				t.Fatal(w)
+			}
+			continue
+		}
+		if w.Code != 200 || store.session.DuplicatePolicy != policy || !strings.Contains(w.Body.String(), policy) {
+			t.Fatal(w)
+		}
+		var responses []string
+		for i := 0; i < 2; i++ {
+			w = httptest.NewRecorder()
+			service.ServeStub(w, httptest.NewRequest("GET", "/projects/1/capture", nil))
+			want := "created"
+			if i > 0 && policy == "overwrite" {
+				want = "updated"
+			}
+			if i > 0 && policy == "ignore" {
+				want = "ignored"
+			}
+			if w.Code != 200 || w.Header().Get("X-SuperMock-Recording") != want {
+				t.Fatalf("%s: %v %s", policy, w, w.Body.String())
+			}
+			responses = append(responses, w.Body.String())
+		}
+		switch policy {
+		case "overwrite":
+			if len(store.stubs) != 1 || store.stubs[0].ResponseBody != responses[1] {
+				t.Fatal(store.stubs)
+			}
+		case "ignore":
+			if len(store.stubs) != 1 || store.stubs[0].ResponseBody != responses[0] {
+				t.Fatal(store.stubs)
+			}
+		case "create_new":
+			if len(store.stubs) != 2 || store.stubs[1].EffectivePriority() >= store.stubs[0].EffectivePriority() {
+				t.Fatal(store.stubs)
+			}
+		case "create_scenarios":
+			if len(store.stubs) != 2 || store.stubs[0].ScenarioRule() == nil || store.stubs[1].ScenarioRule() == nil || store.stubs[0].ScenarioRule().Next != store.stubs[1].ScenarioRule().Required {
+				t.Fatal(store.stubs)
+			}
+		}
 	}
 }

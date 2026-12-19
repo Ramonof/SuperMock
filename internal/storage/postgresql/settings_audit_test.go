@@ -12,7 +12,7 @@ import (
 )
 
 func TestProjectSettingsAudit(t *testing.T) {
-	s := auditTestStorage(t, 65)
+	s := auditTestStorage(t, 83)
 	ctx := audit.WithActor(context.Background(), "operator")
 	check := func(err error) {
 		t.Helper()
@@ -37,9 +37,9 @@ func TestProjectSettingsAudit(t *testing.T) {
 	check(err)
 	_, err = s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{RecordExpressionOutput: &on})
 	check(err)
-	session, err := s.StartProxyRecording(ctx, 1, "https://example.com")
+	session, err := s.StartProxyRecording(ctx, 1, "https://example.com", "")
 	check(err)
-	if _, err = s.StartProxyRecording(ctx, 1, "https://example.com"); err == nil {
+	if _, err = s.StartProxyRecording(ctx, 1, "https://example.com", ""); err == nil {
 		t.Fatal("expected active session conflict")
 	}
 	check(s.StopProxyRecording(ctx, 1, session.ID))

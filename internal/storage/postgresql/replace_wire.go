@@ -105,6 +105,14 @@ func wireWriteError(err error) error {
 // ApplyRecordedMappings plans against locked rows so simultaneous flushes
 // cannot lose a priority change or link two steps to the same predecessor.
 func (s *Storage) ApplyRecordedMappings(ctx context.Context, project int, plan func([]models.RestStub) ([]models.RestStub, error)) (int, error) {
+	return s.applyRecordedMappings(ctx, project, nil, plan)
+}
+
+func (s *Storage) ApplyProxyMappings(ctx context.Context, project int, session models.ProxyRecording, plan func([]models.RestStub) ([]models.RestStub, error)) (int, error) {
+	return s.applyRecordedMappings(ctx, project, &session, plan)
+}
+
+func (s *Storage) applyRecordedMappings(ctx context.Context, project int, session *models.ProxyRecording, plan func([]models.RestStub) ([]models.RestStub, error)) (int, error) {
 	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -113,6 +121,18 @@ func (s *Storage) ApplyRecordedMappings(ctx context.Context, project int, plan f
 	current, err := lockWireProject(ctx, tx, project)
 	if err != nil {
 		return 0, err
+	}
+	// A late response must not overwrite a stub or extend a scenario after
+	// the operator has stopped or replaced the recording session.
+	if session != nil {
+		var active int64
+		err = tx.GetContext(ctx, &active, "SELECT session_id FROM project_proxy_recording WHERE project_id=$1 AND session_id=$2 AND duplicate_policy=$3 FOR SHARE", project, session.ID, session.DuplicatePolicy)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, storage.ErrConflict
+		}
+		if err != nil {
+			return 0, err
+		}
 	}
 	ids := make(map[int]string, len(current))
 	for _, row := range current {

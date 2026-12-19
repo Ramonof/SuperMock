@@ -19,13 +19,14 @@ import (
 	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/recording"
 	"SuperStub/internal/storage"
 	"github.com/gorilla/mux"
 )
 
 type proxyRecordingStore interface {
 	ProxyRecording(context.Context, int) (models.ProxyRecording, error)
-	StartProxyRecording(context.Context, int, string) (models.ProxyRecording, error)
+	StartProxyRecording(context.Context, int, string, string) (models.ProxyRecording, error)
 	StopProxyRecording(context.Context, int, int64) error
 }
 
@@ -73,12 +74,17 @@ func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
 		session, err = store.ProxyRecording(r.Context(), project)
 	case http.MethodPost:
 		var input struct {
-			Target string `json:"target"`
+			Target          string           `json:"target"`
+			DuplicatePolicy recording.Policy `json:"duplicatePolicy"`
 		}
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 		d.DisallowUnknownFields()
 		if d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF {
 			http.Error(w, "expected a target URL", 400)
+			return
+		}
+		if input.DuplicatePolicy != "" && !input.DuplicatePolicy.Valid() {
+			http.Error(w, "invalid duplicatePolicy", 400)
 			return
 		}
 		u, parseErr := url.Parse(input.Target)
@@ -94,7 +100,7 @@ func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "recording TLS configuration unavailable", 503)
 			return
 		}
-		session, err = store.StartProxyRecording(r.Context(), project, u.String())
+		session, err = store.StartProxyRecording(r.Context(), project, u.String(), string(input.DuplicatePolicy))
 	case http.MethodDelete:
 		id, parseErr := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
 		if parseErr != nil || id < 1 {
@@ -179,9 +185,43 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 		client = recordingClient
 	}
 	return forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub, _ []byte) (string, error) {
+		if session.DuplicatePolicy != "" {
+			return s.saveProxyCapture(ctx, project, session, stub)
+		}
 		_, err := s.stubSaver.SaveStub(ctx, stub)
 		return "created", err
 	})
+}
+
+type proxyCaptureWriter interface {
+	ApplyProxyMappings(context.Context, int, models.ProxyRecording, func([]models.RestStub) ([]models.RestStub, error)) (int, error)
+}
+
+func (s *Rest) saveProxyCapture(ctx context.Context, project int, session models.ProxyRecording, stub models.RestStub) (string, error) {
+	writer, ok := s.stubSaver.(proxyCaptureWriter)
+	if !ok {
+		return "", errors.New("proxy recording policies unavailable")
+	}
+	mapping, err := mappingFromStub(stub)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(mapping)
+	if err != nil {
+		return "", err
+	}
+	disposition := "created"
+	count, err := writer.ApplyProxyMappings(ctx, project, session, func(current []models.RestStub) ([]models.RestStub, error) {
+		changes, err := planCaptures(current, project, []json.RawMessage{raw}, recording.Policy(session.DuplicatePolicy), "proxy-"+strconv.FormatInt(session.ID, 10))
+		if len(changes) == 1 && changes[0].ID != 0 {
+			disposition = "updated"
+		}
+		return changes, err
+	})
+	if err == nil && count == 0 {
+		return "ignored", nil
+	}
+	return disposition, err
 }
 
 func forwardRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget, base url.URL, client *http.Client, rewrite *originRewrite, save func(context.Context, models.RestStub, []byte) (string, error)) int {

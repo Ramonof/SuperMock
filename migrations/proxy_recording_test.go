@@ -23,3 +23,28 @@ func TestRecordingSessionMigration(t *testing.T) {
 	execSQL(t, tx, recordingDown)
 	execSQL(t, tx, recordingUp)
 }
+
+//go:embed 83_proxy_duplicate_policy.up.sql
+var policyUp string
+
+//go:embed 83_proxy_duplicate_policy.down.sql
+var policyDown string
+
+func TestRecordingPolicyPreservesActiveSessions(t *testing.T) {
+	tx := migrationTx(t, "supermock_proxy_policy")
+	execSQL(t, tx, "CREATE TABLE projects(id int PRIMARY KEY); INSERT INTO projects VALUES(1)")
+	execSQL(t, tx, recordingUp)
+	execSQL(t, tx, "INSERT INTO project_proxy_recording(project_id,target) VALUES(1,'http://upstream')")
+	execSQL(t, tx, policyUp)
+	var legacy bool
+	if err := tx.QueryRow("SELECT duplicate_policy='' FROM project_proxy_recording WHERE project_id=1").Scan(&legacy); err != nil || !legacy {
+		t.Fatal(legacy, err)
+	}
+	execSQL(t, tx, "UPDATE project_proxy_recording SET duplicate_policy='create_scenarios'")
+	execSQL(t, tx, policyDown)
+	var target string
+	if err := tx.QueryRow("SELECT target FROM project_proxy_recording WHERE project_id=1").Scan(&target); err != nil || target != "http://upstream" {
+		t.Fatal(target, err)
+	}
+	execSQL(t, tx, policyUp)
+}
