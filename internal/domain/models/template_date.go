@@ -84,9 +84,9 @@ func dateTextField(t time.Time, field byte, width int, locale *datelocale.Locale
 	switch field {
 	case 'G':
 		if t.Year() > 0 {
-			return locale.Names(field, width)[1], nil
+			return locale.Names('G', 1)[1], nil
 		}
-		return locale.Names(field, width)[0], nil
+		return locale.Names('G', 1)[0], nil
 	case 'y', 'Y', 'w':
 		y := t.Year()
 		if field != 'y' {

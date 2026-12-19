@@ -33,8 +33,8 @@ var locales = func() map[string]*Locale {
 	data := map[string]*Locale{}
 	for _, row := range strings.Split(strings.TrimSuffix(table, "\n"), "\n") {
 		f := strings.Split(strings.TrimSuffix(row, "\r"), "\t")
-		loc := &Locale{styles: f[1:21], months: f[21:69], days: f[69:97], ampm: f[97:99], eras: f[99:101], first: time.Weekday(f[102][0] - '0'), minimum: int(f[103][0] - '0')}
-		for _, entry := range strings.Split(f[101], "|") {
+		loc := &Locale{styles: f[1:21], months: f[21:69], days: f[69:97], ampm: f[97:99], eras: f[99:105], first: time.Weekday(f[106][0] - '0'), minimum: int(f[107][0] - '0')}
+		for _, entry := range strings.Split(f[105], "|") {
 			if start, label, ok := strings.Cut(entry, ":"); ok {
 				m, _ := strconv.Atoi(start)
 				loc.periods = append(loc.periods, period{m, label})
@@ -115,7 +115,13 @@ func (l *Locale) Names(field byte, width int) []string {
 	case 'a':
 		return l.ampm
 	case 'G':
-		return l.eras
+		switch width {
+		case 4:
+			return l.eras[2:4]
+		case 5:
+			return l.eras[4:6]
+		}
+		return l.eras[:2]
 	}
 	return nil
 }

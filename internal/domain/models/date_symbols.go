@@ -19,8 +19,9 @@ func (p *datePattern) symbols(token string) []string {
 			return nil
 		}
 	case 'G':
-		if !p.template && len(token) > 3 {
-			return nil
+		if p.template {
+			// SimpleDateFormat uses short era names regardless of width.
+			return p.locale.Names('G', 1)
 		}
 	case 'E', 'a':
 	default:

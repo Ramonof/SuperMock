@@ -76,3 +76,47 @@ func TestLocalizedWeekParsing(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalizedMatcherEraWidths(t *testing.T) {
+	for _, tc := range []struct{ tag, pattern, value, invalid string }{
+		{"fr-FR", "GGGG yyyy-MM-dd", "après Jésus-Christ 2024-02-29", "Anno Domini 2024-02-29"},
+		{"ru-RU", "yyyy-MM-dd GGGGG", "2024-02-29 н.э.", "2024-02-29 н. э."},
+		{"ja-JP", "GGGG yyyy-MM-dd", "西暦 2024-02-29", "AD 2024-02-29"},
+		{"en-US", "GGGGG yyyy-MM-dd", "A 2024-02-29", "AD 2024-02-29"},
+	} {
+		expected := "2024-02-29"
+		rule, err := compileDate(nil, nil, &expected, tc.pattern, tc.tag, DateAdjustment{})
+		if err != nil || !rule.matches(tc.value) || rule.matches(tc.invalid) {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+	ru, _ := datelocale.Lookup("ru-RU")
+	p, err := compileLocalePattern("GGGG yyyy-MM-dd GGGGG", false, ru)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := p.parse("до Рождества Христова 0044-03-15 до н.э."); err != nil || got.Year() != -43 {
+		t.Fatal(got, err)
+	}
+	if _, _, err := p.parse("до Рождества Христова 0044-03-15 н.э."); err == nil {
+		t.Fatal("accepted conflicting eras")
+	}
+}
+
+func TestLocalizedTemplateKeepsShortEraForAllWidths(t *testing.T) {
+	fr, _ := datelocale.Lookup("fr-FR")
+	day := time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)
+	for _, pattern := range []string{"G yyyy-MM-dd", "GGGG yyyy-MM-dd", "GGGGG yyyy-MM-dd"} {
+		value, err := FormatTemplateDateLocale(day, pattern, fr)
+		if err != nil || value != "ap. J.-C. 2024-02-29" {
+			t.Fatal(value, err)
+		}
+		p, err := NewLocalizedDateParser(pattern, fr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := p.Parse(value); err != nil || !got.Equal(day) {
+			t.Fatal(got, err)
+		}
+	}
+}

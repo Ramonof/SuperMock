@@ -39,11 +39,13 @@ class Generate {
                     previous = value;
                 }
             }
+            for (TextStyle style : List.of(TextStyle.FULL, TextStyle.NARROW))
+                for (var era : java.time.chrono.IsoEra.values()) row.add(era.getDisplayName(style, locale));
             row.add(String.join("|", periods));
             var week = WeekFields.of(locale);
             row.add(Integer.toString(week.getFirstDayOfWeek().getValue() % 7));
             row.add(Integer.toString(week.getMinimalDaysInFirstWeek()));
-            if (row.size() != 103 || row.stream().anyMatch(v -> v.matches(".*[\\t\\n\\r].*")))
+            if (row.size() != 107 || row.stream().anyMatch(v -> v.matches(".*[\\t\\n\\r].*")))
                 throw new IllegalArgumentException(locale.toLanguageTag());
             profiles.computeIfAbsent(String.join("\t", row), k -> new TreeSet<>()).add(locale.toLanguageTag());
         }

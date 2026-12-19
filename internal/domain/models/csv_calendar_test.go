@@ -72,3 +72,22 @@ func TestCSVDateLocaleValidation(t *testing.T) {
 		t.Fatal("wrong locale accepted")
 	}
 }
+
+func TestCSVFullEraNamesAcrossYearOne(t *testing.T) {
+	data := CSVSourceData{
+		Contents:    "date\n0001-12-31 antes de Cristo\n0001-01-01 después de Cristo\n",
+		ColumnTypes: CSVColumnTypes{"date": {Type: "DATE", Format: "yyyy-MM-dd GGGG", Locale: "es-ES"}},
+	}
+	table, err := data.Table()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastBC := table.Cell(0, table.Rows[0][0])
+	firstAD := table.Cell(0, table.Rows[1][0])
+	if lastBC.Compare(firstAD) >= 0 {
+		t.Fatal("expected 1 BC to precede 1 AD")
+	}
+	if _, err := table.Operand(0, "0001-01-01 Anno Domini"); err == nil {
+		t.Fatal("accepted English era in a Spanish column")
+	}
+}
