@@ -1,0 +1,222 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+
+	"SuperStub/internal/domain/models"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type mcpTools struct {
+	server   *mcp.Server
+	admin    *adminClient
+	disabled map[string]bool
+	readOnly bool
+}
+
+type toolAccess int
+
+const (
+	readTool toolAccess = iota
+	addTool
+	changeTool
+)
+
+func runMCP(ctx context.Context, args []string, stderr io.Writer) error {
+	server, err := newMCPServer(args, stderr)
+	if err != nil {
+		return err
+	}
+	return server.Run(ctx, &mcp.StdioTransport{})
+}
+
+func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
+	flags := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	api := flags.String("api", "", "SuperMock server URL, using SUPERMOCK_TOKEN")
+	readOnly := flags.Bool("read-only", false, "expose only read operations")
+	disabled := map[string]bool{}
+	flags.Func("disabled-tools", "comma-separated MCP tools to disable", func(s string) error {
+		for _, name := range strings.Split(s, ",") {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				return errors.New("empty disabled tool name")
+			}
+			disabled[name] = true
+		}
+		return nil
+	})
+	if err := flags.Parse(args); err != nil {
+		return nil, err
+	}
+	if flags.NArg() != 0 {
+		return nil, errors.New("unexpected mcp argument")
+	}
+	client, err := newAdminClient(*api)
+	if err != nil {
+		return nil, err
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "supermock", Version: "1.0.0"}, nil)
+	tools := &mcpTools{server: server, admin: client, disabled: disabled, readOnly: *readOnly}
+	tools.projects()
+	for name := range disabled {
+		return nil, fmt.Errorf("unknown disabled tool %q", name)
+	}
+	return server, nil
+}
+
+func registerTool[I any](t *mcpTools, name, description string, access toolAccess, call func(context.Context, I) (any, error)) {
+	if t.disabled[name] {
+		delete(t.disabled, name)
+		return
+	}
+	if t.readOnly && access != readTool {
+		return
+	}
+	destructive := access == changeTool
+	tool := &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: access == readTool, DestructiveHint: &destructive}}
+	mcp.AddTool(t.server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in I) (*mcp.CallToolResult, any, error) {
+		out, err := call(ctx, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		data, err := json.Marshal(out)
+		if err != nil {
+			return nil, nil, errors.New("could not encode tool response")
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
+	})
+}
+
+// Management requests always use the CLI's configured origin. The token and
+// raw error pages must never be returned as tool output.
+func (t *mcpTools) request(ctx context.Context, method, path string, body []byte, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, method, t.admin.base+path, bytes.NewReader(body))
+	if err != nil {
+		return errors.New("invalid SuperMock request")
+	}
+	req.Header.Set("Authorization", "Bearer "+t.admin.token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := t.admin.client.Do(req)
+	if err != nil {
+		return errors.New("could not reach SuperMock API")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("SuperMock API returned HTTP %d", resp.StatusCode)
+	}
+	if dst == nil {
+		return nil
+	}
+	const limit = 20 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(data) > limit || json.Unmarshal(data, dst) != nil {
+		return errors.New("invalid or oversized SuperMock response")
+	}
+	return nil
+}
+
+type mcpPage struct {
+	Page  *int `json:"page,omitempty" jsonschema:"Page number starting at 1"`
+	Limit *int `json:"limit,omitempty" jsonschema:"Maximum results per page. Omit to return all results."`
+}
+
+func (p mcpPage) bounds(total int) (int, int, error) {
+	page, limit := 1, total
+	if p.Page != nil {
+		page = *p.Page
+	}
+	if p.Limit != nil {
+		limit = *p.Limit
+	}
+	if page < 1 || p.Limit != nil && limit < 1 {
+		return 0, 0, errors.New("page and limit must be positive")
+	}
+	if total == 0 || page-1 >= (total-1)/limit+1 {
+		return total, total, nil
+	}
+	start := (page - 1) * limit
+	return start, start + min(limit, total-start), nil
+}
+
+type projectSearch struct {
+	mcpPage
+	Query string `json:"query,omitempty" jsonschema:"Case-insensitive substring of the project name"`
+}
+type projectCreate struct {
+	Name string `json:"name"`
+	Type string `json:"type,omitempty" jsonschema:"openapi, graphql or grpc. A SuperMock project can serve all three."`
+}
+type mockAPI struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (t *mcpTools) projects() {
+	registerTool(t, "who_am_i", "Identify the authenticated SuperMock account and role.", readTool, func(ctx context.Context, _ struct{}) (any, error) {
+		// /validate-token also contains accessToken. Decode only public fields.
+		var account struct {
+			ID       int    `json:"id"`
+			Username string `json:"user"`
+			Role     string `json:"role"`
+		}
+		if err := t.request(ctx, "GET", "/validate-token", nil, &account); err != nil {
+			return nil, err
+		}
+		if account.Username == "" {
+			return nil, errors.New("missing account identity")
+		}
+		return map[string]any{"id": account.ID, "username": account.Username, "role": account.Role}, nil
+	})
+	registerTool(t, "search_my_mock_apis", "Find projects accessible to the current account. Use the returned string id as mockApiId.", readTool, func(ctx context.Context, in projectSearch) (any, error) {
+		var projects []models.Project
+		if err := t.request(ctx, "GET", "/projects", nil, &projects); err != nil {
+			return nil, err
+		}
+		sort.Slice(projects, func(i, j int) bool { return projects[i].ID < projects[j].ID })
+		q := strings.ToLower(in.Query)
+		apis := make([]mockAPI, 0, len(projects))
+		for _, p := range projects {
+			if strings.Contains(strings.ToLower(p.Name), q) {
+				apis = append(apis, mockAPI{strconv.Itoa(p.ID), p.Name})
+			}
+		}
+		start, end, err := in.bounds(len(apis))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"mockApis": apis[start:end], "total": len(apis)}, nil
+	})
+	registerTool(t, "create_mock_api", "Create a SuperMock project. Mock endpoints use /projects/{id}, without a custom hostname.", addTool, func(ctx context.Context, in projectCreate) (any, error) {
+		name := strings.TrimSpace(in.Name)
+		if name == "" || strings.ContainsRune(name, 0) {
+			return nil, errors.New("expected a project name")
+		}
+		switch strings.ToLower(in.Type) {
+		case "", "openapi", "graphql", "grpc":
+		default:
+			return nil, errors.New("unsupported project type")
+		}
+		data, _ := json.Marshal(map[string]string{"name": name})
+		var p models.Project
+		if err := t.request(ctx, "POST", "/projects", data, &p); err != nil {
+			return nil, err
+		}
+		if p.ID <= 0 || p.Name != name {
+			return nil, errors.New("check project list before retrying creation")
+		}
+		return mockAPI{strconv.Itoa(p.ID), p.Name}, nil
+	})
+}

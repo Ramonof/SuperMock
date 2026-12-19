@@ -326,6 +326,8 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	defer stop()
 	if len(args) > 0 {
 		switch args[0] {
+		case "mcp":
+			return runMCP(ctx, args[1:], stderr)
 		case "open-api", "graphql":
 			return documentCommand(ctx, args, os.Stdin, stdout, stderr)
 		case "environments":
