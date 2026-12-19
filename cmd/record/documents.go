@@ -31,13 +31,19 @@ func documentCommand(ctx context.Context, args []string, stdin io.Reader, stdout
 	var file string
 	flags.StringVar(&file, "file", "", "local document file (default: stdin or stdout)")
 	flags.StringVar(&file, "f", "", "short form of --file")
-	var overwrite bool
-	if !push {
+	var overwrite, watch bool
+	if push {
+		flags.BoolVar(&watch, "watch", false, "publish stable file changes until interrupted")
+		flags.BoolVar(&watch, "w", false, "short form of --watch")
+	} else {
 		flags.BoolVar(&overwrite, "overwrite", false, "replace an existing local file")
 	}
 	keys, err := commandOperands(flags, args[2:])
 	if err != nil {
 		return err
+	}
+	if watch && file == "" {
+		return errors.New("--watch requires --file")
 	}
 	if len(keys) != 1 {
 		return errors.New("expected one project number")
@@ -78,14 +84,20 @@ func documentCommand(ctx context.Context, args []string, stdin io.Reader, stdout
 	if err != nil {
 		return err
 	}
-	return client.pushDocument(ctx, doc, data)
+	if err := client.pushDocument(ctx, doc, data, nil); err != nil {
+		return err
+	}
+	if watch {
+		return client.watchDocument(ctx, doc, file, data, stderr)
+	}
+	return nil
 }
 
-func (c *adminClient) pushDocument(ctx context.Context, doc apiDocument, data []byte) error {
+func (c *adminClient) pushDocument(ctx context.Context, doc apiDocument, data, previous []byte) error {
 	if len(bytes.TrimSpace(data)) == 0 || len(data) > documentLimit {
 		return errors.New("expected a non-empty document of at most 2 MiB")
 	}
-	query, err := c.documentSettings(ctx, doc)
+	query, err := c.documentSettings(ctx, doc, previous)
 	if err != nil {
 		return err
 	}
@@ -100,6 +112,9 @@ func (c *adminClient) pushDocument(ctx context.Context, doc apiDocument, data []
 		return err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusBadRequest {
+		return errDocumentRejected
+	}
 	if response.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("document update returned HTTP %d", response.StatusCode)
 	}
@@ -108,7 +123,7 @@ func (c *adminClient) pushDocument(ctx context.Context, doc apiDocument, data []
 
 // A plain PUT otherwise resets validation settings and GraphQL federation.
 // Read the project settings first and use the existing OpenAPI revision guard.
-func (c *adminClient) documentSettings(ctx context.Context, doc apiDocument) (url.Values, error) {
+func (c *adminClient) documentSettings(ctx context.Context, doc apiDocument, previous []byte) (url.Values, error) {
 	q := url.Values{}
 	if doc.graphql {
 		raw, err := c.download(ctx, doc.path+"?view=configuration", 14<<20, true)
@@ -116,13 +131,17 @@ func (c *adminClient) documentSettings(ctx context.Context, doc apiDocument) (ur
 			return nil, err
 		}
 		var settings struct {
-			Federated *bool `json:"federated"`
+			Federated *bool  `json:"federated"`
+			Document  string `json:"document"`
 		}
 		if raw != nil {
 			if json.Unmarshal(raw, &settings) != nil || settings.Federated == nil {
 				return nil, errors.New("invalid GraphQL settings")
 			}
 			q.Set("federation", strconv.FormatBool(*settings.Federated))
+		}
+		if previous != nil && settings.Document != string(previous) {
+			return nil, errRemoteDocumentChanged
 		}
 		return q, nil
 	}
@@ -131,6 +150,7 @@ func (c *adminClient) documentSettings(ctx context.Context, doc apiDocument) (ur
 		return nil, err
 	}
 	var settings struct {
+		Document          string `json:"document"`
 		Enabled           *bool  `json:"enabled"`
 		Mode              string `json:"mode"`
 		ValidateResponses *bool  `json:"validateResponses"`
@@ -138,6 +158,9 @@ func (c *adminClient) documentSettings(ctx context.Context, doc apiDocument) (ur
 	}
 	if json.Unmarshal(raw, &settings) != nil || settings.Enabled == nil || settings.ValidateResponses == nil {
 		return nil, errors.New("invalid OpenAPI settings")
+	}
+	if previous != nil && settings.Document != string(previous) {
+		return nil, errRemoteDocumentChanged
 	}
 	rev, err := strconv.ParseInt(settings.Revision, 10, 64)
 	if err != nil || rev < 0 || *settings.Enabled != (rev > 0) {
