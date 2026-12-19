@@ -76,7 +76,7 @@ func TestRecorderHTTPSListenerAndRedirect(t *testing.T) {
 }
 
 func TestRecorderRejectsBadHTTPSConfig(t *testing.T) {
-	for _, conf := range []string{"{port: 1234}", "{port: 9000, certificate: {pem: proxy.pem}}", "{port: 65536, certificate: {pem: proxy.pem}}"} {
+	for _, conf := range []string{"{port: 1234, certificate: {}}", "{port: 9000, certificate: {pem: proxy.pem}}", "{port: 65536, certificate: {pem: proxy.pem}}"} {
 		config := writeManifest(t, "services:\n  billing:\n    port: 9000\n    target: https://example.org\n    https: "+conf+"\n")
 		if _, err := parseServices([]string{"many", "--config", config, "--local"}, io.Discard); err == nil {
 			t.Fatal(conf)

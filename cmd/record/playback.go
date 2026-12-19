@@ -14,10 +14,11 @@ import (
 )
 
 type playbackConfig struct {
-	manifest  string
-	profile   string
-	adminPort int
-	watch     bool
+	manifest   string
+	tlsCertOut string
+	profile    string
+	adminPort  int
+	watch      bool
 }
 
 func parsePlayback(args []string, stderr io.Writer) (playbackConfig, error) {
@@ -28,6 +29,7 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	var cfg playbackConfig
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.StringVar(&cfg.tlsCertOut, "tls-cert-out", "", "write the generated public localhost certificate to a new PEM file")
 	fs.BoolVar(&cfg.watch, "watch", false, "reload changed mapping files while serving")
 	fs.BoolVar(&cfg.watch, "w", false, "short form of --watch")
 	defaultPort := 0
@@ -116,6 +118,7 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 		if opt.grpcPlayback == nil {
 			opt.playback = instance
 		}
+		opt.tlsCertOut = cfg.tlsCertOut
 		services = append(services, opt)
 	}
 	return &runnerPlan{services: services, group: &group, watch: cfg.watch}, nil
@@ -145,13 +148,11 @@ func playbackOptions(config, key string, s recorderService) (options, error) {
 	}
 	opt.port = s.Port
 	if s.HTTPS != nil {
-		if s.HTTPS.Port < -1 || s.HTTPS.Port == 0 || s.HTTPS.Port > 65535 || s.HTTPS.Certificate == nil || strings.TrimSpace(s.HTTPS.Certificate.PEM) == "" {
-			return opt, errors.New("https requires port and certificate.pem")
+		if s.HTTPS.Port < -1 || s.HTTPS.Port == 0 || s.HTTPS.Port > 65535 {
+			return opt, errors.New("https requires port 1-65535 or -1 for a free port")
 		}
-		opt.httpsPort = max(0, s.HTTPS.Port)
-		opt.serverPEM = s.HTTPS.Certificate.PEM
-		if !filepath.IsAbs(opt.serverPEM) {
-			opt.serverPEM = filepath.Join(filepath.Dir(config), opt.serverPEM)
+		if err := opt.configureHTTPS(config, s.HTTPS); err != nil {
+			return opt, err
 		}
 	}
 	return opt, nil

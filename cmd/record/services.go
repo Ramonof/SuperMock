@@ -28,6 +28,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	flags := flag.NewFlagSet("record many", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	var adminPort int
+	certOut := flags.String("tls-cert-out", "", "write the generated public localhost certificate to a new PEM file")
 	defaultConfig := "record.yaml"
 	if args[0] == "record-many" {
 		defaultConfig = filepath.Join(".wiremock", "wiremock.yaml")
@@ -138,11 +139,12 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 			return nil, fmt.Errorf("service %s: unknown type %q", name, s.Type)
 		}
 		if s.HTTPS != nil {
-			if o.descriptor != "" || s.HTTPS.Port < -1 || s.HTTPS.Port > 65535 || s.HTTPS.Certificate == nil || strings.TrimSpace(s.HTTPS.Certificate.PEM) == "" {
-				return nil, fmt.Errorf("service %s: https requires HTTP, a valid port and certificate.pem", name)
+			if o.descriptor != "" || s.HTTPS.Port < -1 || s.HTTPS.Port > 65535 || s.HTTPS.Port == 0 && s.HTTPS.Certificate == nil {
+				return nil, fmt.Errorf("service %s: https requires HTTP and a valid port", name)
 			}
-			o.serverPEM = resolve(s.HTTPS.Certificate.PEM)
-			o.httpsPort = max(0, s.HTTPS.Port)
+			if err := o.configureHTTPS(*config, s.HTTPS); err != nil {
+				return nil, fmt.Errorf("service %s: %w", name, err)
+			}
 		}
 		if *local && !o.forwardOnly {
 			if o.descriptor != "" {
@@ -162,6 +164,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 				o.backfill = &localServiceRef{config: *config, key: name}
 			}
 		}
+		o.tlsCertOut = *certOut
 		o.batchLimits = limits
 		o.policy = policy
 		if !o.forwardOnly {
@@ -244,9 +247,19 @@ func runBound(ctx context.Context, services []options, stdout, stderr io.Writer,
 		services = append(services[:len(services):len(services)], options{name: "Runner admin", port: services[0].adminPort, playback: control})
 	}
 	endpoints := make([]endpoint, 0, len(services))
+	var generated *tls.Certificate
 	for _, o := range services {
 		var cfg *tls.Config
-		if o.serverPEM != "" {
+		if o.autoTLS {
+			if generated == nil {
+				cert, err := loopbackCertificate()
+				if err != nil {
+					return fmt.Errorf("generate loopback certificate: %w", err)
+				}
+				generated = &cert
+			}
+			cfg = &tls.Config{Certificates: []tls.Certificate{*generated}, MinVersion: tls.VersionTLS12}
+		} else if o.serverPEM != "" {
 			cert, err := tls.LoadX509KeyPair(o.serverPEM, o.serverPEM)
 			if err != nil {
 				return fmt.Errorf("load HTTPS certificate for %s: %w", o.name, err)
@@ -302,6 +315,11 @@ func runBound(ctx context.Context, services []options, stdout, stderr io.Writer,
 		e.listener = listener
 		if e.tlsConfig != nil {
 			e.listener = tls.NewListener(listener, e.tlsConfig)
+		}
+	}
+	if len(services) > 0 && services[0].tlsCertOut != "" {
+		if err := saveLoopbackCertificate(services[0].tlsCertOut, generated); err != nil {
+			return fmt.Errorf("export public certificate: %w", err)
 		}
 	}
 	group, stop := context.WithCancel(ctx)
