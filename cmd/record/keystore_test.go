@@ -119,18 +119,22 @@ func TestKeystoreJavaAliases(t *testing.T) {
 	if err != nil {
 		t.Skip("keytool not on PATH")
 	}
-	path := filepath.Join(t.TempDir(), "java.p12")
-	for _, name := range []string{"alpha", "beta"} {
-		cmd := exec.Command(keytool, "-genkeypair", "-alias", name, "-keyalg", "EC", "-dname", "CN="+name, "-validity", "2", "-keystore", path, "-storetype", "PKCS12", "-storepass:env", "SUPERMOCK_TEST_STORE_PASSWORD", "-noprompt")
-		cmd.Env = append(os.Environ(), "SUPERMOCK_TEST_STORE_PASSWORD=test-only")
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatal(err, string(output))
-		}
-	}
-	for alias, want := range map[string]string{"": "alpha", "alpha": "alpha", "beta": "beta"} {
-		cert, err := tlsstore.Load(path, "test-only", alias)
-		if err != nil || cert.Leaf.Subject.CommonName != want || len(cert.Certificate) != 1 {
-			t.Fatal(alias, err)
-		}
+	for _, kind := range []string{"PKCS12", "JKS"} {
+		t.Run(kind, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "java.store")
+			for _, name := range []string{"alpha", "beta"} {
+				cmd := exec.Command(keytool, "-genkeypair", "-alias", name, "-keyalg", "EC", "-dname", "CN="+name, "-validity", "2", "-keystore", path, "-storetype", kind, "-storepass:env", "SUPERMOCK_TEST_STORE_PASSWORD", "-keypass:env", "SUPERMOCK_TEST_STORE_PASSWORD", "-noprompt")
+				cmd.Env = append(os.Environ(), "SUPERMOCK_TEST_STORE_PASSWORD=test-only")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatal(err, string(output))
+				}
+			}
+			for alias, want := range map[string]string{"": "alpha", "alpha": "alpha", "beta": "beta"} {
+				cert, err := tlsstore.Load(path, "test-only", alias)
+				if err != nil || cert.Leaf.Subject.CommonName != want || len(cert.Certificate) != 1 {
+					t.Fatal(alias, err)
+				}
+			}
+		})
 	}
 }

@@ -40,6 +40,9 @@ func Load(path, password, alias string) (tls.Certificate, error) {
 	if len(data) == 0 || len(data) > maxStoreBytes {
 		return tls.Certificate{}, errStore
 	}
+	if bytes.HasPrefix(data, []byte{0xfe, 0xed, 0xfe, 0xed}) {
+		return loadJKS(data, password, alias)
+	}
 	return loadPKCS12(data, password, alias)
 }
 

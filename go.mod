@@ -23,6 +23,7 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.3.1
 	github.com/oasdiff/yaml v0.0.0-20250309154309-f31be36b4037
 	github.com/ohler55/ojg v1.28.10
+	github.com/pavlo-v-chernykh/keystore-go/v4 v4.5.1
 	github.com/sijms/go-ora/v2 v2.9.0
 	github.com/vektah/gqlparser/v2 v2.5.37
 	github.com/wundergraph/graphql-go-tools/v2 v2.0.0-rc.180
