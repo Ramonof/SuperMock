@@ -1,3 +1,4 @@
+import { databaseDriverName } from "@/utils/databaseDrivers";
 import { sourceKey, useCSVSourceCatalog, type CSVSourceRef } from "./csvSourceCatalog";
 
 type Binding = CSVSourceRef & { where?: string; allowEmpty?: boolean };
@@ -29,7 +30,7 @@ export default function CSVBindingFields({ project, conditions, onChange }: {
             <option value="">None</option>
             {binding?.name && !current && <option value={selected} disabled>{binding.kind === "database" ? binding.name + (binding.sourceProjectId ? ` (database, project ${binding.sourceProjectId})` : " (database)") : selected === binding.name ? binding.name : `${binding.name} (project ${binding.sourceProjectId})`}</option>}
             {Array.from(available.values(), s => <option key={sourceKey(s, project)} value={sourceKey(s, project)}>
-                {s.kind === "database" ? s.name + ` (${s.driver === "mysql" ? "MySQL" : "PostgreSQL"}${s.sourceProjectId ? ", project " + s.sourceProjectId : ""})` : s.sourceProjectId ? `${s.name} (project ${s.sourceProjectId})` : s.name}
+                {s.kind === "database" ? s.name + ` (${databaseDriverName(s.driver)}${s.sourceProjectId ? ", project " + s.sourceProjectId : ""})` : s.sourceProjectId ? `${s.name} (project ${s.sourceProjectId})` : s.name}
             </option>)}
         </select></label>
         {(local.isError || shared.isError || database.isError || sharedDatabase.isError) && <span role="alert">Could not load data sources.</span>}

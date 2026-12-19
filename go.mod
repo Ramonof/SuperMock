@@ -16,6 +16,7 @@ require (
 	github.com/jhump/protoreflect v1.17.0
 	github.com/jmoiron/sqlx v1.4.0
 	github.com/lib/pq v1.10.9
+	github.com/microsoft/go-mssqldb v1.9.5
 	github.com/oasdiff/yaml v0.0.0-20250309154309-f31be36b4037
 	github.com/ohler55/ojg v1.28.10
 	github.com/vektah/gqlparser/v2 v2.5.37
@@ -24,6 +25,13 @@ require (
 	golang.org/x/text v0.26.0
 	google.golang.org/grpc v1.70.0
 	google.golang.org/protobuf v1.36.6
+)
+
+require (
+	github.com/golang-sql/civil v0.0.0-20220223132316-b832511892a9 // indirect
+	github.com/golang-sql/sqlexp v0.1.0 // indirect
+	github.com/google/uuid v1.6.0 // indirect
+	github.com/shopspring/decimal v1.4.0 // indirect
 )
 
 require (

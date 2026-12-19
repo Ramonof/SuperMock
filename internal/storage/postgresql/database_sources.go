@@ -129,16 +129,25 @@ func (s *Storage) SelectDatabaseRows(ctx context.Context, recipient, owner int, 
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	filter := build(c.Driver)
+	if filter.Empty {
+		return result, nil
+	}
+	// The SQL Server driver rejects read-only transactions. Use a login
+	// granted only SELECT on the configured views and roll back after reading.
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: c.Driver != "sqlserver"})
 	if err != nil {
 		return result, errors.New("external database unavailable")
 	}
 	defer tx.Rollback()
 	// Reject oversized rows on the server before the driver allocates their wire representation.
-	filter := build(c.Driver)
 	table := dbsource.QuoteIdentifier(c.Driver, schema) + "." + dbsource.QuoteIdentifier(c.Driver, relation)
 	var rows *sql.Rows
-	if c.Driver == "mysql" {
+	if c.Driver == "sqlserver" {
+		query := `SELECT CASE WHEN DATALENGTH(sm.payload)<=4194304 THEN sm.payload END FROM ` + table +
+			` AS t CROSS APPLY (SELECT (SELECT t.* FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER)) AS sm(payload)` + filter.Clause
+		rows, err = tx.QueryContext(ctx, query, filter.Args...)
+	} else if c.Driver == "mysql" {
 		rows, err = queryMySQLRows(ctx, tx, table, filter)
 	} else {
 		query := "SELECT CASE WHEN octet_length(j) <= 2097152 THEN j END FROM (SELECT row_to_json(t.*)::text AS j FROM " + table + " AS t" + filter.Clause + ") AS selected"
@@ -164,6 +173,9 @@ func (s *Storage) SelectDatabaseRows(ctx context.Context, recipient, owner int, 
 	}
 	if rows.Err() != nil {
 		return result, errors.New("external database read interrupted")
+	}
+	if c.Driver == "sqlserver" {
+		return result, tx.Rollback()
 	}
 	return result, tx.Commit()
 }

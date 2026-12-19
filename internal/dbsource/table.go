@@ -50,6 +50,7 @@ func (t Table) ValidateDriver(driver string) error {
 
 // Selection is produced by the data-source filter parser. Only bound values originate from requests.
 type Selection struct {
+	Empty  bool
 	Clause string
 	Args   []any
 }
@@ -57,6 +58,9 @@ type Selection struct {
 type BuildSelection func(driver string) Selection
 
 func QuoteIdentifier(driver, name string) string {
+	if driver == "sqlserver" {
+		return "[" + strings.ReplaceAll(name, "]", "]]") + "]"
+	}
 	if driver == "mysql" {
 		return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 	}

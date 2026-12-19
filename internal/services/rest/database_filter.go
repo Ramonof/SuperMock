@@ -22,9 +22,12 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 			}
 		}
 		args = append(args, v)
-		if driver == "mysql" {
+		switch driver {
+		case "mysql":
 			sql.WriteByte('?')
-		} else {
+		case "sqlserver":
+			sql.WriteString("@p" + strconv.Itoa(len(args)))
+		default:
 			sql.WriteByte('$')
 			sql.WriteString(strconv.Itoa(len(args)))
 		}
@@ -85,6 +88,16 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 	if limit < 0 || limit > 10000 {
 		limit = 10001
 	}
-	sql.WriteString(" LIMIT " + strconv.Itoa(limit) + " OFFSET " + strconv.Itoa(f.offset))
+	if driver == "sqlserver" {
+		if limit == 0 {
+			return dbsource.Selection{Empty: true}
+		}
+		if len(f.order) == 0 {
+			sql.WriteString(" ORDER BY (SELECT NULL)")
+		}
+		sql.WriteString(" OFFSET " + strconv.Itoa(f.offset) + " ROWS FETCH NEXT " + strconv.Itoa(limit) + " ROWS ONLY")
+	} else {
+		sql.WriteString(" LIMIT " + strconv.Itoa(limit) + " OFFSET " + strconv.Itoa(f.offset))
+	}
 	return dbsource.Selection{Clause: sql.String(), Args: args}
 }

@@ -1,3 +1,4 @@
+import type { DatabaseDriver } from "@/utils/databaseDrivers";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
@@ -6,7 +7,7 @@ import type { CSVColumnTypes } from "./CSVColumnFields";
 
 export type CSVSourceRef = { name: string; sourceProjectId?: number; kind?: "database" | "csv" };
 type Source = CSVSourceRef & { columns: string[]; row_count: number; column_types?: CSVColumnTypes };
-export type DatabaseSource = {driver?: "mysql" | "postgresql"; name: string; schema: string; relation: string; connectionId: string};
+export type DatabaseSource = {driver?: DatabaseDriver; name: string; schema: string; relation: string; connectionId: string};
 
 export function databaseSourcesQuery(project: string) {
     return {

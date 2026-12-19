@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/lib/pq"
+	mssql "github.com/microsoft/go-mssqldb"
 )
 
 type Config struct {
@@ -66,8 +67,8 @@ func (c *Config) Validate() error {
 			return errors.New("provide a name, database and username of at most 255 bytes")
 		}
 	}
-	if c.Driver != "postgresql" && c.Driver != "mysql" {
-		return errors.New("supported database drivers are postgresql and mysql")
+	if c.Driver != "postgresql" && c.Driver != "mysql" && c.Driver != "sqlserver" {
+		return errors.New("supported database drivers are postgresql, mysql and sqlserver")
 	}
 	if !validHost(c.Host) || c.Port < 1 || c.Port > 65535 {
 		return errors.New("provide a database hostname and TCP port")
@@ -93,7 +94,16 @@ func (c Config) Open(password string) (*sql.DB, error) {
 	addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 	var connector driver.Connector
 	var err error
-	if c.Driver == "mysql" {
+	if c.Driver == "sqlserver" {
+		target := url.URL{Scheme: "sqlserver", Host: addr, User: url.UserPassword(c.Username, password)}
+		encrypt := "true"
+		if c.SSLMode == "disable" {
+			encrypt = "disable"
+		}
+		opts := url.Values{"database": {c.Database}, "encrypt": {encrypt}, "TrustServerCertificate": {"false"}, "connection timeout": {"5"}, "dial timeout": {"5"}, "app name": {"SuperMock data source"}}
+		target.RawQuery = opts.Encode()
+		connector, err = mssql.NewConnector(target.String())
+	} else if c.Driver == "mysql" {
 		cfg := mysql.NewConfig()
 		cfg.Net, cfg.Addr, cfg.User, cfg.Passwd, cfg.DBName = "tcp", addr, c.Username, password, c.Database
 		cfg.Timeout = 5 * time.Second

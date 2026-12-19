@@ -1,3 +1,4 @@
+import { databaseDriverName, defaultSchema } from "@/utils/databaseDrivers";
 import { useState } from "react";
 import { Button, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -93,7 +94,7 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
         </div>)}
         {shared.isError && <Text role="alert">Could not load shared database sources.</Text>}
         {shared.data?.map(source => <div key={source.sourceProjectId + ":" + source.name}>
-            <strong>{source.name}</strong> · {source.driver === "mysql" ? "MySQL" : "PostgreSQL"} · shared by project {source.sourceProjectId}
+            <strong>{source.name}</strong> · {databaseDriverName(source.driver)} · shared by project {source.sourceProjectId}
             {previewControl(sharedPreview(source.sourceProjectId, source.name), "Preview " + source.name + " from project " + source.sourceProjectId)}
         </div>)}
         {connections.isError && <Text>{isAxiosError(connections.error) && connections.error.response?.status === 403
@@ -111,7 +112,7 @@ export default function DatabaseSourcesPanel({project}: {project: string}) {
                     <label>Source connection <select required value={draft.connectionId}
                         onChange={e => {
                             const connection = connections.data.find(c => c.id === e.target.value);
-                            setDraft({...draft, connectionId: e.target.value, schema: connection?.driver === "mysql" ? connection.database : "public"});
+                            setDraft({...draft, connectionId: e.target.value, schema: defaultSchema(connection)});
                         }}>
                         <option value="">Select a connection</option>
                         {connections.data.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}

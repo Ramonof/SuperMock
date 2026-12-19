@@ -447,9 +447,11 @@ class RestWorkflow(unittest.TestCase):
 
     def check_external_database(self, page, api, project, auth, driver, recipient):
         mysql = driver == "mysql"
-        password = os.environ.get("SUPERMOCK_E2E_MYSQL_PASSWORD" if mysql else "SUPERMOCK_E2E_EXTERNAL_PG_PASSWORD")
-        schema = "stock" if mysql else "public"
-        port = int(os.environ.get("SUPERMOCK_E2E_MYSQL_PORT", "3306")) if mysql else 55432
+        sqlserver = driver == "sqlserver"
+        engine = {"mysql": "MySQL", "sqlserver": "SQL Server", "postgresql": "PostgreSQL"}[driver]
+        password = os.environ.get("SUPERMOCK_E2E_MSSQL_PASSWORD" if sqlserver else "SUPERMOCK_E2E_MYSQL_PASSWORD" if mysql else "SUPERMOCK_E2E_EXTERNAL_PG_PASSWORD")
+        schema = "dbo" if sqlserver else "stock" if mysql else "public"
+        port = int(os.environ.get("SUPERMOCK_E2E_MYSQL_PORT", "3306")) if mysql else 1433 if sqlserver else 55432
         if not password:
             return
         registry = f"{api}/api/v1/database-connections"
@@ -461,7 +463,7 @@ class RestWorkflow(unittest.TestCase):
         admin.goto(origin + "/projects")
         admin.get_by_role("button", name="Database connections", exact=True).click()
         admin.get_by_label("Database engine").select_option(driver)
-        expect(admin.get_by_label("Database port")).to_have_value("3306" if mysql else "5432")
+        expect(admin.get_by_label("Database port")).to_have_value("1433" if sqlserver else "3306" if mysql else "5432")
         admin.get_by_label("Connection name").fill(config["name"])
         admin.get_by_label("Database host").fill(config["host"])
         admin.get_by_label("Database port").fill(str(config["port"]))
@@ -503,8 +505,8 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(missing_table.value.status, 502)
         expect(panel.get_by_role("alert")).to_contain_text("Could not preview")
         panel.get_by_role("button", name="Edit source inventory").click()
-        panel.get_by_label("Database schema").fill("information_schema")
-        panel.get_by_label("Table or view").fill("COLLATIONS" if mysql else "sql_features")
+        panel.get_by_label("Database schema").fill("dbo" if sqlserver else "information_schema")
+        panel.get_by_label("Table or view").fill("preview_rows" if sqlserver else "COLLATIONS" if mysql else "sql_features")
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url == target):
             panel.get_by_role("button", name="Update database source").click()
         with page.expect_response(lambda r: r.url == preview) as limited:
@@ -531,7 +533,7 @@ class RestWorkflow(unittest.TestCase):
         editor.get_by_label("Response type", exact=True).select_option("template")
         editor.get_by_label("Response body", exact=True).fill(
             """{{#arrayJoin ',' data.items prefix='[' suffix=']' as |row|}}{"product":"{{row.sku}}","record":{{{toJson row}}}}{{/arrayJoin}}""")
-        editor.get_by_label("Attached data source").select_option(label="inventory (MySQL)" if mysql else "inventory (PostgreSQL)")
+        editor.get_by_label("Attached data source").select_option(label=f"inventory ({engine})")
         expect(editor.get_by_text(f"Relation: {schema}.available_stock")).to_be_visible()
         editor.get_by_label("Data row filter").fill("sku = '{{request.query.sku}}' ORDER BY price")
         with editor.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/stub")) as added:
@@ -582,7 +584,6 @@ class RestWorkflow(unittest.TestCase):
         remote.get_by_label("Request path", exact=True).fill(route)
         remote.get_by_label("Response type", exact=True).select_option("template")
         remote.get_by_label("Response body", exact=True).fill("{{{data.items}}}")
-        engine = "MySQL" if mysql else "PostgreSQL"
         source_picker = remote.get_by_label("Attached data source")
         source_picker.select_option(label=f"inventory ({engine})")
         expect(source_picker).to_have_value("database:inventory")
@@ -2274,7 +2275,7 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_text("No CSV sources in this project.")).to_be_visible()
                 expect(page.get_by_role("link", name=re.compile("CSV product lookup"))).to_contain_text("CSV source catalog is unavailable.")
                 self.check_typed_csv(page, api, project_id, auth, other_id)
-                for driver in ("postgresql", "mysql"):
+                for driver in ("postgresql", "mysql", "sqlserver"):
                     self.check_external_database(page, api, project_id, auth, driver, other_id)
                 self.assertEqual(page.request.get(csv_url, headers=auth).status, 404)
                 self.assertEqual(page.request.get(product + "?sku=001").json(), [])

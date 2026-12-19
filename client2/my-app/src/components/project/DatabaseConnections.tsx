@@ -1,3 +1,4 @@
+import { databaseDrivers, databaseDriverName, type DatabaseDriver } from "@/utils/databaseDrivers";
 import { useState } from "react";
 import { Button, Text } from "@chakra-ui/react";
 import { useQuery } from "@tanstack/react-query";
@@ -6,7 +7,7 @@ import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
 export type DatabaseConnection = {
-    id: string; name: string; driver: "postgresql" | "mysql"; host: string; port: number;
+    id: string; name: string; driver: DatabaseDriver; host: string; port: number;
     database: string; username: string; sslMode: "verify-full" | "disable";
 };
 
@@ -57,7 +58,7 @@ function ConnectionEditor() {
     const complete = !!(draft.name.trim() && draft.host.trim() && draft.database.trim() && draft.username.trim() && draft.port > 0 && draft.port < 65536);
     return <section className="request-log" aria-label="Database connections">
         {connections.data.map(c => <div key={c.id}>
-            <strong>{c.name}</strong> · {c.driver === "mysql" ? "MySQL" : "PostgreSQL"} · {c.host}:{c.port}/{c.database}
+            <strong>{c.name}</strong> · {databaseDriverName(c.driver)} · {c.host}:{c.port}/{c.database}
             <Button disabled={busy} onClick={() => edit(c)}>Edit {c.name}</Button>
             <Button disabled={busy} onClick={() => {if (window.confirm(`Delete connection ${c.name}?`)) void run("delete", c.id);}}>Delete {c.name}</Button>
         </div>)}
@@ -65,10 +66,12 @@ function ConnectionEditor() {
             <fieldset disabled={busy}>
                 <legend>{draft.id ? "Edit database connection" : "New database connection"}</legend>
                 <label>Database engine <select value={draft.driver} onChange={e => {
-                    const driver = e.target.value === "mysql" ? "mysql" : "postgresql";
-                    change({driver, port: driver === "mysql" ? 3306 : 5432});
+                    const driver = e.target.value as DatabaseDriver;
+                    change({driver, port: databaseDrivers[driver].port});
                     setPassword("");
-                }}><option value="postgresql">PostgreSQL</option><option value="mysql">MySQL</option></select></label>
+                }}>{Object.entries(databaseDrivers).map(([id, engine]) =>
+                    <option key={id} value={id}>{engine.name}</option>)}</select></label>
+                {draft.driver === "sqlserver" && <Text>Use a login with SELECT permission only on the required tables and views.</Text>}
                 <label>Connection name <input required value={draft.name} onChange={e => change({name:e.target.value})}/></label>
                 <label>Database host <input required value={draft.host} onChange={e => change({host:e.target.value})}/></label>
                 <label>Database port <input required type="number" min={1} max={65535} value={draft.port || ""} onChange={e => change({port:Number(e.target.value)})}/></label>

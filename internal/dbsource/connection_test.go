@@ -44,3 +44,18 @@ func TestMySQLDestinationAndIdentifierLimits(t *testing.T) {
 		t.Fatal("accepted 65 characters")
 	}
 }
+
+func TestSQLServerConnectionAndQuoting(t *testing.T) {
+	cfg := Config{Driver: "sqlserver", Name: "stock", Host: "db.example", Port: 1433, Database: "a;encrypt=disable", Username: "test@domain"}
+	if err := cfg.Validate(); err != nil || cfg.SSLMode != "verify-full" {
+		t.Fatal(err)
+	}
+	db, err := cfg.Open("p@ss;word?/+")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if QuoteIdentifier("sqlserver", "x]y") != "[x]]y]" {
+		t.Fatal("SQL Server quoting")
+	}
+}

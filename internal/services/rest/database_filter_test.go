@@ -24,6 +24,13 @@ func TestExternalFilterBindsRequestValuesAndQuotesColumns(t *testing.T) {
 	if strings.Contains(sql.Clause, "7'") || !strings.Contains(sql.Clause, `"Odd""Name" = $5`) || !strings.HasSuffix(sql.Clause, ` ORDER BY t."Unit Price" DESC,t."id" LIMIT 2 OFFSET 1`) || !reflect.DeepEqual(sql.Args, []any{"1", "7',8", "2", nil, "a'b"}) {
 		t.Fatal(sql)
 	}
+	ms := filter.databaseSelection(meta, "sqlserver")
+	if !strings.Contains(ms.Clause, `t.[Odd"Name] = @p5`) || !strings.HasSuffix(ms.Clause, " ORDER BY t.[Unit Price] DESC,t.[id] OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY") || !reflect.DeepEqual(ms.Args, sql.Args) || strings.Contains(ms.Clause, "7'") {
+		t.Fatal(ms)
+	}
+	if !(csvFilter{limit: 0}).databaseSelection(meta, "sqlserver").Empty {
+		t.Fatal("LIMIT 0 must not fetch rows")
+	}
 	mysql := filter.databaseSelection(meta, "mysql")
 	if strings.Count(mysql.Clause, "?") != 5 || !strings.Contains(mysql.Clause, "`Odd\"Name` = ?") || !reflect.DeepEqual(mysql.Args, sql.Args) {
 		t.Fatal(mysql)
