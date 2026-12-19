@@ -38,7 +38,9 @@ class RestWorkflow(unittest.TestCase):
                 settings = base + "/jwt-settings"
                 self.assertEqual(client.get(settings).status, 401)
                 for name, body in [("token", "{{{jwt alg='RS256' sub=request.query.user maxAge='5 minutes'}}}"),
-                                   ("keys", "{{{jwks}}}")]:
+                                   ("keys", "{{{jwks}}}"),
+                                   ("profile", "{{val (split request.headers.Authorization.first '.') assign='parts'}}"
+                                               "{{parseJson (base64 parts.1 urlSafe=true decode=true) 'claims'}}{{claims.sub}}")]:
                     stub = {"name": name, "method": "GET", "type": "template", "path": "/" + name, "response_body": body}
                     self.assertTrue(client.post(base + "/stub", headers=auth, data=stub).ok)
                 mock = f"{api}/projects/{project}"
@@ -46,6 +48,9 @@ class RestWorkflow(unittest.TestCase):
                 header, claims, _ = token.split(".")
                 decode = lambda s: json.loads(base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)))
                 self.assertEqual(decode(claims)["sub"], "reader")
+                echoed = client.get(mock + "/profile", headers={"Authorization": "Bearer " + token})
+                self.assertEqual(echoed.status, 200)
+                self.assertEqual(echoed.text(), "reader")
                 jwk = client.get(mock + "/keys").json()["keys"][0]
                 self.assertEqual(decode(header)["kid"], jwk["kid"])
                 info = client.get(settings, headers=auth)

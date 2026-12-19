@@ -155,14 +155,21 @@ func (r *templateRenderer) encodingValue(call *templateHelperCall, scope []loopI
 	if err != nil {
 		return "", err
 	}
+	urlSafe, err := r.booleanOption(call, "urlSafe", scope, false)
+	if err != nil {
+		return "", err
+	}
 	enc := base64.StdEncoding
+	if urlSafe {
+		enc = base64.URLEncoding
+	}
 	if decode {
 		// The Java decoder accepts unpadded input and rejects whitespace.
 		if strings.ContainsAny(input, "\r\n") {
 			return "", errors.New("invalid base64 input")
 		}
 		if !strings.HasSuffix(input, "=") {
-			enc = base64.RawStdEncoding
+			enc = enc.WithPadding(base64.NoPadding)
 		}
 		if enc.DecodedLen(len(input))-2 > limit {
 			return "", errors.New("decoded value exceeds size limit")
@@ -178,7 +185,7 @@ func (r *templateRenderer) encodingValue(call *templateHelperCall, scope []loopI
 		return result, nil
 	}
 	if !padding {
-		enc = base64.RawStdEncoding
+		enc = enc.WithPadding(base64.NoPadding)
 	}
 	if enc.EncodedLen(len(input)) > limit {
 		return "", errors.New("encoded value exceeds size limit")
