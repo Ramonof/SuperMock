@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/services/rest"
 )
 
@@ -27,7 +28,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	config := flags.String("config", "record.yaml", "YAML file with service targets, ports and destinations")
 	var profile string
 	flags.Func("profile", "overlay a named profile from a sibling YAML file", func(value string) error {
-		if profile != "" || !validProfileName.MatchString(value) {
+		if profile != "" || !models.ValidProfileName(value) {
 			return errors.New("expected one profile name using letters, digits, hyphens or underscores")
 		}
 		profile = value

@@ -78,6 +78,37 @@ func (o *options) validate() error {
 	return nil
 }
 
+type adminClient struct {
+	base, token string
+	client      *http.Client
+}
+
+func newAdminClient(api string) (*adminClient, error) {
+	if api == "" {
+		api = "http://127.0.0.1:8080"
+	}
+	u, err := url.Parse(api)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
+		return nil, errors.New("invalid SuperMock server URL")
+	}
+	token := os.Getenv("SUPERMOCK_TOKEN")
+	if token == "" {
+		return nil, errors.New("set SUPERMOCK_TOKEN for the SuperMock API")
+	}
+	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &adminClient{base: strings.TrimSuffix(u.String(), "/") + "/api/v1", token: token, client: client}, nil
+}
+
+func (c *adminClient) post(ctx context.Context, path string, data []byte) (*http.Response, error) {
+	r, err := http.NewRequestWithContext(ctx, "POST", c.base+path, bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	r.Header.Set("Authorization", "Bearer "+c.token)
+	r.Header.Set("Content-Type", "application/json")
+	return c.client.Do(r)
+}
+
 type mappingSink func(context.Context, string, []byte) error
 
 func (o options) sink() (mappingSink, error) {
@@ -89,28 +120,17 @@ func (o options) sink() (mappingSink, error) {
 			return saveFile(o.directory, name, data)
 		}, nil
 	}
-	u, err := url.Parse(o.api)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
-		return nil, errors.New("invalid SuperMock server URL")
+	admin, err := newAdminClient(o.api)
+	if err != nil {
+		return nil, err
 	}
 	resource := "/wiremock"
 	if o.descriptor != "" {
 		resource = "/grpc/stub"
 	}
-	endpoint := strings.TrimSuffix(u.String(), "/") + "/api/v1/projects/" + strconv.Itoa(o.project) + resource
-	token := os.Getenv("SUPERMOCK_TOKEN")
-	if token == "" {
-		return nil, errors.New("set SUPERMOCK_TOKEN for project recording")
-	}
-	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	endpoint := "/projects/" + strconv.Itoa(o.project) + resource
 	return func(ctx context.Context, _ string, data []byte) error {
-		r, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(data))
-		if err != nil {
-			return err
-		}
-		r.Header.Set("Authorization", "Bearer "+token)
-		r.Header.Set("Content-Type", "application/json")
-		res, err := client.Do(r)
+		res, err := admin.post(ctx, endpoint, data)
 		if err != nil {
 			return err
 		}
@@ -200,25 +220,32 @@ func serveRecorder(ctx context.Context, listener net.Listener, handler http.Hand
 }
 
 func main() {
-	services, err := parseServices(os.Args[1:], os.Stderr)
-	if errors.Is(err, flag.ErrHelp) {
-		return
-	}
-	if err == nil {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		if input, statErr := os.Stdin.Stat(); statErr == nil && input.Mode()&os.ModeCharDevice != 0 {
-			fmt.Fprintln(os.Stderr, "Press Enter or Ctrl+C to stop recording.")
-			go func() {
-				if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err == nil {
-					stop()
-				}
-			}()
-		}
-		err = run(ctx, services, os.Stdout, os.Stderr)
-	}
-	if err != nil {
+	err := runCommand(os.Args[1:], os.Stdout, os.Stderr)
+	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func runCommand(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "environments" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return createEnvironment(ctx, args[1:], stdout, stderr)
+	}
+	services, err := parseServices(args, stderr)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if input, statErr := os.Stdin.Stat(); statErr == nil && input.Mode()&os.ModeCharDevice != 0 {
+		fmt.Fprintln(stderr, "Press Enter or Ctrl+C to stop recording.")
+		go func() {
+			if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err == nil {
+				stop()
+			}
+		}()
+	}
+	return run(ctx, services, stdout, stderr)
 }
