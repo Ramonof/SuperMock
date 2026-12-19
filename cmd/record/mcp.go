@@ -10,7 +10,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -228,17 +227,9 @@ func (t *mcpTools) projects() {
 		return map[string]any{"id": account.ID, "username": account.Username, "role": account.Role}, nil
 	})
 	registerTool(t, "search_my_mock_apis", "Find projects accessible to the current account. Use the returned string id as mockApiId.", readTool, func(ctx context.Context, in projectSearch) (any, error) {
-		var projects []models.Project
-		if err := t.request(ctx, "GET", "/projects", nil, &projects); err != nil {
+		apis, err := t.admin.matchingAPIs(ctx, in.Query)
+		if err != nil {
 			return nil, err
-		}
-		sort.Slice(projects, func(i, j int) bool { return projects[i].ID < projects[j].ID })
-		q := strings.ToLower(in.Query)
-		apis := make([]mockAPI, 0, len(projects))
-		for _, p := range projects {
-			if strings.Contains(strings.ToLower(p.Name), q) {
-				apis = append(apis, mockAPI{strconv.Itoa(p.ID), p.Name})
-			}
 		}
 		start, end, err := in.bounds(len(apis))
 		if err != nil {

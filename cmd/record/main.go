@@ -353,7 +353,7 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 		case "environments":
 			return createEnvironment(ctx, args[1:], stdout, stderr)
 		case "mock-apis":
-			return syncAPIs(ctx, args[1:], stdout, stderr)
+			return mockAPIsCommand(ctx, args[1:], os.Stdin, stdout, stderr)
 		}
 	}
 	services, err := parseServices(args, stderr)
