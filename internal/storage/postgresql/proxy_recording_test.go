@@ -11,19 +11,19 @@ import (
 
 func TestProxySessionsBelongToProjectAndRejectStaleStops(t *testing.T) {
 	s := Storage{db: journalTestDB(t)}
-	_, err := s.db.Exec("CREATE TEMP TABLE project_proxy_recording(project_id int PRIMARY KEY,session_id bigserial UNIQUE,target text NOT NULL,duplicate_policy text NOT NULL)")
+	_, err := s.db.Exec("CREATE TEMP TABLE project_proxy_recording(project_id int PRIMARY KEY,session_id bigserial UNIQUE,target text NOT NULL,duplicate_policy text NOT NULL,transformation_rules text NOT NULL)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	first, err := s.StartProxyRecording(ctx, 1, "http://upstream.test/a", "")
+	first, err := s.StartProxyRecording(ctx, 1, "http://upstream.test/a", "", "")
 	if err != nil || first.ID == 0 {
 		t.Fatal(first, err)
 	}
-	if _, err := s.StartProxyRecording(ctx, 1, "http://upstream.test/b", ""); !errors.Is(err, storage.ErrConflict) {
+	if _, err := s.StartProxyRecording(ctx, 1, "http://upstream.test/b", "", ""); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
-	other, err := s.StartProxyRecording(ctx, 2, "http://upstream.test/b", "")
+	other, err := s.StartProxyRecording(ctx, 2, "http://upstream.test/b", "", "")
 	if err != nil || other.ID == first.ID {
 		t.Fatal(other, err)
 	}
@@ -39,7 +39,7 @@ func TestProxySessionsBelongToProjectAndRejectStaleStops(t *testing.T) {
 	if found, err := s.ProxyRecording(ctx, 1); err != nil || found.ID != 0 {
 		t.Fatal(found, err)
 	}
-	next, err := s.StartProxyRecording(ctx, 1, "http://upstream.test/new", "")
+	next, err := s.StartProxyRecording(ctx, 1, "http://upstream.test/new", "", "")
 	if err != nil || next.ID == first.ID {
 		t.Fatal(next, err)
 	}
@@ -52,13 +52,13 @@ func TestProxySessionsBelongToProjectAndRejectStaleStops(t *testing.T) {
 }
 
 func TestProxyPolicyRejectsLateResults(t *testing.T) {
-	s := auditTestStorage(t, 83)
+	s := auditTestStorage(t, 85)
 	ctx := context.Background()
-	if _, err := s.StartProxyRecording(ctx, 1, "http://example.org", "invalid"); err == nil {
+	if _, err := s.StartProxyRecording(ctx, 1, "http://example.org", "invalid", ""); err == nil {
 		t.Fatal("invalid policy")
 	}
-	session, err := s.StartProxyRecording(ctx, 1, "http://example.org", "overwrite")
-	if err != nil || session.DuplicatePolicy != "overwrite" {
+	session, err := s.StartProxyRecording(ctx, 1, "http://example.org", "overwrite", `[{"template":{"request":{"method":"POST"}}}]`)
+	if err != nil || session.DuplicatePolicy != "overwrite" || session.TransformationRules == "" {
 		t.Fatal(session, err)
 	}
 	if found, err := s.ProxyRecording(ctx, 1); err != nil || found != session {
@@ -72,7 +72,7 @@ func TestProxyPolicyRejectsLateResults(t *testing.T) {
 	if err := s.StopProxyRecording(ctx, 1, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.StartProxyRecording(ctx, 1, session.Target, session.DuplicatePolicy); err != nil {
+	if _, err := s.StartProxyRecording(ctx, 1, session.Target, session.DuplicatePolicy, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ApplyProxyMappings(ctx, 1, session, plan); !errors.Is(err, storage.ErrConflict) || calls != 1 {

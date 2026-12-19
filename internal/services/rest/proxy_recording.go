@@ -26,7 +26,7 @@ import (
 
 type proxyRecordingStore interface {
 	ProxyRecording(context.Context, int) (models.ProxyRecording, error)
-	StartProxyRecording(context.Context, int, string, string) (models.ProxyRecording, error)
+	StartProxyRecording(context.Context, int, string, string, string) (models.ProxyRecording, error)
 	StopProxyRecording(context.Context, int, int64) error
 }
 
@@ -76,8 +76,9 @@ func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Target          string           `json:"target"`
 			DuplicatePolicy recording.Policy `json:"duplicatePolicy"`
+			Rules           json.RawMessage  `json:"stubTemplateTransformationRules"`
 		}
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192+65536))
 		d.DisallowUnknownFields()
 		if d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF {
 			http.Error(w, "expected a target URL", 400)
@@ -86,6 +87,16 @@ func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
 		if input.DuplicatePolicy != "" && !input.DuplicatePolicy.Valid() {
 			http.Error(w, "invalid duplicatePolicy", 400)
 			return
+		}
+		if len(input.Target) > 8192 || len(input.Rules) > 65536 {
+			http.Error(w, "recording URL or transformation rules too large", 400)
+			return
+		}
+		if input.Rules != nil {
+			if _, ruleErr := CompileRecordingRules(input.Rules); ruleErr != nil {
+				http.Error(w, "invalid stubTemplateTransformationRules: "+ruleErr.Error(), 400)
+				return
+			}
 		}
 		u, parseErr := url.Parse(input.Target)
 		if parseErr != nil || !validRecordingURL(u) {
@@ -100,7 +111,7 @@ func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "recording TLS configuration unavailable", 503)
 			return
 		}
-		session, err = store.StartProxyRecording(r.Context(), project, u.String(), string(input.DuplicatePolicy))
+		session, err = store.StartProxyRecording(r.Context(), project, u.String(), string(input.DuplicatePolicy), string(input.Rules))
 	case http.MethodDelete:
 		id, parseErr := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
 		if parseErr != nil || id < 1 {
@@ -120,7 +131,16 @@ func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not access project recording", 500)
 		return
 	}
-	writeJSON(w, session)
+	// Templates can contain private match values. Status only needs a count.
+	var rules []json.RawMessage
+	if session.TransformationRules != "" && json.Unmarshal([]byte(session.TransformationRules), &rules) != nil {
+		http.Error(w, "invalid stored recording rules", 500)
+		return
+	}
+	writeJSON(w, struct {
+		models.ProxyRecording
+		RuleCount int `json:"ruleCount,omitempty"`
+	}{session, len(rules)})
 }
 
 // An origin is chosen at session start. The incoming request only supplies
@@ -146,6 +166,21 @@ func recordingHeaders(original http.Header) http.Header {
 	}
 	for _, name := range []string{"Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Proxy-Connection", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Content-Length"} {
 		h.Del(name)
+	}
+	return h
+}
+
+func recordingRequestHeaders(original http.Header) http.Header {
+	h := recordingHeaders(original)
+	for key := range h {
+		switch strings.ToLower(key) {
+		case "authorization", "cookie", "forwarded", "x-real-ip":
+			h.Del(key)
+		default:
+			if strings.HasPrefix(strings.ToLower(key), "x-forwarded-") {
+				h.Del(key)
+			}
+		}
 	}
 	return h
 }
@@ -184,7 +219,37 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 	if client == nil {
 		client = recordingClient
 	}
-	return forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub, _ []byte) (string, error) {
+	var rules *RecordingRules
+	if session.TransformationRules != "" {
+		rules, err = CompileRecordingRules([]byte(session.TransformationRules))
+		if err != nil {
+			http.Error(w, "invalid stored recording rules", 500)
+			return 500
+		}
+	}
+	return forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub, body []byte) (string, error) {
+		if rules != nil {
+			// Match the public path and the same sanitized headers as the proxy.
+			req := r.Clone(ctx)
+			req.URL.Path, _ = url.PathUnescape(target.path)
+			req.URL.RawPath, req.RequestURI = target.path, target.full
+			req.Header = recordingRequestHeaders(r.Header)
+			m, err := mappingFromStub(stub)
+			if err != nil {
+				return "", err
+			}
+			keep, err := rules.transform(&m, req, target, body)
+			if err != nil {
+				return "", err
+			}
+			if !keep {
+				return "discarded", nil
+			}
+			stub, err = m.stub(project)
+			if err != nil {
+				return "", err
+			}
+		}
 		if session.DuplicatePolicy != "" {
 			return s.saveProxyCapture(ctx, project, session, stub)
 		}
@@ -263,22 +328,12 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 	if err != nil {
 		return fail(400, "invalid recording request")
 	}
-	out.Header = recordingHeaders(r.Header)
+	out.Header = recordingRequestHeaders(r.Header)
 	if rewrite != nil && out.Header.Get("Range") == "" {
 		out.Header.Set("Accept-Encoding", "identity")
 	}
 	if save == nil {
 		out.ContentLength = r.ContentLength
-	}
-	for key := range out.Header {
-		switch strings.ToLower(key) {
-		case "authorization", "cookie", "forwarded", "x-real-ip":
-			out.Header.Del(key)
-		default:
-			if strings.HasPrefix(strings.ToLower(key), "x-forwarded-") {
-				out.Header.Del(key)
-			}
-		}
 	}
 	out.Header.Set(recorderHop, "1")
 	response, err := client.Do(out)

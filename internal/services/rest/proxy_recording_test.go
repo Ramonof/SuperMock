@@ -26,11 +26,11 @@ func (s *recordingTestStore) ProxyRecording(_ context.Context, project int) (mod
 	}
 	return s.session, nil
 }
-func (s *recordingTestStore) StartProxyRecording(_ context.Context, _ int, target, policy string) (models.ProxyRecording, error) {
+func (s *recordingTestStore) StartProxyRecording(_ context.Context, _ int, target, policy, rules string) (models.ProxyRecording, error) {
 	if s.session.ID != 0 {
 		return s.session, storage.ErrConflict
 	}
-	s.session = models.ProxyRecording{ID: 11, Target: target, DuplicatePolicy: policy}
+	s.session = models.ProxyRecording{ID: 11, Target: target, DuplicatePolicy: policy, TransformationRules: rules}
 	return s.session, nil
 }
 func (s *recordingTestStore) StopProxyRecording(_ context.Context, _ int, id int64) error {
@@ -273,5 +273,79 @@ func TestProxyRecordingPolicies(t *testing.T) {
 				t.Fatal(store.stubs)
 			}
 		}
+	}
+}
+
+func TestProxyTransformsPublicRequestBeforeDuplicatePolicy(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/base/orders" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			t.Error("unexpected upstream input")
+		}
+		w.WriteHeader(201)
+		_, _ = io.WriteString(w, "live")
+	}))
+	defer upstream.Close()
+	t.Setenv("SUPERMOCK_RECORDING_ORIGINS", upstream.URL)
+	store := &recordingTestStore{testStore: &testStore{}}
+	service := New(nil, store, store, store, store)
+	control := func(method, body string, want int) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := mux.SetURLVars(httptest.NewRequest(method, "/?id=11", strings.NewReader(body)), map[string]string{"project_id": "1"})
+		service.ManageProxyRecording(w, r)
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	config := func(raw string) string {
+		return `{"target":"` + upstream.URL + `/base","duplicatePolicy":"ignore","stubTemplateTransformationRules":` + raw + `}`
+	}
+	for _, bad := range []string{`null`, `[]`, `[{}]`, `[{"template":{"response":{}}}]`, `[{"template":{"request":{"unknown":true}}}]`, `[{"template":{"request":{"urlPath":"/` + strings.Repeat("a", 65536) + `"}}}]`} {
+		control("POST", config(bad), 400)
+		if store.session.ID != 0 {
+			t.Fatal("started invalid session")
+		}
+	}
+	rules := `[{"filter":{"request":{"urlPath":"/orders"}},"template":{"request":{"urlPath":"/orders","headers":{"X-Plan":{"equalTo":"{{ recordedValue }}"}}}}}]`
+	for _, out := range []string{control("POST", config(rules), 200), control("GET", "", 200)} {
+		if !strings.Contains(out, `"ruleCount":1`) || strings.Contains(out, "X-Plan") {
+			t.Fatal(out)
+		}
+	}
+	call := func(plan, page string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/projects/1/orders?page="+page, nil)
+		r.Header.Set("Authorization", "Bearer private")
+		r.Header.Set("Cookie", "secret=private")
+		if plan != "" {
+			r.Header.Set("X-Plan", plan)
+		}
+		w := httptest.NewRecorder()
+		service.ServeStub(w, r)
+		return w
+	}
+	for _, tc := range []struct{ plan, page, out string }{{"", "1", "discarded"}, {"plus", "1", "created"}, {"plus", "2", "ignored"}, {"basic", "1", "created"}} {
+		w := call(tc.plan, tc.page)
+		if w.Code != 201 || w.Body.String() != "live" || w.Header().Get("X-SuperMock-Recording") != tc.out {
+			t.Fatal(tc, w.Code, w.Header(), w.Body)
+		}
+	}
+	if len(store.stubs) != 2 {
+		t.Fatal(store.stubs)
+	}
+	control("DELETE", "", 200)
+	if w := call("plus", "3"); w.Code != 201 || w.Body.String() != "live" {
+		t.Fatal(w)
+	}
+	if w := call("other", "1"); w.Code != 404 {
+		t.Fatal(w)
+	}
+	for _, private := range []string{`"headers":{"Authorization":{"equalTo":"{{recordedValue}}"}}`, `"cookies":{"secret":{"equalTo":"{{recordedValue}}"}}`} {
+		control("POST", config(`[{"template":{"request":{`+private+`}}}]`), 200)
+		w := call("plus", "9")
+		if w.Code != 201 || w.Header().Get("X-SuperMock-Recording") != "discarded" || len(store.stubs) != 2 {
+			t.Fatal(w, store.stubs)
+		}
+		control("DELETE", "", 200)
 	}
 }

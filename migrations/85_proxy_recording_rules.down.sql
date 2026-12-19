@@ -1,0 +1,1 @@
+ALTER TABLE project_proxy_recording DROP COLUMN transformation_rules;
