@@ -98,3 +98,13 @@ func TestLocalizedZoneRendering(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDateLocalizedZoneFromHeader(t *testing.T) {
+	req := httptest.NewRequest("GET", "/calendar?lang=fr-FR", nil)
+	req.Header.Set("X-Time", "2024-07-01 14:30 heure d’été d’Europe centrale")
+	r := templateRenderer{request: newRequestMetadata(req, "/calendar")}
+	got, err := r.render(`{{parseDate request.headers.X-Time format='yyyy-MM-dd HH:mm zzzz' locale=request.query.lang.first}}`, 128)
+	if err != nil || got != "2024-07-01T12:30:00Z" {
+		t.Fatal(got, err)
+	}
+}

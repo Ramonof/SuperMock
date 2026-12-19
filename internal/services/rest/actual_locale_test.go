@@ -55,3 +55,30 @@ func TestActualLocaleRequiresDateAndFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalizedZoneHeaderMapping(t *testing.T) {
+	const input = `{"request":{"method":"GET","urlPath":"/arrival","headers":{"X-Arrival":{"equalToDateTime":"2024-10-27T00:30:00Z","actualFormat":"yyyy-MM-dd HH:mm z VV","actualLocale":"de-DE"}}},"response":{"status":202}}`
+	var mapping wireMapping
+	if err := json.Unmarshal([]byte(input), &mapping); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := mapping.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := newTestService(&testStore{stubs: []models.RestStub{stub}})
+	for text, want := range map[string]int{
+		"2024-10-27 02:30 MESZ Europe/Berlin":                         202,
+		"2024-10-27 02:30 MEZ Europe/Berlin":                          404,
+		"2024-10-27 02:30 MESZ Africa/Johannesburg":                   404,
+		"2024-10-27 02:30 Mitteleuropäische Sommerzeit Europe/Berlin": 202,
+	} {
+		req := httptest.NewRequest("GET", "/projects/1/arrival", nil)
+		req.Header.Set("X-Arrival", text)
+		w := httptest.NewRecorder()
+		svc.ServeStub(w, req)
+		if w.Code != want {
+			t.Errorf("%s: got %d want %d", text, w.Code, want)
+		}
+	}
+}

@@ -119,7 +119,9 @@ func compileLocalePattern(pattern string, template bool, locale *datelocale.Loca
 			if field == "" {
 				return nil, fmt.Errorf("unsupported date field %q", token)
 			}
-			if labels := p.symbols(token); len(labels) > 0 {
+			if locale != nil && (c == 'z' || c == 'Z' && template) {
+				field = locale.ZonePattern() + "|" + dateZoneExpression
+			} else if labels := p.symbols(token); len(labels) > 0 {
 				field = symbolExpression(labels, template)
 			}
 			if expr.Len()+len(field) > 128<<10 {
@@ -306,6 +308,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	var layout, values strings.Builder
 	loc := time.UTC
 	var offset *int
+	var zoneLabels []string
 	clock := dateClock{hour24: -1, hour12: -1}
 	week := templateWeekDate{locale: p.locale, weekday: -1, monthWeek: -1}
 	seen := map[string]string{}
@@ -432,6 +435,10 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			var n int
 			var err error
 			if token[0] == 'z' || token[0] == 'Z' && p.template {
+				if p.locale != nil && p.locale.HasZoneLabel(v) && !asciiGMTOffset.MatchString(v) {
+					zoneLabels = append(zoneLabels, v)
+					continue
+				}
 				n, err = namedDateOffset(v)
 			} else {
 				n, err = dateZoneOffset(v)
@@ -486,6 +493,17 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	}
 	layout.WriteString("15|")
 	values.WriteString(strconv.Itoa(hour) + "|")
+	if len(zoneLabels) > 0 {
+		id := ""
+		if hasZone {
+			id = loc.String()
+		}
+		resolved, err := p.locale.ResolveZone(zoneLabels, id, offset)
+		if err != nil {
+			return time.Time{}, false, err
+		}
+		offset = &resolved
+	}
 	zone := loc
 	if offset != nil {
 		zone = time.FixedZone("", *offset)

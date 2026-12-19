@@ -24,6 +24,7 @@ type zoneNames struct {
 }
 
 type zoneProfile struct {
+	index  func() *zoneIndex
 	byZone map[zoneKey]zoneNames
 }
 
@@ -66,6 +67,7 @@ func readZones(entry *zip.File) *zoneProfile {
 			profile.byZone[zoneKey{id, offset}] = names
 		}
 	}
+	profile.index = sync.OnceValue(profile.indexNames)
 	return profile
 }
 

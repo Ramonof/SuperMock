@@ -2,6 +2,7 @@ package models
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -42,13 +43,17 @@ var dateZoneNames = []dateZoneName{
 // Keep the grammar bounded even for a pattern with many adjacent zone fields.
 const dateZoneExpression = `(?i:GMT[+-][0-9]{1,2}:[0-9]{2}|[+-][0-9]{4}|[a-z]+(?: [a-z]+){0,3})`
 
+// Only ASCII GMT offsets use the numeric parser. Localized digits and
+// separators are matched literally against their profile's CLDR labels.
+var asciiGMTOffset = regexp.MustCompile(`(?i)^GMT[+-][0-9]{1,2}:[0-9]{2}$`)
+
 func namedDateOffset(value string) (int, error) {
 	for _, zone := range dateZoneNames {
 		if strings.EqualFold(value, zone.short) || strings.EqualFold(value, zone.long) {
 			return zone.minutes * 60, nil
 		}
 	}
-	if len(value) > 3 && strings.EqualFold(value[:3], "GMT") {
+	if asciiGMTOffset.MatchString(value) {
 		value = value[3:]
 		if len(value) == 5 {
 			value = value[:1] + "0" + value[1:]

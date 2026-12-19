@@ -1,6 +1,7 @@
 package datelocale
 
 import (
+	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -81,6 +82,32 @@ func TestZoneProfileConcurrentFirstUse(t *testing.T) {
 	for _, p := range got {
 		if p == nil || p != got[0] {
 			t.Fatal("expected a single shared profile")
+		}
+	}
+}
+
+func TestEveryZoneLabelParsesWithItsZoneAndOffset(t *testing.T) {
+	seen := map[*zoneProfile]bool{}
+	for tag, l := range locales {
+		p := l.zones()
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		pattern, err := regexp.Compile("^" + l.ZonePattern() + "$")
+		if err != nil || pattern.NumSubexp() != 0 {
+			t.Fatal(tag, err)
+		}
+		for key, names := range p.byZone {
+			for _, label := range []string{names.short, names.long} {
+				if !pattern.MatchString(label) || !l.HasZoneLabel(label) {
+					t.Fatalf("%s missing label %q for %v", tag, label, key)
+				}
+				offset, err := l.ResolveZone([]string{label}, key.id, &key.offset)
+				if err != nil || offset != key.offset {
+					t.Fatal(tag, key, label, offset, err)
+				}
+			}
 		}
 	}
 }
