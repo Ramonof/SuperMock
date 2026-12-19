@@ -27,9 +27,11 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	}
 	flags := flag.NewFlagSet("record many", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	var adminPort int
 	defaultConfig := "record.yaml"
 	if args[0] == "record-many" {
 		defaultConfig = filepath.Join(".wiremock", "wiremock.yaml")
+		flags.IntVar(&adminPort, "admin-port", 0, "loopback flush endpoint (-1 selects a free port, 0 disables)")
 	}
 	config := flags.String("config", defaultConfig, "YAML file with service targets, ports and destinations")
 	directory := flags.String("wiremock-dir", "", "directory containing wiremock.yaml")
@@ -65,6 +67,12 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		return nil, err
 	}
 	if args[0] == "record-many" {
+		if err := runnerDefaults(flags, "WMC_", "admin-port"); err != nil {
+			return nil, err
+		}
+		if adminPort < -1 || adminPort > 65535 {
+			return nil, errors.New("invalid admin port")
+		}
 		if err := runnerDefaults(flags, "WMC_RECORD_MANY_", "wiremock-dir", "config", "local", "profile", "include-services", "max-batch-bytes", "max-batch-requests", "import-config-file"); err != nil {
 			return nil, err
 		}
@@ -111,7 +119,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 			return nil, errors.New("invalid recording service name")
 		}
 		s := manifest.Services[name]
-		o := options{name: name, port: s.Port, project: s.Project, directory: resolve(s.Out), target: rest.LocalRecordingTarget{URL: s.Target, CertFile: resolve(s.Cert), KeyFile: resolve(s.Key), CAFile: resolve(s.CA)}}
+		o := options{adminPort: adminPort, name: name, port: s.Port, project: s.Project, directory: resolve(s.Out), target: rest.LocalRecordingTarget{URL: s.Target, CertFile: resolve(s.Cert), KeyFile: resolve(s.Key), CAFile: resolve(s.CA)}}
 		o.forwardOnly = selected != nil && !selected[name]
 		switch strings.ToLower(s.Type) {
 		case "grpc":
@@ -224,6 +232,11 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 		scheme    string
 		recorderServer
 	}
+	var control *recordingAdmin
+	if len(services) > 0 && services[0].adminPort != 0 {
+		control = &recordingAdmin{}
+		services = append(services[:len(services):len(services)], options{name: "Runner admin", port: services[0].adminPort, playback: control})
+	}
 	endpoints := make([]endpoint, 0, len(services))
 	for _, o := range services {
 		var cfg *tls.Config
@@ -234,6 +247,7 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 			}
 			cfg = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 		}
+		o.control = control
 		server, err := o.prepare(stderr)
 		if err != nil {
 			return fmt.Errorf("prepare service %q: %w", o.name, err)

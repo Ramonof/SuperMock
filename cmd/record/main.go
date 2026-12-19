@@ -27,6 +27,8 @@ import (
 )
 
 type options struct {
+	adminPort   int
+	control     *recordingAdmin
 	playback    http.Handler
 	interactive *interactiveRecording
 	backfill    *localServiceRef
@@ -287,6 +289,7 @@ func (o options) handler(stderr io.Writer) (http.Handler, func(context.Context) 
 		if o.interactive != nil {
 			b.bufferLimit = bundleLimit
 		}
+		o.control.register(&b)
 		sink, flush = b.add, b.flush
 		disposition = "accepted"
 	}
@@ -332,6 +335,9 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 		}
 		if mode != "" {
 			args = []string{mode}
+			if mode == "record-many" && os.Getenv("WMC_ADMIN_PORT") == "" {
+				args = append(args, "--admin-port=-1")
+			}
 		}
 	}
 	if len(args) > 0 {

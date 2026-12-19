@@ -121,7 +121,7 @@ func (g *playbackGroup) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected POST", 405)
 		return
 	}
-	if r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+r.Host {
+	if !localAdminRequest(r) {
 		http.Error(w, "cross-origin reload denied", 403)
 		return
 	}

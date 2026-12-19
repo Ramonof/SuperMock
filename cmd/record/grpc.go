@@ -102,6 +102,7 @@ func (o options) grpcRecorder(stderr io.Writer) (recorderServer, error) {
 		if o.requests > 0 || o.bytes > 0 {
 			// The gRPC management endpoint accepts one stub per POST.
 			b := &recordingBatch{limits: o.batchLimits, sink: sink}
+			o.control.register(b)
 			sink, result.flush = b.add, b.flush
 			disposition = "accepted"
 		}
