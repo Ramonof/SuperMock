@@ -61,11 +61,11 @@ type httpToolInput struct {
 	Base64  *string           `json:"bodyAsBase64,omitempty"`
 }
 
-func (t *mcpTools) httpRequests(origins httpOrigins) {
+func (t *mcpTools) httpRequests(origins httpOrigins, auth httpAuthMap) {
 	api, _ := url.Parse(t.admin.base)
 	// This client has no admin authentication, cookie jar or redirect handling.
 	client := &http.Client{Timeout: t.admin.client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	registerTool(t, "make_http_request", "Call a mock route or an explicitly allowed HTTP origin. No automatic auth or redirects. Responses include status, headers and body or bodyAsBase64.", changeTool, func(ctx context.Context, in httpToolInput) (any, error) {
+	registerTool(t, "make_http_request", "Call a mock route or an explicitly allowed HTTP origin. Only configured test credentials are injected. Redirects are not followed. Responses include status, headers and body or bodyAsBase64.", changeTool, func(ctx context.Context, in httpToolInput) (any, error) {
 		u, err := url.Parse(in.URL)
 		if err != nil || !origins.permits(api, u) && !t.recording.permits(u) {
 			return nil, errors.New("expected a configured mock URL or an explicitly allowed HTTP origin")
@@ -83,8 +83,7 @@ func (t *mcpTools) httpRequests(origins httpOrigins) {
 		}
 		for name, value := range in.Headers {
 			key := http.CanonicalHeaderKey(name)
-			switch key {
-			case "Host", "Content-Length", "Transfer-Encoding", "Connection", "Upgrade", "Proxy-Authorization", "Proxy-Connection", "Trailer":
+			if transportHeader(key) {
 				return nil, errors.New("routing or transport header not allowed")
 			}
 			if _, ok := req.Header[key]; ok {
@@ -92,6 +91,7 @@ func (t *mcpTools) httpRequests(origins httpOrigins) {
 			}
 			req.Header.Set(key, value)
 		}
+		injected := auth.apply(req, origins)
 		resp, err := client.Do(req)
 		if err != nil {
 			return nil, errors.New("HTTP request failed")
@@ -100,6 +100,9 @@ func (t *mcpTools) httpRequests(origins httpOrigins) {
 		body, err := io.ReadAll(io.LimitReader(resp.Body, mcpBodyLimit+1))
 		if err != nil || len(body) > mcpBodyLimit {
 			return nil, errors.New("unreadable response or body exceeds 2 MiB")
+		}
+		if echoesCredential(resp.Header, body, injected) {
+			return nil, errors.New("response withheld because it contains the configured HTTP credential")
 		}
 		out := map[string]any{"status": resp.StatusCode, "headers": resp.Header}
 		if utf8.Valid(body) && !bytes.ContainsRune(body, 0) {

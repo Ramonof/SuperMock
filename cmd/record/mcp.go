@@ -49,6 +49,8 @@ func newMCPServer(args []string, stderr io.Writer) (*mcpTools, error) {
 	api := flags.String("api", "", "SuperMock server URL, using SUPERMOCK_TOKEN")
 	readOnly := flags.Bool("read-only", false, "expose only read operations")
 	fileDir := flags.String("file-dir", "", "dedicated folder for MCP push and pull (off by default)")
+	authFile := flags.String("http-auth-config", "", "explicit YAML header_token file for allowed HTTP origins")
+	noAuth := flags.Bool("no-http-auth-injection", false, "never inject HTTP test credentials")
 	origins := httpOrigins{}
 	flags.Func("allow-http-origin", "additional HTTP(S) origin for make_http_request (repeatable)", origins.add)
 	disabled := map[string]bool{}
@@ -84,7 +86,14 @@ func newMCPServer(args []string, stderr io.Writer) (*mcpTools, error) {
 	tools.sourceChanges()
 	tools.settings()
 	tools.documentation()
-	tools.httpRequests(origins)
+	var auth httpAuthMap
+	if !*noAuth && !*readOnly && !disabled["make_http_request"] {
+		auth, err = loadHTTPAuth(*authFile, client.token)
+		if err != nil {
+			return nil, err
+		}
+	}
+	tools.httpRequests(origins, auth)
 	tools.recordingTools(origins)
 	for name := range disabled {
 		return nil, fmt.Errorf("unknown disabled tool %q", name)
