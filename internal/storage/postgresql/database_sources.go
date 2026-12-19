@@ -8,6 +8,7 @@ import (
 
 	"SuperStub/internal/dbsource"
 	"SuperStub/internal/domain/models"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -71,23 +72,55 @@ func (s *Storage) SaveDatabaseSource(ctx context.Context, project int, t dbsourc
 		return err
 	}
 	if originalName != "" && originalName != t.Name {
-		_, err = tx.ExecContext(ctx, `UPDATE reststubs AS stub SET request_conditions=jsonb_set(request_conditions,'{dataSource,name}',to_jsonb($3::text))
-            WHERE request_conditions #>> '{dataSource,kind}'='database' AND request_conditions #>> '{dataSource,name}'=$2
-            AND ((stub.project_id=$1 AND COALESCE(request_conditions #>> '{dataSource,sourceProjectId}','0') IN ('0',$1::int::text))
-                OR (request_conditions #> '{dataSource,sourceProjectId}'=to_jsonb($1::int) AND EXISTS
-                    (SELECT FROM project_database_source_shares WHERE project_id=$1 AND name=$3 AND recipient_project_id=stub.project_id)))`, project, originalName, t.Name)
-		if errors.As(err, &pg) && pg.Code == "23P01" {
-			return dbsource.ErrBindingConflict
-		}
-		if err != nil {
+		if err := renameDatabaseBindings(ctx, tx, project, originalName, t.Name); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
+// Delegated editors may rename a source, never redirect it to a different connection or relation.
+func (s *Storage) RenameDatabaseSource(ctx context.Context, project int, originalName, newName string) error {
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	query := "UPDATE project_database_sources SET name=$3 WHERE project_id=$1 AND name=$2" + sourceScopeClause(ctx, "database") + " RETURNING name"
+	err = tx.QueryRowContext(ctx, query, project, originalName, newName).Scan(&newName)
+	var pg *pq.Error
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return dbsource.ErrSourceExists
+	}
+	if err != nil {
+		return err
+	}
+	if originalName != newName {
+		if err := renameDatabaseBindings(ctx, tx, project, originalName, newName); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func renameDatabaseBindings(ctx context.Context, tx *sqlx.Tx, project int, originalName, newName string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE reststubs AS stub SET request_conditions=jsonb_set(request_conditions,'{dataSource,name}',to_jsonb($3::text))
+            WHERE request_conditions #>> '{dataSource,kind}'='database' AND request_conditions #>> '{dataSource,name}'=$2
+            AND ((stub.project_id=$1 AND COALESCE(request_conditions #>> '{dataSource,sourceProjectId}','0') IN ('0',$1::int::text))
+                OR (request_conditions #> '{dataSource,sourceProjectId}'=to_jsonb($1::int) AND EXISTS
+                    (SELECT FROM project_database_source_shares WHERE project_id=$1 AND name=$3 AND recipient_project_id=stub.project_id)))`, project, originalName, newName)
+	var pg *pq.Error
+	if errors.As(err, &pg) && pg.Code == "23P01" {
+		return dbsource.ErrBindingConflict
+	}
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *Storage) DeleteDatabaseSource(ctx context.Context, project int, name string) error {
-	res, err := s.execAuditedChange(ctx, "DELETE FROM project_database_sources WHERE project_id=$1 AND name=$2", project, name)
+	res, err := s.execAuditedChange(ctx, "DELETE FROM project_database_sources WHERE project_id=$1 AND name=$2"+sourceScopeClause(ctx, "database"), project, name)
 	if err != nil {
 		return err
 	}
@@ -106,6 +139,7 @@ func (s *Storage) SelectDatabaseRows(ctx context.Context, recipient, owner int, 
 	query := `SELECT c.id,c.name,c.driver,c.host,c.port,c.database_name,c.username,c.ssl_mode,c.password_envelope,s.schema_name,s.relation_name
         FROM project_database_sources s JOIN external_database_connections c ON c.id=s.connection_id
         WHERE s.project_id=$1 AND s.name=$2`
+	query += sourceScopeClause(ctx, "database")
 	args := []any{owner, name}
 	if recipient != owner {
 		query += ` AND EXISTS (SELECT FROM project_database_source_shares sh WHERE sh.project_id=s.project_id AND sh.name=s.name AND sh.recipient_project_id=$3)`

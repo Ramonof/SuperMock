@@ -23,6 +23,60 @@ from playwright.sync_api import expect, sync_playwright
 
 
 class RestWorkflow(unittest.TestCase):
+    def check_source_access(self, page, ui, api, project, auth):
+        if not os.environ.get("SUPERMOCK_E2E_MULTI_USER"):
+            return
+        root = api + "/api/v1"
+        username, password = "reader-" + uuid.uuid4().hex, uuid.uuid4().hex
+        created = page.request.post(root + "/users", headers=auth, data={"username": username, "password": password})
+        self.assertEqual(created.status, 201)
+        login = page.request.post(root + "/login", data={"user": username, "pwd": password})
+        user = {"Authorization": "Bearer " + login.json()["accessToken"]}
+        self.assertEqual(page.request.get(root + "/teams", headers=user).status, 403)
+        self.assertEqual(page.request.get(root + "/projects/" + str(project), headers=user).status, 403)
+        url = root + "/data-sources"
+        self.assertEqual(page.request.get(url, headers=user).json(), [])
+        admin = page.context.new_page()
+        admin.goto(ui + "/projects")
+        admin.get_by_role("button", name="Teams", exact=True).click()
+        team = "QA-" + uuid.uuid4().hex
+        admin.get_by_label("Team name", exact=True).fill(team)
+        admin.get_by_role("button", name="Create team").click()
+        admin.get_by_text(team + " (0)", exact=True).click()
+        member = admin.get_by_role("checkbox", name=username)
+        member.click()
+        expect(member).to_be_checked()
+        expect(admin.get_by_text(team + " (1)", exact=True)).to_be_visible()
+        with admin.expect_response(lambda r: r.url == url) as directory:
+            admin.get_by_role("button", name="Data source access", exact=True).click()
+        self.assertTrue(directory.value.ok, directory.value.status)
+        self.assertTrue(any(e["name"] == "inventory" for e in directory.value.json()))
+        admin.get_by_role("combobox", name="Data source", exact=True).select_option(label=f"Project {project} · inventory (csv)")
+        admin.get_by_role("button", name="Read CSV").click()
+        expect(admin.locator("pre")).to_contain_text("private-sample")
+        role = admin.get_by_role("combobox", name="team · " + team, exact=True)
+        role.select_option("viewer")
+        expect(role).to_have_value("viewer")
+        entries = page.request.get(url, headers=user).json()
+        self.assertEqual(len(entries), 1)
+        item = url + "/" + str(entries[0]["id"])
+        self.assertEqual(page.request.get(item, headers=user).text(), "item\nprivate-sample\n")
+        self.assertEqual(page.request.put(item, headers=user, data={"name": "denied"}).status, 403)
+        self.assertEqual(page.request.get(item + "/roles", headers=user).status, 403)
+        direct = admin.get_by_role("combobox", name="user · " + username, exact=True)
+        direct.select_option("editor")
+        expect(direct).to_have_value("editor")
+        self.assertEqual(page.request.get(url, headers=user).json()[0]["role"], "editor")
+        member.click()
+        expect(member).not_to_be_checked()
+        expect(admin.get_by_text(team + " (0)", exact=True)).to_be_visible()
+        self.assertEqual(page.request.get(item, headers=user).status, 200)
+        direct.select_option("")
+        expect(direct).to_have_value("")
+        self.assertEqual(page.request.get(item, headers=user).status, 404)
+        self.assertEqual(page.request.get(url, headers=user).json(), [])
+        admin.close()
+
     def check_webhook_editor(self, page, ui, api, project):
         origin = os.environ.get("SUPERMOCK_E2E_WEBHOOK_ORIGIN")
         registry = f"{api}/api/v1/projects/{project}/stub"
@@ -1313,7 +1367,7 @@ class RestWorkflow(unittest.TestCase):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
             try:
-                page = browser.new_page()
+                page = browser.new_context().new_page()
                 page.goto(f"{ui}/login?redirect=/projects")
                 page.get_by_label("Username", exact=True).fill(username)
                 page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
@@ -1348,6 +1402,7 @@ class RestWorkflow(unittest.TestCase):
                 expect(rows).to_have_count(4)
                 expect(rows.first).to_contain_text(f"CSV data source · created by {username}")
                 expect(rows.first).not_to_contain_text("private-sample")
+                self.check_source_access(page, ui, api, project, headers)
                 journal = f"{api}/api/v1/projects/{project}/journal-settings"
                 self.assertTrue(page.request.put(journal, headers=headers, data={"recordUrl": True}).ok)
                 self.assertTrue(page.request.put(journal, headers=headers, data={"recordUrl": False}).ok)

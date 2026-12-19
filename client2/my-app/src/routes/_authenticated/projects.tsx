@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import ProjectForm from '@/components/project/ProjectForm'
 import DatabaseConnections from '@/components/project/DatabaseConnections'
+import SourceAccess from '@/components/project/SourceAccess'
 import Teams from '@/components/project/Teams'
 import ProjectList from '@/components/project/ProjectList'
 
@@ -17,6 +18,7 @@ function Projects() {
       <ProjectForm />
       <DatabaseConnections />
       <Teams />
+      <SourceAccess />
       <ProjectList />
     </section>
   )

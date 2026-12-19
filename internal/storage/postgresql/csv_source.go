@@ -42,8 +42,12 @@ func (s *Storage) listSourceInfo(ctx context.Context, project int, query string)
 	return result, rows.Err()
 }
 
+func csvLookup(ctx context.Context) string {
+	return "SELECT contents,column_types FROM project_csv_sources WHERE project_id=$1 AND name=$2" + sourceScopeClause(ctx, "csv")
+}
+
 func (s *Storage) CSVContents(ctx context.Context, project int, name string) (models.CSVSourceData, error) {
-	return scanCSVData(s.db.QueryRowContext(ctx, "SELECT contents,column_types FROM project_csv_sources WHERE project_id=$1 AND name=$2", project, name))
+	return scanCSVData(s.db.QueryRowContext(ctx, csvLookup(ctx), project, name))
 }
 
 func (s *Storage) SharedCSVContents(ctx context.Context, recipient, owner int, name string) (models.CSVSourceData, error) {
@@ -79,7 +83,7 @@ func (s *Storage) SaveCSVSource(ctx context.Context, project int, name string, c
 	query := `INSERT INTO project_csv_sources(project_id,name,columns,row_count,contents,column_types) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(project_id,name) DO NOTHING`
 	if replace {
 		var existing []byte
-		err = tx.QueryRowContext(ctx, `SELECT contents,column_types FROM project_csv_sources WHERE project_id=$1 AND name=$2 FOR UPDATE`, project, name).Scan(&data.Contents, &existing)
+		err = tx.QueryRowContext(ctx, csvLookup(ctx)+" FOR UPDATE", project, name).Scan(&data.Contents, &existing)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -142,7 +146,7 @@ func (s *Storage) SaveCSVSource(ctx context.Context, project int, name string, c
 }
 
 func (s *Storage) DeleteCSVSource(ctx context.Context, project int, name string) error {
-	res, err := s.execAuditedChange(ctx, "DELETE FROM project_csv_sources WHERE project_id=$1 AND name=$2", project, name)
+	res, err := s.execAuditedChange(ctx, "DELETE FROM project_csv_sources WHERE project_id=$1 AND name=$2"+sourceScopeClause(ctx, "csv"), project, name)
 	if err != nil {
 		return err
 	}

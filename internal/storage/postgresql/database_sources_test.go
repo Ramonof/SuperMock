@@ -14,10 +14,11 @@ import (
 	"testing"
 
 	"SuperStub/internal/dbsource"
+	"SuperStub/internal/domain/models"
 )
 
 func TestExternalDatabaseSourceReadsLiveView(t *testing.T) {
-	s := auditTestStorage(t, 64)
+	s := auditTestStorage(t, 75)
 	u, err := url.Parse(os.Getenv("SUPERMOCK_TEST_DATABASE_URL"))
 	if err != nil || u.User == nil || u.Hostname() == "" {
 		t.Skip("requires TCP test database URL")
@@ -60,7 +61,14 @@ func TestExternalDatabaseSourceReadsLiveView(t *testing.T) {
 	filter := func(string) dbsource.Selection {
 		return dbsource.Selection{Clause: ` WHERE "id" >= $1 ORDER BY "id" LIMIT 10`, Args: []any{"1"}}
 	}
-	data, err := s.SelectDatabaseRows(ctx, 1, 1, "stock", filter)
+	entries, err := s.AccessibleSources(ctx, 0, true, 0)
+	if err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	if _, err := s.SelectDatabaseRows(models.WithSourceScope(ctx, entries[0].ID+1), 1, 1, "stock", filter); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("wrong source scope", err)
+	}
+	data, err := s.SelectDatabaseRows(models.WithSourceScope(ctx, entries[0].ID), 1, 1, "stock", filter)
 	if err != nil || len(data.Rows) != 2 {
 		t.Fatal("selection failed", err)
 	}
