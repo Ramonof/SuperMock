@@ -47,7 +47,10 @@ type recordingHTTPS struct {
 }
 
 type listenerCertificate struct {
-	PEM string `yaml:"pem"`
+	PEM      string  `yaml:"pem"`
+	KeyStore string  `yaml:"keystore"`
+	Password *string `yaml:"password"`
+	Alias    string  `yaml:"alias"`
 }
 
 type recorderService struct {
@@ -200,8 +203,8 @@ func parseRecorderManifest(config, profile string, raw []byte) (recorderManifest
 				return m, fmt.Errorf("service %s: %w", name, err)
 			}
 		}
-		if s.HTTPS != nil && s.HTTPS.Certificate == nil {
-			s.HTTPS.Certificate = m.Global.HTTPS.Certificate
+		if s.HTTPS != nil {
+			s.HTTPS.Certificate = inheritListenerCertificate(s.HTTPS.Certificate, m.Global.HTTPS.Certificate)
 		}
 		s.Target = s.Originals["default"]
 		m.Services[name] = s
@@ -218,8 +221,8 @@ func (p serviceOverrides) apply(s *recorderService) error {
 		s.Originals["default"] = *p.Target
 	}
 	if p.HTTPS != nil {
-		if p.HTTPS.Certificate == nil && s.HTTPS != nil {
-			p.HTTPS.Certificate = s.HTTPS.Certificate
+		if s.HTTPS != nil {
+			p.HTTPS.Certificate = inheritListenerCertificate(p.HTTPS.Certificate, s.HTTPS.Certificate)
 		}
 		s.HTTPS = p.HTTPS
 	}

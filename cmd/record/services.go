@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"SuperStub/internal/services/rest"
+	"SuperStub/internal/tlsstore"
 )
 
 func parseServices(args []string, stderr io.Writer) ([]options, error) {
@@ -268,8 +269,18 @@ func runBound(ctx context.Context, services []options, stdout, stderr io.Writer,
 				generated = &cert
 			}
 			cfg = &tls.Config{Certificates: []tls.Certificate{*generated}, MinVersion: tls.VersionTLS12}
-		} else if o.serverPEM != "" {
-			cert, err := tls.LoadX509KeyPair(o.serverPEM, o.serverPEM)
+		} else if o.serverPEM != "" || o.serverStore != nil {
+			var cert tls.Certificate
+			var err error
+			if store := o.serverStore; store != nil {
+				var password string
+				if store.Password != nil {
+					password = *store.Password
+				}
+				cert, err = tlsstore.Load(store.KeyStore, password, store.Alias)
+			} else {
+				cert, err = tls.LoadX509KeyPair(o.serverPEM, o.serverPEM)
+			}
 			if err != nil {
 				return fmt.Errorf("load HTTPS certificate for %s: %w", o.name, err)
 			}

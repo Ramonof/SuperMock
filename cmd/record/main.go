@@ -36,6 +36,7 @@ type options struct {
 	backfill     *localServiceRef
 	httpsPort    int
 	serverPEM    string
+	serverStore  *listenerCertificate
 	autoTLS      bool
 	tlsCertOut   string
 	policy       duplicatePolicy

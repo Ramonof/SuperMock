@@ -45,11 +45,42 @@ func loopbackCertificate() (tls.Certificate, error) {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
 }
 
+func inheritListenerCertificate(local, base *listenerCertificate) *listenerCertificate {
+	if local == nil {
+		return base
+	}
+	if local.PEM != "" || local.KeyStore != "" || base == nil || base.KeyStore == "" || local.Alias == "" && local.Password == nil {
+		return local
+	}
+	merged := *base
+	if local.Alias != "" {
+		merged.Alias = local.Alias
+	}
+	if local.Password != nil {
+		merged.Password = local.Password
+	}
+	return &merged
+}
+
 func (o *options) configureHTTPS(manifest string, h *recordingHTTPS) error {
 	o.httpsPort = max(0, h.Port)
 	if h.Certificate == nil {
 		o.autoTLS = true
 		return nil
+	}
+	cert := *h.Certificate
+	if cert.KeyStore != "" {
+		if strings.TrimSpace(cert.KeyStore) == "" || cert.PEM != "" {
+			return errors.New("choose certificate.keystore or certificate.pem")
+		}
+		if !filepath.IsAbs(cert.KeyStore) {
+			cert.KeyStore = filepath.Join(filepath.Dir(manifest), cert.KeyStore)
+		}
+		o.serverStore = &cert
+		return nil
+	}
+	if cert.Alias != "" || cert.Password != nil {
+		return errors.New("certificate.alias and password require a keystore")
 	}
 	if strings.TrimSpace(h.Certificate.PEM) == "" {
 		return errors.New("expected a nonempty certificate.pem")
