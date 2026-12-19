@@ -11,15 +11,15 @@ import (
 	"strings"
 )
 
-func (c *adminClient) pushNewProject(ctx context.Context, out io.Writer, name string, body []byte) error {
+func (c *adminClient) pushNewProject(ctx context.Context, out io.Writer, name string, body []byte) (int, string, error) {
 	name = strings.TrimSpace(name)
 	resp, err := c.post(ctx, "/projects/from-wiremock?name="+url.QueryEscape(name), body)
 	if err != nil {
-		return fmt.Errorf("check for the new project before retrying: %w", err)
+		return 0, "", fmt.Errorf("check for the new project before retrying: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("project creation returned HTTP %d", resp.StatusCode)
+		return 0, "", fmt.Errorf("project creation returned HTTP %d", resp.StatusCode)
 	}
 	var created struct {
 		ID       int    `json:"id"`
@@ -28,8 +28,8 @@ func (c *adminClient) pushNewProject(ctx context.Context, out io.Writer, name st
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8193))
 	if err != nil || len(data) > 8192 || json.Unmarshal(data, &created) != nil || created.ID <= 0 || created.Name != name || created.Imported < 0 {
-		return errors.New("invalid creation response; check for the new project before retrying")
+		return 0, "", errors.New("invalid creation response; check for the new project before retrying")
 	}
 	fmt.Fprintf(out, "Created project %d with %d HTTP mappings\n", created.ID, created.Imported)
-	return nil
+	return created.ID, resp.Header.Get("X-SuperMock-Mappings-Version"), nil
 }

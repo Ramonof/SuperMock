@@ -97,13 +97,15 @@ func parseMappingBundle(data []byte, allowEmpty bool) ([]byte, error) {
 }
 
 type mappingUpload struct {
-	key, dir, path, tag string
-	project             int
-	body                []byte
+	key, dir, path, tag, name string
+	project                   int
+	body                      []byte
 }
 
-func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config string, m recorderManifest, keys []string, to string, overwrite, allowEmpty bool) error {
+func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config string, original []byte, profile string, m recorderManifest, keys []string, to string, overwrite, allowEmpty bool) error {
 	var uploads []mappingUpload
+	var edit *syncManifestEdit
+	createdNames := make(map[string]bool)
 	var total int
 	projects := map[int]bool{}
 	dirs := map[string]bool{}
@@ -133,7 +135,8 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 			if name == "" {
 				name = key
 			}
-			return c.pushNewProject(ctx, out, name, body)
+			_, _, err = c.pushNewProject(ctx, out, name, body)
+			return err
 		}
 		if to != "" {
 			if len(keys) != 1 {
@@ -145,10 +148,12 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 			}
 			svc.Project = id
 		}
-		if svc.Project <= 0 || projects[svc.Project] {
+		if svc.Project < 0 || svc.Project != 0 && projects[svc.Project] {
 			return fmt.Errorf("service %q needs a distinct destination project", key)
 		}
-		projects[svc.Project] = true
+		if svc.Project != 0 {
+			projects[svc.Project] = true
+		}
 		dir, err := pullDirectory(config, key, svc.Path)
 		if err != nil {
 			return err
@@ -157,7 +162,7 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 			return fmt.Errorf("duplicate service directory %s", dir)
 		}
 		dirs[strings.ToLower(dir)] = true
-		body, err := readMappingBundle(dir, allowEmpty)
+		body, err := readMappingBundle(dir, allowEmpty || svc.Project == 0)
 		if err != nil {
 			return fmt.Errorf("service %q: %w", key, err)
 		}
@@ -167,7 +172,29 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 		}
 		path := "/projects/" + strconv.Itoa(svc.Project) + "/wiremock"
 		u := mappingUpload{key: key, dir: dir, path: path, project: svc.Project, body: body}
-		if !overwrite {
+		if svc.Project == 0 {
+			if edit == nil {
+				path, raw := config, original
+				if profile != "" {
+					path, raw = profilePath(config, profile), m.profileRaw
+				}
+				edit, err = newSyncEdit(path, raw, "")
+				if err != nil {
+					return err
+				}
+			}
+			u.name = strings.TrimSpace(svc.Name)
+			if svc.Name == "" {
+				u.name = strings.TrimSpace(key)
+			}
+			if err = edit.checkBinding(u, profile != ""); err != nil {
+				return fmt.Errorf("service %q: %w", key, err)
+			}
+			if createdNames[u.name] {
+				return fmt.Errorf("duplicate new project name %q", u.name)
+			}
+			createdNames[u.name] = true
+		} else if !overwrite {
 			data, err := readSyncFile(filepath.Join(dir, mappingVersionName), 16<<10)
 			var v mappingVersion
 			if err != nil || json.Unmarshal(data, &v) != nil || v.API != c.base || v.Project != svc.Project || !mappingTagPattern.MatchString(v.Tag) {
@@ -177,10 +204,26 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 		}
 		uploads = append(uploads, u)
 	}
+	if edit != nil {
+		unlock, err := edit.lock()
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if profile != "" {
+			base := syncManifestEdit{path: config, original: original}
+			if err = base.unchanged(); err != nil {
+				return err
+			}
+		}
+	}
 	// Check every remote version before the first write. If-Match also covers
 	// changes between this read and the PUT for each independent project.
 	for i := range uploads {
 		u := &uploads[i]
+		if u.project == 0 {
+			continue
+		}
 		current, err := c.download(ctx, u.path, 20<<20, false)
 		if err != nil {
 			return err
@@ -192,6 +235,12 @@ func (c *adminClient) pushMappings(ctx context.Context, out io.Writer, config st
 		u.tag = tag
 	}
 	for _, u := range uploads {
+		if u.project == 0 {
+			if err := c.createAndLink(ctx, out, edit, u); err != nil {
+				return fmt.Errorf("service %q: %w", u.key, err)
+			}
+			continue
+		}
 		tag, err := c.replaceMappings(ctx, u)
 		if err != nil {
 			return fmt.Errorf("service %q: %w", u.key, err)

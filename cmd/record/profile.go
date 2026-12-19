@@ -16,6 +16,7 @@ import (
 )
 
 type recorderManifest struct {
+	profileRaw  []byte
 	DataSources map[string]localSourceSpec `yaml:"data_sources,omitempty"`
 	Global      struct {
 		RewriteOriginHostname bool `yaml:"rewriteOriginHostname"`
@@ -67,14 +68,6 @@ type serviceOverrides struct {
 	Key                   *string           `yaml:"key"`
 	CA                    *string           `yaml:"ca"`
 	RewriteOriginHostname *bool             `yaml:"rewriteOriginHostname"`
-}
-
-func readRecorderYAML(path string, dst any) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	return decodeRecorderYAML(path, data, dst)
 }
 
 func decodeRecorderYAML(path string, data []byte, dst any) error {
@@ -147,7 +140,13 @@ func parseRecorderManifest(config, profile string, raw []byte) (recorderManifest
 		if !models.ValidProfileName(profile) {
 			return m, errors.New("invalid profile name")
 		}
-		if err := readRecorderYAML(profilePath(config, profile), &overlay); err != nil {
+		path := profilePath(config, profile)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return m, err
+		}
+		m.profileRaw = data
+		if err := decodeRecorderYAML(path, data, &overlay); err != nil {
 			return m, err
 		}
 		if len(overlay.Services) != len(m.Services) {

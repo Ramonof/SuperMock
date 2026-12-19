@@ -115,7 +115,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return err
 	}
 	if push {
-		return client.pushMappings(ctx, stdout, manifest, m, keys, to, overwrite, allowEmpty)
+		return client.pushMappings(ctx, stdout, manifest, original, profile, m, keys, to, overwrite, allowEmpty)
 	}
 	if into != "" {
 		if _, ok := m.Services[into]; !ok {

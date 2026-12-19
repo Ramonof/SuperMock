@@ -482,6 +482,22 @@ func checkMockAPICommands(t *testing.T, api, unsharedID string) {
 	if _, err = preparePlayback(cfg, io.Discard); err != nil {
 		t.Fatal(err)
 	}
+	cfgPath := writeManifest(t, "api: "+api+"\nservices: {first: {name: "+name+"-push}}")
+	writePushService(t, cfgPath, "first")
+	for i := 0; i < 2; i++ {
+		if err = runCommand([]string{"mock-apis", "push", "first", "--config", cfgPath}, io.Discard, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked, err := loadRecorderManifest(cfgPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkedID := linked.Services["first"].CloudID
+	if linkedID == "" || playbackRequest(t, "GET", api+"/projects/"+linkedID+"/hello", "", 200) != "ok" {
+		t.Fatal("new project unavailable")
+	}
+	run("delete", linkedID, "--force")
 	run("delete", page.APIs[0].ID, "--force")
 	if out := run("list", "--query", name, "-o", "json"); !strings.Contains(out, `"total":0`) {
 		t.Fatal(out)
