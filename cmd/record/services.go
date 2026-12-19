@@ -31,6 +31,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 	var adminPort int
 	var level, clientPEM string
 	clientCertificateFlags(flags, &clientPEM, false)
+	store := clientStoreFlags(flags)
 	requestLogFlags(flags, &level)
 	certOut := flags.String("tls-cert-out", "", "write the generated public localhost certificate to a new PEM file")
 	defaultConfig := "record.yaml"
@@ -72,9 +73,12 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		if adminPort < -1 || adminPort > 65535 {
 			return nil, errors.New("invalid admin port")
 		}
-		if err := runnerDefaults(flags, "WMC_RECORD_MANY_", "client-certificate", "request-log-level", "wiremock-dir", "config", "local", "profile", "include-services", "max-batch-bytes", "max-batch-requests", "import-config-file"); err != nil {
+		if err := runnerDefaults(flags, "WMC_RECORD_MANY_", "client-certificate", "client-certificate-store", "client-certificate-store-password", "client-certificate-store-alias", "request-log-level", "wiremock-dir", "config", "local", "profile", "include-services", "max-batch-bytes", "max-batch-requests", "import-config-file"); err != nil {
 			return nil, err
 		}
+	}
+	if err := store.validate(clientPEM, ""); err != nil {
+		return nil, err
 	}
 	if flags.NArg() != 0 {
 		return nil, errors.New("unexpected record many arguments")
@@ -111,6 +115,7 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		return filepath.Join(filepath.Dir(*config), path)
 	}
 	var services []options
+	var clientCert *tls.Certificate
 	ports := make(map[int]string)
 	bundles := make(map[string]string)
 	for _, name := range names {
@@ -120,7 +125,14 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 		s := manifest.Services[name]
 		o := options{adminPort: adminPort, name: name, port: s.Port, project: s.Project, directory: resolve(s.Out), target: rest.LocalRecordingTarget{URL: s.Target, CertFile: resolve(s.Cert), KeyFile: resolve(s.Key), CAFile: resolve(s.CA)}}
 		// A service-specific pair stays together. Never reuse credentials on plaintext targets.
-		if clientPEM != "" && s.Cert == "" && s.Key == "" && strings.HasPrefix(strings.ToLower(s.Target), "https://") {
+		if s.Cert == "" && s.Key == "" && strings.HasPrefix(strings.ToLower(s.Target), "https://") {
+			if store.file != "" && clientCert == nil {
+				clientCert, err = store.load()
+				if err != nil {
+					return nil, fmt.Errorf("load shared client certificate: %w", err)
+				}
+			}
+			o.target.ClientCertificate = clientCert
 			o.target.CertFile = clientPEM
 		}
 		o.forwardOnly = selected != nil && !selected[name]

@@ -13,6 +13,7 @@ import (
 )
 
 type LocalRecordingTarget struct {
+	ClientCertificate              *tls.Certificate `json:"-"`
 	Rules                          *RecordingRules
 	URL, CertFile, KeyFile, CAFile string
 	NoRewriteOriginHostname        bool
@@ -20,7 +21,7 @@ type LocalRecordingTarget struct {
 
 // TLSConfig loads optional upstream credentials for an HTTP or gRPC recorder.
 func (t LocalRecordingTarget) TLSConfig(scheme string) (*tls.Config, error) {
-	if t.CertFile == "" && t.KeyFile == "" && t.CAFile == "" {
+	if t.ClientCertificate == nil && t.CertFile == "" && t.KeyFile == "" && t.CAFile == "" {
 		return nil, nil
 	}
 	if scheme != "https" {
@@ -30,7 +31,22 @@ func (t LocalRecordingTarget) TLSConfig(scheme string) (*tls.Config, error) {
 	if p.KeyFile == "" {
 		p.KeyFile = p.CertFile
 	}
-	return p.load(".")
+	if t.ClientCertificate == nil {
+		return p.load(".")
+	}
+	if p.CertFile != "" || p.KeyFile != "" {
+		return nil, errors.New("multiple client certificate sources")
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if p.CAFile != "" {
+		var err error
+		cfg, err = p.load(".")
+		if err != nil {
+			return nil, err
+		}
+	}
+	cfg.Certificates = []tls.Certificate{*t.ClientCertificate}
+	return cfg, nil
 }
 
 // Handler forwards origin-form requests to a fixed upstream. Each completed

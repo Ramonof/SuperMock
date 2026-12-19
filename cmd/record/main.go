@@ -106,6 +106,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	flags.Func("reverse-proxy-port", "local port (default 8000, 0, -1 or random selects a free port)", setPort)
 	flags.Func("p", "alias for --reverse-proxy-port", setPort)
 	clientCertificateFlags(flags, &o.target.CertFile, true)
+	store := clientStoreFlags(flags)
 	flags.StringVar(&o.target.URL, "target", "", "upstream HTTP(S) base URL")
 	flags.BoolVar(&o.target.NoRewriteOriginHostname, "no-rewrite-origin-hostname", false, "keep original hostnames in live responses")
 	flags.Func("port", "alias for --reverse-proxy-port", setPort)
@@ -128,6 +129,22 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	}
 	if to != "" && (explicit["project"] || explicit["out"]) {
 		return o, errors.New("choose one of --to, --project or --out")
+	}
+	if store.file != "" {
+		if err = runnerDefaults(flags, "WMC_RECORD_", "client-certificate-store-password", "client-certificate-store-alias"); err != nil {
+			return o, err
+		}
+	}
+	if err = store.validate(o.target.CertFile, o.target.KeyFile); err != nil {
+		return o, err
+	}
+	if store.file != "" {
+		if !strings.HasPrefix(strings.ToLower(o.target.URL), "https://") {
+			return o, errors.New("client certificate store requires an HTTPS target")
+		}
+		if o.target.ClientCertificate, err = store.load(); err != nil {
+			return o, err
+		}
 	}
 	if err = o.recordingDestination(to, *config, *wiremockDir); err != nil {
 		return o, err

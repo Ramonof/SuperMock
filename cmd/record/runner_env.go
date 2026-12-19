@@ -45,7 +45,12 @@ func runnerDefaults(fs *flag.FlagSet, prefix string, names ...string) error {
 			set["profile"] = true
 		case "w":
 			set["watch"] = true
-		case "c":
+		case "c", "client-certificate":
+			set["client-certificate"] = true
+			set["client-certificate-store"] = true
+			set["client-certificate-store-password"] = true
+			set["client-certificate-store-alias"] = true
+		case "client-certificate-store":
 			set["client-certificate"] = true
 		case "batch-size":
 			set["max-batch-requests"] = true

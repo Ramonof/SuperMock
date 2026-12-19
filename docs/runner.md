@@ -257,3 +257,19 @@ curl.exe --cacert .\local-public.pem https://127.0.0.1:8443/orders/42
 ```
 
 В `record-many` можно задать `WMC_RECORD_MANY_CLIENT_CERTIFICATE`. Явный флаг имеет приоритет. Общий сертификат применяется ко всем HTTPS-целям, в том числе при простом проксировании. Указывайте его только для доверенного набора сервисов. Если в манифесте у сервиса есть `cert` или `key`, используются его собственные параметры. Файл `ca` для проверки сервера по-прежнему задаётся отдельно для каждого сервиса.
+
+### Клиентский сертификат из хранилища
+
+Для исходящего mTLS в `record` и `record-many` укажите `--client-certificate-store` с путём к PKCS#12 или JKS. Этот вариант несовместим с флагами `-c`, `--client-certificate`, `--cert` и `--key`. Флаг `--client-certificate-store-alias` выбирает ключ. Для JKS используйте один пароль для ключа и хранилища.
+
+Пароль принимает `--client-certificate-store-password`. Аргументы процесса могут попасть в историю терминала. Предпочтительно передавать пароль через переменную окружения из хранилища секретов.
+
+```powershell
+# Пароль уже задан в WMC_RECORD_CLIENT_CERTIFICATE_STORE_PASSWORD.
+.\supermock.exe record https://api.example.org --out mappings --client-certificate-store .\keys\client.p12
+
+# Пароль уже задан в WMC_RECORD_MANY_CLIENT_CERTIFICATE_STORE_PASSWORD.
+.\supermock.exe record-many --local --client-certificate-store .\keys\clients.jks --client-certificate-store-alias orders
+```
+
+Для `record-many` путь и имя ключа также принимают `WMC_RECORD_MANY_CLIENT_CERTIFICATE_STORE` и `WMC_RECORD_MANY_CLIENT_CERTIFICATE_STORE_ALIAS`. Для `record` при явном выборе хранилища доступен `WMC_RECORD_CLIENT_CERTIFICATE_STORE_ALIAS`. Общий ключ используется только для HTTPS-целей без собственного `cert` или `key`. Проверка сервера использует системные корневые сертификаты или отдельно заданный `ca`.

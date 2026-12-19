@@ -55,7 +55,8 @@ func TestClientCertificateFlags(t *testing.T) {
 	}
 }
 
-func TestClientCertificateRecordManyMutualTLS(t *testing.T) {
+func newTestClientIdentity(t *testing.T) (*x509.Certificate, *ecdsa.PrivateKey) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +70,11 @@ func TestClientCertificateRecordManyMutualTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return client, key
+}
+
+func TestClientCertificateRecordManyMutualTLS(t *testing.T) {
+	client, key := newTestClientIdentity(t)
 	roots := x509.NewCertPool()
 	roots.AddCert(client)
 	up := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +92,7 @@ func TestClientCertificateRecordManyMutualTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pair := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: secret})...)
+	pair := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: client.Raw}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: secret})...)
 	writePlayback(t, dir, "client.pem", string(pair))
 	writePlayback(t, dir, "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: up.Certificate().Raw})))
 	services, err := parseServices([]string{"record-many", "--config", cfg, "-c", filepath.Join(dir, "client.pem")}, io.Discard)
