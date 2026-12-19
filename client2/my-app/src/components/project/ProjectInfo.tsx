@@ -3,6 +3,7 @@ import { useState } from 'react'
 import GrpcStubs from './GrpcStubs'
 import StubAuditHistory from './StubAuditHistory'
 import ProjectVersions from './ProjectVersions'
+import ProjectSharing from './ProjectSharing'
 
 const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => {
 	const [showGrpc, setShowGrpc] = useState(false)
@@ -31,6 +32,7 @@ const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => {
 			</div>
 		</div>
 		{showGrpc && <GrpcStubs key={ProjectId} project={ProjectId} />}
+		<ProjectSharing project={ProjectId} />
 		<StubAuditHistory key={`audit-${ProjectId}`} project={ProjectId} />
 		<ProjectVersions key={`versions-${ProjectId}`} project={ProjectId} />
 		<div className="surface-card surface-card--flat project-meta-card">
