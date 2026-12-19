@@ -557,21 +557,28 @@ func (service *Rest) ImportWireMock(w http.ResponseWriter, r *http.Request) {
 }
 
 func validateWireMappings(w http.ResponseWriter, project int, mappings []wireMapping) ([]models.RestStub, bool) {
+	stubs, status, err := compileWireMappings(project, mappings)
+	if err != nil {
+		http.Error(w, err.Error(), status)
+		return nil, false
+	}
+	return stubs, true
+}
+
+func compileWireMappings(project int, mappings []wireMapping) ([]models.RestStub, int, error) {
 	stubs := make([]models.RestStub, 0, len(mappings))
 	names, routes := map[string]bool{}, map[string]bool{}
 	for i, m := range mappings {
 		s, err := m.stub(project)
 		if err != nil {
-			http.Error(w, fmt.Sprintf("mapping %d: %v", i+1, err), 400)
-			return nil, false
+			return nil, 400, fmt.Errorf("mapping %d: %w", i+1, err)
 		}
 		key := importRouteKey(s)
 		if names[s.Name] || routes[key] {
-			http.Error(w, "duplicate mapping name or route", 409)
-			return nil, false
+			return nil, 409, errors.New("duplicate mapping name or route")
 		}
 		names[s.Name], routes[key] = true, true
 		stubs = append(stubs, s)
 	}
-	return stubs, true
+	return stubs, 200, nil
 }

@@ -27,6 +27,7 @@ import (
 )
 
 type options struct {
+	playback    http.Handler
 	interactive *interactiveRecording
 	backfill    *localServiceRef
 	httpsPort   int
@@ -326,6 +327,8 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	defer stop()
 	if len(args) > 0 {
 		switch args[0] {
+		case "run", "serve":
+			return runPlayback(ctx, args[1:], stdout, stderr)
 		case "mcp":
 			return runMCP(ctx, args[1:], stderr)
 		case "open-api", "graphql":

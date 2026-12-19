@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -193,13 +194,20 @@ type recorderServer struct {
 }
 
 func (o options) prepare(stderr io.Writer) (recorderServer, error) {
+	if o.playback != nil {
+		return serviceHandler(o.playback, nil), nil
+	}
 	if o.descriptor != "" {
 		return o.grpcRecorder(stderr)
 	}
 	handler, flush, err := o.handler(stderr)
+	return serviceHandler(handler, flush), err
+}
+
+func serviceHandler(handler http.Handler, flush func(context.Context) error) recorderServer {
 	return recorderServer{serve: func(ctx context.Context, l net.Listener) error {
 		return serveRecorder(ctx, l, handler)
-	}, flush: flush}, err
+	}, flush: flush}
 }
 
 func run(ctx context.Context, services []options, stdout, stderr io.Writer) error {
@@ -223,12 +231,15 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 		}
 		server, err := o.prepare(stderr)
 		if err != nil {
-			return fmt.Errorf("prepare recorder %q: %w", o.name, err)
+			return fmt.Errorf("prepare service %q: %w", o.name, err)
 		}
 		if server.close != nil {
 			defer server.close()
 		}
 		label := "Recording"
+		if o.playback != nil {
+			label = "Serving"
+		}
 		if o.forwardOnly {
 			label = "Forwarding"
 		}
@@ -247,7 +258,7 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 			}
 			server.flush = nil // Both listeners share the same batch.
 		}
-		endpoints = append(endpoints, endpoint{label: label, scheme: scheme, port: o.port, recorderServer: server})
+		endpoints = append(endpoints, endpoint{label: label, scheme: scheme, port: max(0, o.port), recorderServer: server})
 	}
 	// Reserve fixed HTTP and HTTPS ports before assigning any dynamic ports.
 	sort.SliceStable(endpoints, func(i, j int) bool { return endpoints[i].port != 0 && endpoints[j].port == 0 })
@@ -255,7 +266,7 @@ func run(ctx context.Context, services []options, stdout, stderr io.Writer) erro
 		e := &endpoints[i]
 		listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(e.port)))
 		if err != nil {
-			return fmt.Errorf("bind recorder %q: %w", e.label, err)
+			return fmt.Errorf("bind service %q: %w", e.label, err)
 		}
 		defer listener.Close()
 		e.listener = listener
