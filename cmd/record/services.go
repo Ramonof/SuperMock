@@ -144,6 +144,9 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 			}
 			bundles[normalized] = name
 			o.project, o.directory, o.bundle = 0, dir, true
+			if s.Path == "" {
+				o.backfill = &localServiceRef{config: *config, key: name}
+			}
 		}
 		o.batchLimits = limits
 		o.policy = policy

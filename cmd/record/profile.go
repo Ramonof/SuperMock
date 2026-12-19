@@ -73,6 +73,10 @@ func readRecorderYAML(path string, dst any) error {
 	if err != nil {
 		return err
 	}
+	return decodeRecorderYAML(path, data, dst)
+}
+
+func decodeRecorderYAML(path string, data []byte, dst any) error {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(dst); err != nil {

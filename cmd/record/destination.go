@@ -61,6 +61,9 @@ func (o *options) recordingDestination(to, config, wiremockDir string) error {
 			return err
 		}
 		o.directory, o.bundle = dir, true
+		if service.Path == "" {
+			o.backfill = &localServiceRef{config: config, key: id, assignPort: true}
+		}
 	default:
 		return errors.New("expected --to=local:SERVICE or --to=cloud:PROJECT")
 	}

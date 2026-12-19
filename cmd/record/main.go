@@ -25,6 +25,7 @@ import (
 )
 
 type options struct {
+	backfill  *localServiceRef
 	httpsPort int
 	serverPEM string
 	policy    duplicatePolicy
@@ -148,6 +149,9 @@ type mappingSink func(context.Context, string, []byte) error
 
 func (o options) sink() (mappingSink, error) {
 	if o.bundle {
+		if o.backfill != nil {
+			return o.backfill.prepare(o.directory, o.policy)
+		}
 		return localMappingSinkWithPolicy(o.directory, o.policy)
 	}
 	if o.directory != "" {
@@ -225,17 +229,8 @@ func (o options) handler(stderr io.Writer) (http.Handler, func(context.Context) 
 		handler, err := o.target.Handler(nil)
 		return handler, nil, err
 	}
-	sink, err := o.sink()
-	if err != nil {
-		return nil, nil, err
-	}
+	var sink mappingSink
 	disposition := "created"
-	var flush func(context.Context) error
-	if o.requests > 0 || o.bytes > 0 {
-		b := recordingBatch{limits: o.batchLimits, sink: sink, project: o.project > 0, bundle: o.bundle}
-		sink, flush = b.add, b.flush
-		disposition = "accepted"
-	}
 	handler, err := o.target.Handler(func(ctx context.Context, name string, data []byte) (string, error) {
 		err := sink(ctx, name, data)
 		if err != nil && !errors.Is(err, storage.ErrConflict) {
@@ -243,6 +238,19 @@ func (o options) handler(stderr io.Writer) (http.Handler, func(context.Context) 
 		}
 		return disposition, err
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	sink, err = o.sink()
+	if err != nil {
+		return nil, nil, err
+	}
+	var flush func(context.Context) error
+	if o.requests > 0 || o.bytes > 0 {
+		b := recordingBatch{limits: o.batchLimits, sink: sink, project: o.project > 0, bundle: o.bundle}
+		sink, flush = b.add, b.flush
+		disposition = "accepted"
+	}
 	return handler, flush, err
 }
 
