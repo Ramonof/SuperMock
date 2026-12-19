@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/openapigit"
 	"SuperStub/internal/storage"
 )
@@ -66,4 +67,42 @@ func (s *Storage) DeleteOpenAPIGit(ctx context.Context, project int, revision st
 		return storage.ErrConflict
 	}
 	return err
+}
+
+// The fetch has already completed. Serialize the final write against changes
+// to both the repository settings and the saved contract. A successful remote
+// push followed by a lost commit response can safely be retried by content.
+func (s *Storage) SyncOpenAPIGit(ctx context.Context, project int, revision, digest string, contract models.OpenAPIContract, generation models.OpenAPIStubGeneration, push func(context.Context) error) error {
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE project_openapi_git SET synced_digest=$3,revision=DEFAULT WHERE project_id=$1 AND revision::text=$2`, project, revision, digest)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return storage.ErrConflict
+	}
+	if push != nil {
+		var current int64
+		err = tx.GetContext(ctx, &current, "SELECT revision FROM project_openapi_contracts WHERE project_id=$1 FOR UPDATE", project)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && current != contract.Revision {
+			return storage.ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		if err = push(ctx); err != nil {
+			return err
+		}
+	} else if err = putOpenAPIContractTx(ctx, tx, project, contract, &contract.Revision, generation); err != nil {
+		return err
+	}
+	return openAPIStubWriteError(tx.Commit())
 }

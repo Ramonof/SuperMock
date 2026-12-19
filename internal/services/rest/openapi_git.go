@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"SuperStub/internal/domain/models"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"SuperStub/internal/dbsource"
 	"SuperStub/internal/openapigit"
@@ -69,7 +71,15 @@ func (s *Rest) ManageOpenAPIGit(w http.ResponseWriter, r *http.Request) {
 			err = storage.ErrConflict
 		}
 		if err == nil {
-			err = openapigit.TestConnection(ctx, project, result)
+			switch action := r.URL.Query().Get("action"); action {
+			case "test", "":
+				err = openapigit.TestConnection(ctx, project, result)
+			case "pull", "push":
+				err = s.syncGit(r, project, result, action == "push")
+			default:
+				http.Error(w, "Unknown Git action", 400)
+				return
+			}
 		}
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -87,7 +97,16 @@ func (s *Rest) ManageOpenAPIGit(w http.ResponseWriter, r *http.Request) {
 }
 
 func gitOperationError(w http.ResponseWriter, err error) {
+	var conflict *openapigit.Conflict
 	switch {
+	case errors.As(err, &conflict):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		writeJSON(w, map[string]string{"code": "git_conflict", "token": conflict.Token, "message": conflict.Error()})
+	case errors.Is(err, storage.ErrOpenAPIStubConflict), errors.Is(err, models.ErrUnknownRateLimit), errors.Is(err, openapigit.ErrPush):
+		http.Error(w, err.Error(), 409)
+	case errors.Is(err, openapigit.ErrFile), errors.Is(err, openapigit.ErrNoDocument), errors.Is(err, errGitContract):
+		http.Error(w, err.Error(), 422)
 	case errors.Is(err, sql.ErrNoRows):
 		http.Error(w, "No Git settings for this project", 404)
 	case errors.Is(err, storage.ErrConflict):
@@ -99,4 +118,49 @@ func gitOperationError(w http.ResponseWriter, err error) {
 	default:
 		http.Error(w, "Git operation failed", 500)
 	}
+}
+
+type gitSyncStore interface {
+	contractStore
+	SyncOpenAPIGit(context.Context, int, string, string, models.OpenAPIContract, models.OpenAPIStubGeneration, func(context.Context) error) error
+}
+
+var errGitContract = errors.New("the repository file cannot be applied as an OpenAPI 3.0 contract with the current generation settings")
+
+func (s *Rest) syncGit(r *http.Request, project int, settings openapigit.Settings, push bool) error {
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	store, ok := s.stubProvider.(gitSyncStore)
+	if !ok {
+		return errors.New("Git sync unavailable")
+	}
+	contract, err := store.OpenAPIContract(ctx, project, 0)
+	if errors.Is(err, sql.ErrNoRows) {
+		contract = models.OpenAPIContract{Mode: "hard"}
+	} else if err != nil {
+		return err
+	}
+	if strconv.FormatInt(contract.Revision, 10) != r.URL.Query().Get("contractRevision") {
+		return storage.ErrConflict
+	}
+	transfer, err := openapigit.Prepare(ctx, project, settings, contract.Document, push, r.URL.Query().Get("confirmation"))
+	if err != nil {
+		return err
+	}
+	defer transfer.Close()
+	if push {
+		return store.SyncOpenAPIGit(ctx, project, settings.Revision, transfer.Digest, contract, models.OpenAPIStubGeneration{}, transfer.Push)
+	}
+	if _, err := compileContract(ctx, transfer.Document, contract.ValidateResponses); err != nil {
+		return errGitContract
+	}
+	contract.Document = transfer.Document
+	generation := models.OpenAPIStubGeneration{PreviousGroups: previousOpenAPIGroups, Build: func(defaults bool) ([]models.RestStub, error) {
+		stubs, err := compileOpenAPIWithDefaults([]byte(transfer.Document), project, true, true, defaults)
+		if err != nil {
+			return nil, errGitContract
+		}
+		return stubs, nil
+	}}
+	return store.SyncOpenAPIGit(ctx, project, settings.Revision, transfer.Digest, contract, generation, nil)
 }

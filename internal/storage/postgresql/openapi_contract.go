@@ -18,6 +18,18 @@ func (s *Storage) OpenAPIContract(ctx context.Context, project int, known int64)
 }
 
 func (s *Storage) PutOpenAPIContract(ctx context.Context, project int, contract models.OpenAPIContract, revision *int64, generation models.OpenAPIStubGeneration) error {
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := putOpenAPIContractTx(ctx, tx, project, contract, revision, generation); err != nil {
+		return err
+	}
+	return openAPIStubWriteError(tx.Commit())
+}
+
+func putOpenAPIContractTx(ctx context.Context, tx *sqlx.Tx, project int, contract models.OpenAPIContract, revision *int64, generation models.OpenAPIStubGeneration) error {
 	const insert = `INSERT INTO project_openapi_contracts(project_id,document,validate_responses,mode,generate_stubs,generate_document,generate_defaults,public_documentation)
 		VALUES ($1,$2,$3,$4,COALESCE($5,false),COALESCE($6,false),COALESCE($7,false),COALESCE($8,false))`
 	args := []any{project, contract.Document, contract.ValidateResponses, contract.Mode, generation.Enabled, generation.GenerateDocument, generation.GenerateDefaults, generation.PublicDocumentation}
@@ -37,18 +49,13 @@ func (s *Storage) PutOpenAPIContract(ctx context.Context, project int, contract 
 			WHERE project_id=$1 AND revision=$9`
 		args = append(args, *revision)
 	}
-	tx, err := s.beginAuditedChange(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if generation.PreviousGroups != nil && (generation.Enabled == nil || *generation.Enabled) {
 		if err := backfillOpenAPIExampleGroups(ctx, tx, project, generation.PreviousGroups); err != nil {
 			return err
 		}
 	}
 	var enabled, defaults bool
-	err = tx.QueryRowContext(ctx, query+" RETURNING generate_stubs,generate_defaults", args...).Scan(&enabled, &defaults)
+	err := tx.QueryRowContext(ctx, query+" RETURNING generate_stubs,generate_defaults", args...).Scan(&enabled, &defaults)
 	if errors.Is(err, sql.ErrNoRows) {
 		return storage.ErrConflict
 	}
@@ -67,7 +74,7 @@ func (s *Storage) PutOpenAPIContract(ctx context.Context, project int, contract 
 			return openAPIStubWriteError(err)
 		}
 	}
-	return openAPIStubWriteError(tx.Commit())
+	return nil
 }
 
 func (s *Storage) DeleteOpenAPIContract(ctx context.Context, project int, revision *int64) error {

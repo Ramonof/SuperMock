@@ -109,6 +109,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
         }}>Discard draft and reload saved version</Button>}
         {change.isError && <Text role="alert">{typeof failure?.data === "string"
             ? failure.data.trim() : failure?.data?.message ?? "Could not update the contract."}</Text>}
-        <OpenAPIGitPanel key={project} project={project}/>
+        <OpenAPIGitPanel key={project} project={project} revision={saved?.revision}
+            hasDraft={!!draft || change.isPending} published={!!saved?.publicDocumentation}/>
     </Box>;
 }
