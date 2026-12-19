@@ -27,6 +27,15 @@ func ReadImportFile(data []byte) (ImportMappings, error) {
 		}
 		return readWireZIP(archive)
 	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) == nil {
+		if _, ok := fields["log"]; ok {
+			if fields["request"] != nil || fields["mappings"] != nil || fields["item"] != nil || fields["openapi"] != nil || fields["swagger"] != nil {
+				return nil, errors.New("ambiguous import format")
+			}
+			return readHARImport(data)
+		}
+	}
 	return decodeWireMappings(data)
 }
 
@@ -114,4 +123,24 @@ func (items ImportMappings) Payload(allowDuplicates bool) ([]byte, string, error
 		return nil, "", errors.New("compressed mappings exceed 20 MiB")
 	}
 	return buffer.Bytes(), "application/zip", nil
+}
+
+func readHARImport(data []byte) (ImportMappings, error) {
+	var archive harArchive
+	if json.Unmarshal(data, &archive) != nil || len(archive.Log.Entries) == 0 {
+		return nil, errors.New("expected a HAR log with entries")
+	}
+	mappings := make(ImportMappings, 0, len(archive.Log.Entries))
+	for i, entry := range archive.Log.Entries {
+		stub, err := entry.stub(1)
+		if err != nil {
+			return nil, fmt.Errorf("HAR entry %d: %w", i+1, err)
+		}
+		m, err := mappingFromStub(stub)
+		if err != nil {
+			return nil, fmt.Errorf("HAR entry %d: %w", i+1, err)
+		}
+		mappings = append(mappings, m)
+	}
+	return mappings, nil
 }

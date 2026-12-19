@@ -130,6 +130,8 @@ func (entry harEntry) stub(project int) (models.RestStub, error) {
 	return stub, validateRestStub(stub)
 }
 
+type harArchive struct{ Log struct{ Entries []harEntry } }
+
 func (service *Rest) ImportHAR(w http.ResponseWriter, r *http.Request) {
 	project, err := strconv.Atoi(mux.Vars(r)["project_id"])
 	if err != nil || project < 1 {
@@ -141,7 +143,7 @@ func (service *Rest) ImportHAR(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cannot read HAR (5 MiB maximum)", 413)
 		return
 	}
-	var archive struct{ Log struct{ Entries []harEntry } }
+	var archive harArchive
 	if json.Unmarshal(data, &archive) != nil || archive.Log.Entries == nil {
 		http.Error(w, "expected a HAR log with entries", 400)
 		return

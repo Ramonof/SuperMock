@@ -147,3 +147,37 @@ func TestImportDuplicatePolicyAndResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestImportHAR(t *testing.T) {
+	const entry = `{"request":{"method":"POST","url":"https://host.example/test?q=text","headers":[{"name":"Authorization","value":"secret"}],"postData":{"text":"hello"}},"response":{"status":201,"content":{"text":"AP8=","encoding":"base64","mimeType":"application/octet-stream"},"headers":[{"name":"Set-Cookie","value":"secret"}]}}`
+	const raw = `{"log":{"entries":[` + entry + `]}}`
+	store, api := importServer(t)
+	root := t.TempDir()
+	writePlayback(t, root, "input.json", raw)
+	runImport(t, api, filepath.Join(root, "input.json"))
+	if len(store.saved) != 1 {
+		t.Fatal(store.sizes)
+	}
+	s := store.saved[0]
+	if s.Method != "POST" || s.Path != "/test" || !strings.Contains(s.QueryParams, "text") || s.RequestConditions == nil || len(s.RequestConditions.BodyPatterns) != 1 || s.ResponseBody != "AP8=" || s.Type != "base64" || s.ResponseStatus != 201 || strings.Contains(fmt.Sprint(s), "secret") {
+		t.Fatal(s)
+	}
+	t.Setenv("SUPERMOCK_TOKEN", "token")
+	admin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "secret") || !strings.Contains(string(body), "hello") || r.URL.Query().Get("duplicatePolicy") != "ignore" {
+			t.Errorf("incorrect HAR payload %s", body)
+		}
+		fmt.Fprint(w, `{"changed":1}`)
+	}))
+	defer admin.Close()
+	writePlayback(t, root, "input.har", `{"log":{"entries":[`+entry+","+entry+`]}}`)
+	writePlayback(t, root, "settings.yaml", "import: {duplicatePolicy: ignore}")
+	runImport(t, admin.URL, filepath.Join(root, "input.har"), "--import-config-file", filepath.Join(root, "settings.yaml"))
+	for _, bad := range []string{`{"log":{}}`, `{"log":{"entries":[]}}`, strings.Replace(raw, "201", "0", 1), strings.Replace(raw, `"log"`, `"request":{},"log"`, 1)} {
+		writePlayback(t, root, "invalid.har", bad)
+		if _, err := readImport(filepath.Join(root, "invalid.har")); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
