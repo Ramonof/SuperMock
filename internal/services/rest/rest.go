@@ -412,6 +412,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	incoming := r
+	r = service.authorizeMock(w, r, projectNumber)
+	if r == nil {
+		return
+	}
 	r = withRequestIdentity(r)
 	// Preserve replayable bodies installed by request matching and validation.
 	defer func() { incoming.Body = r.Body }()

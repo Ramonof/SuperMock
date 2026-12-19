@@ -404,6 +404,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.put(direct, headers=admin, data={"role": "read"}).status, 204)
                 directory = client.get(roles, headers=member).json()
                 self.assertEqual(directory["role"], "read")
+                self.assertEqual(client.get(target + "/settings/mock-auth", headers=member).status, 403)
                 mappings = target + "/wiremock"
                 snapshot = client.get(mappings, headers=member)
                 self.assertEqual(snapshot.status, 200)
@@ -435,6 +436,7 @@ class RestWorkflow(unittest.TestCase):
                 my_teams = root + "/users/self/teams"
                 self.assertEqual(client.get(my_teams, headers=member).json()["teams"], [])
                 self.assertEqual(client.put(team_member, headers=admin).status, 204)
+                self.assertEqual(client.delete(target + "/settings/mock-auth", headers=member).status, 403)
                 summary = [{"id": team, "name": username}]
                 self.assertEqual(client.get(my_teams + "?q=MEMBER-", headers=member).json()["teams"], summary)
                 if os.environ.get("SUPERMOCK_E2E_GIT_SETTINGS"):
@@ -521,6 +523,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(copied_url + "/wiremock", headers=member).json()["mappings"][0]["name"], "scheduled")
                 self.assertEqual(client.post(create_url, headers=admin, data=replacement).status, 409)
                 self.check_recorded_mappings(client, copied_url + "/wiremock", member)
+                self.check_mock_auth(client, copied_url, member)
                 self.assertEqual(client.delete(profile).status, 401)
                 self.assertEqual(client.delete(profile, headers=member).status, 403)
                 self.assertEqual(client.delete(root + "/users/" + str(admin_id), headers=admin).status, 409)
@@ -536,6 +539,27 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(copied_url, headers=member).status, 401)
             finally:
                 client.dispose()
+
+    def check_mock_auth(self, client, project_url, member):
+        settings = project_url + "/settings/mock-auth"
+        url = project_url.replace("/api/v1/projects/", "/projects/") + "/scheduled"
+        self.assertEqual(client.get(settings, headers=member).json(), {"type": "none"})
+        self.assertEqual(client.get(url).text(), "ok")
+        request = {"type": "basic", "username": "robot"}
+        self.assertEqual(client.put(settings, headers=member, data=request).status, 400)
+        secret = uuid.uuid4().hex
+        saved = client.put(settings, headers=member, data={**request, "password": secret})
+        self.assertEqual(saved.status, 200)
+        self.assertEqual(saved.json(), request)
+        self.assertEqual(client.get(settings, headers=member).json(), request)
+        denied = client.get(url)
+        self.assertEqual(denied.status, 401)
+        self.assertTrue(denied.headers["www-authenticate"].startswith("Basic "))
+        self.assertEqual(client.get(url, headers=member).status, 401)
+        credentials = base64.b64encode(("robot:" + secret).encode()).decode()
+        self.assertEqual(client.get(url, headers={"Authorization": "Basic " + credentials}).text(), "ok")
+        self.assertEqual(client.delete(settings, headers=member).status, 204)
+        self.assertEqual(client.get(url).text(), "ok")
 
     def check_recorded_mappings(self, client, url, auth):
         def record(policy, name, path, body, expected=200):

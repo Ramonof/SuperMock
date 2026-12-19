@@ -1,0 +1,28 @@
+package postgresql
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"SuperStub/internal/domain/models"
+)
+
+func (s *Storage) MockAuth(ctx context.Context, project int) (models.MockAuth, error) {
+	var auth models.MockAuth
+	err := s.db.GetContext(ctx, &auth, `SELECT kind,username,secret FROM project_mock_auth WHERE project_id=$1`, project)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.MockAuth{Kind: "none"}, nil
+	}
+	return auth, err
+}
+
+func (s *Storage) SetMockAuth(ctx context.Context, project int, auth models.MockAuth) error {
+	if auth.Kind == "none" {
+		_, err := s.execAuditedChange(ctx, "DELETE FROM project_mock_auth WHERE project_id=$1", project)
+		return err
+	}
+	_, err := s.execAuditedChange(ctx, `INSERT INTO project_mock_auth(project_id,kind,username,secret) VALUES($1,$2,$3,$4)
+		ON CONFLICT(project_id) DO UPDATE SET kind=excluded.kind, username=excluded.username, secret=excluded.secret`, project, auth.Kind, auth.Username, auth.Secret)
+	return err
+}
