@@ -7,6 +7,7 @@ import (
 	g "SuperStub/internal/services/grpc"
 	"SuperStub/internal/services/project"
 	r "SuperStub/internal/services/rest"
+	"SuperStub/internal/services/teams"
 	"SuperStub/internal/storage/postgresql"
 	"SuperStub/internal/utils"
 	"context"
@@ -265,6 +266,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	stubsSubRouter := router.PathPrefix("").Subrouter()
 	subRouter.Use(utils.AuthMiddleware)
 
+	teams.Register(subRouter, storage)
 	subRouter.Handle("/database-connections", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseConnections))).Methods("GET", "POST", "OPTIONS")
 	subRouter.Handle("/database-connections/test", utils.AdminOnly(http.HandlerFunc(restService.TestDatabaseConnection))).Methods("POST", "OPTIONS")
 	subRouter.Handle("/database-connections/{connection_id}", utils.AdminOnly(http.HandlerFunc(restService.ManageDatabaseConnections))).Methods("PUT", "DELETE", "OPTIONS")
