@@ -40,3 +40,33 @@ it("shows the persisted policy and stops only that session", async () => {
     await screen.findByText("Start recording");
     expect(request).toHaveBeenCalledWith({ url, method: "DELETE", params: { id } });
 });
+
+it("validates optional request rules before starting the recording", () => {
+    panel();
+    fireEvent.change(screen.getByLabelText("Target API base URL"), {target: {value: target}});
+    fireEvent.click(screen.getByText("Request matching rules"));
+    const input = screen.getByLabelText("Recording rules (JSON)");
+    for (const value of ["[", "[]", "[{}]", '[{"template":{"request":[]}}]', "ж".repeat(33000)]) {
+        fireEvent.change(input, {target: {value}});
+        expect(screen.getByRole("alert")).toBeTruthy();
+        expect((screen.getByText("Start recording") as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(request).not.toHaveBeenCalled();
+});
+
+it("posts the example as an array and displays only the active rule count", async () => {
+    panel();
+    fireEvent.change(screen.getByLabelText("Target API base URL"), {target: {value: target}});
+    fireEvent.click(screen.getByText("Request matching rules"));
+    fireEvent.click(screen.getByText("Use X-Plan example"));
+    request.mockResolvedValueOnce({data: {id, target, ruleCount: 1}});
+    fireEvent.click(screen.getByText("Start recording"));
+    await screen.findByText("Active recording rules · 1");
+    expect(request).toHaveBeenCalledWith({url, method: "POST", data: {target, stubTemplateTransformationRules: [
+        {template: {request: {headers: {"X-Plan": {equalTo: "{{ recordedValue }}"}}}}},
+    ]}});
+    expect(screen.queryByText(/X-Plan/)).toBeNull();
+    request.mockResolvedValueOnce({data: {}});
+    fireEvent.click(screen.getByText("Stop recording"));
+    expect((await screen.findByLabelText("Recording rules (JSON)") as HTMLTextAreaElement).value).toBe("");
+});

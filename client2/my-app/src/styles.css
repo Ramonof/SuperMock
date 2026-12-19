@@ -217,8 +217,11 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 .stub-form textarea { resize: vertical; }
 .stub-form .cm-editor { overflow: hidden; min-height: 200px; border: 1px solid var(--line); border-radius: 12px; font-size: 12px; }
 .recording-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-bottom: 10px; }
+details.recording-options { display: block; }
+details.recording-options summary { cursor: pointer; font-weight: 600; }
+details.recording-options textarea { font-family: monospace; resize: vertical; }
 .recording-options label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
-.recording-options :is(input, select) { min-width: 0; width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel-solid); }
+.recording-options :is(input, select, textarea) { min-width: 0; width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel-solid); }
 .request-log { max-height: 240px; overflow: auto; margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel-solid); }
 .request-log p { margin: 3px 0; color: var(--muted); font: 11px/1.6 ui-monospace, monospace; }
 
