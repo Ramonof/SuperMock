@@ -52,7 +52,7 @@ func TestMCPCreateWithHostname(t *testing.T) {
 
 // Connect to the disposable server directly, with the returned authority in
 // Host. No external DNS, proxy, or network route to a public address is needed.
-func checkMCPMockHost(t *testing.T, api string, member *mcpTestSession, client mcpTools) {
+func checkMCPMockHost(t *testing.T, api string, member *mcpTestSession, client *adminClient) {
 	t.Helper()
 	label := "shop-" + uuid.NewString()
 	created := member.call("create_mock_api", map[string]any{"name": label, "hostname": label}, false)
@@ -64,7 +64,7 @@ func checkMCPMockHost(t *testing.T, api string, member *mcpTestSession, client m
 	var result struct {
 		API models.MockAPI `json:"mockApi"`
 	}
-	if err := client.request(ctx, "GET", fmt.Sprintf("/mock-apis/%d", entry.ID), nil, &result); err != nil || result.API != entry {
+	if err := client.requestWithType(ctx, "GET", fmt.Sprintf("/mock-apis/%d", entry.ID), nil, "application/json", &result); err != nil || result.API != entry {
 		t.Fatal(result, err)
 	}
 	if got := member.call("create_mock_api", map[string]any{"name": label + "-2", "hostname": label}, true); !strings.Contains(got, "409") {
@@ -97,8 +97,10 @@ func checkMCPMockHost(t *testing.T, api string, member *mcpTestSession, client m
 		}
 	}
 	check(entry.Host, "/orders?item=7", false, 200, entry.Host+"|/orders?item=7")
+	check(entry.Host, "/api/v1/mock-apis/"+id, false, 404, "")
+	check(entry.Host, "/projects/"+id+"/orders", false, 404, "")
 	auth := []byte(`{"type":"basic","username":"client","password":"mock-password"}`)
-	if err := client.request(ctx, "PUT", "/projects/"+id+"/settings/mock-auth", auth, nil); err != nil {
+	if err := client.requestWithType(ctx, "PUT", "/projects/"+id+"/settings/mock-auth", auth, "application/json", nil); err != nil {
 		t.Fatal(err)
 	}
 	check(entry.Host, "/orders", false, 401, "")
