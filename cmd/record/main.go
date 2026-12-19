@@ -154,7 +154,19 @@ func saveFile(dir, name string, data []byte) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if _, err = f.Write(data); err == nil {
+	path := filepath.Join(dir, fmt.Sprintf("%x.json", sha256.Sum256([]byte(name))))
+	err = publishTemp(f, path, data, false)
+	if errors.Is(err, os.ErrExist) {
+		return storage.ErrConflict
+	}
+	return err
+}
+
+// publishTemp closes the temporary file before publishing it. The caller
+// removes the temporary name on return, including on errors.
+func publishTemp(f *os.File, path string, data []byte, overwrite bool) error {
+	_, err := f.Write(data)
+	if err == nil {
 		err = f.Sync()
 	}
 	closeErr := f.Close()
@@ -164,12 +176,10 @@ func saveFile(dir, name string, data []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	path := filepath.Join(dir, fmt.Sprintf("%x.json", sha256.Sum256([]byte(name))))
-	err = os.Link(f.Name(), path)
-	if errors.Is(err, os.ErrExist) {
-		return storage.ErrConflict
+	if overwrite {
+		return os.Rename(f.Name(), path)
 	}
-	return err
+	return os.Link(f.Name(), path)
 }
 
 func (o options) handler(stderr io.Writer) (http.Handler, func(context.Context) error, error) {
@@ -228,9 +238,12 @@ func main() {
 }
 
 func runCommand(args []string, stdout, stderr io.Writer) error {
-	if len(args) > 0 && args[0] == "environments" {
+	if len(args) > 0 && (args[0] == "environments" || args[0] == "mock-apis") {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		if args[0] == "mock-apis" {
+			return pullAPIs(ctx, args[1:], stdout, stderr)
+		}
 		return createEnvironment(ctx, args[1:], stdout, stderr)
 	}
 	services, err := parseServices(args, stderr)

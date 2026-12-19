@@ -67,16 +67,17 @@ func createEnvironment(ctx context.Context, args []string, stdout, stderr io.Wri
 		return err
 	}
 	defer os.Remove(f.Name())
-	defer f.Close()
 	result, err := admin.createProjects(ctx, req)
 	if err != nil {
+		f.Close()
 		return err
 	}
 	data, err := yaml.Marshal(result)
 	if err != nil {
+		f.Close()
 		return err
 	}
-	if err := publishProfile(f, path, data); err != nil {
+	if err := publishTemp(f, path, data, false); err != nil {
 		// The server already committed. Provide the non-secret mapping for
 		// recovery without issuing another request or replacing a user's file.
 		fmt.Fprintf(stderr, "Projects created. Save this profile manually:\n%s", data)
@@ -84,19 +85,6 @@ func createEnvironment(ctx context.Context, args []string, stdout, stderr io.Wri
 	}
 	fmt.Fprintf(stdout, "Created %s with %d projects\n", path, len(result.Services))
 	return nil
-}
-
-func publishProfile(f *os.File, path string, data []byte) error {
-	if _, err := f.Write(data); err != nil {
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Link(f.Name(), path)
 }
 
 func (c *adminClient) createProjects(ctx context.Context, req models.EnvironmentRequest) (models.EnvironmentProfile, error) {

@@ -1,0 +1,243 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+type pullFile struct {
+	path string
+	body []byte
+}
+
+func pullAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || args[0] != "pull" {
+		return errors.New("use mock-apis pull [--profile NAME] (--all | SERVICE...)")
+	}
+	flags := flag.NewFlagSet("mock-apis pull", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	config := flags.String("config", "record.yaml", "base service manifest")
+	var profile, into string
+	flags.Func("profile", "read projects from a named environment", func(value string) error {
+		if value == "" || profile != "" {
+			return errors.New("expected one profile name")
+		}
+		profile = value
+		return nil
+	})
+	all := flags.Bool("all", false, "pull all configured services")
+	flags.Func("into", "use the specified local service for a numeric source project ID", func(value string) error {
+		if value == "" || into != "" {
+			return errors.New("expected one destination service")
+		}
+		into = value
+		return nil
+	})
+	overwrite := flags.Bool("overwrite", false, "replace existing mapping and contract files")
+	var keys []string
+	for rest := args[1:]; len(rest) > 0; {
+		if err := flags.Parse(rest); err != nil {
+			return err
+		}
+		if flags.NArg() == 0 {
+			break
+		}
+		keys = append(keys, flags.Arg(0))
+		rest = flags.Args()[1:]
+	}
+	if (*all && len(keys) != 0) || (!*all && len(keys) == 0) {
+		return errors.New("choose --all or one or more service keys")
+	}
+	var source int
+	if into != "" {
+		if len(keys) != 1 || profile != "" {
+			return errors.New("--into needs a single project number and no profile")
+		}
+		var err error
+		source, err = localProjectID(keys[0])
+		if err != nil {
+			return err
+		}
+		keys = []string{into}
+	}
+	m, err := loadRecorderManifest(*config, profile)
+	if err != nil {
+		return err
+	}
+	if *all {
+		for key := range m.Services {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+	}
+	client, err := newAdminClient(m.API)
+	if err != nil {
+		return err
+	}
+	var files []pullFile
+	dirs := make(map[string]bool)
+	total := 0
+	// Finish all network reads and conflict checks before publishing anything.
+	for _, key := range keys {
+		svc, ok := m.Services[key]
+		if !ok {
+			return fmt.Errorf("unknown service %q", key)
+		}
+		if source > 0 {
+			svc.Project = source
+		}
+		if svc.Project <= 0 {
+			return fmt.Errorf("service %q needs a project number", key)
+		}
+		dir, err := pullDirectory(*config, key, svc.Path)
+		if err != nil {
+			return fmt.Errorf("service %q: %w", key, err)
+		}
+		normalized := strings.ToLower(dir)
+		if dirs[normalized] {
+			return fmt.Errorf("duplicate output directory %q", dir)
+		}
+		dirs[normalized] = true
+		batch, err := client.readService(ctx, svc, dir)
+		if err != nil {
+			return fmt.Errorf("service %q: %w", key, err)
+		}
+		for _, f := range batch {
+			info, err := os.Lstat(f.path)
+			if err == nil {
+				if !info.Mode().IsRegular() || !*overwrite {
+					return fmt.Errorf("refusing to replace %s (use --overwrite for regular files)", f.path)
+				}
+				if f.body == nil {
+					return fmt.Errorf("no remote document for %s; move the local file before pulling", f.path)
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if f.body == nil {
+				continue
+			}
+			total += len(f.body)
+			if total > 64<<20 {
+				return errors.New("pull exceeds 64 MiB; select fewer services")
+			}
+			files = append(files, f)
+		}
+	}
+	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := f.publish(*overwrite); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, f.path)
+	}
+	return nil
+}
+
+func pullDirectory(config, key, path string) (string, error) {
+	if path == "" {
+		path = key
+	}
+	if !filepath.IsLocal(path) || filepath.Clean(path) == "." {
+		return "", errors.New("expected a service directory beneath the manifest directory")
+	}
+	dir := filepath.Dir(config)
+	for _, part := range strings.Split(filepath.Clean(path), string(filepath.Separator)) {
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if err == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
+			return "", fmt.Errorf("unsafe output directory %q", dir)
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
+func (c *adminClient) readService(ctx context.Context, svc recorderService, dir string) ([]pullFile, error) {
+	var document, endpoint string
+	switch strings.ToLower(svc.Type) {
+	case "", "rest", "http":
+		document, endpoint = "openapi.yaml", "/openapi-contract"
+	case "graphql":
+		document, endpoint = "schema.graphql", "/graphql-schema"
+	case "unstructured":
+	default:
+		return nil, fmt.Errorf("unsupported pull type %q", svc.Type)
+	}
+	base := "/projects/" + strconv.Itoa(svc.Project)
+	data, err := c.download(ctx, base+"/wiremock", 20<<20, false)
+	if err != nil {
+		return nil, err
+	}
+	var bundle struct {
+		Mappings []json.RawMessage `json:"mappings"`
+	}
+	if json.Unmarshal(data, &bundle) != nil || bundle.Mappings == nil {
+		return nil, errors.New("invalid mappings response")
+	}
+	// JSON is a YAML subset. Keep numbers and template strings byte-for-byte.
+	files := []pullFile{{filepath.Join(dir, "stub-mappings.yaml"), data}}
+	if endpoint != "" {
+		doc, err := c.download(ctx, base+endpoint, 2<<20, true)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, pullFile{filepath.Join(dir, document), doc})
+	}
+	return files, nil
+}
+
+func (c *adminClient) download(ctx context.Context, path string, limit int64, optional bool) ([]byte, error) {
+	r, err := http.NewRequestWithContext(ctx, "GET", c.base+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	r.Header.Set("Authorization", "Bearer "+c.token)
+	res, err := c.client.Do(r)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if optional && res.StatusCode == http.StatusNoContent {
+		return nil, nil
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s returned HTTP %d", path, res.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit || len(bytes.TrimSpace(data)) == 0 {
+		return nil, fmt.Errorf("invalid response size from %s", path)
+	}
+	return data, nil
+}
+
+func (p pullFile) publish(overwrite bool) error {
+	dir := filepath.Dir(p.path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".pull-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	return publishTemp(f, p.path, p.body, overwrite)
+}

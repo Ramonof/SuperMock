@@ -95,8 +95,8 @@ func parseServices(args []string, stderr io.Writer) ([]options, error) {
 				o.descriptor = filepath.Join(resolve(s.Path), "grpc.dsc")
 			}
 		case "", "http", "rest", "graphql", "unstructured":
-			if s.Descriptor != "" || s.Path != "" {
-				return nil, fmt.Errorf("service %s: descriptor and path require type gRPC", name)
+			if s.Descriptor != "" {
+				return nil, fmt.Errorf("service %s: descriptor requires type gRPC", name)
 			}
 		default:
 			return nil, fmt.Errorf("service %s: unknown type %q", name, s.Type)

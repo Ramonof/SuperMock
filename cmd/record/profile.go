@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"SuperStub/internal/domain/models"
 	"gopkg.in/yaml.v3"
 )
 
@@ -121,6 +122,9 @@ func loadRecorderManifest(config, profile string) (recorderManifest, error) {
 	}
 	var overlay recorderProfile
 	if profile != "" {
+		if !models.ValidProfileName(profile) {
+			return m, errors.New("invalid profile name")
+		}
 		if err := readRecorderYAML(profilePath(config, profile), &overlay); err != nil {
 			return m, err
 		}
