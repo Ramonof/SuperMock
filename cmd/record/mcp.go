@@ -69,6 +69,7 @@ func newMCPServer(args []string, stderr io.Writer) (*mcp.Server, error) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "supermock", Version: "1.0.0"}, nil)
 	tools := &mcpTools{server: server, admin: client, disabled: disabled, readOnly: *readOnly}
 	tools.projects()
+	tools.stubs()
 	for name := range disabled {
 		return nil, fmt.Errorf("unknown disabled tool %q", name)
 	}

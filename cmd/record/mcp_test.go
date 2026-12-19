@@ -32,7 +32,12 @@ func connectMCP(t *testing.T, handler http.HandlerFunc, args ...string) *mcpTest
 		handler(w, r)
 	}))
 	t.Cleanup(api.Close)
-	server, err := newMCPServer(append([]string{"--api", api.URL}, args...), io.Discard)
+	return openMCPSession(t, api.URL, args...)
+}
+
+func openMCPSession(t *testing.T, api string, args ...string) *mcpTestSession {
+	t.Helper()
+	server, err := newMCPServer(append([]string{"--api", api}, args...), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
