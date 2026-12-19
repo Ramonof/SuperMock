@@ -52,6 +52,10 @@ func (service *Service) List(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(directory.Result(page, "users", users, total))
 }
 
+func validNewCredentials(username, password string) bool {
+	return username != "" && len(username) <= 80 && utf8.ValidString(username) && strings.IndexFunc(username, unicode.IsControl) < 0 && len(password) >= 12 && len(password) <= 72
+}
+
 func (service *Service) Create(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	var input struct {
@@ -69,7 +73,7 @@ func (service *Service) Create(w http.ResponseWriter, r *http.Request) {
 	if input.Role == "" {
 		input.Role = "user"
 	}
-	if input.Username == "" || len(input.Username) > 80 || !utf8.ValidString(input.Username) || strings.IndexFunc(input.Username, unicode.IsControl) >= 0 || len(input.Password) < 12 || len(input.Password) > 72 || input.Role != "user" && input.Role != "admin" {
+	if !validNewCredentials(input.Username, input.Password) || input.Role != "user" && input.Role != "admin" {
 		http.Error(w, "username, a password of 12 to 72 bytes, and role user or admin are required", http.StatusBadRequest)
 		return
 	}

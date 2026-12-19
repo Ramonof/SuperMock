@@ -329,6 +329,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.get(org_url, headers=admin).json()["organisation"], organisation)
                 self.assertEqual(client.put(org_url, headers=member, data={"organisation": {"name": username}}).status, 403)
                 self.check_audit_destination(client, root, admin, member)
+                self.check_invitations(client, root, admin, member, organisation)
                 profile = root + "/users/" + str(account.json()["id"])
                 self.assertEqual(client.get(personal, headers=member).json(),
                                  {**account.json(), "emailAddress": "", "marketingOptIn": False})
@@ -608,6 +609,43 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_role("button", name="Save destination")).to_be_visible()
             finally:
                 browser.close()
+
+    def check_invitations(self, client, root, admin, member, organisation):
+        url = root + "/organisations/" + organisation["id"] + "/invitations"
+        accept = root + "/invitations/accept"
+        name = "invited-" + uuid.uuid4().hex
+        payload = {"invitation": {"recipientEmailAddress": name + "@example.org"}}
+        self.assertEqual(client.get(url).status, 401)
+        self.assertEqual(client.get(url, headers=member).status, 403)
+        self.assertEqual(client.post(url, headers=member, data=payload).status, 403)
+        for invalid in [{"recipientEmailAddress": "bad"}, {**payload["invitation"], "role": "root"}]:
+            self.assertEqual(client.post(url, headers=admin, data={"invitation": invalid}).status, 400)
+        created = client.post(url, headers=admin, data=payload)
+        self.assertEqual(created.status, 201)
+        self.assertEqual(created.headers["cache-control"], "no-store")
+        invitation, token = created.json()["invitation"], created.json()["invitationToken"]
+        self.assertEqual(invitation["role"], "organisation_member")
+        self.assertEqual(client.post(url, headers=admin, data=payload).status, 409)
+        listing = client.get(url + "?q=" + name.upper() + "&limit=1", headers=admin)
+        self.assertNotIn(token, listing.text())
+        self.assertEqual(listing.json()["invitations"], [invitation])
+        item = url + "/" + invitation["id"]
+        self.assertEqual(client.delete(item, headers=member).status, 403)
+        signup = {"invitationToken": token, "username": name, "password": uuid.uuid4().hex}
+        self.assertEqual(client.post(accept, data={**signup, "role": "admin"}).status, 400)
+        self.assertEqual(client.post(accept, data={**signup, "password": "short"}).status, 400)
+        registered = client.post(accept, data=signup)
+        self.assertEqual(registered.status, 201)
+        self.assertEqual(registered.json()["role"], "user")
+        self.assertEqual(client.post(accept, data=signup).status, 410)
+        login = client.post(root + "/login", data={"user": name, "pwd": signup["password"]})
+        self.assertEqual(login.status, 200)
+        self.assertEqual(client.get(url + "?q=" + name, headers=admin).json()["invitations"], [])
+        payload["invitation"]["recipientEmailAddress"] = "revoked-" + name + "@example.org"
+        pending = client.post(url, headers=admin, data=payload).json()
+        self.assertEqual(client.delete(url + "/" + pending["invitation"]["id"], headers=admin).status, 204)
+        signup["invitationToken"] = pending["invitationToken"]
+        self.assertEqual(client.post(accept, data=signup).status, 410)
 
     def check_audit_destination(self, client, root, admin, member):
         url = root + "/organisations/self/audit-destinations"
