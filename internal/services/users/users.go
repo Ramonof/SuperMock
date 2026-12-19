@@ -23,6 +23,8 @@ type Store interface {
 	UserProjects(context.Context, int, models.UserProjectFilter) ([]models.AccessibleProject, int, error)
 	UserTeams(context.Context, int, string) ([]models.TeamSummary, error)
 	UserByID(context.Context, int) (models.User, error)
+	UserProfile(context.Context, int) (models.UserProfile, error)
+	UpdateUserProfile(context.Context, int, string, bool) (models.UserProfile, error)
 	UserPage(context.Context, string, int, int) ([]models.User, int, error)
 	CreateUser(context.Context, string, string, string) (models.User, error)
 	AddProjectMember(context.Context, int, int) error

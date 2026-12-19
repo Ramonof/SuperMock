@@ -283,7 +283,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	subRouter.HandleFunc("/projects", projectService.Create).Methods("POST", "OPTIONS")
 	subRouter.HandleFunc("/environments", project.CreateEnvironment(storage)).Methods("POST", "OPTIONS")
 	subRouter.HandleFunc("/projects/from-wiremock", restService.CreateWireProject).Methods("POST", "OPTIONS")
-	subRouter.HandleFunc("/users/{user_id}", userService.Profile).Methods("GET", "OPTIONS")
+	subRouter.HandleFunc("/users/{user_id}", userService.Profile).Methods("GET", "PUT", "OPTIONS")
 	subRouter.HandleFunc("/users/{user_id}/{collection:teams|apis|data-sources}", userService.Profile).Methods("GET", "OPTIONS")
 	subRouter.Handle("/users", utils.AdminOnly(http.HandlerFunc(userService.List))).Methods("GET", "OPTIONS")
 	subRouter.Handle("/users", utils.AdminOnly(http.HandlerFunc(userService.Create))).Methods("POST", "OPTIONS")

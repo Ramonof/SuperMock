@@ -6,3 +6,11 @@ type User struct {
 	Role         string `json:"role" db:"role"`
 	PasswordHash string `json:"-" db:"password_hash"`
 }
+
+// UserProfile is returned only by the account API. Membership lists and
+// authentication responses must not expose personal contact preferences.
+type UserProfile struct {
+	User
+	EmailAddress   string `json:"emailAddress" db:"email_address"`
+	MarketingOptIn bool   `json:"marketingOptIn" db:"marketing_opt_in"`
+}

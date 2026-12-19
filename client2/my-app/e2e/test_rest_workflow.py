@@ -82,6 +82,17 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(account.status, 201)
                 self.assertEqual(set(account.json()), {"id", "user", "role"})
                 member = sign_in(username, password)
+                personal = root + "/users/self"
+                profile = root + "/users/" + str(account.json()["id"])
+                self.assertEqual(client.get(personal, headers=member).json(),
+                                 {**account.json(), "emailAddress": "", "marketingOptIn": False})
+                preferences = {"user": {"emailAddress": username + "@example.org", "marketingOptIn": True}}
+                self.assertEqual(client.put(profile, data=preferences).status, 401)
+                self.assertEqual(client.put(profile, headers=admin, data=preferences).status, 403)
+                updated = client.put(personal, headers=member, data=preferences)
+                self.assertEqual(updated.status, 200, updated.text())
+                self.assertEqual(updated.json(), {**account.json(), **preferences["user"]})
+                self.assertEqual(client.get(profile, headers=sign_in(username, password)).json(), updated.json())
                 if os.environ.get("SUPERMOCK_E2E_GIT_SETTINGS"):
                     keys = root + "/git-keys"
                     payload = {"name": username, "repository": "git@example.invalid:team/api.git"}
@@ -112,7 +123,7 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(redirect.status, 307)
                 self.assertEqual(redirect.headers["location"], urlsplit(profile).path)
                 self.assertEqual(redirect.headers["cache-control"], "no-store")
-                self.assertEqual(client.get(root + "/users/self", headers=member).json(), account.json())
+                self.assertEqual(client.get(root + "/users/self", headers=member).json(), updated.json())
                 self.assertEqual(client.get(profile, headers=admin).json(), account.json())
                 admin_id = client.get(root + "/users/self", headers=admin).json()["id"]
                 self.assertEqual(client.get(root + "/users/" + str(admin_id), headers=member).status, 403)
