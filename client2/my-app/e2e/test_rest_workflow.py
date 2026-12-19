@@ -172,6 +172,19 @@ class RestWorkflow(unittest.TestCase):
                 admin.get_by_role("button", name="Invite members").click()
                 username, password = "invited-" + uuid.uuid4().hex, uuid.uuid4().hex
                 address = username + "@example.org"
+                root = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
+                session = admin.request.post(root + "/login", data={
+                    "user": os.environ["SUPERMOCK_E2E_USER"], "pwd": os.environ["SUPERMOCK_E2E_PASSWORD"]})
+                headers = {"Authorization": "Bearer " + session.json()["accessToken"]}
+                team = "QA-" + uuid.uuid4().hex
+                project = "Payments-" + uuid.uuid4().hex
+                self.assertEqual(admin.request.post(root + "/teams", headers=headers, data={"name": team}).status, 201)
+                self.assertTrue(admin.request.post(root + "/projects", headers=headers, data={"name": project}).ok)
+                admin.get_by_label("Add to a team", exact=True).check()
+                admin.get_by_role("combobox", name="Invitation team", exact=True).select_option(label=team)
+                admin.get_by_label("Grant project access", exact=True).check()
+                admin.get_by_role("combobox", name="Invitation project", exact=True).select_option(label=project)
+                expect(admin.get_by_label("Invited project role")).to_have_value("read")
 
                 def invite():
                     admin.get_by_label("Recipient email").fill(address)
@@ -198,6 +211,12 @@ class RestWorkflow(unittest.TestCase):
                 recipient.get_by_role("button", name="Sign in", exact=True).click()
                 expect(recipient).to_have_url(ui + "/projects")
                 expect(recipient.get_by_role("button", name="Users", exact=True)).to_have_count(0)
+                expect(recipient.get_by_text(project, exact=True)).to_be_visible()
+                recipient.get_by_role("button", name="Teams", exact=True).click()
+                recipient.get_by_text(team + " (2)", exact=True).click()
+                expect(recipient.get_by_text(username + " · Member", exact=True)).to_be_visible()
+                expect(admin.get_by_label("Add to a team", exact=True)).not_to_be_checked()
+                expect(admin.get_by_label("Grant project access", exact=True)).not_to_be_checked()
                 replay = browser.new_page()
                 register(replay, link)
                 expect(replay.get_by_role("alert")).to_contain_text("already used")

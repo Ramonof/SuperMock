@@ -73,3 +73,43 @@ it("reports mail failure and allows a retry", async () => {
     expect(screen.queryByLabelText("Invitation link")).toBeNull();
     expect((screen.getByLabelText("Recipient email") as HTMLInputElement).value).toBe(address);
 });
+
+it("loads resources on demand, confirms team administration and clears grants for the next invitation", async () => {
+    await open();
+    request.mockResolvedValueOnce({data: {teams: [{id: 7, name: "Delivery"}]}})
+        .mockResolvedValueOnce({data: [{id: 23, name: "Payments"}]});
+    fireEvent.click(screen.getByLabelText("Add to a team"));
+    await screen.findByText("Delivery");
+    fireEvent.change(screen.getByLabelText("Invitation team"), {target: {value: "7"}});
+    fireEvent.change(screen.getByLabelText("Invited team role"), {target: {value: "admin"}});
+    fireEvent.click(screen.getByLabelText("Grant project access"));
+    await screen.findByText("Payments");
+    fireEvent.change(screen.getByLabelText("Invitation project"), {target: {value: "23"}});
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    fireEvent.click(screen.getByText("Create invitation"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("the selected team"));
+    expect(request).toHaveBeenCalledTimes(3);
+    request.mockResolvedValueOnce({data: {invitation: item, delivery: "email"}});
+    fireEvent.click(screen.getByText("Create invitation"));
+    expect(request).toHaveBeenCalledWith({url, method: "POST", data: {invitation: {
+        recipientEmailAddress: address, role: "organisation_member", teamId: 7, teamRole: "admin",
+        projectId: 23, projectRole: "read",
+    }}});
+    await screen.findByText("Invitation sent to " + address + ".");
+    expect(screen.queryByLabelText("Invitation team")).toBeNull();
+    expect(screen.queryByLabelText("Invitation project")).toBeNull();
+});
+
+it("omits a project when its selection is switched off", async () => {
+    await open();
+    request.mockResolvedValueOnce({data: [{id: 23, name: "Payments"}]});
+    fireEvent.click(screen.getByLabelText("Grant project access"));
+    await screen.findByText("Payments");
+    fireEvent.change(screen.getByLabelText("Invitation project"), {target: {value: "23"}});
+    fireEvent.click(screen.getByLabelText("Grant project access"));
+    request.mockResolvedValueOnce({data: {invitation: item, delivery: "email"}});
+    fireEvent.click(screen.getByText("Create invitation"));
+    await screen.findByText("Invitation sent to " + address + ".");
+    expect(request).toHaveBeenCalledWith({url, method: "POST",
+        data: {invitation: {recipientEmailAddress: address, role: "organisation_member"}}});
+});

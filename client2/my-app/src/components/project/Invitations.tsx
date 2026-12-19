@@ -9,6 +9,10 @@ type Invitation = {
     recipientEmailAddress: string;
     role: "organisation_member" | "organisation_admin";
     expiresAt: string;
+    teamId?: number;
+    teamRole?: "admin" | "member";
+    projectId?: number;
+    projectRole?: "admin" | "write" | "read";
 };
 type Pending = {invitations: Invitation[]; meta: {total: number; totalPages: number}};
 const url = BASE_URL + "/organisations/self/invitations";
@@ -21,11 +25,47 @@ export default function Invitations() {
     </>;
 }
 
+function ResourceAccess({kind}: {kind: "team" | "project"}) {
+    const [enabled, setEnabled] = useState(false);
+    const team = kind === "team";
+    const items = useQuery<{id: number; name: string}[]>({
+        queryKey: ["invitation-options", kind], enabled, retry: false, gcTime: 0,
+        queryFn: async ({signal}) => {
+            const {data} = await apiClient({url: BASE_URL + "/" + kind + "s", signal});
+            return team ? data.teams : data;
+        },
+    });
+    return <div>
+        <label><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/>
+            {team ? "Add to a team" : "Grant project access"}
+        </label>
+        {enabled && <>
+            <label>{team ? "Invitation team" : "Invitation project"}
+                <select name={kind + "Id"} defaultValue="" required>
+                    <option value="">{items.isError ? "Unavailable" : items.isPending ? "Loading…" :
+                        !items.data?.length ? "None available" : "Choose a " + kind}</option>
+                    {items.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+            </label>
+            <label>{team ? "Invited team role" : "Invited project role"}
+                <select name={kind + "Role"} defaultValue={team ? "member" : "read"}>
+                    {team ? <option value="member">Member</option> : <>
+                        <option value="read">Read</option><option value="write">Write</option>
+                    </>}
+                    <option value="admin">Administrator</option>
+                </select>
+            </label>
+            {items.isError && <button type="button" onClick={() => void items.refetch()}>Retry loading {kind}s</button>}
+        </>}
+    </div>;
+}
+
 function InvitationPanel() {
     const client = useQueryClient();
     const [filter, setFilter] = useState("");
     const [q, setQuery] = useState("");
     const [page, setPage] = useState(1);
+    const [formVersion, setFormVersion] = useState(0);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [message, setMessage] = useState("");
@@ -41,11 +81,24 @@ function InvitationPanel() {
         const fields = new FormData(form);
         const recipientEmailAddress = String(fields.get("email")).trim();
         const role = String(fields.get("role"));
-        if (role === "organisation_admin" && !window.confirm("Give " + recipientEmailAddress + " administrator access to all projects and accounts?")) return;
+        const teamId = Number(fields.get("teamId"));
+        const projectId = Number(fields.get("projectId"));
+        const teamRole = fields.get("teamRole");
+        const projectRole = fields.get("projectRole");
+        if ((teamRole && !teamId) || (projectRole && !projectId)) {
+            setError("Choose a resource for each selected role.");
+            return;
+        }
+        const scopes = [];
+        if (role === "organisation_admin") scopes.push("all projects and accounts");
+        if (teamRole === "admin") scopes.push("the selected team");
+        if (projectRole === "admin") scopes.push("the selected project");
+        if (scopes.length && !window.confirm("Give " + recipientEmailAddress + " administrator access to " + scopes.join(" and ") + "?")) return;
+        const invitation = {recipientEmailAddress, role, ...(teamId && {teamId, teamRole}), ...(projectId && {projectId, projectRole})};
         setBusy(true); setMessage(""); setError("");
         try {
             // Keep the token in component state only. Never put it in the directory cache.
-            const {data} = await apiClient({url, method: "POST", data: {invitation: {recipientEmailAddress, role}}});
+            const {data} = await apiClient({url, method: "POST", data: {invitation}});
             if (data.delivery === "email") {
                 setMessage("Invitation sent to " + recipientEmailAddress + ".");
             } else if (typeof data.invitationToken === "string" && /^[\w-]{43}$/.test(data.invitationToken)) {
@@ -54,12 +107,15 @@ function InvitationPanel() {
             } else {
                 setError("Invitation created without a link. Check pending invitations.");
             }
-            form.reset();
+            form.reset(); setFormVersion(v => v + 1);
             setFilter(""); setPage(1); setQuery("");
             await refresh();
         } catch (cause) {
             const status = isAxiosError(cause) ? cause.response?.status : undefined;
-            if (status === 409) setError("An invitation is already pending for this address.");
+            if (status === 404) {
+                setError("The selected team or project no longer exists. Choose another.");
+                await client.invalidateQueries({queryKey: ["invitation-options"]});
+            } else if (status === 409) setError("An invitation is already pending for this address.");
             else if (status === 502) setError("Email delivery failed. Check the mail settings and try again.");
             else setError("Could not create the invitation. Check pending invitations and mail settings.");
             await refresh();
@@ -92,6 +148,8 @@ function InvitationPanel() {
                 <option value="organisation_member">Member</option>
                 <option value="organisation_admin">Administrator</option>
             </select></label>
+            <ResourceAccess key={"team-" + formVersion} kind="team"/>
+            <ResourceAccess key={"project-" + formVersion} kind="project"/>
             <button disabled={!!link}>Create invitation</button>
         </form>
         {link && <div>
@@ -117,6 +175,8 @@ function InvitationPanel() {
             <p>{pending.data.meta.total} pending invitations · Page {page} of {Math.max(1, pending.data.meta.totalPages)}</p>
             <ul>{pending.data.invitations.map(inv => <li key={inv.id}>
                 {inv.recipientEmailAddress} · {inv.role === "organisation_admin" ? "Administrator" : "Member"}
+                {inv.teamId && " · Team #" + inv.teamId + " (" + inv.teamRole + ")"}
+                {inv.projectId && " · Project #" + inv.projectId + " (" + inv.projectRole + ")"}
                 {" · Expires "}<time dateTime={inv.expiresAt}>{new Date(inv.expiresAt).toLocaleString()}</time>{" "}
                 <button type="button" aria-label={"Revoke invitation for " + inv.recipientEmailAddress}
                     onClick={() => void revoke(inv)}>Revoke</button>
