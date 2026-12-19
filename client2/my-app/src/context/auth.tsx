@@ -11,6 +11,7 @@ export interface AuthState {
   isAuthenticated: boolean
   user: User | null
   login: (username: string, password: string) => Promise<void>
+  acceptSession: (session: User & { accessToken: string }) => void
   logout: () => void
 }
 
@@ -58,6 +59,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     )
   }
 
+  const acceptSession: AuthState['acceptSession'] = session => {
+    localStorage.setItem('auth-token', session.accessToken)
+    setUser(session)
+    setIsAuthenticated(true)
+  }
+
   const login = async (user: string, pwd: string) => {
     // Replace with your authentication logic
     const response = await fetch(BASE_URL + '/login', {
@@ -67,11 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })
 
     if (response.ok) {
-      const userData = await response.json()
-      setUser(userData)
-      setIsAuthenticated(true)
-      // Store token for persistence
-      localStorage.setItem('auth-token', userData.accessToken)
+      acceptSession(await response.json())
     } else {
       throw new Error('Authentication failed')
     }
@@ -84,7 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, user, login, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, user, login, acceptSession, logout }}>
       {children}
     </AuthContext.Provider>
   )

@@ -1,8 +1,10 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { BASE_URL } from '@/main'
+import { completeSSO, loginTarget, startSSO, UnlinkedIdentity } from '@/utils/oidc'
 
 export const Route = createFileRoute('/login')({
-  validateSearch: (search) => ({ redirect: (search.redirect as string) || '/' }),
+  validateSearch: (search) => ({ redirect: loginTarget(search.redirect) }),
   beforeLoad: ({ context, search }) => {
     if (context.auth.isAuthenticated) throw redirect({ to: search.redirect })
   },
@@ -17,15 +19,56 @@ function LoginComponent() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
+  const [enabled, setEnabled] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
+  const initialized = useRef(false)
+
+  useEffect(() => {
+    // React StrictMode mounts effects twice. The authorization code is single-use.
+    if (initialized.current) return
+    initialized.current = true
+    const query = new URLSearchParams(window.location.search)
+    if (query.has('code') || query.has('error') || query.has('state')) {
+      window.history.replaceState(window.history.state, '', '/login')
+      setSigningIn(true)
+      completeSSO(BASE_URL, query, window.sessionStorage)
+        .then(({ session, target }) => {
+          auth.acceptSession(session)
+          window.location.replace(target)
+        })
+        .catch(cause => {
+          setSigningIn(false)
+          setError(cause instanceof UnlinkedIdentity
+            ? 'Your identity is not linked. Ask a workspace administrator to link your account.'
+            : 'Single sign-on failed or expired. Try signing in again.')
+        })
+    }
+    fetch(BASE_URL + '/sso', { cache: 'no-store', referrerPolicy: 'no-referrer' })
+      .then(response => response.ok ? response.json() : null)
+      .then(config => setEnabled(config?.enabled === true))
+      .catch(() => setEnabled(false))
+  }, [auth])
+
+  const begin = async () => {
+    setError('')
+    setSigningIn(true)
+    try {
+      window.location.assign(await startSSO(BASE_URL, redirect, window.sessionStorage))
+    } catch {
+      setError('Single sign-on is unavailable. Try again or use your password.')
+      setSigningIn(false)
+    }
+  }
+
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (signingIn || isLoading) return
     setIsLoading(true)
     setError('')
 
     try {
       await auth.login(username, password)
-      const target = redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/'
-      window.location.assign(target)
+      window.location.assign(redirect)
     } catch {
       setError('Invalid username or password')
     } finally {
@@ -47,8 +90,11 @@ function LoginComponent() {
           <label htmlFor="password">Password
             <input id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
           </label>
-          <button type="submit" disabled={isLoading}>{isLoading ? 'Signing in…' : 'Sign in'}</button>
+          <button type="submit" disabled={isLoading || signingIn}>{isLoading ? 'Signing in…' : 'Sign in'}</button>
         </form>
+        {enabled && <button type="button" className="sso-action" onClick={begin} disabled={isLoading || signingIn}>
+          {signingIn ? 'Continuing…' : 'Sign in with SSO'}
+        </button>}
       </div>
     </section>
   )

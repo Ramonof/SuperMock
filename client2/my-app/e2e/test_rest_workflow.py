@@ -64,6 +64,48 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 client.dispose()
 
+    @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_OIDC_SPKI"), "requires the disposable OIDC fixture")
+    def test_oidc_login(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        root = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"),
+                args=["--ignore-certificate-errors-spki-list=" + os.environ["SUPERMOCK_E2E_OIDC_SPKI"]])
+            try:
+                page = browser.new_page()
+                admin = page.request.post(root + "/login", data={
+                    "user": os.environ["SUPERMOCK_E2E_USER"], "pwd": os.environ["SUPERMOCK_E2E_PASSWORD"]})
+                headers = {"Authorization": "Bearer " + admin.json()["accessToken"]}
+                name = "linked-" + uuid.uuid4().hex
+                account = page.request.post(root + "/users", headers=headers, data={"username": name, "password": uuid.uuid4().hex})
+                self.assertEqual(account.status, 201)
+                user_id = str(account.json()["id"])
+                link_url = root + "/users/" + user_id + "/oidc"
+                page.goto(ui + "/login?redirect=/projects")
+                sso = page.get_by_role("button", name="Sign in with SSO")
+                sso.click()
+                expect(page.get_by_role("alert")).to_contain_text("not linked")
+                self.assertEqual(page.url, ui + "/login")
+                self.assertIsNone(page.evaluate("localStorage.getItem('auth-token')"))
+                link = page.request.put(link_url, headers=headers, data={
+                    "issuer": "https://127.0.0.1:58443", "subject": "test-subject"})
+                self.assertEqual(link.status, 200, link.text())
+                page.goto(ui + "/login?redirect=/projects")
+                sso.click()
+                expect(page).to_have_url(ui + "/projects")
+                expect(page.get_by_role("link", name="My profile")).to_contain_text(name)
+                expect(page.get_by_role("button", name="Users", exact=True)).to_have_count(0)
+                self.assertIsNone(page.evaluate("sessionStorage.getItem('supermock:oidc')"))
+                page.reload()
+                expect(page.get_by_role("link", name="My profile")).to_contain_text(name)
+                revoked = page.request.delete(link_url + "?id=" + link.json()["id"], headers=headers)
+                self.assertEqual(revoked.status, 204)
+                page.reload()
+                expect(page.get_by_label("Username", exact=True)).to_be_visible()
+                self.assertIsNone(page.evaluate("localStorage.getItem('auth-token')"))
+            finally:
+                browser.close()
+
     @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
     def test_admin_removes_regular_user(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
