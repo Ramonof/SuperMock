@@ -14,7 +14,7 @@ import (
 )
 
 func TestAuditDeliveryRetriesAnImmutableBatchAndDrainsBacklog(t *testing.T) {
-	s := auditTestStorage(t, 48)
+	s := auditTestStorage(t, 92)
 	ctx := context.Background()
 	exec := func(query string) {
 		t.Helper()
@@ -38,6 +38,7 @@ func TestAuditDeliveryRetriesAnImmutableBatchAndDrainsBacklog(t *testing.T) {
 		t.Fatal(n, err, key)
 	}
 	exec(`UPDATE projects SET name='Renamed' WHERE id=1;
+        UPDATE audit_export_identity SET organisation_name='Example Ltd';
 		INSERT INTO project_resource_audit_events(id,project_id,resource_type,resource_name,action)
 		VALUES(0,1,'setting','Late commit','created')`)
 	n, err = s.DeliverAuditBatch(ctx, 1, "bucket", func(_ context.Context, k string, b []byte) error {
@@ -46,7 +47,7 @@ func TestAuditDeliveryRetriesAnImmutableBatchAndDrainsBacklog(t *testing.T) {
 		}
 		for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
 			var e audit.ExportEvent
-			if err := json.Unmarshal(line, &e); err != nil || e.Parent.ID != "1" || e.Parent.Name != "demo" || e.Action != "UPDATE" {
+			if err := json.Unmarshal(line, &e); err != nil || e.Parent.ID != "1" || e.Parent.Name != "demo" || e.Organisation.Name != "SuperMock" || e.Action != "UPDATE" {
 				t.Fatal(e, err)
 			}
 		}
@@ -56,7 +57,7 @@ func TestAuditDeliveryRetriesAnImmutableBatchAndDrainsBacklog(t *testing.T) {
 		t.Fatal(n, err)
 	}
 	n, err = s.DeliverAuditBatch(ctx, 1, "bucket", func(_ context.Context, k string, b []byte) error {
-		if k == key || !bytes.Contains(b, []byte("Late commit")) || !bytes.Contains(b, []byte("Change 251")) {
+		if k == key || !bytes.Contains(b, []byte("Example Ltd")) || !bytes.Contains(b, []byte("Late commit")) || !bytes.Contains(b, []byte("Change 251")) {
 			t.Fatal(k, string(b))
 		}
 		return nil
@@ -75,7 +76,7 @@ func TestAuditDeliveryRetriesAnImmutableBatchAndDrainsBacklog(t *testing.T) {
 }
 
 func TestAuditDeliverySerializesWorkersPerDestination(t *testing.T) {
-	s := auditTestStorage(t, 48)
+	s := auditTestStorage(t, 92)
 	second := &Storage{db: journalTestDB(t)}
 	var schema string
 	if err := s.db.Get(&schema, "SELECT current_schema()"); err != nil {

@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"reflect"
 	"regexp"
@@ -11,7 +12,7 @@ import (
 )
 
 func TestExportProjectAudit(t *testing.T) {
-	s := auditTestStorage(t, 47)
+	s := auditTestStorage(t, 92)
 	_, err := s.db.Exec(`INSERT INTO stub_audit_events(project_id,protocol,stub_id,stub_name,action)
 		VALUES(1,'REST',7,'greeting','created'),(2,'gRPC',7,'other','deleted');
 		INSERT INTO project_resource_audit_events(project_id,resource_type,resource_name,action,changed_fields,actor)
@@ -52,6 +53,25 @@ func TestExportProjectAudit(t *testing.T) {
 	}
 	if rows := read(2, true); len(rows) != 1 || rows[0].Action != "DELETE" || seen[rows[0].EventID] || rows[0].Parent.Name != "Project #2" {
 		t.Fatal(rows)
+	}
+	ctx := context.Background()
+	org, err := s.Organisation(ctx, "self")
+	if err != nil || org.ID != first.Organisation.ID || org.Name != "SuperMock" {
+		t.Fatal(org, err)
+	}
+	if _, err = s.RenameOrganisation(ctx, "other", "wrong"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	if _, err = s.RenameOrganisation(ctx, org.ID, "Example Ltd"); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := s.Organisation(ctx, org.ID)
+	if err != nil || updated.ID != org.ID || updated.Name != "Example Ltd" {
+		t.Fatal(updated, err)
+	}
+	renamed := read(1, true)[0]
+	if renamed.Organisation.Name != updated.Name || renamed.Organisation.ID != org.ID || renamed.EventID != first.EventID {
+		t.Fatal(renamed)
 	}
 	stop := errors.New("destination closed")
 	calls := 0

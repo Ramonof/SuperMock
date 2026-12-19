@@ -298,6 +298,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 	usersvc.RegisterProjectRoles(subRouter, storage)
 	usersvc.RegisterOIDCLinks(subRouter, storage)
 	usersvc.RegisterAPITokens(subRouter, storage)
+	usersvc.RegisterOrganisation(subRouter, storage)
 	subRouter.Handle("/projects/{project_id}/settings/mock-auth", projectHandler(restService.ManageMockAuth)).Methods("GET", "PUT", "DELETE", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/users/{user_id}", adminProjectHandler(userService.AddProjectMember)).Methods("PUT", "OPTIONS")
 	subRouter.Handle("/projects/{project_id}/users/{user_id}", adminProjectHandler(userService.RemoveProjectMember)).Methods("DELETE", "OPTIONS")

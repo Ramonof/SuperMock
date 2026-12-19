@@ -140,6 +140,17 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(page.request.get(sources, headers=automation).status, 401)
                 expect(operator.get_by_label("OIDC subject")).to_be_visible()
                 self.check_mock_auth_ui(operator, ui, project, project_url, headers)
+                operator.get_by_role("link", name="My profile").click()
+                workspace = operator.get_by_label("Workspace name")
+                original = workspace.input_value()
+                workspace.fill(name)
+                operator.get_by_role("button", name="Rename workspace").click()
+                expect(operator.get_by_text("Workspace renamed.")).to_be_visible()
+                operator.reload()
+                expect(workspace).to_have_value(name)
+                workspace.fill(original)
+                operator.get_by_role("button", name="Rename workspace").click()
+                expect(operator.get_by_text("Workspace renamed.")).to_be_visible()
                 page.reload()
                 expect(page.get_by_label("Username", exact=True)).to_be_visible()
                 self.assertIsNone(page.evaluate("localStorage.getItem('auth-token')"))
@@ -194,6 +205,8 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Password", exact=True).fill(password)
                 page.get_by_role("button", name="Sign in", exact=True).click()
                 page.get_by_role("link", name="My profile").click()
+                expect(page.get_by_text("Workspace ID ·", exact=False)).to_be_visible()
+                expect(page.get_by_role("button", name="Rename workspace")).to_have_count(0)
                 page.get_by_role("button", name="Create API token", exact=True).click()
                 field = page.get_by_label("New API token", exact=True)
                 first = field.input_value()
@@ -307,6 +320,13 @@ class RestWorkflow(unittest.TestCase):
                 self.assertEqual(client.delete(token_url + "?id=" + second["id"], headers=member).status, 204)
                 self.assertEqual(client.get(root + "/projects", headers=cli_headers).status, 401)
                 personal = root + "/users/self"
+                self.assertIn('rel="organisation"', client.get(personal, headers=member).headers["link"])
+                org_url = root + "/organisations/"
+                self.assertEqual(client.get(org_url + "self").status, 401)
+                organisation = client.get(org_url + "self", headers=member).json()["organisation"]
+                org_url += organisation["id"]
+                self.assertEqual(client.get(org_url, headers=admin).json()["organisation"], organisation)
+                self.assertEqual(client.put(org_url, headers=member, data={"organisation": {"name": username}}).status, 403)
                 profile = root + "/users/" + str(account.json()["id"])
                 self.assertEqual(client.get(personal, headers=member).json(),
                                  {**account.json(), "emailAddress": "", "marketingOptIn": False})

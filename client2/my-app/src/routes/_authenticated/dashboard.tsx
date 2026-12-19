@@ -1,3 +1,4 @@
+import Organisation from '@/components/generic/Organisation'
 import APIToken from '@/components/generic/APIToken'
 import ContactPreferences from '@/components/generic/ContactPreferences'
 import { createFileRoute, Link } from '@tanstack/react-router'
@@ -16,6 +17,7 @@ function DashboardComponent() {
       </div>
       <div className="dashboard-grid">
         {auth.user && <ContactPreferences userId={auth.user.id} key={auth.user.id} />}
+        {auth.user && <Organisation admin={auth.user.role === 'admin'} userId={auth.user.id} key={'org-' + auth.user.id} />}
         {auth.user && <APIToken userId={auth.user.id} key={'token-' + auth.user.id} />}
         <div className="surface-card dashboard-card">
           <div className="empty-state__mark">SM</div>

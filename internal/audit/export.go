@@ -33,7 +33,7 @@ func uuidString(id []byte) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16])
 }
 
-func NewExportEvent(namespace [16]byte, project int, projectName string, event models.ProjectAuditEvent) ExportEvent {
+func NewExportEvent(namespace [16]byte, project int, projectName, organisationName string, event models.ProjectAuditEvent) ExportEvent {
 	// UUIDv5 makes repeat exports of the same database event deduplicable.
 	hash := sha1.New()
 	hash.Write(namespace[:])
@@ -60,7 +60,7 @@ func NewExportEvent(namespace [16]byte, project int, projectName string, event m
 		Timestamp: event.OccurredAt.UTC(), EventID: uuidString(id),
 		Entity:       Entity{projectID + "/" + key, event.ResourceName, kind},
 		Parent:       Entity{projectID, projectName, "MOCK_API"},
-		Organisation: Entity{uuidString(namespace[:]), "SuperMock", "ORGANISATION"},
+		Organisation: Entity{uuidString(namespace[:]), organisationName, "ORGANISATION"},
 		Principal:    principal, ClientType: "UNKNOWN",
 		Action: strings.ToUpper(strings.TrimSuffix(event.Action, "d")), ChangedFields: event.ChangedFields,
 	}

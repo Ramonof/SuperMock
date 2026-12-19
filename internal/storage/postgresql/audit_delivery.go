@@ -75,7 +75,7 @@ func (s *Storage) prepareAuditBatch(ctx context.Context, project int, bucket str
 	if pending {
 		return dest, tx.Commit()
 	}
-	namespace, name, err := auditProjectIdentity(ctx, tx, project)
+	namespace, name, org, err := auditProjectIdentity(ctx, tx, project)
 	if err != nil {
 		return 0, err
 	}
@@ -97,7 +97,7 @@ func (s *Storage) prepareAuditBatch(ctx context.Context, project int, bucket str
 		if err != nil {
 			return 0, err
 		}
-		event := audit.NewExportEvent(namespace, project, name, e)
+		event := audit.NewExportEvent(namespace, project, name, org, e)
 		if len(ids) == 0 {
 			key = event.Timestamp.Format("2006-01/02/2006-01-02T15-04-05Z") + "-" + event.EventID + ".json"
 		}

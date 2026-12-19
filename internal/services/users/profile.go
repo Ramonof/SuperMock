@@ -142,6 +142,7 @@ func (s *Service) account(w http.ResponseWriter, r *http.Request, id int) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Add("Link", `</api/v1/organisations/self>; rel="organisation"`)
 	_ = json.NewEncoder(w).Encode(profile)
 }
 

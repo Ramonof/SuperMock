@@ -66,15 +66,15 @@ func (s *Storage) ProjectAuditEvents(ctx context.Context, project int, before in
 	return events, rows.Err()
 }
 
-func auditProjectIdentity(ctx context.Context, tx *sql.Tx, project int) ([16]byte, string, error) {
+func auditProjectIdentity(ctx context.Context, tx *sql.Tx, project int) ([16]byte, string, string, error) {
 	var namespace []byte
-	var name string
-	err := tx.QueryRowContext(ctx, `SELECT uuid_send(instance_id), COALESCE(p.name, 'Project #' || $1::integer)
-		FROM audit_export_identity LEFT JOIN projects p ON p.id=$1`, project).Scan(&namespace, &name)
+	var name, org string
+	err := tx.QueryRowContext(ctx, `SELECT uuid_send(instance_id), organisation_name, COALESCE(p.name, 'Project #' || $1::integer)
+		FROM audit_export_identity LEFT JOIN projects p ON p.id=$1`, project).Scan(&namespace, &org, &name)
 	if err != nil {
-		return [16]byte{}, "", err
+		return [16]byte{}, "", "", err
 	}
-	return [16]byte(namespace), name, nil
+	return [16]byte(namespace), name, org, nil
 }
 
 func (s *Storage) ExportProjectAudit(ctx context.Context, project int, includeResources bool, visit func(audit.ExportEvent) error) error {
@@ -83,7 +83,7 @@ func (s *Storage) ExportProjectAudit(ctx context.Context, project int, includeRe
 		return err
 	}
 	defer tx.Rollback()
-	namespace, name, err := auditProjectIdentity(ctx, tx, project)
+	namespace, name, org, err := auditProjectIdentity(ctx, tx, project)
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func (s *Storage) ExportProjectAudit(ctx context.Context, project int, includeRe
 		if err != nil {
 			return err
 		}
-		if err := visit(audit.NewExportEvent(namespace, project, name, event)); err != nil {
+		if err := visit(audit.NewExportEvent(namespace, project, name, org, event)); err != nil {
 			return err
 		}
 	}
