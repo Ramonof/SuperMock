@@ -22,7 +22,7 @@ const (
 )
 
 func importConfigFlag(flags *flag.FlagSet, policy *duplicatePolicy, rules **rest.RecordingRules) {
-	flags.Func("import-config-file", "YAML request transformations and local duplicate policy", func(path string) error {
+	flags.Func("import-config-file", "YAML request transformations and duplicate policy for bundles or HTTP projects", func(path string) error {
 		if *policy != "" || *rules != nil || path == "" {
 			return errors.New("expected one import configuration file")
 		}

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 
 	"SuperStub/internal/services/rest"
 	"SuperStub/internal/storage"
+	"github.com/google/uuid"
 )
 
 type options struct {
@@ -102,8 +104,8 @@ func (o *options) validate() error {
 	if o.forwardOnly {
 		return nil
 	}
-	if o.policy != "" && !o.bundle {
-		return errors.New("duplicatePolicy requires --to=local:SERVICE or many --local")
+	if o.policy != "" && !o.bundle && (o.project <= 0 || o.descriptor != "") {
+		return errors.New("duplicatePolicy requires a local bundle or an HTTP project")
 	}
 	if o.interactive != nil {
 		if o.requests != 0 || o.bytes != 0 {
@@ -179,16 +181,39 @@ func (o options) sink() (mappingSink, error) {
 	resource := "/wiremock"
 	if o.descriptor != "" {
 		resource = "/grpc/stub"
+	} else if o.policy != "" {
+		resource += "/recordings?duplicatePolicy=" + url.QueryEscape(string(o.policy))
+		if o.policy == createScenarios {
+			id, err := uuid.NewRandom()
+			if err != nil {
+				return nil, err
+			}
+			resource += "&session=" + id.String()
+		}
 	}
 	endpoint := "/projects/" + strconv.Itoa(o.project) + resource
-	return func(ctx context.Context, _ string, data []byte) error {
+	return func(ctx context.Context, name string, data []byte) error {
 		res, err := admin.post(ctx, endpoint, data)
 		if err != nil {
 			return err
 		}
 		defer res.Body.Close()
+		if res.StatusCode == 200 && o.policy != "" {
+			var result struct {
+				Changed *int `json:"changed"`
+			}
+			if err := json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&result); err != nil || result.Changed == nil || *result.Changed < 0 {
+				return errors.New("invalid recording response from project")
+			}
+			if *result.Changed == 0 && o.policy == ignoreDuplicates && name != "" {
+				return storage.ErrConflict
+			}
+			return nil
+		}
 		io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
-		if res.StatusCode == 409 {
+		// Ordinary imports split on conflicts. An explicit policy is already
+		// applied atomically by the server, so never split or hide its 409.
+		if res.StatusCode == 409 && o.policy == "" {
 			return storage.ErrConflict
 		}
 		if res.StatusCode != 200 {

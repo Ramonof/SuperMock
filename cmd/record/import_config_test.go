@@ -31,8 +31,8 @@ func TestLocalRecordingImportConfig(t *testing.T) {
 			t.Fatal("accepted", bad)
 		}
 	}
-	if _, err := parseOptions([]string{"https://example.org", "--project=1", "--import-config-file", rules}, io.Discard); err == nil {
-		t.Fatal("ignored unsupported remote policy")
+	if _, err := parseOptions([]string{"https://example.org", "--out=files", "--import-config-file", rules}, io.Discard); err == nil {
+		t.Fatal("ignored unsupported standalone file policy")
 	}
 }
 
