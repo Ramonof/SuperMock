@@ -158,14 +158,18 @@ class RestWorkflow(unittest.TestCase):
             self.assertTrue(result.ok)
             page.reload()
             page.get_by_role("button", name="Show request log").click()
-            latest = page.locator("details").filter(has=page.get_by_text("Webhook deliveries", exact=True)).first
-            latest.locator("summary").first.click()
-            latest.get_by_text("Recorded webhook messages", exact=True).click()
-            sent = latest.get_by_role("region", name="Outgoing request")
+            # Both deliveries may have the same timestamp. Only the second captured traffic.
+            deliveries = page.locator("details").filter(has=page.get_by_text("Webhook deliveries", exact=True))
+            expect(deliveries).to_have_count(2)
+            recorded = deliveries.filter(has=page.get_by_text("Recorded webhook messages", exact=True))
+            expect(recorded).to_have_count(1)
+            recorded.get_by_text("Webhook deliveries", exact=True).click()
+            recorded.get_by_text("Recorded webhook messages", exact=True).click()
+            sent = recorded.get_by_role("region", name="Outgoing request")
             expect(sent.get_by_text(url, exact=True)).to_be_visible()
             expect(sent.get_by_text("booked", exact=True)).to_be_visible()
             expect(sent.get_by_text("GET/notebook", exact=True)).to_be_visible()
-            expect(latest.get_by_role("region", name="Received response").get_by_text("receipt issued")).to_be_visible()
+            expect(recorded.get_by_role("region", name="Received response").get_by_text("receipt issued")).to_be_visible()
             page.goto(f"{ui}/project/{project}/rest/stubs/{stub_id}")
         hook.get_by_role("button", name="Remove webhook 1").click()
         with page.expect_response(lambda r: r.request.method == "PUT" and r.url == f"{registry}/{stub_id}") as removed:
