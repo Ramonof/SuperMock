@@ -404,6 +404,8 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "templates":
+			return templatesCommand(ctx, args[1:], os.Stdin, stdout, stderr)
 		case "import":
 			return importCommand(ctx, args[1:], stdout, stderr)
 		case "serve":

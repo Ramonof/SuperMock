@@ -37,3 +37,34 @@
 `POST /api/v1/api-templates/invoices/projects?name=My%20invoices` создаёт независимый проект в текущей рабочей области. Участник получает права администратора созданного проекта. Проект, заглушки и контракт REST сохраняются в одной транзакции. Изменение или удаление шаблона не меняет уже созданные проекты.
 
 При выборе конкретной версии передайте в `If-Match` значение `ETag`, полученное при чтении шаблона. Сервер ответит HTTP 412, если шаблон уже изменился. Успешный ответ HTTP 201 содержит `id`, `name` и число скопированных заглушек `imported`.
+
+## Синхронизация из CLI
+
+[Команда WireMock Cloud](https://docs.wiremock.io/cli/templates) соответствует `go run ./cmd/record templates sync`. Для SuperMock задайте `SUPERMOCK_TOKEN`. Сервер по умолчанию — `http://127.0.0.1:8080`. Для другого сервера укажите `--api https://...`. Адрес из манифеста не используется для публикации каталога.
+
+```sh
+go run ./cmd/record templates sync --dry-run
+go run ./cmd/record templates sync --wiremock-dir service-a/.wiremock --wiremock-dir service-b/.wiremock --no-prune
+```
+
+По умолчанию используется `.wiremock/wiremock.yaml`. Каждый сервис создаёт один шаблон. В этом примере рядом с манифестом находятся каталог `api/invoices` с обязательным `openapi.yaml` и каталог `ping` с заглушками без контракта.
+
+```yaml
+services:
+  invoices:
+    type: REST
+    path: api/invoices
+    slug: invoices-api
+    name: Invoices API
+    description: Пример работы со счетами
+    tags: [billing, demo]
+  ping:
+    type: Unstructured
+    name: Ping
+```
+
+Если `path`, `slug` или `name` не заданы, для каждого из них используется ключ сервиса. Тип по умолчанию — REST. CLI читает необязательный `stub-mappings.yaml` с массивом `mappings` и один файл логотипа `logo.png`, `logo.svg`, `logo.jpg`, `logo.jpeg`, `logo.gif` или `logo.webp`. При отсутствии файла заглушек шаблон публикуется с пустым набором. Повторяющийся идентификатор, ссылка на каталог за пределами проекта или сервис GraphQL либо gRPC прерывают синхронизацию.
+
+`--dry-run` отправляет набор на проверку и выводит план без записи. По умолчанию `--prune` предлагает удалить шаблоны, которых нет ни в одном из переданных каталогов. CLI перечисляет их идентификаторы и ждёт `y` или `yes`. Отказ и конец ввода отменяют всю операцию. Для публикации части каталога без удаления остальных используйте `--no-prune`. Флаги `--force` и `-f` обходят подтверждение только в режиме `--prune`. После конфликта версии повторите предварительный просмотр.
+
+Задать один исходный каталог и режим предварительного просмотра можно через `templates.sync.wiremock_dir` и `templates.sync.dry_run` в файле значений или через `WMC_TEMPLATES_SYNC_WIREMOCK_DIR` и `WMC_TEMPLATES_SYNC_DRY_RUN`.

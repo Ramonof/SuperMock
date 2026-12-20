@@ -54,6 +54,9 @@ type listenerCertificate struct {
 }
 
 type recorderService struct {
+	Slug                  string            `yaml:"slug,omitempty"`
+	Description           string            `yaml:"description,omitempty"`
+	Tags                  []string          `yaml:"tags,omitempty"`
 	HTTPS                 *recordingHTTPS   `yaml:"https"`
 	Name                  string            `yaml:"name"`
 	Type                  string            `yaml:"type"`

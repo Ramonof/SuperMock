@@ -48,6 +48,7 @@ func TestMCPProjectPermissions(t *testing.T) {
 	}
 	management := mcpTools{admin: client}
 	name := "mcp-" + uuid.NewString()
+	checkTemplatesSync(t, api, name, client)
 	created := admin.call("create_mock_api", map[string]any{"name": name}, false)
 	var p mockAPI
 	if json.Unmarshal([]byte(created), &p) != nil || p.ID == "" {
@@ -556,5 +557,27 @@ func checkMockAPICommands(t *testing.T, api, unsharedID string) {
 	run("delete", page.APIs[0].ID, "--force")
 	if out := run("list", "--query", name, "-o", "json"); !strings.Contains(out, `"total":0`) {
 		t.Fatal(out)
+	}
+}
+
+func checkTemplatesSync(t *testing.T, api, slug string, client *adminClient) {
+	t.Helper()
+	dir := templateFixture(t, slug)
+	run := func(want string, extra ...string) {
+		t.Helper()
+		var out strings.Builder
+		args := []string{"templates", "sync", "--wiremock-dir", dir, "--api", api, "--no-prune"}
+		if err := runCommand(append(args, extra...), &out, io.Discard); err != nil || !strings.Contains(out.String(), want) {
+			t.Fatal(err, out.String())
+		}
+	}
+	run("create ", "--dry-run")
+	run("Synced 1")
+	run("unchanged ")
+	writePlayback(t, dir, "nested/example/stub-mappings.yaml", "mappings:\n  - "+strings.Replace(singleImport, "ok", "revised", 1)+"\n")
+	run("update ")
+	var saved models.APITemplate
+	if err := client.requestWithType(context.Background(), "GET", "/api-templates/"+slug, nil, "", &saved); err != nil || len(saved.Mappings) != 1 || !strings.Contains(string(saved.Mappings[0]), "revised") || saved.Logo == nil || saved.OpenAPI != templateContract {
+		t.Fatal(err, saved.Name)
 	}
 }
