@@ -26,13 +26,18 @@ func TestPlaybackProxyRequiresPermissionAndValidOptions(t *testing.T) {
 	if _, err := NewPlayback(bundle(base)); err == nil {
 		t.Fatal("default playback enabled forwarding")
 	}
-	// Server imports use the original strict decoder and must not acquire
-	// forwarding capabilities from the Runner opt-in.
+	// The server can understand the same mapping without acquiring the
+	// Runner process's permission to forward it.
 	var server wireBundle
-	dec := json.NewDecoder(strings.NewReader(string(bundle(base))))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&server); err == nil {
-		t.Fatal("proxy rule accepted as static server response")
+	if err := json.Unmarshal(bundle(base), &server); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := server.Mappings[0].stub(1)
+	if err != nil || stub.Type != "proxy" {
+		t.Fatal(err, stub)
+	}
+	if _, err := new(Rest).resolveProxy(1, stub); err == nil {
+		t.Fatal("inherited Runner grant")
 	}
 	for _, invalid := range []string{
 		`"proxyBaseUrl":"http://localhost:8081"`,

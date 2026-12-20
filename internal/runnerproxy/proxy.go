@@ -51,9 +51,11 @@ func (o *Origins) Add(raw string) error {
 	return nil
 }
 
-func (o Origins) ValidateBase(base string, templated bool) error {
-	if len(o) == 0 {
-		return errors.New("proxyBaseUrl requires --allow-proxy-origin")
+// ValidateBaseSyntax is also used for portable mappings, before they have
+// been assigned to a project. Only ValidateBase grants permission for I/O.
+func ValidateBaseSyntax(base string, templated bool) error {
+	if strings.TrimSpace(base) == "" {
+		return errors.New("expected proxyBaseUrl")
 	}
 	if strings.Contains(base, "{{") {
 		if !templated {
@@ -62,8 +64,25 @@ func (o Origins) ValidateBase(base string, templated bool) error {
 		// A templated host is known only when processing the matching request.
 		return nil
 	}
-	u, key, err := target(base)
-	if err != nil || u.RawQuery != "" || u.ForceQuery || !o[key] {
+	u, _, err := target(base)
+	if err != nil || u.RawQuery != "" || u.ForceQuery {
+		return errors.New("invalid proxyBaseUrl")
+	}
+	return nil
+}
+
+func (o Origins) ValidateBase(base string, templated bool) error {
+	if len(o) == 0 {
+		return errors.New("proxyBaseUrl requires --allow-proxy-origin")
+	}
+	if err := ValidateBaseSyntax(base, templated); err != nil {
+		return err
+	}
+	if strings.Contains(base, "{{") {
+		return nil
+	}
+	_, key, _ := target(base)
+	if !o[key] {
 		return errors.New("invalid or unapproved proxyBaseUrl")
 	}
 	return nil
@@ -115,9 +134,11 @@ func endToEnd(src http.Header) http.Header {
 // Use the listener address, never the client-supplied Host header, to
 // generate links. Store only the scheme and actual bound address.
 type listenerKey struct{}
-type listener struct{ scheme, addr string }
+type listener struct{ scheme, addr, prefix string }
 
-func ListenerContext(r *http.Request) context.Context {
+func ListenerContext(r *http.Request) context.Context { return ProjectContext(r, 0) }
+
+func ProjectContext(r *http.Request, project int) context.Context {
 	ctx := r.Context()
 	addr, ok := ctx.Value(http.LocalAddrContextKey).(net.Addr)
 	if !ok {
@@ -127,7 +148,11 @@ func ListenerContext(r *http.Request) context.Context {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	return context.WithValue(ctx, listenerKey{}, listener{scheme, addr.String()})
+	local := listener{scheme: scheme, addr: addr.String()}
+	if project > 0 {
+		local.prefix = "/projects/" + strconv.Itoa(project)
+	}
+	return context.WithValue(ctx, listenerKey{}, local)
 }
 
 type limitedBuffer struct{ bytes.Buffer }
@@ -163,6 +188,13 @@ func (o Origins) Forward(ctx context.Context, q Request) Response {
 		// Only change the authority. A path supplied by the upstream is part
 		// of the link and must survive, even if it matches the request path.
 		rewrite = NewOriginRewrite(&url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host}, local.addr, local.scheme)
+		if local.prefix != "" {
+			for i, spelling := range rewrite.spellings {
+				if strings.Contains(spelling.from, "//") {
+					rewrite.spellings[i].to += local.prefix
+				}
+			}
+		}
 		if req.Header.Get("Range") == "" {
 			req.Header.Set("Accept-Encoding", "identity")
 		}

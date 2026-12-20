@@ -38,7 +38,7 @@ func (service *Rest) ReplaceWireMock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stubs, docs, ok := readWireUpload(w, r, project)
-	if !ok || !service.validateWireDocuments(w, r, project, docs) {
+	if !ok || !service.checkProxyPermissions(w, project, stubs) || !service.validateWireDocuments(w, r, project, docs) {
 		return
 	}
 	writer, ok := service.stubSaver.(wireReplacer)

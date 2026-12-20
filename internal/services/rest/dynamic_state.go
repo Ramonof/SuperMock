@@ -188,19 +188,19 @@ func (r *templateRenderer) applyState(tx models.DynamicState, ops []models.State
 	return nil
 }
 
-func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, project int, stub *models.RestStub, path, escapedPath string, rows models.CSVTable, batch *webhookBatch) error {
+func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, project int, stub *models.RestStub, path, escapedPath string, rows models.CSVTable, batch *webhookBatch, proxy *proxyResponse) error {
 	ops := stub.StateOperations()
 	hooks := stub.Webhooks()
 	if req.Header.Get(webhookHop) == "1" {
 		hooks = nil
 	}
-	renderResponse := stub.Type == "template" && stub.Fault == ""
+	renderResponse := (stub.Type == "template" || proxy != nil && proxy.Templated) && stub.Fault == ""
 	if !renderResponse && len(ops) == 0 && len(hooks) == 0 {
 		return nil
 	}
 	r := templateRenderer{request: newRequestMetadata(req, path).withStubPath(*stub, escapedPath), rows: rows,
 		readBody: func() ([]byte, error) {
-			if len(ops) == 0 && len(hooks) == 0 {
+			if proxy == nil && len(ops) == 0 && len(hooks) == 0 {
 				return io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
 			}
 			if req.ContentLength > 1<<20 {
@@ -214,7 +214,11 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 	r.setDefaultContext(readDefault)
 	render := func() error {
 		if renderResponse {
-			if err := renderTemplateResponse(stub, &r); err != nil {
+			if proxy != nil {
+				if err := proxy.render(stub, &r); err != nil {
+					return err
+				}
+			} else if err := renderTemplateResponse(stub, &r); err != nil {
 				return err
 			}
 		}

@@ -127,6 +127,7 @@ type wireTransformerParameters struct {
 }
 
 type wireResponse struct {
+	wireProxyFields
 	Parameters   *wireTransformerParameters `json:"transformerParameters,omitempty"`
 	Fault        models.ResponseFault       `json:"fault,omitempty"`
 	ChunkedDelay *models.ChunkedDelay       `json:"chunkedDribbleDelay,omitempty"`
@@ -253,7 +254,20 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		}
 	}
 	defaultType := ""
+	metadata := map[string]any{}
 	switch s.Type {
+	case "proxy":
+		proxy, err := parseProxyResponse(s.ResponseBody)
+		if err != nil {
+			return wireMapping{}, err
+		}
+		res.wireProxyFields = proxy.wireProxyFields
+		if proxy.Templated {
+			res.Transformers = []string{"response-template"}
+		}
+		if proxy.Rewrite {
+			metadata["supermockRewriteOriginHostname"] = true
+		}
 	case "json":
 		res.JSON = json.RawMessage(s.ResponseBody)
 		defaultType = "application/json"
@@ -279,14 +293,13 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 			hasType = true
 		}
 	}
-	if !hasType {
+	if !hasType && defaultType != "" {
 		res.Headers["Content-Type"] = defaultType
 	}
 	m := wireMapping{Name: s.Name, Priority: s.Priority, Request: &req, Response: &res}
 	for _, hook := range s.Webhooks() {
 		m.Listeners = append(m.Listeners, wireEventListener{Name: "webhook", Parameters: hook})
 	}
-	metadata := map[string]any{}
 	if c := s.RequestConditions; c != nil && c.Expression != nil {
 		metadata["supermockExpression"] = *c.Expression
 	}
@@ -505,6 +518,9 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	if res.Parameters != nil && s.RateLimitName == nil {
 		return s, errors.New("rateLimitName requires the rate-limit transformer")
 	}
+	if err := res.applyProxy(&s, metadata); err != nil {
+		return s, err
+	}
 	return s, validateRestStub(s)
 }
 
@@ -559,7 +575,7 @@ func (service *Rest) ImportWireMock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stubs, ok := validateWireMappings(w, project, mappings)
-	if ok {
+	if ok && service.checkProxyPermissions(w, project, stubs) {
 		service.saveImportedStubs(w, r, stubs)
 	}
 }

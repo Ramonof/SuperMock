@@ -19,7 +19,6 @@ import (
 // A local instance owns an immutable snapshot. Synthetic IDs have meaning
 // only inside this snapshot, so two services may use the same scenario name.
 type playbackStore struct {
-	proxies map[int]*playbackProxy
 	stubs   []models.RestStub
 	sources PlaybackSources
 	mu      sync.Mutex
@@ -39,36 +38,24 @@ func NewPlaybackWithSources(data []byte, sources PlaybackSources, missing func(s
 }
 
 func NewPlaybackWithProxy(data []byte, sources PlaybackSources, missing func(stub, ref string), origins runnerproxy.Origins) (http.Handler, error) {
-	var bundle struct {
-		Mappings []playbackMapping `json:"mappings"`
-	}
+	var bundle wireBundle
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if !json.Valid(data) || decoder.Decode(&bundle) != nil || bundle.Mappings == nil {
 		return nil, errors.New("expected a WireMock mappings bundle")
 	}
 	origins = maps.Clone(origins)
-	proxies := map[int]*playbackProxy{}
-	mappings := make([]wireMapping, len(bundle.Mappings))
-	for i := range bundle.Mappings {
-		m := &bundle.Mappings[i]
-		proxy, err := m.prepare(origins)
-		if err != nil {
-			return nil, fmt.Errorf("mapping %d: %w", i+1, err)
-		}
-		if proxy != nil {
-			proxies[i+1] = proxy
-		}
-		mappings[i] = m.wireMapping
-	}
-	stubs, _, err := compileWireMappings(1, mappings)
+	stubs, _, err := compileWireMappings(1, bundle.Mappings)
 	if err != nil {
 		return nil, err
 	}
-	store := &playbackStore{proxies: proxies, sources: sources, stubs: stubs, states: make(map[string]string)}
+	store := &playbackStore{sources: sources, stubs: stubs, states: make(map[string]string)}
 	for i := range stubs {
 		stub := &stubs[i]
 		stub.ID = i + 1
+		if err := checkProxyOrigin(*stub, origins); err != nil {
+			return nil, fmt.Errorf("mapping %d: %w", i+1, err)
+		}
 		if binding := stub.CSVBinding(); binding != nil && missing != nil && (sources[binding.Name] == nil || binding.SourceProjectID != 0 || binding.Kind == "database") {
 			missing(stub.Name, binding.Name)
 		}
@@ -81,6 +68,7 @@ func NewPlaybackWithProxy(data []byte, sources PlaybackSources, missing func(stu
 		}
 	}
 	service := New(slog.Default(), nil, store, nil, nil)
+	service.proxyOrigins = projectProxyOrigins{1: origins}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Adapt a project-relative URL without changing the client's escaped path.
 		local := r.Clone(r.Context())

@@ -60,6 +60,7 @@ type StubDeleter interface {
 }
 
 type Rest struct {
+	proxyOrigins projectProxyOrigins
 	webhooks     webhookDispatcher
 	recording    recordingConfig
 	log          *slog.Logger
@@ -81,7 +82,7 @@ type responseSequencer interface {
 }
 
 func New(log *slog.Logger, stubSaver StubSaver, stubProvider StubProvider, updater StubUpdater, deleter StubDeleter) *Rest {
-	return &Rest{mockIssuers: loadMockIssuers(), log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recording: loadRecordingConfig(log), webhooks: newWebhookDispatcher(log, stubProvider)}
+	return &Rest{proxyOrigins: loadProjectProxyOrigins(log), mockIssuers: loadMockIssuers(), log: log, stubSaver: stubSaver, stubProvider: stubProvider, stubUpdater: updater, stubDeleter: deleter, recording: loadRecordingConfig(log), webhooks: newWebhookDispatcher(log, stubProvider)}
 }
 
 func (service *Rest) GetAllRestStubs(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +136,7 @@ func (service *Rest) CreateRestStub(w http.ResponseWriter, r *http.Request) {
 	if stub.Path != anyURL && !strings.HasPrefix(stub.Path, "/") {
 		stub.Path = "/" + stub.Path
 	}
-	if err := validateRestStub(stub); err != nil {
+	if err := service.validateStoredStub(stub); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -173,7 +174,7 @@ func (service *Rest) UpdateRestStub(w http.ResponseWriter, r *http.Request) {
 	if stub.Path != anyURL && !strings.HasPrefix(stub.Path, "/") {
 		stub.Path = "/" + stub.Path
 	}
-	if err := validateRestStub(stub); err != nil {
+	if err := service.validateStoredStub(stub); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -274,9 +275,13 @@ func validateRestStub(stub models.RestStub) error {
 			return err
 		}
 	}
-	if stub.Type != "template" && stub.Type != "json" && stub.Type != "goroovy" && stub.Type != "javascript" {
+	if stub.Type == "proxy" {
+		if err := validateProxyResponse(stub, variables); err != nil {
+			return err
+		}
+	} else if stub.Type != "template" && stub.Type != "json" && stub.Type != "goroovy" && stub.Type != "javascript" {
 		if stub.Type != "text" && stub.Type != "base64" {
-			return errors.New("type must be json, text, base64, template, goroovy, or javascript")
+			return errors.New("type must be json, text, base64, template, proxy, goroovy, or javascript")
 		}
 	}
 	if err := stub.Fault.Validate(); err != nil {
@@ -514,17 +519,17 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if found {
-		if local, ok := service.stubProvider.(*playbackStore); ok && local.proxies[stub.ID] != nil {
-			local.proxies[stub.ID].serve(w, r, stub, path, target, dataRows[stub.ID])
-			return
-		}
 		response := &responseStatusWriter{ResponseWriter: w, validation: validation}
 		abortStream := false
 		var callbacks webhookBatch
-		err := service.prepareStubResponse(response, r, projectNumber, &stub, path, target.path, dataRows[stub.ID], &callbacks)
+		proxy, err := service.resolveProxy(projectNumber, stub)
 		if err != nil {
+			http.Error(response, "proxy target unavailable for this project", http.StatusForbidden)
+		} else if err := service.prepareStubResponse(response, r, projectNumber, &stub, path, target.path, dataRows[stub.ID], &callbacks, proxy); err != nil {
 			callbacks = webhookBatch{}
 			writeTemplateError(response, err)
+		} else if proxy != nil {
+			service.serveProxy(response, r, projectNumber, stub, target, proxy)
 		} else if stub.Fault != "" {
 			abortStream = sendResponseFault(response, stub.Fault)
 		} else if stub.Type == "json" {
@@ -595,6 +600,10 @@ func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {
 			operation["x-supermock-variants"] = append(operation["x-supermock-variants"].([]openAPIVariant), variantFromStub(stub))
 			continue
 		}
+		if stub.Type == "proxy" {
+			pathItem[method] = map[string]interface{}{"x-supermock-variants": []openAPIVariant{variantFromStub(stub)}, "operationId": stub.Name, "responses": map[string]interface{}{"default": map[string]string{"description": "Proxied response"}}}
+			continue
+		}
 		var body interface{}
 		if json.Unmarshal([]byte(stub.ResponseBody), &body) != nil {
 			body = stub.ResponseBody
@@ -647,6 +656,9 @@ func (service *Rest) ImportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		writeOpenAPIGenerationError(w, err)
 		return
 	}
+	if !service.checkProxyPermissions(w, projectID, stubs) {
+		return
+	}
 	batchSaver, ok := service.stubSaver.(StubBatchSaver)
 	if !ok {
 		http.Error(w, "atomic OpenAPI import is unavailable", http.StatusInternalServerError)
@@ -678,6 +690,10 @@ func (service *Rest) handleJsonResponse(w http.ResponseWriter, r *http.Request, 
 }
 
 func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, stub models.RestStub, body []byte, defaultContentType string) {
+	service.writeHTTPResponse(w, r, stub, body, defaultContentType, nil)
+}
+
+func (service *Rest) writeHTTPResponse(w http.ResponseWriter, r *http.Request, stub models.RestStub, body []byte, defaultContentType string, upstream http.Header) {
 	var headers map[string]string
 	if stub.ResponseHeaders != "" {
 		if err := json.Unmarshal([]byte(stub.ResponseHeaders), &headers); err != nil {
@@ -700,6 +716,9 @@ func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, s
 	}
 	if validate {
 		targetHeaders = targetHeaders.Clone()
+	}
+	for name, values := range upstream {
+		targetHeaders[name] = values
 	}
 	for name, value := range headers {
 		targetHeaders.Set(name, value)

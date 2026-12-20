@@ -65,6 +65,9 @@ func (step ResponseStep) Apply(base RestStub) RestStub {
 	}
 	if step.Body != nil {
 		base.ResponseBody = *step.Body
+	} else if base.Type == "proxy" && step.Type != "" && step.Type != "proxy" {
+		// A proxy configuration is never a response payload.
+		base.ResponseBody = ""
 	}
 	if step.Delay != nil {
 		base.ResponseDelayMs = *step.Delay
