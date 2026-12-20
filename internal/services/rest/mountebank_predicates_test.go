@@ -169,3 +169,15 @@ func TestMountebankXPath(t *testing.T) {
 		`{"equals":{"body":"x"},"xpath":{"selector":"//a","extra":1}}`,
 		`{"equals":{"body":"x"},"xpath":{"selector":"//a"},"jsonpath":{"selector":"$.a"}}`)
 }
+
+func TestMountebankJSONPathExceptFilter(t *testing.T) {
+	const order = `{"Lines":[{"Code":"sku-RED","Name":"Red apples"},{"Code":"sku-GREEN","Name":"Green tea"}]}`
+	checkMBPredicate(t, `{"equals":{"body":"red apples"},"jsonpath":{"selector":"$.lines[?(@.code == 'RED')].name"},"except":"^SKU-"},
+		{"equals":{"body":"sku-RED"},"jsonpath":{"selector":"$.Lines[0].Code"},"caseSensitive":true}`, []mbPredicateCase{
+		{"", order, 201}, {"", strings.Replace(order, "sku-RED", "sku-GREEN", 1), 404},
+		{"", strings.Replace(order, "Red apples", "Other", 1), 404},
+	})
+	checkMBPredicate(t, `{"deepEquals":{"body":"Green tea"},"jsonpath":{"selector":"$.Lines[?(@.Code == 'GREEN')].Name"},"caseSensitive":true,"except":"^sku-"}`, []mbPredicateCase{
+		{"", order, 201}, {"", strings.Replace(order, "sku-GREEN", "SKU-GREEN", 1), 404},
+	})
+}

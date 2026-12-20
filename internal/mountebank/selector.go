@@ -11,13 +11,13 @@ import (
 // A valid document with no matching nodes is different from malformed input.
 type selector func(in *input, field, raw string) ([]any, bool)
 
-func jsonSelector(raw json.RawMessage, sensitive bool) (selector, error) {
+func (o options) jsonSelector(raw json.RawMessage) (selector, error) {
 	var config map[string]json.RawMessage
 	var path string
 	if json.Unmarshal(raw, &config) != nil || len(config) != 1 || json.Unmarshal(config["selector"], &path) != nil || !strings.HasPrefix(path, "$") {
 		return nil, errors.New("jsonpath requires a selector starting with $")
 	}
-	if !sensitive {
+	if !o.sensitive {
 		path = strings.ToLower(path)
 	}
 	expr, err := jp.ParseString(path)
@@ -29,8 +29,8 @@ func jsonSelector(raw json.RawMessage, sensitive bool) (selector, error) {
 		if !ok {
 			return nil, false
 		}
-		if !sensitive {
-			doc, ok = foldDocument(doc, 0)
+		if !o.sensitive || o.except != nil {
+			doc, ok = o.selectorDocument(doc, 0)
 			if !ok {
 				return nil, false
 			}
@@ -41,7 +41,7 @@ func jsonSelector(raw json.RawMessage, sensitive bool) (selector, error) {
 
 // Never change the document shared with case-sensitive predicates, and
 // preserve the original order for indexed selectors.
-func foldDocument(value any, depth int) (any, bool) {
+func (o options) selectorDocument(value any, depth int) (any, bool) {
 	if depth > 64 {
 		return nil, false
 	}
@@ -49,11 +49,14 @@ func foldDocument(value any, depth int) (any, bool) {
 	case map[string]any:
 		obj := make(map[string]any, len(v))
 		for k, item := range v {
-			key := strings.ToLower(k)
+			key := k
+			if !o.sensitive {
+				key = strings.ToLower(k)
+			}
 			if _, exists := obj[key]; exists {
 				return nil, false
 			}
-			child, ok := foldDocument(item, depth+1)
+			child, ok := o.selectorDocument(item, depth+1)
 			if !ok {
 				return nil, false
 			}
@@ -63,7 +66,7 @@ func foldDocument(value any, depth int) (any, bool) {
 	case []any:
 		items := make([]any, len(v))
 		for i, item := range v {
-			child, ok := foldDocument(item, depth+1)
+			child, ok := o.selectorDocument(item, depth+1)
 			if !ok {
 				return nil, false
 			}
@@ -71,7 +74,11 @@ func foldDocument(value any, depth int) (any, bool) {
 		}
 		return items, true
 	case string:
-		return strings.ToLower(v), true
+		v = o.strip(v)
+		if !o.sensitive {
+			v = strings.ToLower(v)
+		}
+		return v, true
 	default:
 		return value, true
 	}

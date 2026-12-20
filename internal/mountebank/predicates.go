@@ -200,7 +200,7 @@ func (c *compiler) node(raw json.RawMessage, depth int) (check, error) {
 	}
 	if config, ok := p["jsonpath"]; ok {
 		var err error
-		opts.selectValues, err = jsonSelector(config, opts.sensitive)
+		opts.selectValues, err = opts.jsonSelector(config)
 		if err != nil {
 			return nil, err
 		}
