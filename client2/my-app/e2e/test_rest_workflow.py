@@ -3783,7 +3783,7 @@ class RestWorkflow(unittest.TestCase):
                             "type": "object", "required": ["count"], "properties": {"count": {"type": "integer"}}}}}},
                         "responses": {"201": {"description": "Created"}}}}}}
                 source = json.dumps(contract).encode()
-                page.get_by_label("OpenAPI 3.0 contract").set_input_files({"name": "echo.json", "mimeType": "application/json", "buffer": source})
+                page.get_by_label("OpenAPI 3.0 or 3.1 contract").set_input_files({"name": "echo.json", "mimeType": "application/json", "buffer": source})
                 page.get_by_role("button", name="Apply contract").click()
                 expect(page.get_by_text("Requests must match the project contract.")).to_be_visible()
                 contract_url = f"{api}/api/v1/projects/{project_id}/openapi-contract"
@@ -3826,14 +3826,16 @@ class RestWorkflow(unittest.TestCase):
                 expect(document).to_have_value(page.request.get(contract_url, headers=auth).text())
                 page.get_by_role("button", name="Close document editor", exact=True).click()
                 self.assertEqual(page.request.post(target, data={"count": "one"}).status, 201)
+                contract["openapi"] = "3.1.1"
                 contract["paths"]["/latency"] = {"get": {"responses": {"2XX": {"description": "Delivery",
-                    "content": {"text/plain": {"schema": {"type": "string", "enum": ["ready"]}}}}}}}
+                    "content": {"text/plain": {"schema": {"type": "string", "const": "ready"}}}}}}}
                 contract["paths"]["/template-status"]["post"]["responses"] = {"202": {"description": "Accepted"}}
-                page.get_by_label("OpenAPI 3.0 contract").set_input_files({"name": "responses.json", "mimeType": "application/json", "buffer": json.dumps(contract).encode()})
+                page.get_by_label("OpenAPI 3.0 or 3.1 contract").set_input_files({"name": "responses.json", "mimeType": "application/json", "buffer": json.dumps(contract).encode()})
                 page.get_by_label("Also validate stub responses").check()
                 page.get_by_role("button", name="Apply contract").click()
                 expect(page.get_by_text("Requests and stub responses must match the project contract.")).to_be_visible()
                 self.assertEqual(page.request.get(f"{api}/projects/{project_id}/latency").text(), "ready")
+                self.assertEqual(page.request.get(contract_url, headers=auth).json()["openapi"], "3.1.1")
                 bad_response = page.request.post(target, data={"count": "one"})
                 self.assertEqual(bad_response.status, 500)
                 self.assertIn("201", bad_response.json()["errors"][0]["detail"])
@@ -3884,7 +3886,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Log status").fill("500")
                 page.get_by_text("OpenAPI validation issues", exact=True).first.click()
                 expect(page.get_by_text("Response · status · undeclared", exact=True)).to_be_visible()
-                page.get_by_label("OpenAPI 3.0 contract").set_input_files({"name": "warn.json", "mimeType": "application/json", "buffer": json.dumps(contract).encode()})
+                page.get_by_label("OpenAPI 3.0 or 3.1 contract").set_input_files({"name": "warn.json", "mimeType": "application/json", "buffer": json.dumps(contract).encode()})
                 page.get_by_label("Validation mode").select_option("soft")
                 page.get_by_label("Also validate stub responses").check()
                 page.get_by_role("button", name="Apply contract").click()
@@ -3913,7 +3915,7 @@ class RestWorkflow(unittest.TestCase):
                     "application/problem+json": {"example": {"issues": "{{errors}}"}}}}
                 responses["5XX"] = {"description": "Invalid stub response", "content": {
                     "application/json": {"schema": {"type": "string", "enum": ["invalid reply"]}}}}
-                page.get_by_label("OpenAPI 3.0 contract").set_input_files({"name": "errors.json", "mimeType": "application/json", "buffer": json.dumps(contract).encode()})
+                page.get_by_label("OpenAPI 3.0 or 3.1 contract").set_input_files({"name": "errors.json", "mimeType": "application/json", "buffer": json.dumps(contract).encode()})
                 page.get_by_label("Validation mode").select_option("hard-spec")
                 page.get_by_role("button", name="Apply contract").click()
                 expect(page.get_by_text("Contract violations return errors defined in the OpenAPI document.")).to_be_visible()

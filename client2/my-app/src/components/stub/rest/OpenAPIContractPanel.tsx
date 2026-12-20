@@ -70,7 +70,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
                     onChange={e => edit({document: e.target.value})}/>
                 <Button onClick={() => {reset(); setEditingText(false); change.reset();}}>{draft ? 'Discard draft and close' : 'Close document editor'}</Button>
             </> : <>
-                <label>OpenAPI 3.0 contract <input key={inputKey} type="file" accept=".json,.yaml,.yml"
+                <label>OpenAPI 3.0 or 3.1 contract <input key={inputKey} type="file" accept=".json,.yaml,.yml"
                     onChange={e => edit({document: e.target.files?.[0] ?? saved?.document ?? ""})}/></label>
                 <Button disabled={current?.document instanceof File} onClick={() => {
                     edit({}); setEditingText(true);
