@@ -37,3 +37,20 @@ func (s *Rest) ResetMappings(w http.ResponseWriter, r *http.Request) {
 	}
 	mappingSetResult(w, r, store.ResetMappings(r.Context(), project))
 }
+
+type mappingPersister interface {
+	SaveMappings(context.Context, int) error
+}
+
+func (s *Rest) SaveMappings(w http.ResponseWriter, r *http.Request) {
+	project, _, ok := mappingTarget(w, r)
+	if !ok || !emptyMappingRequest(w, r) {
+		return
+	}
+	store, ok := s.stubUpdater.(mappingPersister)
+	if !ok {
+		http.Error(w, "mapping persistence unavailable", 500)
+		return
+	}
+	mappingSetResult(w, r, store.SaveMappings(r.Context(), project))
+}

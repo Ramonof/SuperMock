@@ -77,3 +77,40 @@ func checkMappingReset(t *testing.T, call mappingCall, owner, reader, project st
 	call("POST", base+"/reset", owner, "", 200)
 	call("GET", base+"/"+id, reader, "", 404)
 }
+
+func checkMappingSave(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	base := "/api/v1/mock-apis/" + project + "/mappings"
+	local := "/api/v1/projects/" + project + "/mappings"
+	id := uuid.NewString()
+	saved := `{"id":"` + id + `","request":{"urlPath":"/saved"},"response":{"body":"old"}}`
+	call("POST", base, owner, saved, 201)
+	changed := `{"persistent":false,"request":{"urlPath":"/saved"},"response":{"body":"changed"}}`
+	call("PUT", base+"/"+id, owner, changed, 200)
+	call("POST", base, owner, strings.Replace(changed, "/saved", "/new", 1), 201)
+	call("POST", base+"/save", "", "", 401)
+	call("POST", base+"/save", reader, "", 403)
+	call("POST", base+"/save", owner, "{}", 400)
+	call("POST", base+"/save?name=one", owner, "", 400)
+	call("POST", "/api/v1/projects/2147483647/mappings/save", owner, "", 404)
+	if got := call("GET", base, reader, "", 200); strings.Count(got, `"persistent":false`) != 2 {
+		t.Fatal(got)
+	}
+	call("POST", local+"/save", owner, "", 200)
+	call("POST", base+"/save", owner, "", 200)
+	call("POST", base+"/reset", owner, "", 200)
+	if got := call("GET", base, reader, "", 200); strings.Count(got, `"persistent":true`) != 2 || !strings.Contains(got, id) {
+		t.Fatal(got)
+	}
+	for _, path := range []string{"/saved", "/new"} {
+		if body := call("GET", "/projects/"+project+path, "", "", 200); body != "changed" {
+			t.Fatal(body)
+		}
+	}
+	call("PUT", base+"/"+id, owner, strings.Replace(changed, "changed", "discard", 1), 200)
+	call("POST", base+"/reset", owner, "", 200)
+	if body := call("GET", "/projects/"+project+"/saved", "", "", 200); body != "changed" {
+		t.Fatal(body)
+	}
+	call("DELETE", base, owner, "", 200)
+}

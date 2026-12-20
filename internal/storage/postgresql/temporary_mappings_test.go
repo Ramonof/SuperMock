@@ -147,3 +147,44 @@ func TestTemporaryMappingResetAtomic(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 }
+
+func TestTemporaryMappingSaveProjectAndAudit(t *testing.T) {
+	s := auditTestStorage(t, 107)
+	ctx := audit.WithActor(context.Background(), "persist")
+	if _, err := s.db.Exec("INSERT INTO projects(name) VALUES('other')"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/first", "/second"} {
+		temporaryTestStub(t, s, 1, path, true)
+	}
+	temporaryTestStub(t, s, 1, "/keep", false)
+	temporaryTestStub(t, s, 2, "/other", true)
+	if _, err := s.db.Exec(`CREATE FUNCTION skip_save() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN IF OLD.name='/second' THEN RETURN NULL; END IF; RETURN NEW; END $$;
+ CREATE TRIGGER skip_save BEFORE UPDATE ON reststubs FOR EACH ROW EXECUTE FUNCTION skip_save()`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveMappings(ctx, 1); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.db.Get(&count, "SELECT count(*) FROM reststubs WHERE mapping_temporary"); err != nil || count != 3 {
+		t.Fatal(count, err)
+	}
+	if _, err := s.db.Exec("DROP TRIGGER skip_save ON reststubs"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.SaveMappings(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ok bool
+	if err := s.db.Get(&ok, `SELECT
+   NOT EXISTS(SELECT FROM reststubs WHERE project_id=1 AND mapping_temporary)
+   AND EXISTS(SELECT FROM reststubs WHERE project_id=2 AND mapping_temporary)
+   AND (SELECT count(*) FROM project_versions WHERE actor='persist')=1
+   AND (SELECT count(*) FROM project_audit_events WHERE actor='persist' AND changed_fields=ARRAY['mapping_temporary'])=2`); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}

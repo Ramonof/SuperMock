@@ -72,3 +72,28 @@ func (s *Storage) ResetMappings(ctx context.Context, project int) error {
 	}
 	return mappingSetError(tx.Commit())
 }
+
+func (s *Storage) SaveMappings(ctx context.Context, project int) error {
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = lockMappingSet(ctx, tx, project); err != nil {
+		return err
+	}
+	// Include name in the SET list to fire the existing UPDATE OF triggers
+	// for audit and version history. Only the persistence flag changes.
+	if _, err = tx.ExecContext(ctx, `UPDATE reststubs SET mapping_temporary=false,name=name
+   WHERE project_id=$1 AND mapping_temporary`, project); err != nil {
+		return mappingSetError(err)
+	}
+	var pending bool
+	if err = tx.GetContext(ctx, &pending, "SELECT EXISTS(SELECT FROM reststubs WHERE project_id=$1 AND mapping_temporary)", project); err != nil {
+		return err
+	}
+	if pending {
+		return storage.ErrConflict
+	}
+	return mappingSetError(tx.Commit())
+}
