@@ -552,7 +552,57 @@ class ExtensionHost implements Container {
         }
     }
 
-    private void reload(String json) {
+    private record FileRequest(String name, boolean templated, boolean literal) {
+        static FileRequest from(ResponseDefinition response) {
+            var transformers = response.getTransformers();
+            var params = response.getTransformerParameters();
+            return new FileRequest(response.getBodyFileName(),
+                transformers != null && transformers.contains("response-template"),
+                params != null && Boolean.TRUE.equals(params.get("disableBodyFileTemplating")));
+        }
+    }
+
+    private void stageFile(Map<String,byte[]> files, String key, byte[] body, FileRequest request) {
+        // Shared static names must have exactly one value for the entire service.
+        byte[] previous = files.putIfAbsent(key, body);
+        if (previous != null && !Arrays.equals(previous, body))
+            throw new IllegalArgumentException("inconsistent response file");
+        if (request.templated() && !request.literal())
+            app.getExtensions().getTemplateEngine().getUncachedTemplate(new String(body, StandardCharsets.UTF_8));
+    }
+
+    private record LoaderFiles(List<Map<String,byte[]>> sets) {}
+
+    private void loadDefaultFiles(List<StubMapping> defaults, Map<String,byte[]> files,
+                                  Set<UUID> fileIds, BufferedReader in, PrintStream out) {
+        var requests = new ArrayList<FileRequest>();
+        for (var mapping : defaults) {
+            var response = mapping.getResponse();
+            if (!response.specifiesBodyFile()) continue;
+            if (requests.size() >= 4096) throw new IllegalArgumentException("too many loader files");
+            requests.add(FileRequest.from(response));
+            fileIds.add(mapping.getId());
+        }
+        if (requests.isEmpty()) return;
+        var message = Json.write(requests).replace("\n", "").replace("\r", "");
+        if (message.getBytes(StandardCharsets.UTF_8).length > (20 << 20))
+            throw new IllegalArgumentException("loader file references too large");
+        out.println("~" + message);
+        try {
+            var reply = in.readLine();
+            if (reply == null || reply.equals("invalid")) throw new IllegalArgumentException("invalid loader files");
+            var sets = Json.read(reply, LoaderFiles.class).sets();
+            if (sets.size() != requests.size()) throw new IllegalArgumentException("incomplete loader files");
+            for (int i = 0; i < sets.size(); i++) {
+                var request = requests.get(i);
+                var set = sets.get(i);
+                if (set.size() != 1 || !set.containsKey(request.name())) throw new IllegalArgumentException();
+                stageFile(files, request.name(), set.get(request.name()), request);
+            }
+        } catch (IOException ex) { throw new UncheckedIOException(ex); }
+    }
+
+    private void reload(String json, BufferedReader in, PrintStream out) {
         var bundle = json.startsWith("{") ? Json.read(json, Bundle.class)
                 : new Bundle(Json.read(json, StubMapping[].class), new int[0], Map.of());
         var mappings = bundle.mappings();
@@ -574,15 +624,7 @@ class ExtensionHost implements Container {
             var response = mappings[index].getResponse();
             String key = response.getBodyFileName().startsWith(":")
                 ? ":" + path : path.substring(slash + 1);
-            // Static references may repeat, but a single snapshot cannot
-            // contain two different versions of the same file.
-            byte[] previous = nextFiles.putIfAbsent(key, entry.getValue());
-            if (previous != null && !Arrays.equals(previous, entry.getValue()))
-                throw new IllegalArgumentException("inconsistent response file");
-            var params = response.getTransformerParameters();
-            if (response.getTransformers() != null && response.getTransformers().contains("response-template")
-                    && (params == null || !Boolean.TRUE.equals(params.get("disableBodyFileTemplating"))))
-                templates.getUncachedTemplate(new String(entry.getValue(), StandardCharsets.UTF_8));
+            stageFile(nextFiles, key, entry.getValue(), FileRequest.from(response));
         }
 
         // WireMockApp already ran MappingsLoaderExtension on startup. On a
@@ -595,7 +637,9 @@ class ExtensionHost implements Container {
         try {
             if (loaded) app.resetToDefaultMappings();
             var defaults = app.listAllStubMappings().getMappings();
-            for (var mapping : defaults) prepare(mapping, false);
+            var files = new HashSet<UUID>();
+            for (var mapping : defaults) prepare(mapping, true);
+            loadDefaultFiles(defaults, nextFiles, files, in, out);
             // Avoid persisting YAML mappings to the worker's default file
             // source, which would load stale copies during the next reset.
             app.loadMappingsUsing(store -> {
@@ -607,7 +651,6 @@ class ExtensionHost implements Container {
             app.resetScenarios();
             boolean active = limits.validate(mappings, defaults);
             var webhookIDs = callbacks.validate(app.listAllStubMappings().getMappings());
-            var files = new HashSet<UUID>();
             if (bundle.bodyFiles() != null)
                 for (int index : bundle.bodyFiles()) files.add(mappings[index].getId());
             csv.register(mappings, defaults);
@@ -730,7 +773,7 @@ class ExtensionHost implements Container {
                         if (proxyEnabled) proxy.owner = Thread.currentThread();
                     }
                     switch (line.charAt(0)) {
-                        case 'L' -> { reload(message); out.println("{\"status\":200}"); }
+                        case 'L' -> { reload(message, in, out); out.println("{\"status\":200}"); }
                         case 'C' -> { delivery.complete(Json.read(message, long[].class)); out.println("{\"status\":204}"); }
                         case 'A', 'R' -> out.println(Json.write(handle(message, line.charAt(0) == 'A'))
                             .replace("\n", "").replace("\r", ""));

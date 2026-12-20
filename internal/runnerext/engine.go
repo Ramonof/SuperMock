@@ -116,7 +116,7 @@ type response struct {
 	Fault     models.ResponseFault
 }
 
-func (cfg *Config) Start(ctx context.Context, bundle []byte, opts rest.PlaybackOptions) (*Engine, error) {
+func (cfg *Config) Start(ctx context.Context, bundle []byte, opts SnapshotOptions) (*Engine, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -185,18 +185,19 @@ func (e *Engine) Close() {
 }
 
 type pendingLoad struct {
-	openAPI *rest.PlaybackOpenAPI
-	graphQL *rest.PlaybackGraphQL
-	groups  callbackGroups
-	queries map[int]*rest.PlaybackDataQuery
-	limits  *rest.PlaybackRateLimits
+	loaderFiles LoaderFiles
+	openAPI     *rest.PlaybackOpenAPI
+	graphQL     *rest.PlaybackGraphQL
+	groups      callbackGroups
+	queries     map[int]*rest.PlaybackDataQuery
+	limits      *rest.PlaybackRateLimits
 }
 
 func (e *Engine) Load(ctx context.Context, bundle []byte) error {
-	return e.LoadSnapshot(ctx, bundle, rest.PlaybackOptions{})
+	return e.LoadSnapshot(ctx, bundle, SnapshotOptions{})
 }
 
-func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, opts rest.PlaybackOptions) error {
+func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, opts SnapshotOptions) error {
 	var data struct {
 		Mappings json.RawMessage `json:"mappings"`
 	}
@@ -224,7 +225,7 @@ func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, opts rest.Play
 			return err
 		}
 	}
-	_, err = e.send(ctx, 'L', payload, &pendingLoad{queries: queries, limits: opts.RateLimits, openAPI: opts.OpenAPI, graphQL: opts.GraphQL})
+	_, err = e.send(ctx, 'L', payload, &pendingLoad{loaderFiles: opts.LoaderFiles, queries: queries, limits: opts.RateLimits, openAPI: opts.OpenAPI, graphQL: opts.GraphQL})
 	return err
 }
 
@@ -300,6 +301,15 @@ func (e *Engine) exchange(ctx context.Context, op byte, payload []byte, pending 
 	_, err := request.WriteTo(e.input)
 	for err == nil && e.output.Scan() {
 		line := e.output.Bytes()
+		if op == 'L' && bytes.HasPrefix(line, []byte("~")) {
+			var ack []byte
+			ack, loaderErr = pending.resolveFiles(line[1:])
+			if loaderErr != nil {
+				ack = []byte("invalid")
+			}
+			_, err = e.input.Write(append(ack, '\n'))
+			continue
+		}
 		if op == 'L' && bytes.HasPrefix(line, []byte("@")) {
 			pending.groups, loaderErr = e.callbacks(line[1:])
 			ack := "ok"

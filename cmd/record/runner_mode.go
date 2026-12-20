@@ -16,8 +16,8 @@ import (
 	"strconv"
 	"sync"
 
+	"SuperStub/internal/runnerext"
 	"SuperStub/internal/runnerotel"
-	"SuperStub/internal/services/rest"
 )
 
 // Serving notices and the three console exporters may write concurrently.
@@ -68,17 +68,14 @@ func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recor
 				continue
 			}
 			snapshot := *service.current.Load()
-			engine, err := p.group.extensions.Start(ctx, service.initial, rest.PlaybackOptions{
-				FileTemplates: service.initialFiles, BodyFiles: snapshot.bodyFiles, Sources: service.catalog.byID, Missing: service.missingSource, ProxyOrigins: service.proxyOrigins, RateLimits: snapshot.limits.limits,
-				Webhooks: service.webhooks, OpenAPI: snapshot.contract.validator, GraphQL: snapshot.schema.graphQL,
-			})
+			engine, err := p.group.extensions.Start(ctx, service.initial, service.initialOptions)
 			if err != nil {
 				return fmt.Errorf("service %q: %w", service.name, err)
 			}
 			defer engine.Close()
 			service.engine = engine
 			service.initial = nil
-			service.initialFiles = nil
+			service.initialOptions = runnerext.SnapshotOptions{}
 			snapshot.handler = engine
 			service.current.Store(&snapshot)
 		}

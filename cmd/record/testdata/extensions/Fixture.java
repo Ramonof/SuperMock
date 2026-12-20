@@ -105,6 +105,20 @@ public class Fixture implements ExtensionFactory {
         );
     }
 
+    public static class FileLoader implements MappingsLoaderExtension {
+        public String getName() { return "fixture-file-loader"; }
+        public void loadMappingsInto(StubMappings store) {
+            store.addMapping(StubMapping.buildFrom("""
+                {"request":{"method":"GET","urlPath":"/loaded-text"},
+                 "response":{"status":200,"bodyFileName":"loader/greet.txt","transformers":["response-template"]}}
+                """));
+            store.addMapping(StubMapping.buildFrom("""
+                {"request":{"method":"GET","urlPath":"/loaded-bytes"},
+                 "response":{"status":200,"bodyFileName":"loader/data.bin","transformers":["fixture-file"]}}
+                """));
+        }
+    }
+
     public static class FileIdentity implements ResponseDefinitionTransformerV2 {
         public String getName() { return "fixture-file"; }
         public boolean applyGlobally() { return false; }

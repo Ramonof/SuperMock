@@ -22,7 +22,6 @@ import (
 
 type playbackSnapshot struct {
 	fileWatches      fileWatches
-	bodyFiles        []int
 	schema           playbackSchemaFile
 	implicitMappings bool
 	contract         playbackContractFile
@@ -41,7 +40,7 @@ type playbackService struct {
 	proxyOrigins            runnerproxy.Origins
 	useExtensions           bool
 	initial                 []byte
-	initialFiles            map[int]rest.PlaybackFileTemplate
+	initialOptions          runnerext.SnapshotOptions
 	engine                  *runnerext.Engine
 	rpc                     *localGRPC
 	config, key, path, name string
@@ -139,13 +138,24 @@ func (s *playbackService) reload() (bool, error) {
 		return false, err
 	}
 	if s.useExtensions {
+		if files == nil {
+			files = make(bodyFileHashes)
+		}
+		opts := runnerext.SnapshotOptions{
+			PlaybackOptions: rest.PlaybackOptions{
+				FileTemplates: catalog.templates, BodyFiles: indexes, RateLimits: limits.limits,
+				OpenAPI: contract.validator, GraphQL: schema.graphQL, Sources: s.catalog.byID,
+				Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks,
+			},
+			LoaderFiles: catalog.loaderFiles(dir, files, len(data)),
+		}
 		if s.engine == nil {
 			s.initial = data
-			s.initialFiles = catalog.templates
-		} else if err := s.engine.LoadSnapshot(context.Background(), data, rest.PlaybackOptions{FileTemplates: catalog.templates, BodyFiles: indexes, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL}); err != nil {
+			s.initialOptions = opts
+		} else if err := s.engine.LoadSnapshot(context.Background(), data, opts); err != nil {
 			return false, err
 		}
-		s.current.Store(&playbackSnapshot{fileWatches: catalog.watches, bodyFiles: indexes, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
+		s.current.Store(&playbackSnapshot{fileWatches: catalog.watches, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
 		return true, nil
 	}
 	var sources rest.PlaybackSources
@@ -158,7 +168,7 @@ func (s *playbackService) reload() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	s.current.Store(&playbackSnapshot{fileWatches: catalog.watches, bodyFiles: indexes, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: handler, limits: limits})
+	s.current.Store(&playbackSnapshot{fileWatches: catalog.watches, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: handler, limits: limits})
 	return true, nil
 }
 
