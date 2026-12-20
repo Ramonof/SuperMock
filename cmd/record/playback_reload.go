@@ -19,14 +19,17 @@ import (
 )
 
 type playbackSnapshot struct {
-	contract playbackContractFile
-	limits   playbackLimitFile
-	files    bodyFileHashes
-	hash     [sha256.Size]byte
-	handler  http.Handler
+	schema           playbackSchemaFile
+	implicitMappings bool
+	contract         playbackContractFile
+	limits           playbackLimitFile
+	files            bodyFileHashes
+	hash             [sha256.Size]byte
+	handler          http.Handler
 }
 
 type playbackService struct {
+	graphQL                 bool
 	validationMode          string
 	webhooks                *rest.PlaybackWebhooks
 	proxyOrigins            runnerproxy.Origins
@@ -74,19 +77,26 @@ func (s *playbackService) reload() (bool, error) {
 	if s.rpc != nil {
 		return s.rpc.reload(dir)
 	}
+	old := s.current.Load()
+	schema, err := s.readSchema(dir, old)
+	if err != nil {
+		return false, err
+	}
+	implicit := false
 	file := filepath.Join(dir, "stub-mappings.yaml")
 	raw, err := readExchangeFile(file, bundleLimit)
 	if err != nil {
 		// During initial setup the editor may not have created a bundle yet.
 		// Deletion after a successful load must never clear existing stubs.
-		if _, statErr := os.Lstat(file); s.allowMissing && s.current.Load() == nil && os.IsNotExist(statErr) {
+		schemaOnly := schema.hash != [sha256.Size]byte{} && (old == nil || old.implicitMappings)
+		if _, statErr := os.Lstat(file); (schemaOnly || s.allowMissing && old == nil) && os.IsNotExist(statErr) {
+			implicit = true
 			raw = []byte("mappings: []")
 		} else {
 			return false, errors.New("cannot read stub-mappings.yaml as a non-empty regular file within 20 MiB")
 		}
 	}
 	hash := sha256.Sum256(raw)
-	old := s.current.Load()
 	var previous playbackLimitFile
 	if old != nil {
 		previous = old.limits
@@ -99,7 +109,7 @@ func (s *playbackService) reload() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if old != nil && old.hash == hash && old.limits.hash == limits.hash && old.contract.hash == contract.hash && old.files.unchanged(dir) {
+	if old != nil && old.implicitMappings == implicit && old.schema.hash == schema.hash && old.hash == hash && old.limits.hash == limits.hash && old.contract.hash == contract.hash && old.files.unchanged(dir) {
 		return false, nil
 	}
 	data, err := parseMappingBundle(raw, true)
@@ -113,10 +123,10 @@ func (s *playbackService) reload() (bool, error) {
 	if s.useExtensions {
 		if s.engine == nil {
 			s.initial = data
-		} else if err := s.engine.LoadSnapshot(context.Background(), data, limits.limits, contract.validator); err != nil {
+		} else if err := s.engine.LoadSnapshot(context.Background(), data, rest.PlaybackOptions{RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL}); err != nil {
 			return false, err
 		}
-		s.current.Store(&playbackSnapshot{hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
+		s.current.Store(&playbackSnapshot{schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
 		return true, nil
 	}
 	var sources rest.PlaybackSources
@@ -124,12 +134,12 @@ func (s *playbackService) reload() (bool, error) {
 		sources = s.catalog.byID
 	}
 	handler, err := rest.NewPlaybackWithOptions(data, rest.PlaybackOptions{
-		Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits, OpenAPI: contract.validator,
+		Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL,
 	})
 	if err != nil {
 		return false, err
 	}
-	s.current.Store(&playbackSnapshot{hash: hash, files: files, contract: contract, handler: handler, limits: limits})
+	s.current.Store(&playbackSnapshot{schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: handler, limits: limits})
 	return true, nil
 }
 

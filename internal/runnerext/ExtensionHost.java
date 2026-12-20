@@ -363,9 +363,10 @@ class ExtensionHost implements Container {
             throw new IllegalArgumentException("Runner manages the proxy HTTP client");
         var extensions = app.getExtensions();
         delivery = !Boolean.getBoolean("supermock.runner.openapi")
+                && !Boolean.getBoolean("supermock.runner.graphql")
                 && extensions.ofType(ServeEventListener.class).isEmpty()
                 && extensions.ofType(PostServeAction.class).isEmpty()
-            ? null : new DeliveryHandler(app, config, extensions);
+            ? null : new DeliveryHandler(app, config, extensions, in, out);
         stubs = delivery == null ? app.buildStubRequestHandler() : delivery;
         var defaults = AdminRoutes.forClient();
         var routes = new AdminRoutes(extensions.ofType(AdminApiExtension.class).values(), config.getStores()) {
@@ -398,7 +399,12 @@ class ExtensionHost implements Container {
             return filtered;
         }
 
-        DeliveryHandler(WireMockApp app, WireMockConfiguration config, Extensions extensions) {
+        private final BufferedReader in;
+        private final PrintStream out;
+        private final boolean graphQL = Boolean.getBoolean("supermock.runner.graphql");
+
+        DeliveryHandler(WireMockApp app, WireMockConfiguration config, Extensions extensions,
+                        BufferedReader in, PrintStream out) {
             super(app, renderer(config, extensions), app, withoutWebhooks(extensions.ofType(PostServeAction.class)),
                 withoutWebhooks(extensions.ofType(ServeEventListener.class)),
                 new com.github.tomakehurst.wiremock.verification.DisabledRequestJournal(),
@@ -406,6 +412,28 @@ class ExtensionHost implements Container {
                 extensions.ofType(RequestFilterV2.class).values().stream().filter(RequestFilterV2::applyToStubs).toList(),
                 config.getStubRequestLoggingDisabled(), config.getDataTruncationSettings(),
                 config.getNotMatchedRendererFactory().apply(extensions));
+            this.in = in;
+            this.out = out;
+        }
+
+        // Operate on the filtered request before rendering. A mapped 404 is
+        // still a match, and listeners must see the generated response.
+        @Override public ServeEvent handleRequest(ServeEvent event) {
+            var result = super.handleRequest(event);
+            if (!graphQL || !result.isNoExactMatch()) return result;
+            var request = result.getRequest();
+            var body = request.getBody();
+            if (body == null || request.getMethod().equals(RequestMethod.GET)) body = new byte[0];
+            // One extra byte signals an oversized request to the shared generator.
+            if (body.length > (1 << 20)) body = Arrays.copyOf(body, (1 << 20) + 1);
+            var message = Map.of("method", request.getMethod().getName(),
+                "url", request.getUrl(), "body", body);
+            out.println("%" + Json.write(message).replace("\n", "").replace("\r", ""));
+            try {
+                var reply = in.readLine();
+                if ("miss".equals(reply)) return result;
+                return result.withResponseDefinition(Json.read(reply, ResponseDefinition.class));
+            } catch (IOException ex) { throw new UncheckedIOException(ex); }
         }
 
         private static ResponseRenderer renderer(WireMockConfiguration config, Extensions extensions) {

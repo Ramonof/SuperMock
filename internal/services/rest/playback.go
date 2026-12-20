@@ -21,6 +21,7 @@ import (
 // only inside this snapshot, so two services may use the same scenario name.
 type playbackStore struct {
 	openAPI *PlaybackOpenAPI
+	graphQL *PlaybackGraphQL
 	stubs   []models.RestStub
 	sources PlaybackSources
 	mu      sync.Mutex
@@ -47,6 +48,7 @@ func NewPlaybackWithProxy(data []byte, sources PlaybackSources, missing func(stu
 
 type PlaybackOptions struct {
 	OpenAPI      *PlaybackOpenAPI
+	GraphQL      *PlaybackGraphQL
 	Sources      PlaybackSources
 	Missing      func(stub, ref string)
 	ProxyOrigins runnerproxy.Origins
@@ -67,7 +69,7 @@ func NewPlaybackWithOptions(data []byte, options PlaybackOptions) (http.Handler,
 	if err != nil {
 		return nil, err
 	}
-	store := &playbackStore{openAPI: options.OpenAPI, limits: options.RateLimits, sources: sources, stubs: stubs, states: make(map[string]string)}
+	store := &playbackStore{openAPI: options.OpenAPI, graphQL: options.GraphQL, limits: options.RateLimits, sources: sources, stubs: stubs, states: make(map[string]string)}
 	for i := range stubs {
 		stub := &stubs[i]
 		stub.ID = i + 1

@@ -86,6 +86,7 @@ func regularJar(path string) bool {
 
 type Engine struct {
 	openAPI      *rest.PlaybackOpenAPI
+	graphQL      *rest.PlaybackGraphQL
 	webhooks     *rest.PlaybackWebhooks
 	groups       callbackGroups
 	proxyOrigins runnerproxy.Origins
@@ -133,7 +134,11 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, opts rest.PlaybackO
 	if err = os.WriteFile(src, hostSource, 0600); err != nil {
 		return nil, err
 	}
-	args := []string{"-Xmx256m", "-Dfile.encoding=UTF-8", fmt.Sprintf("-Dsupermock.runner.proxy=%t", len(opts.ProxyOrigins) > 0), fmt.Sprintf("-Dsupermock.runner.openapi=%t", opts.OpenAPI != nil), "--class-path", cfg.core, src}
+	args := []string{"-Xmx256m", "-Dfile.encoding=UTF-8",
+		fmt.Sprintf("-Dsupermock.runner.proxy=%t", len(opts.ProxyOrigins) > 0),
+		fmt.Sprintf("-Dsupermock.runner.openapi=%t", opts.OpenAPI != nil),
+		fmt.Sprintf("-Dsupermock.runner.graphql=%t", opts.GraphQL != nil),
+		"--class-path", cfg.core, src}
 	e.cmd = exec.Command(cfg.java, append(args, cfg.jars...)...)
 	e.cmd.Dir = dir
 	// Do not inherit API tokens, JVM injection options or a user classpath.
@@ -156,7 +161,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, opts rest.PlaybackO
 	if err = e.cmd.Start(); err != nil {
 		return nil, err
 	}
-	if err = e.LoadSnapshot(ctx, bundle, opts.RateLimits, opts.OpenAPI); err != nil {
+	if err = e.LoadSnapshot(ctx, bundle, opts); err != nil {
 		return nil, fmt.Errorf("start extension host with JDK 17+, WireMock Standalone and registered extensions: %w", err)
 	}
 	started = true
@@ -179,16 +184,17 @@ func (e *Engine) Close() {
 
 type pendingLoad struct {
 	openAPI *rest.PlaybackOpenAPI
+	graphQL *rest.PlaybackGraphQL
 	groups  callbackGroups
 	queries map[int]*rest.PlaybackDataQuery
 	limits  *rest.PlaybackRateLimits
 }
 
 func (e *Engine) Load(ctx context.Context, bundle []byte) error {
-	return e.LoadSnapshot(ctx, bundle, nil, nil)
+	return e.LoadSnapshot(ctx, bundle, rest.PlaybackOptions{})
 }
 
-func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, limits *rest.PlaybackRateLimits, openAPI *rest.PlaybackOpenAPI) error {
+func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, opts rest.PlaybackOptions) error {
 	var data struct {
 		Mappings json.RawMessage `json:"mappings"`
 	}
@@ -199,7 +205,7 @@ func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, limits *rest.P
 	if err != nil {
 		return err
 	}
-	_, err = e.send(ctx, 'L', data.Mappings, &pendingLoad{queries: queries, limits: limits, openAPI: openAPI})
+	_, err = e.send(ctx, 'L', data.Mappings, &pendingLoad{queries: queries, limits: opts.RateLimits, openAPI: opts.OpenAPI, graphQL: opts.GraphQL})
 	return err
 }
 
@@ -284,6 +290,10 @@ func (e *Engine) exchange(ctx context.Context, op byte, payload []byte, pending 
 			_, err = fmt.Fprintln(e.input, ack)
 			continue
 		}
+		if op == 'R' && bytes.HasPrefix(line, []byte("%")) {
+			_, err = fmt.Fprintln(e.input, e.graphResponse(line[1:]))
+			continue
+		}
 		if op == 'R' && bytes.HasPrefix(line, []byte("&")) {
 			dispatch = e.prepareCallbacks(line[1:])
 			continue
@@ -366,6 +376,7 @@ func (e *Engine) exchange(ctx context.Context, op byte, payload []byte, pending 
 			// Commit predicates and budgets together after JVM validation.
 			e.queries, e.limits, e.groups = pending.queries, pending.limits, pending.groups
 			e.openAPI = pending.openAPI
+			e.graphQL = pending.graphQL
 		}
 		return reply, err
 	}

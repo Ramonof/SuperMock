@@ -141,6 +141,7 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 			return nil, fmt.Errorf("service %q: %w", key, err)
 		}
 		instance := &playbackService{proxyOrigins: cfg.proxyOrigins, webhooks: group.webhooks, rpc: opt.grpcPlayback, config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
+		instance.graphQL = strings.EqualFold(svc.Type, "graphql")
 		if svc.OpenAPI != nil && svc.OpenAPI.ValidationMode != nil {
 			instance.validationMode = *svc.OpenAPI.ValidationMode
 		}

@@ -25,6 +25,9 @@ type graphSchemaEntry struct {
 type graphSchemaCache [16]atomic.Pointer[graphSchemaEntry]
 
 func (s *Rest) projectGraphQL(ctx context.Context, project int) (*graphSchemaEntry, error) {
+	if local, ok := s.stubProvider.(*playbackStore); ok && local.graphQL != nil {
+		return local.graphQL.entry, nil
+	}
 	store, ok := s.stubProvider.(graphqlSchemaStore)
 	if !ok {
 		return nil, nil
@@ -59,6 +62,9 @@ func (s *Rest) projectGraphQL(ctx context.Context, project int) (*graphSchemaEnt
 
 func (s *Rest) serveGraphQLDefault(w http.ResponseWriter, r *http.Request, project int, path string, validation contractCheck, entry *graphSchemaEntry) {
 	status, payload := generatedGraphQLResponse(w, r, entry)
+	if status == http.StatusMethodNotAllowed {
+		w.Header().Set("Allow", "POST")
+	}
 	response := &responseStatusWriter{ResponseWriter: w, validation: validation}
 	s.writeStubResponse(response, r, models.RestStub{ResponseStatus: status}, payload, "application/json; charset=utf-8")
 	if logger, ok := s.journalLogger(r); ok {
@@ -85,7 +91,6 @@ func generatedGraphQLResponse(w http.ResponseWriter, r *http.Request, config *gr
 	}
 	data, err := graphql.Generate(config.schema, r, body, config.settings)
 	if errors.Is(err, graphql.ErrGetMutation) {
-		w.Header().Set("Allow", "POST")
 		return failure(405, err.Error())
 	}
 	if err != nil {
