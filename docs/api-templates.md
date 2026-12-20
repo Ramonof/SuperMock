@@ -17,6 +17,7 @@
 | [ElevenLabs](https://elevenlabs.io/docs/api-reference/voices/search) | `builtin.elevenlabs` | Голоса, карточка голоса и модели синтеза речи |
 | [Tavily](https://docs.tavily.com/documentation/api-reference/endpoint/search) | `builtin.tavily` | Поиск, извлечение текста и карта сайта |
 | [Perplexity](https://docs.perplexity.ai/api-reference/sonar-post) | `builtin.perplexity` | Ответ Sonar с источниками и результаты поиска |
+| [Discord](https://docs.discord.com/developers/resources/message) | `builtin.discord` | Аккаунт бота, история канала, чтение и отправка сообщения |
 
 ## Выбор шаблона в интерфейсе
 

@@ -120,3 +120,12 @@ func TestBuiltinPerplexity(t *testing.T) {
 		{"POST", "/search", 200, "Offline mode"},
 	})
 }
+
+func TestBuiltinDiscord(t *testing.T) {
+	checkLibraryRoutes(t, "discord", []libraryRequest{
+		{"GET", "/api/v10/users/@me", 200, "demo_bot"},
+		{"GET", "/api/v10/channels/1453632921600000003/messages?limit=5", 200, "Deployment finished"},
+		{"GET", "/api/v10/channels/1453632921600000003/messages/1453632921600000002", 200, "1453632921600000002"},
+		{"POST", "/api/v10/channels/1453632921600000003/messages", 200, "Deployment finished"},
+	})
+}

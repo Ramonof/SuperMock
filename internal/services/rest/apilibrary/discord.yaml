@@ -1,0 +1,57 @@
+openapi: 3.0.3
+info:
+  title: "Discord"
+  version: '1.0'
+  description: "Inspect a demo bot account and read or post channel messages through Discord API v10."
+  x-tags: ["chat","bots","messages"]
+paths:
+  /api/v10/users/@me:
+    get:
+      summary: "Current bot user"
+      responses:
+        '200':
+          description: "Current bot user"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"id":"1453632921600000001","username":"demo_bot","discriminator":"0","bot":true,"global_name":"Demo bot","avatar":null}
+  /api/v10/channels/{channel_id}/messages:
+    parameters:
+      - {name: channel_id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: "Channel history"
+      responses:
+        '200':
+          description: "Channel history"
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+              example: [{"id":"1453632921600000002","channel_id":"1453632921600000003","author":{"id":"1453632921600000001","username":"demo_bot","discriminator":"0","bot":true,"global_name":"Demo bot","avatar":null},"content":"Deployment finished","timestamp":"2026-01-01T00:00:00Z","edited_timestamp":null,"tts":false,"mention_everyone":false,"mentions":[],"mention_roles":[],"attachments":[],"embeds":[],"pinned":false,"type":0,"flags":0,"components":[]}]
+    post:
+      summary: "Create a message"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"content":"Deployment finished"}
+      responses:
+        '200':
+          description: "Create a message"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"id":"1453632921600000002","channel_id":"1453632921600000003","author":{"id":"1453632921600000001","username":"demo_bot","discriminator":"0","bot":true,"global_name":"Demo bot","avatar":null},"content":"Deployment finished","timestamp":"2026-01-01T00:00:00Z","edited_timestamp":null,"tts":false,"mention_everyone":false,"mentions":[],"mention_roles":[],"attachments":[],"embeds":[],"pinned":false,"type":0,"flags":0,"components":[]}
+  /api/v10/channels/{channel_id}/messages/{message_id}:
+    parameters:
+      - {name: channel_id, in: path, required: true, schema: {type: string}}
+      - {name: message_id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: "Read a message"
+      responses:
+        '200':
+          description: "Read a message"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"id":"1453632921600000002","channel_id":"1453632921600000003","author":{"id":"1453632921600000001","username":"demo_bot","discriminator":"0","bot":true,"global_name":"Demo bot","avatar":null},"content":"Deployment finished","timestamp":"2026-01-01T00:00:00Z","edited_timestamp":null,"tts":false,"mention_everyone":false,"mentions":[],"mention_roles":[],"attachments":[],"embeds":[],"pinned":false,"type":0,"flags":0,"components":[]}
