@@ -3,6 +3,7 @@ import { stubMethods } from "@/utils/httpMethods";
 import StubSectionHeading from "./StubSectionHeading";
 import MountebankCopyFields, { readCopyDraft, serializeCopy } from "./MountebankCopyFields";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
+import ClientIPField from "./ClientIPField";
 import ExpressionMatcherField from "./ExpressionMatcherField";
 import WebhookFields from "./WebhookFields";
 import { RateLimitField } from "./RateLimitsPanel";
@@ -106,9 +107,10 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					onChange={(e) => setNewRestStubPath(e.target.value)}
 					// ref={(input) => input && input.focus()}
 				/>
-				<label>Request conditions (pathParameters, queryParameters, formParameters, headers, cookies, bodyPatterns, multipartPatterns, graphqlQuery, scenario, stateMatchers, stateOperations including SET_VARIABLE)
+				<label>Request conditions (pathParameters, queryParameters, formParameters, headers, cookies, clientIp, bodyPatterns, multipartPatterns, graphqlQuery, scenario, stateMatchers, stateOperations including SET_VARIABLE)
 				    <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
 				</label>
+				<ClientIPField conditions={conditions} onChange={setConditions} />
 				<CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
 				<label>Priority (1 is highest)
 				    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
