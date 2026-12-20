@@ -55,7 +55,8 @@ type Selection struct {
 	Args   []any
 }
 
-type BuildSelection func(driver string) Selection
+// BuildSelection receives the already quoted, authorized relation for same-source subqueries.
+type BuildSelection func(driver, table string) Selection
 
 func QuoteIdentifier(driver, name string) string {
 	if driver == "sqlserver" {

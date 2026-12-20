@@ -13,7 +13,7 @@ import (
 
 // Request one row beyond the storage budget so an oversized table fails
 // instead of silently producing a partial file.
-func exportSelection(driver string) dbsource.Selection {
+func exportSelection(driver, _ string) dbsource.Selection {
 	switch driver {
 	case "oracle":
 		return dbsource.Selection{Clause: " FETCH FIRST 10001 ROWS ONLY"}

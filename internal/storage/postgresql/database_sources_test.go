@@ -65,7 +65,7 @@ func TestExternalDatabaseSourceReadsLiveView(t *testing.T) {
 	if err = s.DeleteDatabaseConnection(ctx, c.ID); !errors.Is(err, dbsource.ErrConnectionUsed) {
 		t.Fatal(err)
 	}
-	filter := func(string) dbsource.Selection {
+	filter := func(string, string) dbsource.Selection {
 		return dbsource.Selection{Clause: ` WHERE "id" >= $1 ORDER BY "id" LIMIT 10`, Args: []any{"1"}}
 	}
 	entries, err := s.AccessibleSources(ctx, 0, true, 0)

@@ -68,7 +68,7 @@ func TestExternalMySQLLiveSource(t *testing.T) {
 	if err != nil || len(listed) != 1 || listed[0].Driver != "mysql" {
 		t.Fatal(listed, err)
 	}
-	filter := func(driver string) dbsource.Selection {
+	filter := func(driver, _ string) dbsource.Selection {
 		if driver != "mysql" {
 			t.Fatalf("unexpected driver %s", driver)
 		}

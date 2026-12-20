@@ -52,7 +52,7 @@ func TestLikeBindsPatternAndUsesExplicitDialectEscaping(t *testing.T) {
 	}
 	meta := newRequestMetadata(httptest.NewRequest("GET", "/?q=%27ab%23%25%21%5B%5D%23_%25", nil), "/")
 	for driver, placeholder := range map[string]string{"mysql": "?", "postgresql": "$1", "sqlserver": "@p1", "oracle": ":1"} {
-		selection := f.databaseSelection(meta, driver)
+		selection := f.databaseSelection(meta, driver, "stock")
 		pattern := "'ab!%!![]!_%"
 		if driver == "sqlserver" {
 			pattern = "'ab!%!!![]!_%"
@@ -60,7 +60,7 @@ func TestLikeBindsPatternAndUsesExplicitDialectEscaping(t *testing.T) {
 		if len(selection.Args) != 2 || selection.Args[0] != pattern || !strings.Contains(selection.Clause, "LIKE "+placeholder+" ESCAPE '!'") || strings.Contains(selection.Clause, "ab") {
 			t.Fatal(driver, selection)
 		}
-		missing := f.databaseSelection(requestMetadata{}, driver)
+		missing := f.databaseSelection(requestMetadata{}, driver, "stock")
 		if missing.Args[0] != nil {
 			t.Fatal(driver, missing)
 		}

@@ -24,7 +24,7 @@ type previewStore struct {
 }
 
 func (s *previewStore) SelectDatabaseRows(_ context.Context, project, owner int, name string, build dbsource.BuildSelection) (models.CSVTable, error) {
-	s.project, s.owner, s.name, s.selection = project, owner, name, build("postgresql")
+	s.project, s.owner, s.name, s.selection = project, owner, name, build("postgresql", "stock")
 	return s.table, s.err
 }
 

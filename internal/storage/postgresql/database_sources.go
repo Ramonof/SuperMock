@@ -163,7 +163,8 @@ func (s *Storage) SelectDatabaseRows(ctx context.Context, recipient, owner int, 
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	filter := build(c.Driver)
+	table := dbsource.QuoteIdentifier(c.Driver, schema) + "." + dbsource.QuoteIdentifier(c.Driver, relation)
+	filter := build(c.Driver, table)
 	if filter.Empty {
 		return result, nil
 	}
@@ -175,7 +176,6 @@ func (s *Storage) SelectDatabaseRows(ctx context.Context, recipient, owner int, 
 	}
 	defer tx.Rollback()
 	// Reject oversized rows on the server before the driver allocates their wire representation.
-	table := dbsource.QuoteIdentifier(c.Driver, schema) + "." + dbsource.QuoteIdentifier(c.Driver, relation)
 	var rows *sql.Rows
 	if c.Driver == "oracle" {
 		if _, err = tx.ExecContext(ctx, "SET TRANSACTION READ ONLY"); err != nil {

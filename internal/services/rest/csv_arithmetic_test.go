@@ -75,11 +75,11 @@ func TestDatabaseArithmeticUsesQuotedColumnsAndBoundDecimals(t *testing.T) {
 		{"mysql", "(t.`price` - t.`Tax amount`) > ?", "?"},
 		{"sqlserver", "(t.[price] - t.[Tax amount]) > @p1", "@p2"},
 	} {
-		selection := f.databaseSelection(meta, tc.driver)
+		selection := f.databaseSelection(meta, tc.driver, "stock")
 		if !strings.Contains(selection.Clause, tc.expr) || !strings.Contains(selection.Clause, "CAST("+tc.placeholder+" AS DECIMAL(4,3))") || !reflect.DeepEqual(selection.Args, []any{"2.75", "0.125", "1", "0.125", "2"}) {
 			t.Fatal(tc, selection)
 		}
-		missing := f.databaseSelection(requestMetadata{}, tc.driver)
+		missing := f.databaseSelection(requestMetadata{}, tc.driver, "stock")
 		if missing.Args[0] != nil {
 			t.Fatal(missing)
 		}
@@ -117,7 +117,7 @@ func TestExternalProductsAndQuotients(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, driver := range []string{"postgresql", "mysql", "sqlserver", "oracle"} {
-		sel := filter.databaseSelection(requestMetadata{}, driver)
+		sel := filter.databaseSelection(requestMetadata{}, driver, "stock")
 		if !strings.Contains(sel.Clause, " / NULLIF(") || !reflect.DeepEqual(sel.Args, []any{"1.5", "0.1", "0.3"}) {
 			t.Fatal(driver, sel)
 		}
@@ -143,7 +143,7 @@ func TestExternalArithmeticGroupsAndPrecedence(t *testing.T) {
 	}
 	for _, driver := range []string{"postgresql", "mysql"} {
 		t.Run(driver, func(t *testing.T) {
-			sel := f.databaseSelection(requestMetadata{}, driver)
+			sel := f.databaseSelection(requestMetadata{}, driver, "stock")
 			if !reflect.DeepEqual(sel.Args, []any{"2", "1", "10", "2", "7"}) {
 				t.Fatal(sel)
 			}

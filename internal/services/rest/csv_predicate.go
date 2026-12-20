@@ -20,6 +20,7 @@ var csvNullCheck = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+IS\s+(NOT\
 
 type csvPredicate struct {
 	op, column, operand string
+	source              bool // EXISTS scans the bound source instead of testing just the current row
 	arithmetic, rhs     *csvArithmetic
 	escape              rune
 	ref                 *templatePart
@@ -86,6 +87,10 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 			p.advance(len(m[0]))
 			return p.comparison(lhs, strings.ToUpper(m[1]), depth)
 		}
+	}
+	if prefix := csvExistsStart.FindString(p.rest); prefix != "" {
+		p.advance(len(prefix))
+		return p.exists(depth)
 	}
 	if strings.HasPrefix(p.rest, "(") {
 		p.advance(1)
@@ -251,6 +256,9 @@ const (
 )
 
 func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]string) csvTruth {
+	if p.op == "EXISTS" {
+		return p.bindExists(table, meta)
+	}
 	if p.left != nil {
 		left := p.left.bind(table, meta)
 		if p.op == "NOT" {

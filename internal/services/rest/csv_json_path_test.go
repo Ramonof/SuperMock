@@ -45,7 +45,7 @@ func TestCSVBodyJSONPathParameterAndJournal(t *testing.T) {
 	if err := doc.parse(`{"sku":"a'b"}`); err != nil {
 		t.Fatal(err)
 	}
-	sel := filter.databaseSelection(requestMetadata{dataJSON: &doc}, "postgresql")
+	sel := filter.databaseSelection(requestMetadata{dataJSON: &doc}, "postgresql", "stock")
 	if len(sel.Args) != 1 || sel.Args[0] != "a'b" || strings.Contains(sel.Clause, "a'b") {
 		t.Fatal(sel)
 	}

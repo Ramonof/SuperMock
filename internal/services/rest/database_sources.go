@@ -20,7 +20,7 @@ type databaseSourceStore interface {
 	DeleteDatabaseSource(context.Context, int, string) error
 }
 
-func previewSelection(driver string) dbsource.Selection {
+func previewSelection(driver, _ string) dbsource.Selection {
 	if driver == "oracle" {
 		return dbsource.Selection{Clause: " FETCH FIRST 10 ROWS ONLY"}
 	}

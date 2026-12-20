@@ -38,7 +38,7 @@ func (s *metadataTestStore) SourceMetadata(ctx context.Context, e models.SourceE
 
 func (s *metadataTestStore) SelectDatabaseRows(ctx context.Context, recipient, owner int, name string, build dbsource.BuildSelection) (models.CSVTable, error) {
 	id, ok := models.SourceScope(ctx)
-	if ok && id == 7 && recipient == 3 && owner == 3 && name == "stock" && build("postgresql").Clause == " LIMIT 10" {
+	if ok && id == 7 && recipient == 3 && owner == 3 && name == "stock" && build("postgresql", "stock").Clause == " LIMIT 10" {
 		s.reads++
 	}
 	return models.ParseCSVTable("sku\nbox\n")

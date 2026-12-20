@@ -20,22 +20,22 @@ func TestExternalFilterBindsRequestValuesAndQuotesColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	meta := newRequestMetadata(httptest.NewRequest("GET", "/?max=7%27%2C8", nil), "/")
-	sql := filter.databaseSelection(meta, "postgresql")
+	sql := filter.databaseSelection(meta, "postgresql", "stock")
 	if strings.Contains(sql.Clause, "7'") || !strings.Contains(sql.Clause, `"Odd""Name" = $5`) || !strings.HasSuffix(sql.Clause, ` ORDER BY t."Unit Price" DESC,t."id" LIMIT 2 OFFSET 1`) || !reflect.DeepEqual(sql.Args, []any{"1", "7',8", "2", nil, "a'b"}) {
 		t.Fatal(sql)
 	}
-	ora := filter.databaseSelection(meta, "oracle")
+	ora := filter.databaseSelection(meta, "oracle", "stock")
 	if !strings.Contains(ora.Clause, `t."Odd""Name" = :5`) || !strings.HasSuffix(ora.Clause, ` ORDER BY t."Unit Price" DESC,t."id" OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY`) || !reflect.DeepEqual(ora.Args, sql.Args) || strings.Contains(ora.Clause, "7'") {
 		t.Fatal(ora)
 	}
-	ms := filter.databaseSelection(meta, "sqlserver")
+	ms := filter.databaseSelection(meta, "sqlserver", "stock")
 	if !strings.Contains(ms.Clause, `t.[Odd"Name] = @p5`) || !strings.HasSuffix(ms.Clause, " ORDER BY t.[Unit Price] DESC,t.[id] OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY") || !reflect.DeepEqual(ms.Args, sql.Args) || strings.Contains(ms.Clause, "7'") {
 		t.Fatal(ms)
 	}
-	if !(csvFilter{limit: 0}).databaseSelection(meta, "sqlserver").Empty {
+	if !(csvFilter{limit: 0}).databaseSelection(meta, "sqlserver", "stock").Empty {
 		t.Fatal("LIMIT 0 must not fetch rows")
 	}
-	mysql := filter.databaseSelection(meta, "mysql")
+	mysql := filter.databaseSelection(meta, "mysql", "stock")
 	if strings.Count(mysql.Clause, "?") != 5 || !strings.Contains(mysql.Clause, "`Odd\"Name` = ?") || !reflect.DeepEqual(mysql.Args, sql.Args) {
 		t.Fatal(mysql)
 	}
@@ -54,7 +54,7 @@ func TestExternalOrderingUsesSourceColumnWhenProjectionSharesItsName(t *testing.
 			db := testFilterDB(t, driver)
 			var err error
 			var id int
-			selection := filter.databaseSelection(requestMetadata{}, driver)
+			selection := filter.databaseSelection(requestMetadata{}, driver, "stock")
 			err = db.QueryRow("SELECT id AS j FROM (SELECT 1 AS id, 2 AS j UNION ALL SELECT 2,1) AS t"+selection.Clause, selection.Args...).Scan(&id)
 			if err != nil || id != 2 {
 				t.Fatalf("first source row = %d, err = %v", id, err)

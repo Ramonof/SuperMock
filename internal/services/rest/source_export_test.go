@@ -26,7 +26,7 @@ func (s *sourceExportTestStore) SelectDatabaseRows(ctx context.Context, recipien
 		return models.CSVTable{}, errors.New("wrong scope")
 	}
 	for driver, want := range map[string]string{"postgresql": " LIMIT 10001", "mysql": " LIMIT 10001", "oracle": " FETCH FIRST 10001 ROWS ONLY", "sqlserver": " ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 10001 ROWS ONLY"} {
-		if build(driver).Clause != want {
+		if build(driver, "stock").Clause != want {
 			return models.CSVTable{}, errors.New("wrong selection")
 		}
 	}

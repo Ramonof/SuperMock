@@ -36,7 +36,7 @@ func requestDecimal(raw, driver string) (csvPredicate, int, int) {
 	return csvPredicate{operand: decimal}, precision, scale
 }
 
-func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsource.Selection {
+func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string) dbsource.Selection {
 	var sql strings.Builder
 	var args []any
 	operand := func(p csvPredicate) {
@@ -107,6 +107,21 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver string) dbsour
 	}
 	var write func(*csvPredicate)
 	write = func(p *csvPredicate) {
+		if p.op == "EXISTS" {
+			sql.WriteString("EXISTS (SELECT 1")
+			if p.source {
+				// The alias deliberately shadows the outer row in this subquery.
+				sql.WriteString(" FROM " + table + " t")
+			} else if driver == "oracle" {
+				sql.WriteString(" FROM dual")
+			}
+			if p.left != nil {
+				sql.WriteString(" WHERE ")
+				write(p.left)
+			}
+			sql.WriteByte(')')
+			return
+		}
 		if p.left != nil {
 			sql.WriteByte('(')
 			if p.op == "NOT" {

@@ -53,7 +53,7 @@ func TestDatabaseRequestArithmetic(t *testing.T) {
 			selection := func(max string) dbsource.Selection {
 				req := httptest.NewRequest("GET", "/?qty=2e0", nil)
 				req.Header.Set("Max", max)
-				return filter.databaseSelection(newRequestMetadata(req, "/"), driver)
+				return filter.databaseSelection(newRequestMetadata(req, "/"), driver, "stock")
 			}
 			valid := selection("5.75")
 			if !reflect.DeepEqual(valid.Args, []any{"2", "5.75"}) || strings.Contains(valid.Clause, "5.75") {

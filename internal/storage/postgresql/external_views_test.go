@@ -49,7 +49,7 @@ func checkExternalView(t *testing.T, version int, env, engine, database, schema,
 			t.Fatal(err)
 		}
 	}
-	filter := func(driver string) dbsource.Selection {
+	filter := func(driver, _ string) dbsource.Selection {
 		if driver != engine {
 			t.Fatal(driver)
 		}
@@ -67,7 +67,7 @@ func checkExternalView(t *testing.T, version int, env, engine, database, schema,
 	if string(raw) != expected {
 		t.Fatal(string(raw))
 	}
-	_, err = s.SelectDatabaseRows(ctx, 1, 1, "oversized", func(string) dbsource.Selection {
+	_, err = s.SelectDatabaseRows(ctx, 1, 1, "oversized", func(string, string) dbsource.Selection {
 		return dbsource.Selection{Clause: preview}
 	})
 	if err == nil || !strings.Contains(err.Error(), "exceeds") {

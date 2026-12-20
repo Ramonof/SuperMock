@@ -85,7 +85,7 @@ func TestDatabaseComparisonExpressions(t *testing.T) {
 		{"oracle", `t."cost"`, ":1"}, {"sqlserver", "t.[cost]", "@p1"},
 	} {
 		t.Run(tc.driver, func(t *testing.T) {
-			s := filter.databaseSelection(requestMetadata{}, tc.driver)
+			s := filter.databaseSelection(requestMetadata{}, tc.driver, "stock")
 			if !reflect.DeepEqual(s.Args, []any{"0.5", "2", "2"}) ||
 				!strings.Contains(s.Clause, ">= ("+tc.column+" - CAST("+tc.placeholder+" AS DECIMAL(2,1))") ||
 				!strings.Contains(s.Clause, ">= ("+tc.column+" * 1.0 / NULLIF(") {

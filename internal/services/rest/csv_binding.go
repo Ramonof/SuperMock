@@ -237,7 +237,9 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 				if !ok {
 					return nil, nil, nil, errors.New("database source storage unavailable")
 				}
-				rows, err = store.SelectDatabaseRows(r.Context(), project, owner, binding.Name, func(driver string) dbsource.Selection { return filter.databaseSelection(boundMeta, driver) })
+				rows, err = store.SelectDatabaseRows(r.Context(), project, owner, binding.Name, func(driver, table string) dbsource.Selection {
+					return filter.databaseSelection(boundMeta, driver, table)
+				})
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return nil, nil, nil, err
 				}
