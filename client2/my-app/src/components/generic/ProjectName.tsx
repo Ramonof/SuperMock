@@ -1,3 +1,4 @@
+import HttpRequester from '@/components/project/HttpRequester'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
 import { isAxiosError } from 'axios'
@@ -35,5 +36,6 @@ export default function ProjectName({ ProjectId }: { ProjectId: string }) {
 			<span>HTTP mock URL</span>
 			<code>{base}</code>
 		</div>}
+		<HttpRequester key={ProjectId} project={ProjectId} />
 	</div>
 }

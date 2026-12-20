@@ -1,0 +1,33 @@
+.http-tester { font-size: 14px; font-weight: 500; letter-spacing: normal; margin-top: 14px; }
+.http-toggle, .http-panel button[type="button"] {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel-solid);
+  font-weight: 650; color: var(--ink);
+}
+.http-toggle svg { color: var(--primary); }
+.http-toggle:hover, .http-toggle[aria-expanded="true"] { background: var(--primary-soft); }
+.http-panel { margin-top: 12px; padding: clamp(14px, 3vw, 24px); border-radius: 18px; border: 1px solid var(--line); background: var(--panel-solid); }
+.http-panel:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.http-panel fieldset { min-width: 0; }
+.http-target { display: grid; align-items: stretch; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
+.http-target input, .http-target select, .http-fields textarea, .http-result pre {
+  width: 100%; min-width: 0; color: var(--ink); background: var(--page);
+  border: 1px solid var(--line); border-radius: 10px; font: 13px/1.55 ui-monospace, monospace; padding: 10px 12px;
+}
+.http-target select { font-weight: 700; }
+.http-panel form p { color: var(--muted); font-size: 13px; margin-top: 10px; }
+.http-panel p[role="alert"] { color: var(--danger); }
+.http-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 18px; gap: 16px; }
+.http-fields label { font-weight: 650; }
+.http-fields textarea { display: block; resize: vertical; margin-top: 6px; }
+.http-binary { display: flex; align-items: center; justify-content: end; gap: 6px; margin: 8px 0; font-size: 13px; }
+.http-result { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+.http-result [role="status"] { display: flex; gap: 14px; align-items: center; }
+.http-result [role="status"] span { font-size: 13px; color: var(--muted); }
+.http-result summary { cursor: pointer; color: var(--primary-strong); margin-top: 12px; }
+.http-result pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 10px; }
+@media (max-width: 640px) {
+  .http-target { grid-template-columns: auto minmax(0, 1fr); }
+  .http-target button { grid-column: 1 / -1; }
+  .http-fields { grid-template-columns: 1fr; }
+}

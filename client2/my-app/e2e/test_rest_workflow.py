@@ -2933,6 +2933,56 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 client.dispose()
 
+    def test_http_requester_ui(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                name = "requester-" + uuid.uuid4().hex[:8]
+                page.get_by_label("Project name").fill(name)
+                page.get_by_label("Create project").click()
+                page.get_by_role("link").filter(has_text=name).click()
+                expect(page.get_by_role("button", name="Test request")).to_be_visible()
+                project = re.search(r"/project/(\d+)", page.url).group(1)
+                auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+                stub = {"name": "Echo", "method": "POST", "path": "/echo", "type": "template",
+                        "response_status": 201, "response_headers": json.dumps({"X-Tag": ["one", "two"]}),
+                        "response_body": "{{request.query.q}} {{request.headers.X-Mode}} {{request.body}}"}
+                created = page.request.post(f"{api}/projects/{project}/stub", headers=auth, data=stub)
+                self.assertTrue(created.ok, created.text())
+                page.get_by_role("link").filter(has_text="REST API").click()
+                page.get_by_role("button", name="Show request log").click()
+                expect(page.get_by_text("No requests recorded yet.")).to_be_visible()
+                page.keyboard.press("Shift+T")
+                form = page.get_by_role("form", name="Test HTTP request")
+                expect(form).to_be_visible()
+                form.get_by_label("Test method").select_option("POST")
+                form.get_by_label("Test path").fill("/echo?q=order")
+                form.get_by_label("Test headers (JSON)").fill('{"X-Mode":"preview"}')
+                form.get_by_label("Test body").fill("42")
+                form.get_by_role("button", name="Send request").click()
+                result = page.get_by_role("region", name="HTTP test result")
+                expect(result).to_contain_text("HTTP 201")
+                expect(result).to_contain_text("order preview 42")
+                result.get_by_text("Response headers", exact=False).click()
+                expect(result).to_contain_text("X-Tag: one")
+                expect(result).to_contain_text("X-Tag: two")
+                expect(page.locator("#request-log")).to_contain_text("POST /echo")
+                page.set_viewport_size({"width": 390, "height": 840})
+                self.assertTrue(form.evaluate("el => el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth + 1"))
+                page.keyboard.press("Shift+T")
+                expect(form).not_to_be_visible()
+                page.get_by_role("button", name="Test request").click()
+                expect(form.get_by_label("Test body")).to_have_value("42")
+            finally:
+                browser.close()
+
     def test_workspace_shortcuts(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         with sync_playwright() as playwright:
