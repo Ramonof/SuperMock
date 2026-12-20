@@ -15,11 +15,12 @@ h1{font-size:26px;line-height:1.23;letter-spacing:-.8px;margin:0 0 10px}
 p{font-size:14px;color:#49616c;margin:0 0 16px}
 code{display:block;padding:12px 14px;border-radius:8px;font-size:14px;color:#154638;background:#eff7f2;overflow-wrap:anywhere}
 label{display:block;font-size:14px;font-weight:620;margin:18px 0 6px}
-input,button{width:100%;font:inherit;border-radius:9px;padding:11px 13px}
+input,button,a{width:100%;font:inherit;border-radius:9px;padding:11px 13px}
 input{background:white;color:inherit;border:1px solid #acbcc3}
 input:focus-visible,button:focus-visible{outline:3px solid #96dab8;outline-offset:2px}
-button{background:#165843;color:white;font-weight:650;border:0;cursor:pointer;margin-top:24px}
-button:hover{background:#0e4835}
+a{display:block;text-align:center;text-decoration:none}
+button,a{background:#165843;color:white;font-weight:650;border:0;cursor:pointer;margin-top:24px}
+button:hover,a:hover{background:#0e4835}
 button.secondary{background:none;color:#425a64;margin-top:3px}
 button.secondary:hover{background:#f4f6f7}
 footer{margin:18px 4px;color:#526873;font-size:13px}
@@ -34,6 +35,9 @@ footer{margin:18px 4px;color:#526873;font-size:13px}
 <p>{{.Message}}</p>
 <code>{{.Endpoint}}</code>
 {{if .Form}}
+{{if .AuthorizationURL}}
+<a href="{{.AuthorizationURL}}" rel="noreferrer">Continue with SSO</a>
+{{else}}
 {{if .Failed}}<p role="alert">Sign-in failed. Check your credentials and server connection, then try again.</p>{{end}}
 <form method="post" autocomplete="off">
 <label for="user">Username</label>
@@ -42,6 +46,7 @@ footer{margin:18px 4px;color:#526873;font-size:13px}
 <input id="password" name="password" type="password" required maxlength="72">
 <button type="submit" name="action" value="login">Sign in to CLI</button>
 </form>
+{{end}}
 <form method="post">
 <button class="secondary" name="action" value="cancel">Cancel</button>
 </form>

@@ -32,30 +32,50 @@ func loginWithPassword(ctx context.Context, endpoint, user, password string) (cl
 	if strings.TrimSpace(user) == "" || len(user) > 80 || password == "" || len(password) > 72 {
 		return cliIdentity{}, "", errors.New("expected a username and password within the SuperMock limits")
 	}
-	payload, err := json.Marshal(map[string]string{"user": user, "pwd": password})
+	return exchangeLogin(ctx, endpoint, "/login", map[string]string{"user": user, "pwd": password})
+}
+
+func postLogin(ctx context.Context, client *http.Client, endpoint, path string, input map[string]string, result any) error {
+	payload, err := json.Marshal(input)
 	if err != nil {
-		return cliIdentity{}, "", errors.New("cannot encode login")
+		return errors.New("cannot encode login")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/api/v1/login", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/api/v1"+path, bytes.NewReader(payload))
 	if err != nil {
-		return cliIdentity{}, "", errors.New("invalid login endpoint")
+		return errors.New("invalid login endpoint")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := managementHTTPClient()
 	resp, err := client.Do(req)
 	if err != nil {
-		return cliIdentity{}, "", errors.New("cannot contact SuperMock for login")
+		return errors.New("cannot contact SuperMock for login")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return cliIdentity{}, "", fmt.Errorf("SuperMock login failed (HTTP %d)", resp.StatusCode)
+		if path == "/sso/cli/start" && resp.StatusCode == 404 {
+			return errors.New("CLI SSO is not enabled on this server")
+		}
+		if path == "/sso/cli/complete" && resp.StatusCode == 403 {
+			return errors.New("SSO identity is not linked to a SuperMock account")
+		}
+		return fmt.Errorf("SuperMock login failed (HTTP %d)", resp.StatusCode)
 	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10+1))
+	if err != nil || len(raw) > 64<<10 || json.Unmarshal(raw, result) != nil {
+		return errors.New("invalid SuperMock login response")
+	}
+	return nil
+}
+
+func exchangeLogin(ctx context.Context, endpoint, path string, input map[string]string) (cliIdentity, string, error) {
+	client := managementHTTPClient()
 	var session struct {
 		cliIdentity
 		AccessToken string `json:"accessToken"`
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10+1))
-	if err != nil || len(raw) > 64<<10 || json.Unmarshal(raw, &session) != nil || session.ID <= 0 || session.Username == "" || !validAPIToken(session.AccessToken) {
+	if err := postLogin(ctx, client, endpoint, path, input, &session); err != nil {
+		return cliIdentity{}, "", err
+	}
+	if session.ID <= 0 || session.Username == "" || !validAPIToken(session.AccessToken) {
 		return cliIdentity{}, "", errors.New("invalid SuperMock login response")
 	}
 	// Verify the issued session before replacing any saved credential.
@@ -72,6 +92,7 @@ func loginCommand(ctx context.Context, args []string, in io.Reader, out, diag io
 	fs.SetOutput(diag)
 	api := fs.String("api", "", "SuperMock server URL to remember after successful login")
 	user := fs.String("user", "", "use terminal login with this username instead of browser login")
+	sso := fs.Bool("sso", false, "sign in with the configured OpenID Connect provider")
 	manual := fs.Bool("no-browser", false, "print the local login URL without opening it")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -82,8 +103,8 @@ func loginCommand(ctx context.Context, args []string, in io.Reader, out, diag io
 			hasUser = true
 		}
 	})
-	if fs.NArg() != 0 || hasUser && (*manual || strings.TrimSpace(*user) == "") {
-		return errors.New("usage: login [--user NAME | --no-browser] [--api URL]")
+	if fs.NArg() != 0 || hasUser && (*sso || *manual || strings.TrimSpace(*user) == "") {
+		return errors.New("usage: login [--user NAME | [--sso] [--no-browser]] [--api URL]")
 	}
 	cfg, err := readCLIConfig()
 	if err != nil {
@@ -93,8 +114,7 @@ func loginCommand(ctx context.Context, args []string, in io.Reader, out, diag io
 	if err != nil {
 		return err
 	}
-	login := func(ctx context.Context, name, password string) (cliIdentity, error) {
-		account, token, err := loginWithPassword(ctx, endpoint, name, password)
+	save := func(ctx context.Context, account cliIdentity, token string, err error) (cliIdentity, error) {
 		if err != nil {
 			return cliIdentity{}, err
 		}
@@ -110,13 +130,28 @@ func loginCommand(ctx context.Context, args []string, in io.Reader, out, diag io
 		}
 		return account, nil
 	}
+	login := func(ctx context.Context, name, password string) (cliIdentity, error) {
+		account, token, err := loginWithPassword(ctx, endpoint, name, password)
+		return save(ctx, account, token, err)
+	}
 	var account cliIdentity
 	if *user == "" {
 		open := openLoginBrowser
 		if *manual {
 			open = nil
 		}
-		account, err = runBrowserLogin(ctx, endpoint, diag, open, login)
+		var attempt *cliSSO
+		if *sso {
+			attempt, err = startCLISSO(ctx, endpoint)
+			if err != nil {
+				return err
+			}
+			attempt.complete = func(ctx context.Context, code string) (cliIdentity, error) {
+				account, token, err := exchangeLogin(ctx, endpoint, "/sso/cli/complete", map[string]string{"code": code, "state": attempt.State, "verifier": attempt.Verifier})
+				return save(ctx, account, token, err)
+			}
+		}
+		account, err = runLoopbackLogin(ctx, diag, open, &browserLogin{endpoint: endpoint, login: login, sso: attempt})
 	} else {
 		password, readErr := promptCLIValue(in, diag, "Password for "+sourceLabel(*user)+" at "+endpoint+": ", true)
 		if readErr != nil {

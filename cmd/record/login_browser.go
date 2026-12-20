@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"SuperStub/internal/domain/models"
 	"github.com/google/uuid"
 )
 
@@ -43,9 +44,15 @@ type cliLoginFunc func(context.Context, string, string) (cliIdentity, error)
 type browserLogin struct {
 	endpoint, host, path string
 	login                cliLoginFunc
+	sso                  *cliSSO
 	done                 chan loginResult
 	mu                   sync.Mutex
 	finished             bool
+}
+
+type browserPage struct {
+	Endpoint, Title, Message, AuthorizationURL string
+	Form, Failed                               bool
 }
 
 type loginResult struct {
@@ -59,14 +66,28 @@ func (b *browserLogin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "origin")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-	if r.Host != b.host || r.URL.EscapedPath() != b.path || r.URL.RawQuery != "" {
+	if r.Host != b.host {
 		http.NotFound(w, r)
 		return
 	}
-	page := struct {
-		Endpoint, Title, Message string
-		Form, Failed             bool
-	}{b.endpoint, "Sign in to SuperMock", "Verify the server address before you continue.", true, false}
+	if b.sso != nil {
+		if r.URL.EscapedPath() == models.CLICallbackPath {
+			b.ssoCallback(w, r)
+			return
+		}
+		if r.Method == "GET" && r.URL.EscapedPath() == b.path+"/finish" && r.URL.RawQuery == "" {
+			b.finishSSO(w, r)
+			return
+		}
+	}
+	if r.URL.EscapedPath() != b.path || r.URL.RawQuery != "" {
+		http.NotFound(w, r)
+		return
+	}
+	page := browserPage{Endpoint: b.endpoint, Title: "Sign in to SuperMock", Message: "Verify the server address before you continue.", Form: true}
+	if b.sso != nil {
+		page.AuthorizationURL = b.sso.AuthorizationURL
+	}
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost:
@@ -95,7 +116,7 @@ func (b *browserLogin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			b.finished = true
 			b.done <- loginResult{err: errors.New("login cancelled")}
 		case "login":
-			if len(r.PostForm["user"]) != 1 || len(r.PostForm["password"]) != 1 {
+			if b.sso != nil || len(r.PostForm["user"]) != 1 || len(r.PostForm["password"]) != 1 {
 				http.Error(w, "invalid form", http.StatusBadRequest)
 				return
 			}
@@ -126,18 +147,22 @@ func (b *browserLogin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = loginPage.Execute(w, page)
 }
 
-func runBrowserLogin(ctx context.Context, endpoint string, diag io.Writer, open func(string) error, login cliLoginFunc) (cliIdentity, error) {
+func runLoopbackLogin(ctx context.Context, diag io.Writer, open func(string) error, handler *browserLogin) (cliIdentity, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	nonce, err := uuid.NewRandom()
 	if err != nil {
 		return cliIdentity{}, err
 	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	addr := "127.0.0.1:0"
+	if handler.sso != nil {
+		addr = handler.sso.address
+	}
+	listener, err := net.Listen("tcp4", addr)
 	if err != nil {
 		return cliIdentity{}, err
 	}
-	handler := &browserLogin{endpoint: endpoint, host: listener.Addr().String(), path: "/login/" + nonce.String(), login: login, done: make(chan loginResult, 1)}
+	handler.host, handler.path, handler.done = listener.Addr().String(), "/login/"+nonce.String(), make(chan loginResult, 1)
 	srv := http.Server{Handler: handler, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 8192, BaseContext: func(net.Listener) context.Context { return ctx }}
 	ended := make(chan error, 1)
 	go func() { ended <- srv.Serve(listener) }()
@@ -149,7 +174,7 @@ func runBrowserLogin(ctx context.Context, endpoint string, diag io.Writer, open 
 		}
 	}()
 	address := "http://" + handler.host + handler.path
-	fmt.Fprintf(diag, "Open this local link within five minutes to sign in to %s:\n%s\n", endpoint, address)
+	fmt.Fprintf(diag, "Open this local link within five minutes to sign in to %s:\n%s\n", handler.endpoint, address)
 	if open != nil {
 		if err := open(address); err != nil {
 			fmt.Fprintln(diag, "Could not start the browser. Open the link manually or use login --user NAME.")

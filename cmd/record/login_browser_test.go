@@ -62,11 +62,11 @@ func TestBrowserLoginRoundTrip(t *testing.T) {
 	links := make(chan string, 1)
 	finished := make(chan loginResult, 1)
 	go func() {
-		account, err := runBrowserLogin(ctx, endpoint, io.Discard, func(link string) error { links <- link; return nil },
-			func(ctx context.Context, user, pass string) (cliIdentity, error) {
+		account, err := runLoopbackLogin(ctx, io.Discard, func(link string) error { links <- link; return nil },
+			&browserLogin{endpoint: endpoint, login: func(ctx context.Context, user, pass string) (cliIdentity, error) {
 				identity, _, err := loginWithPassword(ctx, endpoint, user, pass)
 				return identity, err
-			})
+			}})
 		finished <- loginResult{account, err}
 	}()
 	var link string
@@ -133,7 +133,7 @@ func TestBrowserLoginCancel(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := runBrowserLogin(ctx, "http://localhost", io.Discard, nil, nil); !errors.Is(err, context.Canceled) {
+	if _, err := runLoopbackLogin(ctx, io.Discard, nil, &browserLogin{endpoint: "http://localhost"}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
