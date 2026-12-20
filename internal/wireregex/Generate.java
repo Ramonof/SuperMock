@@ -65,6 +65,13 @@ class Generate {
             ranges.names.add(name.startsWith("Is") ? "is=" + key(name.substring(2)) : name);
             checks.put(Pattern.compile("\\p{" + name + "}").matcher(""), ranges);
         }
+        for (var name : "Lower Upper Alpha Digit Alnum Punct Graph Print Blank Cntrl XDigit Space Word".split(" ")) {
+            var ranges = new Ranges();
+            ranges.names.add("U=" + name);
+            ranges.names.add("is=" + key(name));
+            String expression = name.equals("Word") ? "\\w" : "\\p{" + name + "}";
+            checks.put(Pattern.compile(expression, Pattern.UNICODE_CHARACTER_CLASS).matcher(""), ranges);
+        }
         for (int cp = 0; cp <= Character.MAX_CODE_POINT; cp++) {
             String s = Character.toString(cp);
             scripts.computeIfAbsent(UnicodeScript.of(cp), k -> new Ranges()).add(cp);

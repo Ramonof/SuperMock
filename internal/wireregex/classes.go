@@ -236,8 +236,6 @@ func (p *classParser) class(depth int) (string, error) {
 	return "", errors.New("unclosed character class")
 }
 
-var inlineFlags = regexp.MustCompile(`^\(\?([imsU]*)(?:-([imsU]+))?([:)])`)
-
 // Track group-local case folding so subtraction takes place after folding
 // each operand. Leave simple classes and capture groups to regexp.Compile.
 func reduceClasses(expr string) (string, error) {

@@ -37,13 +37,24 @@ func unicodeEscape(s string) (rune, int, error) {
 // Emit hexadecimal RE2 escapes rather than raw characters. A Java escape
 // for a dot, bracket or backslash must remain literal in every context.
 func expandEscapes(expr string) (string, error) {
-	if !strings.Contains(expr, `\`) {
+	flags := strings.Contains(expr, "(?") && strings.ContainsAny(expr, "uU")
+	if !flags && !strings.Contains(expr, `\`) {
 		return expr, nil
 	}
 	var out strings.Builder
+	var mode unicodeMode
 	start := 0
 	for i := 0; i+1 < len(expr); {
 		if expr[i] != '\\' {
+			if flags {
+				if replacement, size := mode.token(expr, i); size > 0 {
+					out.WriteString(expr[start:i])
+					out.WriteString(replacement)
+					i += size
+					start = i
+					continue
+				}
+			}
 			i++
 			continue
 		}
@@ -60,11 +71,17 @@ func expandEscapes(expr string) (string, error) {
 			}
 			continue
 		case 'p', 'P':
-			set, n = readProperty(expr[i:])
+			set, n = readProperty(expr[i:], mode.enabled)
 			if n == 0 {
 				i += 2
 				continue
 			}
+		case 'd', 'D', 's', 'S', 'w', 'W':
+			if !mode.enabled {
+				i += 2
+				continue
+			}
+			set = unicodeClass(expr[i+1])
 		case 'u':
 			var err error
 			r, n, err = unicodeEscape(expr[i:])

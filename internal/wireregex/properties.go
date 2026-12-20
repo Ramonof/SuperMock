@@ -56,7 +56,7 @@ func propertyRanges(name string) string {
 
 // Read a braced property or a single-letter category. Unknown spellings
 // pass through to RE2 for existing Go aliases and syntax diagnostics.
-func readProperty(s string) (string, int) {
+func readProperty(s string, unicodeMode bool) (string, int) {
 	if len(s) < 3 {
 		return "", 0
 	}
@@ -68,7 +68,13 @@ func readProperty(s string) (string, int) {
 		}
 		name, n = s[3:3+end], 4+end
 	}
-	body := propertyRanges(name)
+	var body string
+	if unicodeMode && name != "Word" {
+		body = properties["U="+name]
+	}
+	if body == "" {
+		body = propertyRanges(name)
+	}
 	if body == "" {
 		return "", 0
 	}
