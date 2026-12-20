@@ -156,3 +156,40 @@ func TestQueryMockRequestBodyDispatch(t *testing.T) {
 		t.Fatal(wrong)
 	}
 }
+
+func TestRecordedMethodsReplayWithoutUpstream(t *testing.T) {
+	const path = "/search?type=sku"
+	var mappings []string
+	for _, method := range []string{"TRACE", "QUERY"} {
+		var body []byte
+		if method == "QUERY" {
+			body = []byte("sku=abc")
+		}
+		data, err := RecordedExchangeMapping(method, path, body, 200, http.Header{"Set-Cookie": {"private=true"}}, []byte("offline "+method))
+		if err != nil || bytes.Contains(data, []byte("private")) {
+			t.Fatal(err, string(data))
+		}
+		mappings = append(mappings, string(data))
+	}
+	playback, err := NewPlayback([]byte(`{"mappings":[` + strings.Join(mappings, ",") + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method, body string
+		status       int
+	}{
+		{"TRACE", "", 200}, {"QUERY", "sku=abc", 200}, {"QUERY", "sku=other", 404}, {"POST", "sku=abc", 404},
+	} {
+		w := httptest.NewRecorder()
+		playback.ServeHTTP(w, httptest.NewRequest(tc.method, path, strings.NewReader(tc.body)))
+		if w.Code != tc.status || tc.status == 200 && w.Body.String() != "offline "+tc.method {
+			t.Fatal(tc, w.Code, w.Body)
+		}
+	}
+	for _, method := range []string{"CONNECT", "ANY", "query"} {
+		if _, err := RecordedExchangeMapping(method, path, nil, 200, nil, nil); err == nil {
+			t.Fatalf("recorded %q", method)
+		}
+	}
+}

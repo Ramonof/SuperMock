@@ -36,3 +36,23 @@ func TestMCPManualCapture(t *testing.T) {
 	}
 	s.call("capture_record_event", event, true)
 }
+
+func TestMCPManualCaptureAdditionalMethods(t *testing.T) {
+	target := "https://example.invalid"
+	s := connectMCP(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected API call") }, "--allow-http-origin="+target)
+	startTestCapture(t, s, target, "")
+	for _, method := range []string{"TRACE", "QUERY", "ANY", "CONNECT"} {
+		req := map[string]any{"url": "/lookup", "method": method}
+		if method == "QUERY" {
+			req["body"] = "sku=abc"
+		}
+		event := map[string]any{"request": req, "response": map[string]any{"status": 200, "body": "offline " + method}}
+		reject := method == "ANY" || method == "CONNECT"
+		if got := s.call("capture_record_event", event, reject); !reject && !strings.Contains(got, "captured") {
+			t.Fatal(got)
+		}
+	}
+	if got := s.call("stop_recording", map[string]any{}, false); got != `{"recorded":2,"saved":0}` {
+		t.Fatal(got)
+	}
+}
