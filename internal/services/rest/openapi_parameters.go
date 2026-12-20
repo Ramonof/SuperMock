@@ -116,7 +116,8 @@ func (c *importComponents) sampleParameter(param *importParameter, def *openapi3
 		}
 		return literal, nil
 	}
-	return generateSchemaExample(def.Schema.Value, param.Name, c.schemaDocument.IsOpenAPI31OrLater())
+	budget := sampleBudget{dialect31: c.schemaDocument.IsOpenAPI31OrLater(), requestParameter: param.In != ""}
+	return budget.example(def.Schema.Value, param.Name)
 }
 
 func (c *importComponents) setExampleRoute(stub *models.RestStub, path, method string, values map[string]json.RawMessage, parameters map[string]map[string]*importParameter) error {

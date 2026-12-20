@@ -113,14 +113,18 @@ func sampleOptions(dialect31 bool) []openapi3.SchemaValidationOption {
 }
 
 func generateSchemaExample(s *openapi3.Schema, field string, dialect31 bool) (json.RawMessage, error) {
+	return sampleBudget{dialect31: dialect31}.example(s, field)
+}
+
+func (budget sampleBudget) example(s *openapi3.Schema, field string) (json.RawMessage, error) {
 	nodes := maxSampleNodes
 	if err := checkSampleSchema(s, map[*openapi3.Schema]bool{}, &nodes); err != nil {
 		return nil, err
 	}
-	if err := validateSampleSchema(s, dialect31); err != nil {
+	if err := validateSampleSchema(s, budget.dialect31); err != nil {
 		return nil, fmt.Errorf("invalid response schema: %w", err)
 	}
-	budget := sampleBudget{dialect31: dialect31, nodes: maxSampleNodes, bytes: maxGeneratedBytes}
+	budget.nodes, budget.bytes = maxSampleNodes, maxGeneratedBytes
 	value, err := budget.generate(s, field)
 	if err != nil {
 		return nil, err
@@ -143,6 +147,7 @@ func (b *sampleBudget) validateResponse(s *openapi3.Schema, value any) error {
 }
 
 type sampleBudget struct {
+	requestParameter  bool
 	dialect31         bool
 	nodes, bytes      int
 	patterns          map[*openapi3.Schema]func() string
@@ -305,10 +310,13 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 			}
 			return candidate, nil
 		}
-		value := sampleString(s.Format)
 		if s.MinLength > uint64(b.bytes) {
 			return nil, errSampleLimit
 		}
+		if b.requestParameter && s.Format == "" && s.Pattern == "" {
+			return b.parameterString(s)
+		}
+		value := sampleString(s.Format)
 		if uint64(len(value)) < s.MinLength {
 			value += strings.Repeat("x", int(s.MinLength)-len(value))
 		}
@@ -441,6 +449,31 @@ func sampleNumber(s *openapi3.Schema) (float64, error) {
 	first.Add(first, big.NewInt(int64(rand.IntN(choices))))
 	sample, _ := new(big.Rat).Mul(new(big.Rat).SetInt(first), grid).Float64()
 	return sample, nil
+}
+
+// Vary the whole string: truncating a fixed prefix makes short parameter
+// matchers identical across examples. A large maxLength need not allocate
+// a large string, while an explicit minLength above 200 must still be met.
+func (b *sampleBudget) parameterString(s *openapi3.Schema) (string, error) {
+	upper := min(max(uint64(200), s.MinLength), uint64(b.bytes))
+	if s.MaxLength != nil {
+		upper = min(upper, *s.MaxLength)
+	}
+	if upper < s.MinLength {
+		return "", errSampleLimit
+	}
+	lower := s.MinLength
+	if lower == 0 {
+		lower = min(3, upper)
+	}
+	size := int(lower) + rand.IntN(int(upper-lower)+1)
+	b.bytes -= size
+	const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+	buf := make([]byte, size)
+	for i := range buf {
+		buf[i] = alphabet[rand.IntN(len(alphabet))]
+	}
+	return string(buf), nil
 }
 
 func sampleString(format string) string {
