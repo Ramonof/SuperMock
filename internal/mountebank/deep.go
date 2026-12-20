@@ -68,6 +68,10 @@ func (c *compiler) deepEquals(raw json.RawMessage, opts options) (check, error) 
 				actual = fieldMap(in.form)
 			case "body":
 				in.loadBody(false)
+				if opts.selectValues != nil {
+					actual = in.body
+					break
+				}
 				switch want.(type) {
 				case map[string]any, []any:
 					var valid bool
@@ -79,6 +83,13 @@ func (c *compiler) deepEquals(raw json.RawMessage, opts options) (check, error) 
 				}
 			default:
 				actual = in.values(field, "", opts.sensitive)[0]
+			}
+			if opts.selectValues != nil {
+				var valid bool
+				actual, valid = opts.selectValues.deepSelection(in, field, actual)
+				if !valid {
+					return false
+				}
 			}
 			key, ok := opts.deepKey(actual, 0, nil)
 			return ok && key == expected

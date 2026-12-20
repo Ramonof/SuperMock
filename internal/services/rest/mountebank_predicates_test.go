@@ -122,3 +122,25 @@ func TestMountebankNestedJSON(t *testing.T) {
 	})
 	rejectMBPredicates(t, `{"matches":{"body":{"items":[{"id":"["}]}}}`, `{"exists":{"body":{"name":"false"}}}`, `{"equals":{"body":{"x":`+strings.Repeat("[", 20)+`1`+strings.Repeat("]", 20)+`}}}`)
 }
+
+func TestMountebankJSONPath(t *testing.T) {
+	const books = `{"book":[{"title":"Catcher in the Rye","author":"A","price":10},{"title":"Draft","author":"B","price":3}]}`
+	checkMBPredicate(t, `{"equals":{"body":"RYE"},"jsonpath":{"selector":"$..TITLE"},"except":"CATCHER IN THE "},
+		{"matches":{"body":"^Catch"},"jsonpath":{"selector":"$..title"},"caseSensitive":true},
+		{"exists":{"body":true},"jsonpath":{"selector":"$..author"}},
+		{"exists":{"body":false},"jsonpath":{"selector":"$..publisher"}}`, []mbPredicateCase{
+		{"", books, 201}, {"", strings.Replace(books, "Catcher", "catcher", 1), 404},
+		{"", strings.Replace(books, "price", "publisher", 1), 404}, {"", "not JSON", 404},
+	})
+	checkMBPredicate(t, `{"deepEquals":{"body":["b","a"]},"jsonpath":{"selector":"$.book[*].author"}},
+		{"deepEquals":{"body":"B"},"jsonpath":{"selector":"$.book[1].author"}}`, []mbPredicateCase{
+		{"", books, 201}, {"", strings.Replace(books, `"B"`, `"A"`, 1), 404}, {"", `{"book":[{"author":"A"},{"author":"B"},{"author":"C"}]}`, 404},
+	})
+	checkMBPredicate(t, `{"equals":{"body":"A"},"jsonpath":{"selector":"$.book[?(@.price > 5)].author"}}`, []mbPredicateCase{
+		{"", books, 201}, {"", strings.Replace(books, "10", "2", 1), 404},
+	})
+	checkMBPredicate(t, `{"equals":{"query":{"filter":12}},"jsonpath":{"selector":"$.id"}}`, []mbPredicateCase{
+		{"?filter=%7B%22ID%22%3A12%7D", "", 201}, {"?filter=%7B%22ID%22%3A11%7D", "", 404},
+	})
+	rejectMBPredicates(t, `{"equals":{"body":"x"},"jsonpath":{"selector":"$["}}`, `{"equals":{"body":"x"},"jsonpath":{"selector":"$.x","other":1}}`, `{"equals":{"body":"x"},"jsonpath":null}`, `{"or":[{"equals":{"body":"x"}}],"jsonpath":{"selector":"$.id"}}`)
+}

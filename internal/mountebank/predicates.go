@@ -118,8 +118,9 @@ func (in *input) loadBody(form bool) {
 type compiler struct{ remaining int }
 
 type options struct {
-	sensitive bool
-	except    *regexp.Regexp
+	sensitive    bool
+	except       *regexp.Regexp
+	selectValues selector
 }
 
 func (o options) strip(value string) string {
@@ -197,13 +198,21 @@ func (c *compiler) node(raw json.RawMessage, depth int) (check, error) {
 		}
 		delete(p, "except")
 	}
+	if config, ok := p["jsonpath"]; ok {
+		var err error
+		opts.selectValues, err = jsonSelector(config, opts.sensitive)
+		if err != nil {
+			return nil, err
+		}
+		delete(p, "jsonpath")
+	}
 	if len(p) != 1 {
 		return nil, errors.New("expected one predicate operator")
 	}
 	for op, v := range p {
 		switch op {
 		case "not", "and", "or":
-			if hasFlag || hasExcept {
+			if hasFlag || hasExcept || opts.selectValues != nil {
 				return nil, errors.New("place predicate options on individual predicates")
 			}
 			if op == "not" {
@@ -250,6 +259,14 @@ func (c *compiler) fields(op string, raw json.RawMessage, opts options) (check, 
 		for name, want := range names {
 			if field == "headers" && !httpguts.ValidHeaderFieldName(name) || (field == "query" || field == "form") && name == "" {
 				return nil, errors.New("invalid predicate field name")
+			}
+			if opts.selectValues != nil {
+				test, err := c.selectedCheck(op, field, name, want, opts)
+				if err != nil {
+					return nil, err
+				}
+				checks = append(checks, test)
+				continue
 			}
 			if (field == "body" || name != "") && (want[0] == '{' || field == "body" && want[0] == '[') {
 				test, err := c.jsonPredicate(op, want, opts, 0)
