@@ -20,6 +20,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"SuperStub/internal/services/rest"
 	"SuperStub/internal/storage"
@@ -194,8 +195,24 @@ func newAdminClient(api string) (*adminClient, error) {
 	return &adminClient{base: endpoint + "/api/v1", token: token, client: managementHTTPClient()}, nil
 }
 
+// Only management requests carry the integration name. Recordings and
+// arbitrary HTTP calls made with MCP use their own transports.
+type managementTransport string
+
+func (agent managementTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	req := r.Clone(r.Context())
+	req.Header.Set("User-Agent", string(agent))
+	return http.DefaultTransport.RoundTrip(req)
+}
+
 func managementHTTPClient() *http.Client {
-	return &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	agent := "SuperMockCLI/" + cliVersion
+	client := strings.TrimSpace(os.Getenv("WMC_CLIENT"))
+	if client != "" && strings.IndexFunc(client, unicode.IsControl) == -1 {
+		name := []rune(client)
+		agent += " " + string(name[:min(len(name), 200)])
+	}
+	return &http.Client{Transport: managementTransport(agent), Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 func (c *adminClient) post(ctx context.Context, path string, data []byte) (*http.Response, error) {
