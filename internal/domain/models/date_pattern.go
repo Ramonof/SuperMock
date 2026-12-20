@@ -84,6 +84,14 @@ func compileLocalePattern(pattern string, template bool, locale *datelocale.Loca
 			}
 			token := pattern[i:end]
 			field := dateFieldExpression(token)
+			if !template {
+				switch token {
+				case "k", "K":
+					field = "[0-9]{1,2}"
+				case "kk", "KK":
+					field = "[0-9]{2}"
+				}
+			}
 			if c == 'L' {
 				field = dateFieldExpression(strings.Repeat("M", len(token)))
 			}
@@ -420,6 +428,11 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			hasOrdinal = true
 			v = strings.Repeat("0", 3-len(v)) + v
 		case 'H', 'h', 'k', 'K', 'a':
+			// DateTimeFormatter's SMART resolver also accepts zero for
+			// clock-hour-of-day. SimpleDateFormat CSV fields stay strict.
+			if !p.template && token[0] == 'k' && (v == "0" || v == "00") {
+				v = "24"
+			}
 			if err := clock.set(token[0], v); err != nil {
 				return time.Time{}, false, err
 			}

@@ -86,3 +86,32 @@ func TestActualFormatLocalizedWeekDates(t *testing.T) {
 		}
 	}
 }
+
+func TestActualFormatClockHours(t *testing.T) {
+	for _, tc := range []struct{ pattern, input, want string }{
+		{"kk:mm", "24:45", "00:45"}, {"kk:mm", "00:45", "00:45"}, {"k:mm", "5:03", "05:03"},
+		{"KK:mm a", "00:45 PM", "12:45"}, {"K:mm a", "0:23 AM", "00:23"}, {"K:mm a", "11:59 PM", "23:59"},
+		{"kk:mm HH", "24:45 00", "00:45"}, {"kk:mm HH", "24:45 01", ""}, {"kk:mm", "4:15", ""},
+		{"k:mm", "25:00", ""}, {"K:mm a", "12:01 PM", ""}, {"KK:mm a", "0:03 PM", ""}, {"K:mm", "3:03", ""},
+	} {
+		p, err := compileDatePattern("uuuu-MM-dd " + tc.pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := p.parse("2024-02-29 " + tc.input)
+		if tc.want == "" {
+			if err == nil {
+				t.Errorf("%s accepted %s", tc.pattern, tc.input)
+			}
+			continue
+		}
+		if err != nil || got.Format("2006-01-02 15:04") != "2024-02-29 "+tc.want {
+			t.Errorf("%s %s got %v %v", tc.pattern, tc.input, got, err)
+		}
+	}
+	for _, bad := range []string{"kkk", "KKK"} {
+		if _, err := compileDatePattern("uuuu-MM-dd " + bad); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

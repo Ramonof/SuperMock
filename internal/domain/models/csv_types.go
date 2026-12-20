@@ -236,8 +236,22 @@ func (c csvTypedColumn) parse(raw string) (CSVValue, error) {
 // clock and week fields in WireMock CSV use SimpleDateFormat semantics.
 func compileCSVDatePattern(pattern string, loc *datelocale.Locale) (*datePattern, error) {
 	original, err := compileLocalePattern(pattern, false, loc)
-	if err == nil || strings.ContainsAny(pattern, "[]{}#") {
+	// k/K were originally available only via the alternate parser.
+	// Keep its millisecond and clock semantics for existing CSV files.
+	if strings.ContainsAny(pattern, "[]{}#") {
 		return original, err
+	}
+	if err == nil {
+		useClock := false
+		for _, token := range original.fields {
+			if token[0] == 'k' || token[0] == 'K' {
+				useClock = true
+				break
+			}
+		}
+		if !useClock {
+			return original, nil
+		}
 	}
 	alternate, altErr := compileLocalePattern(pattern, true, loc)
 	if altErr == nil {
@@ -247,7 +261,7 @@ func compileCSVDatePattern(pattern string, loc *datelocale.Locale) (*datePattern
 			}
 		}
 	}
-	return nil, err
+	return original, err
 }
 
 func (c csvTypedColumn) parseTime(raw string) (time.Time, error) {

@@ -165,3 +165,31 @@ func TestImportedTimestampDateConditions(t *testing.T) {
 		}
 	}
 }
+
+func TestClockHoursAndOptionalSecondsInMapping(t *testing.T) {
+	const source = `{"request":{"method":"GET","urlPath":"/due","headers":{"X-Local":{"equalToDateTime":"2024-02-29T00:15:00","actualFormat":"uuuu-MM-dd kk:mm[:ss]"},"X-Remote":{"equalToDateTime":"2024-02-29T10:15:00Z","actualFormat":"uuuu-MM-dd K:mm a XXX"}}},"response":{"status":202}}`
+	var mapping wireMapping
+	if err := json.Unmarshal([]byte(source), &mapping); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := mapping.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newTestService(&testStore{stubs: []models.RestStub{stub}})
+	for _, tc := range []struct {
+		local, remote string
+		status        int
+	}{
+		{"24:15", "0:15 PM +02:00", 202}, {"24:15:00", "0:15 PM +02:00", 202}, {"24:15:01", "0:15 PM +02:00", 404}, {"24:15", "0:15 AM +02:00", 404}, {"24:15", "12:15 PM +02:00", 404},
+	} {
+		req := httptest.NewRequest("GET", "/projects/1/due", nil)
+		req.Header.Set("X-Local", "2024-02-29 "+tc.local)
+		req.Header.Set("X-Remote", "2024-02-29 "+tc.remote)
+		w := httptest.NewRecorder()
+		s.ServeStub(w, req)
+		if w.Code != tc.status {
+			t.Errorf("%v got %d", tc, w.Code)
+		}
+	}
+}
