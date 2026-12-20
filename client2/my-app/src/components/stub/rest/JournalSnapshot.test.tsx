@@ -116,3 +116,32 @@ it("ignores late downloads after the log closes", async () => {
     await act(async () => { finish({data: {mappings: [{}]}}); await pending; });
     expect(click).not.toHaveBeenCalled();
 });
+
+it("validates snapshot header rules and distinguishes clearing from inheriting", async () => {
+    const {snapshot} = setup();
+    snapshot.mockResolvedValue({data: {mappings: []}});
+    fireEvent.click(await screen.findByText("Select all visible responses"));
+    fireEvent.click(screen.getByText("Snapshot matching"));
+    const mode = screen.getByLabelText("Request headers");
+    const download = screen.getByText("Download selected (2)") as HTMLButtonElement;
+    fireEvent.change(mode, {target: {value: "selected"}});
+    const names = screen.getByLabelText("Headers to match");
+    fireEvent.change(names, {target: {value: "x-plan, X-Plan"}});
+    expect(download.disabled).toBe(true);
+    fireEvent.change(names, {target: {value: " X-Plan "}});
+    fireEvent.click(screen.getByLabelText("Ignore case in header values"));
+    for (const [value, expected] of [
+        ["selected", {captureHeaders: {"X-Plan": {caseInsensitive: true}}}],
+        ["all", {captureAllHeaders: true, excludeHeaders: ["X-Pin"]}],
+        ["clear", {captureHeaders: {}}],
+        ["none", {}],
+    ] as const) {
+        fireEvent.change(mode, {target: {value}});
+        if (value === "all") fireEvent.change(screen.getByLabelText("Headers to exclude"), {target: {value: "X-Pin"}});
+        fireEvent.click(download);
+        await screen.findByText(/No selected responses remain/);
+        expect(snapshot).toHaveBeenLastCalledWith({method: "POST", data: {
+            persist: false, repeatsAsScenarios: true, filters: {ids: [first, second], allowNonProxied: true}, ...expected,
+        }});
+    }
+});

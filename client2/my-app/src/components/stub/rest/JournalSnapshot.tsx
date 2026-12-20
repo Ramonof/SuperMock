@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
+import { useRecordingHeaders } from "./useRecordingHeaders";
 import { downloadSnapshot } from "./recordingDownload";
 
 type Entry = {
@@ -32,6 +33,7 @@ export default function JournalSnapshot({project, entries, children}: Props) {
     })), [entries]);
     const [selection, setSelection] = useState<string[]>([]);
     const [repeats, setRepeats] = useState(true);
+    const headers = useRecordingHeaders(true);
     const selected = selection.filter(id => available.has(id));
     useEffect(() => {
         setSelection(previous => previous.some(id => !available.has(id))
@@ -45,7 +47,7 @@ export default function JournalSnapshot({project, entries, children}: Props) {
             if (!ids.length) throw new Error("Select a recorded response.");
             const {data} = await apiClient({
                 url: BASE_URL + `/mock-apis/${project}/recordings/snapshot`, method: "POST",
-                data: {persist, filters: {ids, allowNonProxied: true}, repeatsAsScenarios,
+                data: {persist, filters: {ids, allowNonProxied: true}, repeatsAsScenarios, ...headers.value,
                     ...(persist && {outputFormat: "IDS"})},
             });
             return data;
@@ -59,7 +61,7 @@ export default function JournalSnapshot({project, entries, children}: Props) {
     });
     const pending = snapshot.isPending;
     const submit = (persist: boolean) => {
-        if (!selected.length || pending) return;
+        if (!selected.length || pending || headers.error) return;
         if (persist && !window.confirm(`Add stubs from ${selected.length} selected responses to this project?`)) return;
         snapshot.mutate({persist, ids: selected, repeatsAsScenarios: repeats}, {
             // React Query omits this callback after leaving the current project or filter.
@@ -84,8 +86,13 @@ export default function JournalSnapshot({project, entries, children}: Props) {
                 setRepeats(event.target.checked);
                 snapshot.reset();
             }} /> Replay repeats in order</label>
-            <button type="button" disabled={!selected.length || pending} onClick={() => submit(false)}>Download selected ({selected.length})</button>
-            <button type="button" disabled={!selected.length || pending} onClick={() => submit(true)}>Save selected to project</button>
+            <details className="recording-options">
+                <summary>Snapshot matching</summary>
+                <p>Only recorded request fields are available. Missing headers do not create matchers.</p>
+                {headers.fields(pending, snapshot.reset)}
+            </details>
+            <button type="button" disabled={!selected.length || pending || !!headers.error} onClick={() => submit(false)}>Download selected ({selected.length})</button>
+            <button type="button" disabled={!selected.length || pending || !!headers.error} onClick={() => submit(true)}>Save selected to project</button>
             {pending && <p role="status">Preparing snapshot…</p>}
             {snapshot.isError && <p role="alert">{isAxiosError(snapshot.error) && snapshot.error.response?.status === 413
                 ? "Snapshot too large. Select fewer responses."

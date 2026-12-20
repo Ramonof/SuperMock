@@ -1,3 +1,4 @@
+import { useRecordingHeaders } from "./useRecordingHeaders";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,22 +16,6 @@ const policies = {
 };
 type Policy = keyof typeof policies;
 type Session = { deferred?: {persist: boolean; repeatsAsScenarios: boolean}; id?: string; target?: string; duplicatePolicy?: Policy; ruleCount?: number };
-
-type HeaderMode = "none" | "selected" | "all";
-
-function headerOptions(mode: HeaderMode, raw: string, ignoreCase: boolean) {
-    if (mode === "none") return {};
-    const names = raw.trim() ? raw.split(",").map(name => name.trim()) : [];
-    if (names.some(name => !/^[a-zA-Z0-9!#$%&'*+.^_`|~-]{1,255}$/.test(name))) {
-        return {error: "Enter valid header names separated by commas."};
-    }
-    if (new Set(names.map(name => name.toLowerCase())).size !== names.length) {
-        return {error: "List each header only once, regardless of case."};
-    }
-    if (mode === "all") return {value: {captureAllHeaders: true, ...(names.length > 0 && {excludeHeaders: names})}};
-    if (!names.length) return {error: "Enter at least one header to match."};
-    return {value: {captureHeaders: Object.fromEntries(names.map(name => [name, ignoreCase ? {caseInsensitive: true} : {}]))}};
-}
 
 type RecordedMapping = {response?: {bodyFileName?: string; transformerParameters?: {supermockBodyFiles?: Record<string, string>}}};
 
@@ -104,11 +89,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const [deferred, setDeferred] = useState(false);
     const [persist, setPersist] = useState(true);
     const [repeats, setRepeats] = useState(true);
-    const [headerMode, setHeaderMode] = useState<HeaderMode>("none");
-    const [selectedHeaders, setSelectedHeaders] = useState("");
-    const [excludedHeaders, setExcludedHeaders] = useState("");
-    const [ignoreCase, setIgnoreCase] = useState(false);
-    const headers = headerOptions(headerMode, headerMode === "all" ? excludedHeaders : selectedHeaders, ignoreCase);
+    const headers = useRecordingHeaders();
     const [transformerNames, setTransformerNames] = useState("");
     const [transformerParameters, setTransformerParameters] = useState("");
     const [disabledSession, setDisabledSession] = useState<string>();
@@ -219,30 +200,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
                         onChange={e => setPersist(e.target.checked)} /> Save mappings to project</label>
                     <label><input type="checkbox" checked={repeats} disabled={change.isPending}
                         onChange={e => setRepeats(e.target.checked)} /> Replay repeated requests in order</label>
-                    <label>Request headers
-                        <select value={headerMode} disabled={change.isPending}
-                            onChange={e => { setHeaderMode(e.target.value as HeaderMode); change.reset(); }}>
-                            <option value="none">Ignore headers</option>
-                            <option value="selected">Match selected headers</option>
-                            <option value="all">Match all eligible headers</option>
-                        </select>
-                    </label>
-                    {headerMode === "selected" && <>
-                        <label>Headers to match
-                            <input value={selectedHeaders} disabled={change.isPending} placeholder="X-Plan, Accept" aria-invalid={!!headers.error}
-                                onChange={e => { setSelectedHeaders(e.target.value); change.reset(); }} />
-                        </label>
-                        <label><input type="checkbox" checked={ignoreCase} disabled={change.isPending}
-                            onChange={e => setIgnoreCase(e.target.checked)} /> Ignore case in header values</label>
-                    </>}
-                    {headerMode === "all" && <>
-                        <label>Headers to exclude
-                            <input value={excludedHeaders} disabled={change.isPending} placeholder="User-Agent, X-Trace-Id" aria-invalid={!!headers.error}
-                                onChange={e => { setExcludedHeaders(e.target.value); change.reset(); }} />
-                        </label>
-                        <p>Custom headers can contain secrets. Exclude sensitive fields or match only selected headers.</p>
-                    </>}
-                    {headers.error && <p role="alert">{headers.error}</p>}
+                    {headers.fields(change.isPending, change.reset)}
                 </> : <label>Duplicate requests
                     <select value={policy} onChange={e => setPolicy(e.target.value as Policy)} disabled={change.isPending}>
                         {Object.entries(policies).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
