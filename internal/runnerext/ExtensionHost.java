@@ -9,6 +9,9 @@ import com.github.tomakehurst.wiremock.http.*;
 import com.github.tomakehurst.wiremock.http.multipart.PartParser;
 import com.github.tomakehurst.wiremock.matching.MatchResult;
 import com.github.tomakehurst.wiremock.matching.RequestMatcherExtension;
+import com.github.tomakehurst.wiremock.store.*;
+import com.github.tomakehurst.wiremock.stubbing.InMemoryScenarios;
+import com.github.tomakehurst.wiremock.stubbing.SubEvent;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
@@ -193,6 +196,72 @@ class ExtensionHost implements Container {
 
     private final boolean proxyEnabled = Boolean.getBoolean("supermock.runner.proxy");
     private final ProxyClient proxy;
+    private static class RateRejected extends RuntimeException {
+        final int retry;
+        RateRejected(int retry) { this.retry = retry; }
+    }
+
+    // WireMock changes the scenario before afterMatch. Admit only the first
+    // eligible candidate while the application is still selecting the rule.
+    private static class Limits extends InMemoryStubMappingStore {
+        private final InMemoryScenarios scenarios;
+        private final BufferedReader in;
+        private final PrintStream out;
+        private boolean active;
+        private Thread owner;
+
+        Limits(ScenariosStore store, BufferedReader in, PrintStream out) {
+            scenarios = new InMemoryScenarios(store);
+            this.in = in;
+            this.out = out;
+        }
+
+        private static String name(StubMapping mapping) {
+            var response = mapping.getResponse();
+            var transformers = response.getTransformers();
+            int count = transformers == null ? 0 : Collections.frequency(transformers, "rate-limit");
+            var params = response.getTransformerParameters();
+            if (count == 0 && (params == null || !params.containsKey("rateLimitName"))) return "";
+            if (count != 1 || params == null || !(params.get("rateLimitName") instanceof String value)
+                    || value.isBlank()) throw new IllegalArgumentException("invalid rate-limit");
+            return value;
+        }
+
+        boolean validate(StubMapping[] mappings, List<StubMapping> defaults) {
+            var names = new TreeSet<String>();
+            for (var mapping : mappings) names.add(name(mapping));
+            for (var mapping : defaults) names.add(name(mapping));
+            names.remove("");
+            out.println("#" + Json.write(names).replace("\n", "").replace("\r", ""));
+            try {
+                return switch (in.readLine()) {
+                    case "off" -> false;
+                    case "enabled" -> true;
+                    default -> throw new IllegalArgumentException("invalid rate limits");
+                };
+            } catch (IOException ex) { throw new UncheckedIOException(ex); }
+        }
+
+        private void admit(StubMapping mapping) {
+            out.println("!" + Json.write(name(mapping)));
+            try {
+                int retry = Integer.parseInt(in.readLine());
+                if (retry < 0) throw new IllegalStateException("unknown rate limit");
+                if (retry > 0) throw new RateRejected(retry);
+            } catch (IOException ex) { throw new UncheckedIOException(ex); }
+        }
+
+        @Override public java.util.stream.Stream<StubMapping> findAllMatchingRequest(
+                Request request, Map<String, RequestMatcherExtension> matchers,
+                java.util.function.Consumer<SubEvent> subEvents) {
+            var matches = super.findAllMatchingRequest(request, matchers, subEvents);
+            if (!active || owner != Thread.currentThread()) return matches;
+            return matches.filter(m -> m.isIndependentOfScenarioState() || scenarios.mappingMatchesScenarioState(m))
+                .peek(this::admit);
+        }
+    }
+
+    private final Limits limits;
     private final CSV csv;
     private final WireMockApp app;
     private final RequestHandler stubs;
@@ -222,6 +291,12 @@ class ExtensionHost implements Container {
             count++;
         }
         if (count == 0) throw new IllegalArgumentException("no extensions");
+        var stores = new DefaultStores(config.filesRoot()) {
+            final Limits admission = new Limits(getScenariosStore(), in, out);
+            @Override public StubMappingStore getStubStore() { return admission; }
+        };
+        config.withStores(stores);
+        limits = stores.admission;
         config.extensions(csv);
         if (proxyEnabled) config.extensions(proxy);
         app = new WireMockApp(config, this);
@@ -372,7 +447,9 @@ class ExtensionHost implements Container {
                 }
             });
             app.resetScenarios();
+            boolean active = limits.validate(mappings, defaults);
             csv.register(mappings, defaults);
+            limits.active = active;
             loaded = true;
         } catch (RuntimeException failure) {
             if (loaded) {
@@ -475,6 +552,7 @@ class ExtensionHost implements Container {
                     String message = line.substring(1);
                     if (line.charAt(0) == 'R') {
                         csv.begin();
+                        limits.owner = Thread.currentThread();
                         if (proxyEnabled) proxy.owner = Thread.currentThread();
                     }
                     switch (line.charAt(0)) {
@@ -484,12 +562,19 @@ class ExtensionHost implements Container {
                             .replace("\n", "").replace("\r", ""));
                         default -> throw new IllegalArgumentException();
                     }
+                } catch (RateRejected rejected) {
+                    out.println(Json.write(Map.of("status", 429, "headers", Map.of(
+                        "Retry-After", List.of(Integer.toString(rejected.retry)),
+                        "Content-Type", List.of("text/plain; charset=utf-8")),
+                        "body", "Rate limit exceeded\n".getBytes(StandardCharsets.UTF_8)))
+                        .replace("\n", "").replace("\r", ""));
                 } catch (Exception ex) {
                     // Exception messages can include credentials or request data.
                     out.println("{\"error\":\"" + ex.getClass().getSimpleName() + "\"}");
                 } finally {
                     proxy.rewrite = false;
                     proxy.owner = null;
+                    limits.owner = null;
                     csv.end();
                     com.github.tomakehurst.wiremock.common.RequestCache.onRequestEnd();
                 }

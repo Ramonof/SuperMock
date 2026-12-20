@@ -46,10 +46,33 @@ func NewPlaybackRateLimits(settings models.RateLimits, previous *PlaybackRateLim
 	return limits, nil
 }
 
+// ValidateName checks named transformers before a JVM mapping set goes live.
+func (limits *PlaybackRateLimits) ValidateName(name string) error {
+	if limits == nil || limits.buckets[name] == nil {
+		return models.ErrUnknownRateLimit
+	}
+	return nil
+}
+
+// Take charges the selected mapping, using the service default for an empty
+// name. Zero means allowed, otherwise the result is Retry-After in seconds.
+func (limits *PlaybackRateLimits) Take(name string) (int, error) {
+	if name == "" {
+		if limits == nil || limits.fallback == "" {
+			return 0, nil
+		}
+		name = limits.fallback
+	}
+	if err := limits.ValidateName(name); err != nil {
+		return 0, err
+	}
+	return limits.buckets[name].take(time.Now()), nil
+}
+
 func (limits *PlaybackRateLimits) bind(stub *models.RestStub) error {
 	if stub.RateLimitName != nil {
-		if limits == nil || limits.buckets[*stub.RateLimitName] == nil {
-			return models.ErrUnknownRateLimit
+		if err := limits.ValidateName(*stub.RateLimitName); err != nil {
+			return err
 		}
 		stub.EffectiveRateLimit = *stub.RateLimitName
 	} else if limits != nil {

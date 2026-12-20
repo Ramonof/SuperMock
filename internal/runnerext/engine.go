@@ -89,6 +89,7 @@ type Engine struct {
 	sources      rest.PlaybackSources
 	missing      func(stub, ref string)
 	queries      map[int]*rest.PlaybackDataQuery
+	limits       *rest.PlaybackRateLimits
 	dir          string
 	cmd          *exec.Cmd
 	input        io.WriteCloser
@@ -108,7 +109,7 @@ type response struct {
 	Fault    models.ResponseFault
 }
 
-func (cfg *Config) Start(ctx context.Context, bundle []byte, sources rest.PlaybackSources, missing func(stub, ref string), origins runnerproxy.Origins) (*Engine, error) {
+func (cfg *Config) Start(ctx context.Context, bundle []byte, opts rest.PlaybackOptions) (*Engine, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -116,7 +117,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, sources rest.Playba
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{dir: dir, proxyOrigins: origins, sources: sources, missing: missing, gate: make(chan struct{}, 1)}
+	e := &Engine{dir: dir, proxyOrigins: opts.ProxyOrigins, sources: opts.Sources, missing: opts.Missing, gate: make(chan struct{}, 1)}
 	started := false
 	defer func() {
 		if !started {
@@ -127,7 +128,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, sources rest.Playba
 	if err = os.WriteFile(src, hostSource, 0600); err != nil {
 		return nil, err
 	}
-	args := []string{"-Xmx256m", "-Dfile.encoding=UTF-8", fmt.Sprintf("-Dsupermock.runner.proxy=%t", len(origins) > 0), "--class-path", cfg.core, src}
+	args := []string{"-Xmx256m", "-Dfile.encoding=UTF-8", fmt.Sprintf("-Dsupermock.runner.proxy=%t", len(opts.ProxyOrigins) > 0), "--class-path", cfg.core, src}
 	e.cmd = exec.Command(cfg.java, append(args, cfg.jars...)...)
 	e.cmd.Dir = dir
 	// Do not inherit API tokens, JVM injection options or a user classpath.
@@ -150,7 +151,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, sources rest.Playba
 	if err = e.cmd.Start(); err != nil {
 		return nil, err
 	}
-	if err = e.Load(ctx, bundle); err != nil {
+	if err = e.LoadWithLimits(ctx, bundle, opts.RateLimits); err != nil {
 		return nil, fmt.Errorf("start extension host with JDK 17+, WireMock Standalone and registered extensions: %w", err)
 	}
 	started = true
@@ -171,7 +172,16 @@ func (e *Engine) Close() {
 	})
 }
 
+type pendingLoad struct {
+	queries map[int]*rest.PlaybackDataQuery
+	limits  *rest.PlaybackRateLimits
+}
+
 func (e *Engine) Load(ctx context.Context, bundle []byte) error {
+	return e.LoadWithLimits(ctx, bundle, nil)
+}
+
+func (e *Engine) LoadWithLimits(ctx context.Context, bundle []byte, limits *rest.PlaybackRateLimits) error {
 	var data struct {
 		Mappings json.RawMessage `json:"mappings"`
 	}
@@ -182,7 +192,7 @@ func (e *Engine) Load(ctx context.Context, bundle []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = e.send(ctx, 'L', data.Mappings, queries)
+	_, err = e.send(ctx, 'L', data.Mappings, &pendingLoad{queries: queries, limits: limits})
 	return err
 }
 
@@ -229,7 +239,7 @@ func (e *Engine) compileMappings(rawMappings json.RawMessage) (map[int]*rest.Pla
 
 // Serialize updates with requests so no call can see half-loaded mappings.
 // Delays are applied in Go after the worker has returned its result.
-func (e *Engine) send(ctx context.Context, op byte, payload []byte, queries map[int]*rest.PlaybackDataQuery) (response, error) {
+func (e *Engine) send(ctx context.Context, op byte, payload []byte, pending *pendingLoad) (response, error) {
 	select {
 	case <-ctx.Done():
 		return response{}, ctx.Err()
@@ -258,10 +268,40 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, queries map[
 				ack = "invalid\n"
 			} else {
 				for i, q := range extra {
-					queries[-1-i] = q
+					pending.queries[-1-i] = q
 				}
 			}
 			_, err = io.WriteString(e.input, ack)
+			continue
+		}
+		if op == 'L' && bytes.HasPrefix(line, []byte("#")) {
+			var names []string
+			loaderErr = json.Unmarshal(line[1:], &names)
+			if loaderErr == nil {
+				for _, name := range names {
+					if loaderErr = pending.limits.ValidateName(name); loaderErr != nil {
+						break
+					}
+				}
+			}
+			ack := "off"
+			if loaderErr != nil {
+				ack = "invalid"
+			} else if pending.limits != nil {
+				ack = "enabled"
+			}
+			_, err = fmt.Fprintln(e.input, ack)
+			continue
+		}
+		if op == 'R' && bytes.HasPrefix(line, []byte("!")) {
+			var name string
+			retry := -1
+			if json.Unmarshal(line[1:], &name) == nil {
+				if seconds, limitErr := e.limits.Take(name); limitErr == nil {
+					retry = seconds
+				}
+			}
+			_, err = fmt.Fprintln(e.input, retry)
 			continue
 		}
 		if op == 'R' && bytes.HasPrefix(line, []byte("?")) {
@@ -292,8 +332,8 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, queries map[
 		}
 		reply, err := decodeReply(line)
 		if err == nil && op == 'L' {
-			// Replace predicates only after the JVM accepted this exact bundle.
-			e.queries = queries
+			// Commit predicates and budgets together after JVM validation.
+			e.queries, e.limits = pending.queries, pending.limits
 		}
 		return reply, err
 	}

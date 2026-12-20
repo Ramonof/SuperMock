@@ -93,9 +93,6 @@ func (s *playbackService) reload() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if s.useExtensions && limits.limits != nil {
-		return false, errors.New("rate-limits.yaml requires the built-in Runner")
-	}
 	if old != nil && old.hash == hash && old.limits.hash == limits.hash && old.files.unchanged(dir) {
 		return false, nil
 	}
@@ -110,10 +107,10 @@ func (s *playbackService) reload() (bool, error) {
 	if s.useExtensions {
 		if s.engine == nil {
 			s.initial = data
-		} else if err := s.engine.Load(context.Background(), data); err != nil {
+		} else if err := s.engine.LoadWithLimits(context.Background(), data, limits.limits); err != nil {
 			return false, err
 		}
-		s.current.Store(&playbackSnapshot{hash: hash, files: files, handler: s.engine})
+		s.current.Store(&playbackSnapshot{hash: hash, files: files, handler: s.engine, limits: limits})
 		return true, nil
 	}
 	var sources rest.PlaybackSources

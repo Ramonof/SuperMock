@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+
+	"SuperStub/internal/services/rest"
 )
 
 type runnerPlan struct {
@@ -32,14 +34,16 @@ func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recor
 			if !service.useExtensions {
 				continue
 			}
-			engine, err := p.group.extensions.Start(ctx, service.initial, service.catalog.byID, service.missingSource, service.proxyOrigins)
+			snapshot := *service.current.Load()
+			engine, err := p.group.extensions.Start(ctx, service.initial, rest.PlaybackOptions{
+				Sources: service.catalog.byID, Missing: service.missingSource, ProxyOrigins: service.proxyOrigins, RateLimits: snapshot.limits.limits,
+			})
 			if err != nil {
 				return fmt.Errorf("service %q: %w", service.name, err)
 			}
 			defer engine.Close()
 			service.engine = engine
 			service.initial = nil
-			snapshot := *service.current.Load()
 			snapshot.handler = engine
 			service.current.Store(&snapshot)
 		}
