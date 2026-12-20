@@ -28,7 +28,7 @@ func templateHelperStart(source string) (string, string) {
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	switch source[:i] {
-	case "sign", "x509Certificate", "jwt", "jwks", "hash", "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "formatXml", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
+	case "sign", "x509Certificate", "jwt", "jwks", "hash", "trim", "matches", "regexReplace", "regexExtract", "numberFormat", "math", "stateContext", "listState", "state", "randomValue", "randomInt", "randomDecimal", "naughtyString", "pickRandom", "random", "join", "split", "arrayJoin", "array", "arrayAdd", "arrayRemove", "size", "range", "base64", "base64Inflate", "urlEncode", "formData", "assign", "val", "capitalize", "capitalizeFirst", "lower", "upper", "parseJson", "formatJson", "formatXml", "toJson", "jsonSort", "jsonMerge", "jsonArrayAdd", "jsonRemove":
 		return source[:i], strings.TrimLeft(source[i:], " \t\r\n")
 	}
 	return "", ""
@@ -257,6 +257,8 @@ func validHelperOption(name, key string) bool {
 		return key == "" || key == "position"
 	case "base64Inflate", "capitalizeFirst", "lower", "upper", "split", "array", "size", "range", "assign", "parseJson", "toJson", "jsonRemove":
 		return key == ""
+	case "naughtyString":
+		return key == "category" || key == "index"
 	case "randomValue":
 		return key == "type" || key == "length" || key == "uppercase"
 	case "join", "arrayJoin":
@@ -360,6 +362,8 @@ func (r *templateRenderer) helperValue(call *templateHelperCall, scope []loopIte
 		return r.split(call, scope)
 	case "join", "arrayJoin":
 		return r.join(call, scope, limit)
+	case "naughtyString":
+		return r.naughtyString(call, scope, limit)
 	default:
 		return r.randomValue(call, scope, limit)
 	}

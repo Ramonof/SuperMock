@@ -27,6 +27,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026.** Для [`naughtyString`](https://docs.wiremock.io/response-templating/naughty-strings) доступны случайный выбор, фильтр `category` и воспроизводимый `index`. Поддержаны [первые 194 строки BLNS](rest-templates.md#blns) из 516. Все 194 значения проверяются через `toJson` и обратный разбор JSON.
+
 **20 декабря 2026.** Инструмент `create_mock_api_from_template` создаёт проект из [выбранного через MCP шаблона](https://changes.wiremock.io/publications/mcp-now-searches-templates-and-more). Имя инструмента и формат параметров выбраны для SuperMock. При смене версии операция завершается с HTTP 412, а при занятом поддомене с HTTP 409. В режиме `--read-only` создание недоступно.
 
 **20 декабря 2026.** Поиск шаблонов через MCP из [анонса WireMock Cloud](https://changes.wiremock.io/publications/mcp-now-searches-templates-and-more) доступен как `search_api_templates`. В том числе в режиме `--read-only` можно найти шаблон в каталоге SuperMock и получить его `slug` и `digest`.
