@@ -178,10 +178,10 @@ func (p *csvPredicateParser) afterColumn(lhs *csvArithmetic, depth int) (*csvPre
 		if m := csvLikeStart.FindStringSubmatch(p.rest); m != nil {
 			return p.like(lhs.column, m)
 		}
-		if m := csvInStart.FindStringSubmatch(p.rest); m != nil {
-			p.advance(len(m[0]))
-			return p.inList(lhs.column, m[1] != "", depth)
-		}
+	}
+	if m := csvInStart.FindStringSubmatch(p.rest); m != nil {
+		p.advance(len(m[0]))
+		return p.inList(lhs, m[1] != "", depth)
 	}
 	return nil, nil
 }
@@ -238,7 +238,7 @@ func (p *csvPredicateParser) compareTo(lhs *csvArithmetic, op string, depth int)
 		if lhs.column == "" {
 			return nil, errors.New("cannot compare a numeric expression with a text function")
 		}
-		return p.textValue(lhs.column, op, true, depth)
+		return p.textValue(lhs.column, op, depth)
 	}
 	// A standalone value uses the column type. An arithmetic operator
 	// following it requires the complete numeric expression instead.
@@ -265,8 +265,11 @@ func (p *csvPredicateParser) compareTo(lhs *csvArithmetic, op string, depth int)
 	return node, nil
 }
 
-func (p *csvPredicateParser) inList(column string, negate bool, depth int) (*csvPredicate, error) {
-	node := &csvPredicate{op: "IN", column: column}
+func (p *csvPredicateParser) inList(lhs *csvArithmetic, negate bool, depth int) (*csvPredicate, error) {
+	node := &csvPredicate{op: "IN", column: lhs.column}
+	if lhs.op != "" {
+		node.arithmetic = lhs
+	}
 	for {
 		p.nodes++
 		if p.nodes > 256 {
@@ -277,11 +280,16 @@ func (p *csvPredicateParser) inList(column string, negate bool, depth int) (*csv
 			p.advance(len(literal))
 			value.op = "NULL"
 		} else {
-			operand, err := p.textValue(column, "=", false, depth)
+			operand, err := p.compareTo(lhs, "=", depth)
 			if err != nil {
 				return nil, err
 			}
 			value = *operand
+			if value.arithmetic != nil {
+				// Bind the common left side once, even for long lists.
+				node.arithmetic = lhs
+				value.arithmetic = nil
+			}
 		}
 		node.list = append(node.list, value)
 		if strings.HasPrefix(p.rest, ")") {
@@ -292,6 +300,9 @@ func (p *csvPredicateParser) inList(column string, negate bool, depth int) (*csv
 			return nil, errors.New("expected comma or closing parenthesis after IN operand")
 		}
 		p.advance(1)
+	}
+	if node.arithmetic != nil && node.usesText() {
+		return nil, errors.New("cannot mix arithmetic and text functions in IN")
 	}
 	if negate {
 		return &csvPredicate{op: "NOT", left: node}, nil
@@ -340,6 +351,9 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 		}
 	}
 	if p.arithmetic != nil {
+		if p.op == "IN" {
+			return p.bindNumericList(table, meta)
+		}
 		return p.bindArithmetic(table, meta)
 	}
 	column := slices.Index(table.Columns, p.column)
@@ -413,8 +427,22 @@ func (p csvPredicate) boundValue(table models.CSVTable, column int, meta request
 
 func (p csvPredicate) bindList(table models.CSVTable, column int, meta requestMetadata) func([]string) csvTruth {
 	values := make([]models.CSVValue, 0, len(p.list))
+	type boundColumn struct {
+		index int
+		ops   csvTextOps
+	}
+	var columns []boundColumn
 	miss := csvFalse
 	for _, item := range p.list {
+		if item.rhs != nil {
+			idx := slices.Index(table.Columns, item.rhs.column)
+			if idx < 0 || len(item.valueOps) > 0 && !table.TextColumn(idx) {
+				miss = csvUnknown
+			} else {
+				columns = append(columns, boundColumn{idx, item.valueOps})
+			}
+			continue
+		}
 		v, ok := item.boundValue(table, column, meta)
 		if ok {
 			values = append(values, v)
@@ -431,6 +459,15 @@ func (p csvPredicate) bindList(table models.CSVTable, column int, meta requestMe
 		if _, ok := slices.BinarySearchFunc(values, cell, models.CSVValue.Compare); ok {
 			return csvTrue
 		}
-		return miss
+		result := miss
+		for _, other := range columns {
+			v := other.ops.cell(table, other.index, row)
+			if cmp, ok := cell.CompareColumn(v); !ok {
+				result = csvUnknown
+			} else if cmp == 0 {
+				return csvTrue
+			}
+		}
+		return result
 	}
 }

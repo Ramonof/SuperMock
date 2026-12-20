@@ -40,7 +40,7 @@ func (p *csvPredicateParser) closeCalls(ops csvTextOps) error {
 	return nil
 }
 
-func (p *csvPredicateParser) textValue(column, op string, allowColumn bool, depth int) (*csvPredicate, error) {
+func (p *csvPredicateParser) textValue(column, op string, depth int) (*csvPredicate, error) {
 	ops, err := p.textCalls(depth)
 	if err != nil {
 		return nil, err
@@ -49,7 +49,7 @@ func (p *csvPredicateParser) textValue(column, op string, allowColumn bool, dept
 	if err != nil {
 		return nil, err
 	}
-	if value == nil && allowColumn {
+	if value == nil {
 		col := csvTextColumn.FindString(p.rest)
 		if col != "" {
 			value = &csvPredicate{column: column, op: op, rhs: &csvArithmetic{column: csvColumn(col)}}

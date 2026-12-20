@@ -258,7 +258,14 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 				if i > 0 {
 					sql.WriteByte(',')
 				}
-				item.valueOps.write(&sql, func() { operand(item) })
+				item.valueOps.write(&sql, func() {
+					if item.rhs != nil {
+						writeNumber(item.rhs)
+					} else {
+						item.arithmetic = p.arithmetic
+						operand(item)
+					}
+				})
 			}
 			sql.WriteByte(')')
 		default:
