@@ -265,6 +265,15 @@ func checkStripePayments(t *testing.T, router http.Handler, base string) {
 		}
 		return result
 	}
+	disputed := call("POST", "payment_intents", "amount=550&currency=gbp&confirm=true&payment_method=pm_card_createDispute", 200)
+	disputes := call("GET", "disputes", "", 200)["data"].([]any)
+	if len(disputes) != 1 {
+		t.Fatal(disputes)
+	}
+	dispute := call("GET", "disputes/"+disputes[0].(map[string]any)["id"].(string), "", 200)
+	if dispute["status"] != "needs_response" || dispute["charge"] != disputed["latest_charge"] || dispute["payment_intent"] != disputed["id"] {
+		t.Fatal(dispute)
+	}
 	challenge := call("POST", "payment_intents", "amount=555&currency=gbp&confirm=true&payment_method=pm_card_threeDSecure2Required", 200)
 	if challenge["status"] != "requires_action" || challenge["latest_charge"] != nil {
 		t.Fatal(challenge)

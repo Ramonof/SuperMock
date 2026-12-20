@@ -337,3 +337,41 @@ func TestBuiltinStripeConcurrentRefunds(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestBuiltinStripeDisputes(t *testing.T) {
+	c := newStripeClient(t)
+	c.call("GET", "disputes/du_missing", "", 404)
+	const method = "payment_method=pm_card_createDispute"
+	const form = "amount=1250&currency=eur"
+	manual := c.call("POST", "payment_intents", form+"&capture_method=manual", 200)
+	c.call("POST", "payment_intents/"+manual["id"].(string)+"/confirm", method, 400)
+	normal := c.call("POST", "payment_intents", form+"&confirm=true&payment_method=pm_card_visa", 200)
+	if got := c.call("GET", "charges/"+normal["latest_charge"].(string), "", 200); got["disputed"] != false {
+		t.Fatal(got)
+	}
+	if rows := c.call("GET", "disputes", "", 200)["data"].([]any); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	first := c.call("POST", "payment_intents", form+"&confirm=true&"+method, 200)
+	pending := c.call("POST", "payment_intents", form, 200)
+	path := "payment_intents/" + pending["id"].(string) + "/confirm"
+	second := c.call("POST", path, method, 200)
+	c.call("POST", path, method, 400)
+	rows := c.call("GET", "disputes", "", 200)["data"].([]any)
+	if len(rows) != 2 {
+		t.Fatal(rows)
+	}
+	for i, intent := range []map[string]any{second, first} {
+		if intent["status"] != "succeeded" || intent["payment_method"] != "pm_card_createDispute" {
+			t.Fatal(intent)
+		}
+		id := rows[i].(map[string]any)["id"].(string)
+		dispute := c.call("GET", "disputes/"+id, "", 200)
+		if !strings.HasPrefix(id, "du_") || dispute["charge"] != intent["latest_charge"] || dispute["payment_intent"] != intent["id"] || dispute["amount"] != 1250.0 || dispute["currency"] != "eur" || dispute["reason"] != "fraudulent" || dispute["status"] != "needs_response" {
+			t.Fatal(dispute)
+		}
+		if got := c.call("GET", "charges/"+intent["latest_charge"].(string), "", 200); got["disputed"] != true || got["payment_method"] != intent["payment_method"] {
+			t.Fatal(got)
+		}
+	}
+}

@@ -159,6 +159,19 @@ paths:
       responses:
         '200': {description: Refund}
         '404': {$ref: '#/components/responses/Missing'}
+  /v1/disputes:
+    get:
+      summary: List disputes, newest first
+      responses:
+        '200': {description: List of disputes}
+  /v1/disputes/{dispute}:
+    parameters:
+      - {name: dispute, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Retrieve a dispute
+      responses:
+        '200': {description: Requested dispute}
+        '404': {$ref: '#/components/responses/Missing'}
 components:
   requestBodies:
     CustomerFields:
@@ -369,7 +382,7 @@ x-supermock-mappings:
                 "amount":{{confirmed.amount}},"currency":"{{confirmed.currency}}","status":"succeeded",
                 "created":{{now format='unix'}},"livemode":false,"paid":true,"refunded":false,
                 "captured":{{eq confirmed.status 'succeeded'}},"amount_captured":{{confirmed.amount_received}},
-                "amount_refunded":0,"payment_method":"pm_card_visa"}
+                "amount_refunded":0,"disputed":false,"payment_method":{{{toJson confirmed.payment_method}}}}
     response: *intentResult
   - name: Invalid intent parameters
     priority: 10
@@ -403,7 +416,8 @@ x-supermock-mappings:
       formParameters: {payment_method: {equalTo: pm_card_visa}}
     metadata: &canConfirm
       supermockStateMatchers:
-        - key: "{{request.path.intent}}"
+        - &confirmableStatus
+          key: "{{request.path.intent}}"
           context: stripe.intents
           matcher: {matchesJsonPath: {expression: '$.status', matches: 'requires_confirmation|requires_payment_method'}}
     serveEventListeners: &confirmExisting
@@ -760,4 +774,105 @@ x-supermock-mappings:
       body: >-
         {{#assign 'rows'}}[{{#each (listState 'stripe.refunds')}}{{{this}}}{{#unless @last}},{{/unless}}{{/each}}]{{/assign}}
         {"object":"list","url":"/v1/refunds","has_more":false,"data":[
+        {{#each (jsonSort rows '$[*].order' order='desc')}}{{{toJson this.data}}}{{#unless @last}},{{/unless}}{{/each}}]}
+
+  - name: Open a dispute on immediate confirmation
+    priority: 1
+    request:
+      method: POST
+      urlPath: /v1/payment_intents
+      formParameters:
+        amount: *amount
+        currency: *currency
+        capture_method: &automaticOnly {or: [{absent: true}, {equalTo: automatic}]}
+        confirm: {equalTo: 'true'}
+        payment_method: {equalTo: pm_card_createDispute}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *newIntent
+            - *createIntent
+            - *newCharge
+            - *confirmIntent
+            - &newDispute {operation: REQUEST_VAR, key: disputeId, value: "du_{{randomValue type='ALPHANUMERIC' length=24}}"}
+            - &markDisputeIntent
+              operation: SET
+              context: stripe.intents
+              key: "{{intentId}}"
+              value: >-
+                {{#jsonMerge previousValue}}{"payment_method":"pm_card_createDispute" }{{/jsonMerge}}
+            - *storeCharge
+            - &markDisputeCharge
+              operation: SET
+              context: stripe.charges
+              key: "{{chargeId}}"
+              value: >-
+                {{#jsonMerge previousValue}}{"disputed":true }{{/jsonMerge}}
+            - &countDispute
+              operation: SET
+              context: stripe.sequence
+              key: disputes
+              value: "{{#if previousValue}}{{math previousValue '+' 1}}{{else}}1{{/if}}"
+            - &storeDispute
+              operation: SET
+              context: stripe.disputes
+              key: "{{disputeId}}"
+              value: >-
+                {{parseJson (state intentId context='stripe.intents') 'intent'}}
+                {"order":{{state 'disputes' context='stripe.sequence'}},"data":{
+                "id":"{{disputeId}}","object":"dispute","charge":"{{chargeId}}","payment_intent":"{{intentId}}",
+                "created":{{now format='unix'}},"livemode":false,"amount":{{intent.amount}},"currency":"{{intent.currency}}","reason":"fraudulent","status":"needs_response" }}
+    response: *intentResult
+  - name: Open a dispute on an existing payment
+    priority: 1
+    request:
+      method: POST
+      urlPathTemplate: /v1/payment_intents/{intent}/confirm
+      formParameters: {payment_method: {equalTo: pm_card_createDispute}}
+    metadata: &canConfirmAutomatic
+      supermockStateMatchers:
+        - *confirmableStatus
+        - key: "{{request.path.intent}}"
+          context: stripe.intents
+          matcher: {matchesJsonPath: {expression: '$.capture_method', equalTo: automatic}}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *existingId
+            - *newCharge
+            - *confirmIntent
+            - *newDispute
+            - *markDisputeIntent
+            - *storeCharge
+            - *markDisputeCharge
+            - *countDispute
+            - *storeDispute
+    response: *intentResult
+  - name: Retrieve dispute
+    priority: 1
+    request: &getDispute {method: GET, urlPathTemplate: '/v1/disputes/{dispute}'}
+    metadata:
+      supermockStateMatchers:
+        - {key: "{{request.path.dispute}}", context: stripe.disputes, matcher: {matchesJsonPath: '$.data.id'}}
+    response:
+      headers: *json
+      transformers: [response-template]
+      body: "{{{toJson (jsonPath (state request.path.dispute context='stripe.disputes') '$.data')}}}"
+  - name: Unknown dispute
+    priority: 10
+    request: *getDispute
+    response:
+      status: 404
+      headers: *json
+      jsonBody: {error: {type: invalid_request_error, code: resource_missing, param: id, message: No such dispute}}
+  - name: List disputes
+    request: {method: GET, urlPath: /v1/disputes}
+    response:
+      headers: *json
+      transformers: [response-template]
+      body: >-
+        {{#assign 'rows'}}[{{#each (listState 'stripe.disputes')}}{{{this}}}{{#unless @last}},{{/unless}}{{/each}}]{{/assign}}
+        {"object":"list","url":"/v1/disputes","has_more":false,"data":[
         {{#each (jsonSort rows '$[*].order' order='desc')}}{{{toJson this.data}}}{{#unless @last}},{{/unless}}{{/each}}]}
