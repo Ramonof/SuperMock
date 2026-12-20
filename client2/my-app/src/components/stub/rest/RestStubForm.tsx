@@ -1,3 +1,4 @@
+import StubSectionHeading from "./StubSectionHeading";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ExpressionMatcherField from "./ExpressionMatcherField";
 import WebhookFields from "./WebhookFields";
@@ -72,6 +73,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 	return (
 		<form onSubmit={(event) => { event.preventDefault(); createRestStub(); }} className="stub-form">
 			<Stack gap={2}>
+				<StubSectionHeading section="Request" />
 				<Text>
 					Name
 				</Text>
@@ -98,9 +100,6 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 					onChange={(e) => setNewRestStubPath(e.target.value)}
 					// ref={(input) => input && input.focus()}
 				/>
-				<Text>
-					Body
-				</Text>
 				<label>Request conditions (pathParameters, queryParameters, formParameters, headers, cookies, bodyPatterns, multipartPatterns, graphqlQuery, scenario, stateMatchers, stateOperations including SET_VARIABLE)
 				    <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
 				</label>
@@ -108,6 +107,8 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<label>Priority (1 is highest)
 				    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
 				</label>
+				<ExpressionMatcherField conditions={conditions} onChange={setConditions} />
+				<StubSectionHeading section="Response" />
 				{!isProxy && <>
 					<Text>Status code</Text>
 					<Input aria-label="Status code" type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
@@ -128,7 +129,6 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 					value={newRestStubResponseBody}
 					onChange={(e) => setNewRestStubResponseBody(e.target.value)}
 				/>}
-				<ExpressionMatcherField conditions={conditions} onChange={setConditions} />
 				<WebhookFields conditions={conditions} onChange={setConditions} />
 				<Button
 					mx={2}

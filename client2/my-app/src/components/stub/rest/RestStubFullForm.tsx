@@ -1,3 +1,4 @@
+import StubSectionHeading from "./StubSectionHeading";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ExpressionMatcherField from "./ExpressionMatcherField";
 import WebhookFields from "./WebhookFields";
@@ -143,9 +144,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         <form onSubmit={(event) => { event.preventDefault(); updateRestStub(); }} className="stub-form">
             <Stack gap={2}>
                 {isLoading && <Spinner size="sm" />}
-                <Text color={color}  fontSize='xl'>
-                    Request
-                </Text>
+                <StubSectionHeading section="Request" />
                 <Text color={color}>
                     Name
                 </Text>
@@ -190,6 +189,10 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 <label>Priority (1 is highest)
                     <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
                 </label>
+                <Text color={color}>Query match (JSON key/value pairs; empty object matches any query)</Text>
+                <Textarea value={queryParams} onChange={(e) => setQueryParams(e.target.value)} placeholder='{"page":"1"}' />
+                <ExpressionMatcherField conditions={conditions} onChange={setConditions} />
+                <StubSectionHeading section="Response" />
                 {!isProxy && <>
                     <Text color={color}>Status code</Text>
                     <Input aria-label="Status code" type="number" min={100} max={599} value={responseStatus} onChange={(e) => setResponseStatus(Number(e.target.value))} />
@@ -200,8 +203,6 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 <Textarea value={responseHeaders} onChange={(e) => setResponseHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
                 <Text color={color}>Response sequence (JSON array; cycles in order)</Text>
                 <Textarea value={responseSequence} onChange={(e) => setResponseSequence(e.target.value)} placeholder='[{"response_status":200,"response_body":"{\\"step\\":1}"},{"response_status":500,"response_body":"{\\"step\\":2}"}]' />
-                <Text color={color}>Query match (JSON key/value pairs; empty object matches any query)</Text>
-                <Textarea value={queryParams} onChange={(e) => setQueryParams(e.target.value)} placeholder='{"page":"1"}' />
                 <Text color={color}>Response type</Text>
                 <RadioGroup onChange={onTypeChange} value={newRestStubType}>
                     <Stack direction='row' wrap='wrap'>
@@ -223,7 +224,6 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 {newRestStubType === "template" && <Text fontSize="sm">Use {'{{request.method}}'}, {'{{request.path.[0]}}'} or {'{{request.query.name}}'}. Triple braces insert the raw value.</Text>}
                 {isProxy && <ProxyResponseFields draft={proxy} onChange={setProxy} />}
                 <div ref={editor} hidden={isProxy} />
-                <ExpressionMatcherField conditions={conditions} onChange={setConditions} />
                 <WebhookFields conditions={conditions} onChange={setConditions} />
                 <Button
                     mx={2}

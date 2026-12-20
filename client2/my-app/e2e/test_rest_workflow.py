@@ -2954,6 +2954,12 @@ class RestWorkflow(unittest.TestCase):
                 project_id = re.search(r"/project/(\d+)/", page.url).group(1)
                 page.get_by_role("link", name="Add stub").click()
                 page.get_by_label("Stub name").fill("Hello")
+                page.get_by_role("heading", name="Request", exact=True).click()
+                page.keyboard.press("Shift+P")
+                expect(page.get_by_role("heading", name="Response", exact=True)).to_be_focused()
+                page.keyboard.press("Shift+O")
+                expect(page.get_by_role("heading", name="Request", exact=True)).to_be_focused()
+                expect(page.get_by_label("Stub name")).to_have_value("Hello")
                 page.get_by_label("Request path").fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("9")
                 page.get_by_label("Response body", exact=True).fill('{"hello":"world"}')
@@ -2968,6 +2974,10 @@ class RestWorkflow(unittest.TestCase):
                 priority = page.get_by_label("Priority (1 is highest)")
                 expect(priority).to_have_value("9")
                 priority.fill("7")
+                page.locator(".stub-form h3").first.click()
+                for key, section in [("P", "Response"), ("O", "Request")]:
+                    page.keyboard.press(f"Shift+{key}")
+                    expect(page.locator(".stub-form h3").filter(has_text=section)).to_be_focused()
                 expect(priority).to_have_value("7")
                 with page.expect_response(lambda response: response.request.method == "PUT" and "/stub/" in response.url) as saved:
                     save_button.click()

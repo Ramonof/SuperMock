@@ -3,7 +3,7 @@ import { LuKeyboard } from 'react-icons/lu'
 import './shortcuts.css'
 
 type Command = { label: string; run: () => void }
-type Key = 'M' | 'D' | '?'
+type Key = 'M' | 'D' | '?' | 'O' | 'P'
 type Register = (key: Key, command: Command) => () => void
 const Registry = createContext<Register | null>(null)
 const CurrentCommands = createContext<ReadonlyMap<Key, Command>>(new Map())
