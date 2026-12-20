@@ -68,19 +68,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	must(err)
 	must(root.AddProjectMember(ctx, original.ID, member.ID))
 	router := newWorkspaceHTTP(mux.NewRouter(), root, 0)
-	call := func(method, path, token, body string, want int) string {
-		t.Helper()
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
-		if rec.Code != want {
-			t.Fatalf("%s %s: %d want %d, %s", method, path, rec.Code, want, rec.Body.String())
-		}
-		return rec.Body.String()
-	}
+	call := workspaceTestCall(t, router)
 	login := func(name string) string {
 		t.Helper()
 		rec := httptest.NewRecorder()
@@ -92,6 +80,16 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	}
 	admin, old := login("owner"), login("peer")
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "read"))
+	t.Run("RunnerPull", func(t *testing.T) {
+		project, err := root.CreateMockAPI(ctx, "Runner export", "runner-export", manager.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = root.SetProjectRole(ctx, project.ID, "user", member.ID, "read"); err != nil {
+			t.Fatal(err)
+		}
+		checkRunnerDelivery(t, router, workspaceTestCall(t, router), admin, old, strconv.Itoa(project.ID))
+	})
 	checkMappingRead(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingCreate(t, call, admin, old, strconv.Itoa(original.ID))
 	checkTemporaryMapping(t, call, admin, old, strconv.Itoa(original.ID))
@@ -184,5 +182,21 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	}
 	if _, err = grpcWorkspace(metadata.NewIncomingContext(ctx, metadata.Pairs("x-project-id", "90001")), root); err == nil {
 		t.Fatal("unknown project reached primary workspace")
+	}
+}
+
+func workspaceTestCall(t *testing.T, router *mux.Router) mappingCall {
+	return func(method, path, token, body string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s: %d want %d, %s", method, path, rec.Code, want, rec.Body.String())
+		}
+		return rec.Body.String()
 	}
 }
