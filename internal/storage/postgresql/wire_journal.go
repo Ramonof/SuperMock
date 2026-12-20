@@ -58,3 +58,12 @@ func (s *Storage) GetWireRequest(ctx context.Context, project, id string) (*mode
 	}
 	return &row, nil
 }
+
+func (s *Storage) DeleteWireRequest(ctx context.Context, project, id string) (bool, error) {
+	result, err := s.db.ExecContext(ctx, "DELETE FROM rest_request_logs WHERE project_id=$1 AND request_uuid=$2 AND grpc_code IS NULL", project, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
+}

@@ -15,3 +15,5 @@
 В каждом событии есть UUID, `request` и `responseDefinition` с фактическим статусом и признаком совпадения. Журнал не восстанавливает исходный шаблон ответа или IP клиента. Миграция 108 выдаёт UUID старым и новым записям во всех рабочих пространствах. Числовые ID в `stub-requests` сохраняются. На больших журналах обновление таблицы потребует времени и блокировки.
 
 [GET /requests/{requestId}](https://docs.wiremock.io/api-reference/requests/get-request-by-id) принимает UUID из списка и возвращает то же событие. Неизвестный UUID, запись другого проекта или gRPC дают 404.
+
+[DELETE /requests/{requestId}](https://docs.wiremock.io/api-reference/requests/delete-request-by-id) удаляет одно событие по UUID с правом записи. Успех возвращает 200, повторное удаление даёт 404.

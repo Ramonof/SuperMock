@@ -24,6 +24,7 @@ func (s *Rest) registerWireJournal(api *mux.Router, auth utils.ProjectAuthorizer
 	api.Handle(requestsPath+"/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveRequestsByMetadata))).Methods("POST", "OPTIONS")
 	api.Handle(requestsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.listWireRequests))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath+"/{request_id}", utils.ProjectAccess(auth, http.HandlerFunc(s.getWireRequest))).Methods("GET", "OPTIONS")
+	api.Handle(requestsPath+"/{request_id}", utils.ProjectAccess(auth, http.HandlerFunc(s.deleteWireRequest))).Methods("DELETE")
 	api.Handle(requestsPath+"/count", utils.ProjectReadAccess(auth, http.HandlerFunc(s.countWireRequests))).Methods("POST", "OPTIONS")
 }
 
@@ -188,4 +189,30 @@ func (s *Rest) getWireRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, wireEvent(*row))
+}
+
+type wireJournalDeleter interface {
+	DeleteWireRequest(context.Context, string, string) (bool, error)
+}
+
+func (s *Rest) deleteWireRequest(w http.ResponseWriter, r *http.Request) {
+	id, ok := wireRequestID(w, r)
+	if !ok {
+		return
+	}
+	store, ok := s.stubProvider.(wireJournalDeleter)
+	if !ok {
+		http.Error(w, "request logging unavailable", 500)
+		return
+	}
+	deleted, err := store.DeleteWireRequest(r.Context(), mux.Vars(r)["project_id"], id)
+	if err != nil {
+		http.Error(w, "could not delete request", 500)
+		return
+	}
+	if !deleted {
+		http.NotFound(w, r)
+		return
+	}
+	w.WriteHeader(200)
 }

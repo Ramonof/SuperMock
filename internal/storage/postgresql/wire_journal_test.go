@@ -47,3 +47,22 @@ func TestWireJournalLookup(t *testing.T) {
 		t.Fatal(total, err)
 	}
 }
+
+func TestWireJournalDelete(t *testing.T) {
+	s, id, rpc := seedWireJournal(t)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		project, key string
+		want         bool
+	}{
+		{"2", id, false}, {"1", rpc, false}, {"1", id, true}, {"1", id, false},
+	} {
+		if ok, err := s.DeleteWireRequest(ctx, tc.project, tc.key); err != nil || ok != tc.want {
+			t.Fatal(tc, ok, err)
+		}
+	}
+	var n int
+	if err := s.db.Get(&n, "SELECT count(*) FROM rest_request_logs"); err != nil || n != 3 {
+		t.Fatal(n, err)
+	}
+}

@@ -33,6 +33,19 @@ func checkWireJournal(t *testing.T, call mappingCall, owner, reader, id string) 
 	call("POST", root+"/count?method=GET", reader, "{}", 400)
 	call("POST", root+"/count", reader, strings.Repeat(" ", 1<<20)+"{}", 413)
 	checkJournalList(t, call, root, alias, reader)
+	call("GET", public+"/journal-delete", "", "", 404)
+	var latest journalPage
+	raw := call("GET", root+"?limit=1", reader, "", 200)
+	if json.Unmarshal([]byte(raw), &latest) != nil || len(latest.Requests) != 1 || latest.Requests[0].Request.URL != "/journal-delete" {
+		t.Fatal(raw)
+	}
+	key := "/" + latest.Requests[0].ID
+	call("DELETE", root+key, reader, "", 403)
+	call("DELETE", root+key+"?other=1", owner, "", 400)
+	call("GET", alias+key, reader, "", 200)
+	call("DELETE", alias+key, owner, "", 200)
+	call("DELETE", root+key, owner, "", 404)
+	call("GET", root+key, reader, "", 404)
 }
 
 type journalPage struct {
