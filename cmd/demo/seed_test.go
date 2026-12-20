@@ -54,11 +54,49 @@ func TestDemoSeedTwice(t *testing.T) {
 	for _, file := range files {
 		run(file)
 	}
+	checkHost := func(want string) {
+		t.Helper()
+		var local, routed string
+		err := tx.QueryRow(`SELECT COALESCE(h.hostname,''),COALESCE(r.hostname,'')
+			FROM projects p JOIN workspace_project_routes r ON r.project_id=p.id
+			LEFT JOIN mock_hostnames h ON h.project_id=p.id
+			WHERE p.name='SuperMock Demo'`).Scan(&local, &routed)
+		if err != nil || local != want || routed != want {
+			t.Fatalf("want %q, got local=%q directory=%q err=%v", want, local, routed, err)
+		}
+	}
 	for i := 0; i < 2; i++ {
 		run("../../seeds/demo.sql")
+		checkHost("demo")
 		var count int
 		if err := tx.QueryRow("SELECT count(*) FROM reststubs JOIN projects ON projects.id=reststubs.project_id WHERE projects.name='SuperMock Demo'").Scan(&count); err != nil || count != 9 {
 			t.Fatalf("count=%d err=%v", count, err)
 		}
+	}
+
+	// A previous release could have seeded the project without a hostname.
+	if _, err := tx.Exec(`DELETE FROM mock_hostnames WHERE hostname='demo'`); err != nil {
+		t.Fatal(err)
+	}
+	run("../../seeds/demo.sql")
+	checkHost("demo")
+
+	if _, err := tx.Exec(`UPDATE mock_hostnames SET hostname='custom' WHERE hostname='demo'`); err != nil {
+		t.Fatal(err)
+	}
+	run("../../seeds/demo.sql")
+	checkHost("custom")
+
+	if _, err := tx.Exec(`DELETE FROM mock_hostnames WHERE hostname='custom';
+		INSERT INTO projects(name,created_at) VALUES ('Other',now());
+		INSERT INTO mock_hostnames(project_id,hostname) SELECT id,'demo' FROM projects WHERE name='Other'`); err != nil {
+		t.Fatal(err)
+	}
+	run("../../seeds/demo.sql")
+	checkHost("")
+	var owner string
+	if err := tx.QueryRow(`SELECT p.name FROM projects p JOIN workspace_project_routes r
+		ON r.project_id=p.id WHERE r.hostname='demo'`).Scan(&owner); err != nil || owner != "Other" {
+		t.Fatalf("demo reservation changed: %q, %v", owner, err)
 	}
 }

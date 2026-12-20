@@ -7,6 +7,14 @@ BEGIN
     -- Seeding is an administrative batch. Serialize its route lookup and write
     -- so concurrent initializations and stub edits see the same routes.
     LOCK TABLE reststubs IN SHARE ROW EXCLUSIVE MODE;
+
+    -- Preserve custom names and reservations in both shared and personal workspaces.
+    INSERT INTO mock_hostnames (project_id, hostname)
+    SELECT id, 'demo' FROM projects
+    WHERE name = 'SuperMock Demo'
+      AND NOT EXISTS (SELECT 1 FROM workspace_project_routes WHERE hostname = 'demo')
+    ON CONFLICT DO NOTHING;
+
 WITH demo_project AS (
     SELECT id
     FROM projects

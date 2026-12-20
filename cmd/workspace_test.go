@@ -371,6 +371,17 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		probe := workspaceTestCall(t, router)
+		// A personal workspace can reserve the label outside the shared mock_hostnames table.
+		personalAPI := "/api/v1/mock-apis/" + id
+		probe("PUT", personalAPI, fresh, `{"mockApi":{"hostname":"demo"}}`, 200)
+		if _, err = db.Exec(string(seed)); err != nil {
+			t.Fatal(err)
+		}
+		if got := probe("GET", "http://demo.mock.localhost/hello", "", "", 200); got != "private reply" {
+			t.Fatal(got)
+		}
+		probe("PUT", personalAPI, fresh, `{"mockApi":{"hostname":"mine"}}`, 200)
 		for range 2 {
 			if _, err = db.Exec(string(seed)); err != nil {
 				t.Fatal(err)
@@ -380,8 +391,14 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		if err = db.QueryRow("SELECT id FROM projects WHERE name='SuperMock Demo'").Scan(&demoID); err != nil {
 			t.Fatal(err)
 		}
-		probe := workspaceTestCall(t, router)
 		prefix := "/projects/" + strconv.Itoa(demoID) + "/demo"
+		const host = "http://demo.mock.localhost:9090/demo"
+		if got := probe("GET", host+"/health", "", "", 200); got != "SuperMock demo is running" {
+			t.Fatal(got)
+		}
+		if got := probe("GET", "/api/v1/mock-apis/"+strconv.Itoa(demoID), admin, "", 200); !strings.Contains(got, `"baseUrl":"http://demo.mock.localhost:9090"`) {
+			t.Fatal(got)
+		}
 		if !strings.Contains(probe("GET", prefix, "", "", 200), "/sandboxes") {
 			t.Fatal("missing directory")
 		}
@@ -392,7 +409,11 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 			{"GET", "42", "pending", 200}, {"POST", "42", "confirmed", 201}, {"GET", "42", "confirmed", 200},
 			{"GET", "43", "pending", 200}, {"DELETE", "42", "pending", 200}, {"GET", "42", "pending", 200},
 		} {
-			got := probe(step.method, prefix+"/orders/"+step.id, "", "", step.code)
+			base := prefix
+			if step.method != "GET" {
+				base = host
+			}
+			got := probe(step.method, base+"/orders/"+step.id, "", "", step.code)
 			if !strings.Contains(got, step.status) {
 				t.Fatal(step, got)
 			}

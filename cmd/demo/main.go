@@ -53,11 +53,11 @@ func run() error {
 		return err
 	}
 
-	projectID, err := captureDocker("compose", "exec", "-T", "postgres", "psql", "-U", "postgres_user", "-d", "postgres_db", "-Atc", "SELECT id FROM projects WHERE name = 'SuperMock Demo'")
+	projectID, err := captureDocker("compose", "exec", "-T", "postgres", "psql", "-U", "postgres_user", "-d", "postgres_db", "-Atc", "SELECT p.id, h.hostname FROM projects p LEFT JOIN mock_hostnames h ON h.project_id=p.id WHERE p.name='SuperMock Demo'")
 	if err != nil {
 		return fmt.Errorf("read demo project ID: %w", err)
 	}
-	projectID = strings.TrimSpace(projectID)
+	projectID, hostname, _ := strings.Cut(strings.TrimSpace(projectID), "|")
 	if projectID == "" {
 		return errors.New("demo project was not found after seeding")
 	}
@@ -65,6 +65,13 @@ func run() error {
 	fmt.Println()
 	fmt.Printf("Demo project ID: %s\n", projectID)
 	fmt.Println("UI: http://localhost:5173")
+	if hostname == "demo" {
+		fmt.Println("Demo URL (default domain): http://demo.mock.localhost:8080/demo/health")
+	} else if hostname == "" {
+		fmt.Println("The demo subdomain is unavailable. Use the project URLs below.")
+	} else {
+		fmt.Printf("Existing project subdomain preserved: %s\n", hostname)
+	}
 	fmt.Println("Public API sandboxes: http://localhost:8080/sandboxes")
 	fmt.Println("API templates: Projects > Start from a template")
 	fmt.Printf("Order demo: POST, GET and DELETE http://localhost:8080/projects/%s/demo/orders/42\n", projectID)
