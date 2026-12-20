@@ -26,34 +26,6 @@ func csvJSONPath(args string) (*templatePart, error) {
 	return &templatePart{field: "dataJSONPath", path: path}, nil
 }
 
-func (term *csvArithmetic) needsJSONBody() bool {
-	if term == nil {
-		return false
-	}
-	for _, arg := range term.args {
-		if arg.needsJSONBody() {
-			return true
-		}
-	}
-	return term.ref != nil && term.ref.field == "dataJSONPath" ||
-		term.left.needsJSONBody() || term.right.needsJSONBody()
-}
-
-func (p *csvPredicate) needsJSONBody() bool {
-	if p == nil {
-		return false
-	}
-	if p.ref != nil && p.ref.field == "dataJSONPath" || p.arithmetic.needsJSONBody() || p.rhs.needsJSONBody() {
-		return true
-	}
-	for i := range p.list {
-		if p.list[i].needsJSONBody() {
-			return true
-		}
-	}
-	return p.left.needsJSONBody() || p.right.needsJSONBody()
-}
-
 func (m requestMetadata) dataJSONValue(part templatePart) (string, bool) {
 	if m.dataJSON == nil || m.dataJSON.value == nil {
 		return "", false

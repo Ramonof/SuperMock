@@ -66,7 +66,7 @@ func TestExistsRejectsUnboundRelationsAndFragments(t *testing.T) {
 		"EXISTS (SELECT 1 FROM other)", "EXISTS (SELECT 1 FROM data.other)", "EXISTS (SELECT foo FROM data)",
 		"EXISTS (SELECT 1 FROM data WHERE)", "EXISTS (SELECT 1 FROM data WHERE a=1",
 		"EXISTS (SELECT 1 FROM data UNION SELECT 1)", "EXISTS (SELECT 1 FROM data); DELETE FROM data",
-		"EXISTS (SELECT 1 FROM data WHERE sku='{{request.body}}')",
+		"EXISTS (SELECT 1 FROM data WHERE sku='{{request.body.unknown}}')",
 		strings.Repeat("EXISTS (SELECT 1 FROM data WHERE ", 66) + "x=1" + strings.Repeat(")", 66),
 	} {
 		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: where}); err == nil {

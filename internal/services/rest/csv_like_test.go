@@ -115,7 +115,7 @@ func TestCSVCombinedLike(t *testing.T) {
 		if err != nil {
 			t.Fatal(tc.where, err)
 		}
-		if f.predicate.needsJSONBody() != strings.Contains(tc.where, "jsonPath") {
+		if (f.predicate.bodyFields()&csvJSONBody != 0) != strings.Contains(tc.where, "jsonPath") {
 			t.Error("body detection", tc.where)
 		}
 		var got string
@@ -129,7 +129,7 @@ func TestCSVCombinedLike(t *testing.T) {
 }
 
 func TestCombinedLikeLimitsAndParameters(t *testing.T) {
-	for _, s := range []string{"%{{request.query.q}", "%{{request.body}}%", "%{{unknown}}%", "{{request.query.q}}{{}}", strings.Repeat("{{request.query.q}}", 256)} {
+	for _, s := range []string{"%{{request.query.q}", "%{{request.body.unknown}}%", "%{{unknown}}%", "{{request.query.q}}{{}}", strings.Repeat("{{request.query.q}}", 256)} {
 		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: "name LIKE '" + s + "'"}); err == nil {
 			t.Errorf("accepted %.55s", s)
 		}

@@ -80,7 +80,7 @@ func (s *Rest) journalDataExists(r *http.Request, binding *models.CSVBinding, ru
 	return match, nil
 }
 
-func (m *journalCSV) NeedsRequestBody() bool { return m.filter.predicate.needsJSONBody() }
+func (m *journalCSV) NeedsRequestBody() bool { return m.filter.predicate.bodyFields() != 0 }
 
 func (m *journalCSV) MatchRecord(ctx context.Context, entry models.RestRequestLog) (bool, error) {
 	if m.filter.limit == 0 || m.filter.offset >= len(m.table.Rows) {
@@ -90,10 +90,16 @@ func (m *journalCSV) MatchRecord(ctx context.Context, entry models.RestRequestLo
 		return true, nil
 	}
 	meta := journalMetadata(entry, m.template)
-	if m.NeedsRequestBody() && entry.RequestBody != nil {
-		meta.dataJSON = new(templateJSONDocument)
-		if err := meta.dataJSON.parse(*entry.RequestBody); err != nil {
-			return false, err
+	if fields := m.filter.predicate.bodyFields(); fields != 0 {
+		if entry.BinaryBody != nil {
+			meta.dataBody = &csvRequestBody{raw: *entry.BinaryBody}
+		} else if entry.RequestBody != nil {
+			meta.dataBody = &csvRequestBody{raw: []byte(*entry.RequestBody)}
+		}
+		if meta.dataBody != nil {
+			if err := meta.prepareDataBody(fields); err != nil {
+				return false, err
+			}
 		}
 	}
 	// Ordering cannot change existence after OFFSET. Stop at the first

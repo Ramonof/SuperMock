@@ -38,7 +38,7 @@ func TestCSVBodyJSONPathFiltersAndPreservesRequest(t *testing.T) {
 func TestCSVBodyJSONPathParameterAndJournal(t *testing.T) {
 	b := &models.CSVBinding{Name: "stock", Where: `NOT (sku <> '{{jsonPath request.body "$.sku"}}')`}
 	filter, err := parseCSVFilter(b)
-	if err != nil || !filter.predicate.needsJSONBody() {
+	if err != nil || filter.predicate.bodyFields()&csvJSONBody == 0 {
 		t.Fatal(err)
 	}
 	var doc templateJSONDocument

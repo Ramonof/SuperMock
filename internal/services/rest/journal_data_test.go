@@ -57,7 +57,7 @@ func TestJournalDataExistsSnapshot(t *testing.T) {
 		}
 		check(query == "")
 	}
-	for _, query := range []string{"no such query", "ORDER BY unknown", "sku = '{{request.body}}'"} {
+	for _, query := range []string{"no such query", "ORDER BY unknown", "sku = '{{request.body.unknown}}'"} {
 		if _, err = compile(query); err == nil {
 			t.Fatal("accepted", query)
 		}

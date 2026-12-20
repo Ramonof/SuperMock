@@ -171,6 +171,7 @@ func withRequestIdentity(r *http.Request) *http.Request {
 
 type requestMetadata struct {
 	dataJSON       *templateJSONDocument
+	dataBody       *csvRequestBody
 	recorded       *models.JournalFields
 	missingCapture *bool
 	id             string
@@ -229,8 +230,17 @@ func effectivePort(authority url.URL, standardPort string) string {
 }
 
 func (m requestMetadata) lookup(part templatePart) (string, bool) {
-	if part.field == "dataJSONPath" {
+	switch part.field {
+	case "dataJSONPath":
 		return m.dataJSONValue(part)
+	case "body", "bodyAsBase64":
+		if m.dataBody == nil {
+			return "", false
+		}
+		if part.field == "bodyAsBase64" {
+			return m.dataBody.encoded, true
+		}
+		return m.dataBody.text, m.dataBody.validText
 	}
 	if m.recorded != nil {
 		switch part.field {
