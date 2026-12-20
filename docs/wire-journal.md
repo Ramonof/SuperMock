@@ -23,3 +23,7 @@
 [POST /find](https://docs.wiremock.io/api-reference/requests/find-requests-by-criteria) использует те же критерии и права, что и `/count`. Возвращает `requests` с данными запросов от новых к старым. Каждый элемент содержит UUID в `id`. Без совпадений массив пуст.
 
 [GET /unmatched](https://docs.wiremock.io/api-reference/requests/find-unmatched-requests) возвращает только запросы, для которых не нашлось правила во время вызова. Настроенный ответ 404 не попадёт в список даже после удаления правила.
+
+## Удаление по критериям
+
+[POST /remove](https://docs.wiremock.io/api-reference/requests/remove-requests-by-criteria) требует права записи и возвращает только удалённые HTTP-запросы. При ошибке подготовки результата или неполном удалении транзакция откатывается. Чтобы случайно не очистить весь журнал, `{}` и один `{"method":"ANY"}` отклоняются с кодом 400.

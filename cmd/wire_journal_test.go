@@ -61,6 +61,7 @@ func checkWireJournal(t *testing.T, call mappingCall, owner, reader, id string) 
 	call("DELETE", alias+key, owner, "", 200)
 	call("DELETE", root+key, owner, "", 404)
 	call("GET", root+key, reader, "", 404)
+	checkJournalRemoval(t, call, root, alias, owner, reader)
 	checkJournalUnmatched(t, call, root, alias, public, owner, reader)
 }
 
@@ -143,5 +144,25 @@ func checkJournalUnmatched(t *testing.T, call mappingCall, root, alias, public, 
 		if json.Unmarshal([]byte(raw), &result) != nil || len(result.Requests) == 0 || result.Requests[0].URL != "/real-miss" || uuid.Validate(result.Requests[0].ID) != nil || strings.Contains(raw, "configured-404") {
 			t.Fatal(raw)
 		}
+	}
+}
+
+func checkJournalRemoval(t *testing.T, call mappingCall, root, alias, owner, reader string) {
+	t.Helper()
+	const filter = `{"method":"GET","urlPathPattern":"/journal-.+"}`
+	call("POST", root+"/remove", reader, filter, 403)
+	for _, bad := range []string{"", "{}", `{"method":"ANY"}`, `{"method":"POST","method":"GET"}`, `{"headers":{"X":{"equalTo":"a","equalTo":"b"}}}`, `{"urls":"/journal-one"}`} {
+		call("POST", root+"/remove", owner, bad, 400)
+	}
+	before := call("POST", root+"/find", reader, filter, 200)
+	removed := call("POST", alias+"/remove", owner, filter, 200)
+	if before != removed || !strings.Contains(removed, "/journal-one") {
+		t.Fatal(before, removed)
+	}
+	if after := call("POST", root+"/remove", owner, filter, 200); strings.TrimSpace(after) != `{"requests":[]}` {
+		t.Fatal(after)
+	}
+	if rest := call("POST", root+"/count", reader, `{"urlPath":"/journal-two"}`, 200); strings.TrimSpace(rest) != `{"count":1}` {
+		t.Fatal(rest)
 	}
 }

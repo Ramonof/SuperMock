@@ -27,6 +27,7 @@ func (s *Rest) registerWireJournal(api *mux.Router, auth utils.ProjectAuthorizer
 	api.Handle(requestsPath+"/{request_id}", utils.ProjectAccess(auth, http.HandlerFunc(s.getWireRequest))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath+"/{request_id}", utils.ProjectAccess(auth, http.HandlerFunc(s.deleteWireRequest))).Methods("DELETE")
 	api.Handle(requestsPath+"/find", utils.ProjectReadAccess(auth, http.HandlerFunc(s.findWireRequests))).Methods("POST", "OPTIONS")
+	api.Handle(requestsPath+"/remove", utils.ProjectAccess(auth, http.HandlerFunc(s.removeWireRequests))).Methods("POST", "OPTIONS")
 	api.Handle(requestsPath+"/count", utils.ProjectReadAccess(auth, http.HandlerFunc(s.countWireRequests))).Methods("POST", "OPTIONS")
 }
 
@@ -220,6 +221,7 @@ func (s *Rest) deleteWireRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 type wireJournalFinder interface {
+	RemoveWireRequests(context.Context, string, models.RequestLogFilter, func(models.WireJournalEntry) error) error
 	FindWireRequests(context.Context, string, models.RequestLogFilter, func(models.WireJournalEntry) error) error
 }
 
@@ -228,17 +230,21 @@ func (s *Rest) findWireRequests(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.matchingWireRequests(w, r, filter)
+	s.matchingWireRequests(w, r, filter, false)
 }
 
-func (s *Rest) matchingWireRequests(w http.ResponseWriter, r *http.Request, filter models.RequestLogFilter) {
+func (s *Rest) matchingWireRequests(w http.ResponseWriter, r *http.Request, filter models.RequestLogFilter, remove bool) {
 	store, ok := s.stubProvider.(wireJournalFinder)
 	if !ok {
 		http.Error(w, "request logging unavailable", 500)
 		return
 	}
+	run := store.FindWireRequests
+	if remove {
+		run = store.RemoveWireRequests
+	}
 	writeJournalArray(w, nil, func(emit func(any) error) error {
-		return store.FindWireRequests(r.Context(), mux.Vars(r)["project_id"], filter, func(row models.WireJournalEntry) error {
+		return run(r.Context(), mux.Vars(r)["project_id"], filter, func(row models.WireJournalEntry) error {
 			request := loggedRequest(row.RestRequestLog, row.LoggedAt)
 			request["id"] = row.UUID
 			return emit(request)
@@ -256,5 +262,17 @@ func (s *Rest) unmatchedWireRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	matched := false
-	s.matchingWireRequests(w, r, models.RequestLogFilter{Protocol: "http", Matched: &matched})
+	s.matchingWireRequests(w, r, models.RequestLogFilter{Protocol: "http", Matched: &matched}, false)
+}
+
+func (s *Rest) removeWireRequests(w http.ResponseWriter, r *http.Request) {
+	filter, ok := s.wireCriteria(w, r)
+	if !ok {
+		return
+	}
+	if filter == (models.RequestLogFilter{Protocol: "http"}) {
+		http.Error(w, "use DELETE /requests to clear the journal", 400)
+		return
+	}
+	s.matchingWireRequests(w, r, filter, true)
 }

@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"SuperStub/internal/domain/models"
@@ -97,4 +98,51 @@ func TestWireJournalFind(t *testing.T) {
 			t.Fatal(matcher, count, err)
 		}
 	}
+}
+
+func TestWireJournalAtomicRemoval(t *testing.T) {
+	s, _, _ := seedWireJournal(t)
+	ctx := context.Background()
+	if _, err := s.db.Exec(`INSERT INTO rest_request_logs(project_id,method,path,status,matched)
+ SELECT 1,'POST','/batch',200,true FROM generate_series(1,130)`); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		var n int
+		if err := s.db.Get(&n, "SELECT count(*) FROM rest_request_logs"); err != nil || n != want {
+			t.Fatal(n, err)
+		}
+	}
+	filter := models.RequestLogFilter{Method: "POST"}
+	fail := errors.New("failed to prepare response")
+	n := 0
+	err := s.RemoveWireRequests(ctx, "1", filter, func(row models.WireJournalEntry) error {
+		n++
+		if n == 129 {
+			return fail
+		}
+		return nil
+	})
+	if !errors.Is(err, fail) {
+		t.Fatal(n, err)
+	}
+	check(134)
+	if _, err := s.db.Exec(`CREATE FUNCTION skip_miss() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.path='/miss' THEN RETURN NULL; END IF; RETURN OLD; END $$;
+ CREATE TRIGGER skip_miss BEFORE DELETE ON rest_request_logs FOR EACH ROW EXECUTE FUNCTION skip_miss()`); err != nil {
+		t.Fatal(err)
+	}
+	visit := func(row models.WireJournalEntry) error { n++; return nil }
+	if err := s.RemoveWireRequests(ctx, "1", filter, visit); err == nil {
+		t.Fatal("partial deletion succeeded")
+	}
+	check(134)
+	if _, err := s.db.Exec("DROP TRIGGER skip_miss ON rest_request_logs"); err != nil {
+		t.Fatal(err)
+	}
+	n = 0
+	if err := s.RemoveWireRequests(ctx, "1", filter, visit); err != nil || n != 132 {
+		t.Fatal(n, err)
+	}
+	check(2)
 }

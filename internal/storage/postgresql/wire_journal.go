@@ -9,6 +9,7 @@ import (
 	"SuperStub/internal/domain/models"
 	"github.com/Masterminds/squirrel"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 )
 
 const wireColumns = "j.id,j.request_uuid,j.method,j.path,j.status,j.matched,j.request_fields,j.request_body,j.binary_body,j.created_at AS logged_at"
@@ -71,11 +72,11 @@ func (s *Storage) DeleteWireRequest(ctx context.Context, project, id string) (bo
 
 func wireCandidates(project string, filter models.RequestLogFilter) squirrel.SelectBuilder {
 	filter.Protocol = "http"
-	return queryBuilder.Select(wireColumns).From("rest_request_logs j").Where(journalConditions(project, filter)).OrderBy("j.created_at DESC", "j.id DESC")
+	return queryBuilder.Select(wireColumns).From("rest_request_logs j").Where(journalConditions(project, filter))
 }
 
 func (s *Storage) FindWireRequests(ctx context.Context, project string, filter models.RequestLogFilter, visit func(models.WireJournalEntry) error) error {
-	query, args, err := wireCandidates(project, filter).ToSql()
+	query, args, err := wireCandidates(project, filter).OrderBy("j.created_at DESC", "j.id DESC").ToSql()
 	if err != nil {
 		return err
 	}
@@ -83,28 +84,84 @@ func (s *Storage) FindWireRequests(ctx context.Context, project string, filter m
 	if err != nil {
 		return err
 	}
-	return visitWireMatches(ctx, rows, filter, visit)
+	_, err = visitWireMatches(ctx, rows, filter, visit)
+	return err
 }
 
-func visitWireMatches(ctx context.Context, rows *sqlx.Rows, filter models.RequestLogFilter, visit func(models.WireJournalEntry) error) error {
+func visitWireMatches(ctx context.Context, rows *sqlx.Rows, filter models.RequestLogFilter, visit func(models.WireJournalEntry) error) (int, error) {
+	scanned := 0
 	defer rows.Close()
 	for rows.Next() {
+		scanned++
 		if err := ctx.Err(); err != nil {
-			return err
+			return scanned, err
 		}
 		var row models.WireJournalEntry
 		if err := rows.StructScan(&row); err != nil {
-			return err
+			return scanned, err
 		}
 		ok, err := matchesJournalEntry(ctx, filter, row.RestRequestLog)
 		if err != nil {
-			return err
+			return scanned, err
 		}
 		if ok {
 			if err := visit(row); err != nil {
-				return err
+				return scanned, err
 			}
 		}
 	}
-	return rows.Err()
+	return scanned, rows.Err()
+}
+
+func (s *Storage) RemoveWireRequests(ctx context.Context, project string, filter models.RequestLogFilter, visit func(models.WireJournalEntry) error) error {
+	filter.Protocol = "http"
+	if filter == (models.RequestLogFilter{Protocol: "http"}) {
+		return errors.New("missing request criteria")
+	}
+	query, args, err := wireCandidates(project, filter).OrderBy("j.id").Suffix("FOR UPDATE").ToSql()
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Hold a fixed candidate set, lock in the same order as metadata removal,
+	// and bound the size of each DELETE even for very large journals.
+	if _, err = tx.ExecContext(ctx, "DECLARE wire_requests NO SCROLL CURSOR FOR "+query, args...); err != nil {
+		return err
+	}
+	for {
+		rows, err := tx.QueryxContext(ctx, "FETCH FORWARD 128 FROM wire_requests")
+		if err != nil {
+			return err
+		}
+		var ids []int64
+		n, err := visitWireMatches(ctx, rows, filter, func(entry models.WireJournalEntry) error {
+			if err := visit(entry); err != nil {
+				return err
+			}
+			ids = append(ids, entry.ID)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			break
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		result, err := tx.ExecContext(ctx, "DELETE FROM rest_request_logs WHERE project_id=$1 AND grpc_code IS NULL AND id=ANY($2)", project, pq.Array(ids))
+		if err != nil {
+			return err
+		}
+		affected, err := result.RowsAffected()
+		if err != nil || affected != int64(len(ids)) {
+			return errors.New("incomplete journal deletion")
+		}
+	}
+	return tx.Commit()
 }
