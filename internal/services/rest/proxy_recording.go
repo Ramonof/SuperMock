@@ -295,9 +295,7 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 	if r.Header.Get(recorderHop) != "" {
 		return fail(508, "recording loop")
 	}
-	switch r.Method {
-	case "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE":
-	default:
+	if !runnerproxy.CanForwardMethod(r.Method) {
 		return fail(405, "unsupported recording method")
 	}
 	relative, err := url.PathUnescape(target.path)

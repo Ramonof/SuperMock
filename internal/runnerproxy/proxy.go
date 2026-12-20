@@ -164,14 +164,23 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return b.Buffer.Write(p)
 }
 
+// CanForwardMethod is shared by live recording and proxy stubs. Keep this
+// policy separate from inbound matching: TRACE can reflect upstream headers.
+func CanForwardMethod(method string) bool {
+	switch method {
+	case "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "QUERY":
+		return true
+	default:
+		return false
+	}
+}
+
 func (o Origins) Forward(ctx context.Context, q Request) Response {
 	_, key, err := target(q.URL)
 	if err != nil || !o[key] {
 		return Failure(http.StatusForbidden)
 	}
-	switch q.Method {
-	case "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE":
-	default:
+	if !CanForwardMethod(q.Method) {
 		return Failure(http.StatusMethodNotAllowed)
 	}
 	if len(q.Body) > MaxBody {

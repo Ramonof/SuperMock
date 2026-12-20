@@ -125,3 +125,35 @@ func TestRunnerProxyRewriteTLSAndRanges(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryForwardUsesConfiguredOriginsAndRetainsBody(t *testing.T) {
+	var hits atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Method != "QUERY" || r.URL.RequestURI() != "/stock?unit=box" || r.Header.Get("Proxy-Authorization") != "" || r.Header.Get("X-Mode") != "test" {
+			t.Error("unexpected proxy request", r.Method, r.URL, r.Header)
+		}
+		io.Copy(w, r.Body)
+	}))
+	defer up.Close()
+	var origins Origins
+	q := Request{URL: up.URL + "/stock?unit=box", Method: "QUERY", Headers: http.Header{"Proxy-Authorization": {"test-secret"}, "X-Mode": {"test"}}, Body: []byte("sku=123")}
+	if got := origins.Forward(context.Background(), q); got.Status != 403 {
+		t.Fatal(got)
+	}
+	if err := origins.Add(up.URL); err != nil {
+		t.Fatal(err)
+	}
+	if got := origins.Forward(context.Background(), q); got.Status != 200 || string(got.Body) != "sku=123" {
+		t.Fatal(got)
+	}
+	for _, method := range []string{"TRACE", "CONNECT", "ANY", "query"} {
+		q.Method = method
+		if got := origins.Forward(context.Background(), q); got.Status != 405 {
+			t.Fatal(method, got)
+		}
+	}
+	if hits.Load() != 1 {
+		t.Fatal(hits.Load())
+	}
+}

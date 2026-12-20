@@ -374,3 +374,57 @@ func TestRecordedExchangeRetainsMultiValueFieldsWithoutCookies(t *testing.T) {
 		t.Fatal("modified the live response")
 	}
 }
+
+func TestLiveQueryRecordingAndReplay(t *testing.T) {
+	const target = "/orders?view=short"
+	const body = `{"region":"west"}`
+	const result = `{"count":3}`
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil || string(data) != body || r.Method != "QUERY" || r.URL.RequestURI() != target || r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+			t.Error("incorrect upstream request", err, r.Method, r.URL, r.Header, string(data))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Set-Cookie", "private=true")
+		io.WriteString(w, result)
+	}))
+	defer up.Close()
+	var mappings []json.RawMessage
+	recorder, err := (LocalRecordingTarget{URL: up.URL}).Handler(func(_ context.Context, _ string, data []byte) (string, error) {
+		mappings = append(mappings, data)
+		return "created", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(h http.Handler, method, data string, want int) {
+		t.Helper()
+		r := httptest.NewRequest(method, target, strings.NewReader(data))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer test-token")
+		r.Header.Set("Cookie", "session=test")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want || want == 200 && w.Body.String() != result {
+			t.Fatal(method, w.Code, w.Body)
+		}
+	}
+	send(recorder, "TRACE", "", 405)
+	send(recorder, "CONNECT", "", 405)
+	send(recorder, "QUERY", body, 200)
+	if len(mappings) != 1 || strings.Contains(string(mappings[0]), "private") {
+		t.Fatal(mappings)
+	}
+	up.Close()
+	bundle, err := json.Marshal(map[string]any{"mappings": mappings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	playback, err := NewPlayback(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(playback, "QUERY", body, 200)
+	send(playback, "QUERY", `{"region":"east"}`, 404)
+	send(playback, "POST", body, 404)
+}
