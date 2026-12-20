@@ -54,11 +54,14 @@ type PlaybackOptions struct {
 	FileTemplates map[int]PlaybackFileTemplate
 	OpenAPI       *PlaybackOpenAPI
 	GraphQL       *PlaybackGraphQL
-	Sources       PlaybackSources
-	Missing       func(stub, ref string)
-	ProxyOrigins  runnerproxy.Origins
-	Webhooks      *PlaybackWebhooks
-	RateLimits    *PlaybackRateLimits
+	// ReferencedSources collects the local CSV names of a candidate snapshot.
+	// The caller publishes this set only after the entire load succeeds.
+	ReferencedSources map[string]bool
+	Sources           PlaybackSources
+	Missing           func(stub, ref string)
+	ProxyOrigins      runnerproxy.Origins
+	Webhooks          *PlaybackWebhooks
+	RateLimits        *PlaybackRateLimits
 }
 
 func NewPlaybackWithOptions(data []byte, options PlaybackOptions) (http.Handler, error) {
@@ -92,8 +95,14 @@ func NewPlaybackWithOptions(data []byte, options PlaybackOptions) (http.Handler,
 		if err := checkProxyOrigin(*stub, origins); err != nil {
 			return nil, fmt.Errorf("mapping %d: %w", i+1, err)
 		}
-		if binding := stub.CSVBinding(); binding != nil && missing != nil && (sources[binding.Name] == nil || binding.SourceProjectID != 0 || binding.Kind == "database") {
-			missing(stub.Name, binding.Name)
+		if binding := stub.CSVBinding(); binding != nil {
+			if sources[binding.Name] == nil || binding.SourceProjectID != 0 || binding.Kind == "database" {
+				if missing != nil {
+					missing(stub.Name, binding.Name)
+				}
+			} else if options.ReferencedSources != nil {
+				options.ReferencedSources[binding.Name] = true
+			}
 		}
 		if err := store.limits.bind(stub); err != nil {
 			return nil, fmt.Errorf("mapping %d: %w", i+1, err)

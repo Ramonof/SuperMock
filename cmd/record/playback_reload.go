@@ -21,14 +21,15 @@ import (
 )
 
 type playbackSnapshot struct {
-	fileWatches      fileWatches
-	schema           playbackSchemaFile
-	implicitMappings bool
-	contract         playbackContractFile
-	limits           playbackLimitFile
-	files            bodyFileHashes
-	hash             [sha256.Size]byte
-	handler          http.Handler
+	referencedSources map[string]bool
+	fileWatches       fileWatches
+	schema            playbackSchemaFile
+	implicitMappings  bool
+	contract          playbackContractFile
+	limits            playbackLimitFile
+	files             bodyFileHashes
+	hash              [sha256.Size]byte
+	handler           http.Handler
 }
 
 type playbackService struct {
@@ -134,6 +135,7 @@ func (s *playbackService) reload() (bool, error) {
 		indexes = []int{}
 		track = &indexes
 	}
+	refs := make(map[string]bool)
 	catalog := playbackFileCatalog{java: s.useExtensions}
 	data, files, err := expandBodyFiles(dir, data, track, &catalog)
 	if err != nil {
@@ -149,7 +151,7 @@ func (s *playbackService) reload() (bool, error) {
 		}
 		opts := runnerext.SnapshotOptions{
 			PlaybackOptions: rest.PlaybackOptions{
-				FileTemplates: catalog.templates, BodyFiles: indexes, RateLimits: limits.limits,
+				ReferencedSources: refs, FileTemplates: catalog.templates, BodyFiles: indexes, RateLimits: limits.limits,
 				OpenAPI: contract.validator, GraphQL: schema.graphQL, Sources: s.catalog.byID,
 				Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks,
 			},
@@ -162,7 +164,7 @@ func (s *playbackService) reload() (bool, error) {
 		} else if err := s.engine.LoadSnapshot(context.Background(), data, opts); err != nil {
 			return false, err
 		}
-		s.current.Store(&playbackSnapshot{fileWatches: catalog.watches, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
+		s.current.Store(&playbackSnapshot{referencedSources: refs, fileWatches: catalog.watches, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
 		return true, nil
 	}
 	var sources rest.PlaybackSources
@@ -170,12 +172,12 @@ func (s *playbackService) reload() (bool, error) {
 		sources = s.catalog.byID
 	}
 	handler, err := rest.NewPlaybackWithOptions(data, rest.PlaybackOptions{
-		FileTemplates: catalog.templates, BodyFiles: indexes, Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL,
+		ReferencedSources: refs, FileTemplates: catalog.templates, BodyFiles: indexes, Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL,
 	})
 	if err != nil {
 		return false, err
 	}
-	s.current.Store(&playbackSnapshot{fileWatches: catalog.watches, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: handler, limits: limits})
+	s.current.Store(&playbackSnapshot{referencedSources: refs, fileWatches: catalog.watches, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: handler, limits: limits})
 	return true, nil
 }
 
@@ -248,7 +250,7 @@ func (g *playbackGroup) watch(ctx context.Context) {
 			// Manual reload only touches mappings. Updating a shared CSV must
 			// leave every service's scenario state intact.
 			if g.catalog != nil {
-				g.catalog.refresh(g.logger, warnings)
+				g.catalog.refresh(g.logger, warnings, g.services...)
 			}
 			results, _ := g.reload()
 			for i, result := range results {

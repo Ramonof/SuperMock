@@ -227,6 +227,12 @@ func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, opts SnapshotO
 		}
 	}
 	_, err = e.send(ctx, 'L', payload, &pendingLoad{loaderFiles: opts.LoaderFiles, queries: queries, limits: opts.RateLimits, openAPI: opts.OpenAPI, graphQL: opts.GraphQL})
+	if err == nil && opts.ReferencedSources != nil {
+		// The host adds loader queries to the same set during the exchange.
+		for _, query := range queries {
+			opts.ReferencedSources[query.Source()] = true
+		}
+	}
 	return err
 }
 

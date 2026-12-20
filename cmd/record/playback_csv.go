@@ -36,6 +36,7 @@ type playbackCatalog struct {
 }
 type localCSV struct {
 	config, file, name string
+	key, alias         string
 	header             []string
 	types              models.CSVColumnTypes
 	active             atomic.Pointer[csvSnapshot]
@@ -84,12 +85,16 @@ func loadPlaybackSources(config string, specs map[string]localSourceSpec, logger
 		if err != nil {
 			return nil, fmt.Errorf("data source %q: %w", key, err)
 		}
+		source.key = key
+		if _, shadowed := specs[spec.CloudID]; !shadowed {
+			source.alias = spec.CloudID
+		}
 		c.sources = append(c.sources, source)
 		c.byID[key] = source.lookup
 		if _, err := source.load(); err != nil {
 			logger.Printf("Warning: data source %q: %v", spec.Name, err)
 		} else {
-			logger.Printf("Loaded data source %q (%d rows)", spec.Name, len(source.active.Load().table.Rows))
+			logger.Printf("Loaded data source %q (%s)", spec.Name, csvCount(len(source.active.Load().table.Rows), "row"))
 		}
 	}
 	for id, key := range aliases {
@@ -211,7 +216,7 @@ func (s *localCSV) parse(raw string) (models.CSVTable, error) {
 }
 
 // The watch loop is the only writer. Each alias points to the same snapshot.
-func (c *playbackCatalog) refresh(logger *log.Logger, warnings map[*localCSV]string) {
+func (c *playbackCatalog) refresh(logger *log.Logger, warnings map[*localCSV]string, services ...*playbackService) {
 	for _, source := range c.sources {
 		changed, err := source.load()
 		if err != nil {
@@ -223,7 +228,21 @@ func (c *playbackCatalog) refresh(logger *log.Logger, warnings map[*localCSV]str
 		}
 		delete(warnings, source)
 		if changed {
-			logger.Printf("Reloaded data source %q (%d rows)", source.name, len(source.active.Load().table.Rows))
+			updated := 0
+			for _, service := range services {
+				snapshot := service.current.Load()
+				if snapshot != nil && (snapshot.referencedSources[source.key] || source.alias != "" && snapshot.referencedSources[source.alias]) {
+					updated++
+				}
+			}
+			logger.Printf("Reloaded data source %q (%s), updated %s", source.name, csvCount(len(source.active.Load().table.Rows), "row"), csvCount(updated, "service"))
 		}
 	}
+}
+
+func csvCount(n int, unit string) string {
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("%d %s", n, unit)
 }

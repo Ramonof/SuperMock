@@ -255,3 +255,65 @@ func checkOptionalCSV(t *testing.T, base string) {
 	}
 	playbackRequest(t, "GET", base+"/optional-missing", "", 404)
 }
+
+func TestPlaybackCSVReportsUpdatedServices(t *testing.T) {
+	dir := setupLocalCSV(t)
+	cfg, err := parsePlayback([]string{"--wiremock-dir", dir, "--watch"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	plan, err := preparePlayback(cfg, &output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := plan.group
+	refresh := func(qty, want string) {
+		t.Helper()
+		output.Reset()
+		writePlayback(t, dir, "data-sources/stock.csv", "sku,qty,price,note\nbox,"+qty+",2,new\n")
+		group.catalog.refresh(group.logger, make(map[*localCSV]string), group.services...)
+		if !strings.Contains(output.String(), `Reloaded data source "Stock" (1 row), updated `+want+"\n") {
+			t.Fatalf("want %s, got %s", want, output.String())
+		}
+	}
+	// Repeated references and both aliases in one service count only once.
+	refresh("5", "2 services")
+	writePlayback(t, dir, "other/stub-mappings.yaml", "mappings: [")
+	if _, code := group.reload(); code != 500 {
+		t.Fatal(code)
+	}
+	refresh("6", "2 services")
+	writePlayback(t, dir, "shop/stub-mappings.yaml", "mappings: []")
+	writePlayback(t, dir, "other/stub-mappings.yaml", strings.ReplaceAll(csvPlaybackBundle("cloudStock"), "id: stock", "id: cloudStock"))
+	if _, code := group.reload(); code != 200 {
+		t.Fatal(code)
+	}
+	refresh("7", "1 service")
+	writePlayback(t, dir, "other/stub-mappings.yaml", "mappings: []")
+	if _, code := group.reload(); code != 200 {
+		t.Fatal(code)
+	}
+	refresh("8", "0 services")
+}
+
+func TestPlaybackCSVShadowedAliasDoesNotCount(t *testing.T) {
+	dir := setupLocalCSV(t)
+	writePlayback(t, dir, "wiremock.yaml", localCSVManifest+"  cloudStock: {name: Different, type: DATABASE}\n")
+	writePlayback(t, dir, "other/stub-mappings.yaml", strings.ReplaceAll(csvPlaybackBundle("cloudStock"), "id: stock", "id: cloudStock"))
+	cfg, err := parsePlayback([]string{"--wiremock-dir", dir, "--watch"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	plan, err := preparePlayback(cfg, &output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := plan.group
+	writePlayback(t, dir, "data-sources/stock.csv", "sku,qty,price,note\nbox,9,2,new\n")
+	group.catalog.refresh(group.logger, make(map[*localCSV]string), group.services...)
+	if !strings.Contains(output.String(), "updated 1 service\n") {
+		t.Fatal(output.String())
+	}
+}

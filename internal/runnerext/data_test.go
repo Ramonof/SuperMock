@@ -106,8 +106,12 @@ func TestRunnerExtensionsLoaderQueryProtocol(t *testing.T) {
 	input := new(loaderInput)
 	e := &Engine{gate: make(chan struct{}, 1), input: input, output: bufio.NewScanner(strings.NewReader(replies))}
 	ctx := context.Background()
-	if err := e.Load(ctx, []byte(original)); err != nil {
+	refs := make(map[string]bool)
+	if err := e.LoadSnapshot(ctx, []byte(original), SnapshotOptions{PlaybackOptions: rest.PlaybackOptions{ReferencedSources: refs}}); err != nil {
 		t.Fatal(err)
+	}
+	if len(refs) != 2 || !refs["yaml"] || !refs["extension"] {
+		t.Fatal(refs)
 	}
 	check := func() {
 		t.Helper()
