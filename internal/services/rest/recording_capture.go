@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
 	"github.com/ohler55/ojg/jp"
@@ -25,7 +26,7 @@ type recordingCapture struct {
 func recordingCaptures(req *wireRequest) ([]recordingCapture, error) {
 	var captures []recordingCapture
 	for field, matchers := range map[string]map[string]models.StringMatcher{
-		"header": req.Headers, "cookie": req.Cookies, "query": req.Query,
+		"header": req.Headers, "cookie": req.Cookies, "query": req.Query, "form": req.FormParameters,
 	} {
 		for name, matcher := range matchers {
 			capture := recordingCapture{field: field, name: name}
@@ -80,6 +81,8 @@ func (capture recordingCapture) apply(dst *wireRequest, r *http.Request, body *m
 		if name == "Host" {
 			values = []string{r.Host}
 		}
+	case "form":
+		fields, values = dst.FormParameters, body.FormValues(name)
 	case "query":
 		fields, values = dst.Query, r.URL.Query()[name]
 	case "cookie":
@@ -90,7 +93,7 @@ func (capture recordingCapture) apply(dst *wireRequest, r *http.Request, body *m
 	}
 	matcher := fields[name]
 	if capture.path == nil {
-		if len(values) == 0 {
+		if len(values) == 0 || !utf8.ValidString(values[0]) || strings.ContainsRune(values[0], 0) {
 			return errMissingRecordedValue
 		}
 		value := values[0]
@@ -99,7 +102,7 @@ func (capture recordingCapture) apply(dst *wireRequest, r *http.Request, body *m
 		var value string
 		captured := false
 		for _, raw := range values {
-			if !json.Valid([]byte(raw)) {
+			if !utf8.ValidString(raw) || !json.Valid([]byte(raw)) {
 				continue
 			}
 			dec := json.NewDecoder(strings.NewReader(raw))

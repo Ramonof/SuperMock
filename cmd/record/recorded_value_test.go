@@ -156,3 +156,70 @@ func TestRecordingBodyValuesReplay(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingFormValuesReplay(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(202) }))
+	defer up.Close()
+	manifest := writeManifest(t, "services: {orders: {}}\n")
+	config := writeManifest(t, `import:
+  stubTemplateTransformationRules:
+    - template:
+        request:
+          urlPath: /form
+          bodyPatterns: []
+          formParameters:
+            team: {equalTo: "{{recordedValue}}"}
+            profile:
+              matchesJsonPath: {expression: "$.id", equalTo: "{{recordedValue}}"}
+`)
+	opts, err := parseOptions([]string{up.URL, "--to=local:orders", "--config", manifest, "--import-config-file", config}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, _, err := opts.handler(io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeReq := func(prefix, content, body string) *http.Request {
+		req := httptest.NewRequest("POST", prefix+"/form?team=query", strings.NewReader(body))
+		req.Header.Set("Content-Type", content)
+		return req
+	}
+	const media = "application/x-www-form-urlencoded; charset=utf-8"
+	profile := "profile=" + url.QueryEscape(`{"id":"42","unused":"sensitive"}`)
+	for _, tc := range []struct{ content, body, out string }{
+		{media, profile + "&team=a%2Bb&team=another&secret=private", "created"},
+		{"text/plain", profile + "&team=x", "discarded"},
+		{media, profile, "discarded"},
+		{media, profile + "&team=%ff", "discarded"},
+		{media, profile + "&team=%ZZ", "discarded"},
+		{media, profile + "&team=", "created"},
+	} {
+		out := httptest.NewRecorder()
+		proxy.ServeHTTP(out, makeReq("", tc.content, tc.body))
+		if out.Code != 202 || out.Header().Get("X-SuperMock-Recording") != tc.out {
+			t.Fatal(tc, out.Code, out.Header())
+		}
+	}
+	data, err := readMappingBundle(opts.directory, false)
+	if err != nil || bytes.Contains(data, []byte("sensitive")) || bytes.Contains(data, []byte("private")) || bytes.Contains(data, []byte("another")) {
+		t.Fatal(string(data), err)
+	}
+	service, _ := importRecordedBundle(t, opts.directory)
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`team=a%2Bb&profile={"id":"42"}`, 202},
+		{`team=a+b&profile={"id":"42"}`, 404},
+		{`team=a%2Bb&profile={"id":"43"}`, 404},
+		{`team=&profile={"id":"42"}`, 202},
+		{`profile={"id":"42"}`, 404},
+	} {
+		w := httptest.NewRecorder()
+		service.ServeStub(w, makeReq("/projects/7", media, tc.body))
+		if w.Code != tc.want {
+			t.Error(tc, w.Code, w.Body.String())
+		}
+	}
+}

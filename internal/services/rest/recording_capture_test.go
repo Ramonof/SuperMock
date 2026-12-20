@@ -62,3 +62,29 @@ func TestRecordingBodyImport(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingFormImport(t *testing.T) {
+	rules := mustRecordingRules(t, `{"formParameters":{"account":{"equalTo":"{{recordedValue}}"}}}`)
+	for source, want := range map[string]bool{
+		`"formParameters":{"account":{"equalTo":"a+b"}}`: true,
+		`"formParameters":{"account":{"matches":".*"}}`:  false,
+		`"headers":{"Content-Type":{"equalTo":"application/x-www-form-urlencoded"}},"bodyPatterns":[{"equalTo":"account=a%2Bb"}]`: true,
+		`"bodyPatterns":[{"equalTo":"account=a%2Bb"}]`: false,
+	} {
+		mappings, err := ReadImportFile([]byte(`{"mappings":[{"request":{"url":"/a?account=other","method":"POST",` + source + `},"response":{"status":200}}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = mappings.Transform(rules)
+		if (err == nil) != want {
+			t.Error(source, err)
+			continue
+		}
+		if want {
+			got := mappings[0].Request.FormParameters["account"].EqualTo
+			if got == nil || *got != "a+b" {
+				t.Fatal(source, got)
+			}
+		}
+	}
+}
