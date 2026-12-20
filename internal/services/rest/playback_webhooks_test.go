@@ -40,7 +40,7 @@ func TestPlaybackWebhookSession(t *testing.T) {
         "serveEventListeners":[{"name":"webhook","parameters":{"method":"POST","url":"%s/running","body":"{{originalRequest.body}}"}}],
         "postServeActions":{"webhook":{"method":"POST","url":"%s/delayed","delay":{"type":"fixed","milliseconds":30000}}}
     }]}`, target.URL, target.URL)
-	handler, err := NewPlaybackWithWebhooks([]byte(bundle), nil, nil, nil, session)
+	handler, err := NewPlaybackWithOptions([]byte(bundle), PlaybackOptions{Webhooks: session})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestPlaybackWebhookOriginAfterRendering(t *testing.T) {
 	if _, err := NewPlaybackWithProxy(data, nil, nil, allowed); err == nil {
 		t.Fatal("proxy permission also enabled webhook")
 	}
-	h, err := NewPlaybackWithWebhooks(data, nil, nil, allowed, session)
+	h, err := NewPlaybackWithOptions(data, PlaybackOptions{ProxyOrigins: allowed, Webhooks: session})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestPlaybackWebhookOriginAfterRendering(t *testing.T) {
 		}
 	}
 	proxy := []byte(`{"mappings":[{"request":{"urlPath":"/proxy"},"response":{"proxyBaseUrl":"https://allowed.example"}}]}`)
-	if _, err := NewPlaybackWithWebhooks(proxy, nil, nil, nil, session); err == nil {
+	if _, err := NewPlaybackWithOptions(proxy, PlaybackOptions{Webhooks: session}); err == nil {
 		t.Fatal("webhook permission also enabled proxy")
 	}
 }

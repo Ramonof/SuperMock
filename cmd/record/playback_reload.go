@@ -19,6 +19,7 @@ import (
 )
 
 type playbackSnapshot struct {
+	limits  playbackLimitFile
 	files   bodyFileHashes
 	hash    [sha256.Size]byte
 	handler http.Handler
@@ -83,7 +84,19 @@ func (s *playbackService) reload() (bool, error) {
 		}
 	}
 	hash := sha256.Sum256(raw)
-	if old := s.current.Load(); old != nil && old.hash == hash && old.files.unchanged(dir) {
+	old := s.current.Load()
+	var previous playbackLimitFile
+	if old != nil {
+		previous = old.limits
+	}
+	limits, err := readPlaybackLimits(dir, previous)
+	if err != nil {
+		return false, err
+	}
+	if s.useExtensions && limits.limits != nil {
+		return false, errors.New("rate-limits.yaml requires the built-in Runner")
+	}
+	if old != nil && old.hash == hash && old.limits.hash == limits.hash && old.files.unchanged(dir) {
 		return false, nil
 	}
 	data, err := parseMappingBundle(raw, true)
@@ -107,11 +120,13 @@ func (s *playbackService) reload() (bool, error) {
 	if s.catalog != nil {
 		sources = s.catalog.byID
 	}
-	handler, err := rest.NewPlaybackWithWebhooks(data, sources, s.missingSource, s.proxyOrigins, s.webhooks)
+	handler, err := rest.NewPlaybackWithOptions(data, rest.PlaybackOptions{
+		Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits,
+	})
 	if err != nil {
 		return false, err
 	}
-	s.current.Store(&playbackSnapshot{hash: hash, files: files, handler: handler})
+	s.current.Store(&playbackSnapshot{hash: hash, files: files, handler: handler, limits: limits})
 	return true, nil
 }
 

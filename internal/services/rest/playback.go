@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"sync"
+	"time"
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/runnerproxy"
@@ -24,6 +25,7 @@ type playbackStore struct {
 	mu      sync.Mutex
 	states  map[string]string
 	dynamic playbackValues
+	limits  *PlaybackRateLimits
 }
 
 // PlaybackSources resolves source keys and Cloud IDs to immutable tables.
@@ -39,22 +41,31 @@ func NewPlaybackWithSources(data []byte, sources PlaybackSources, missing func(s
 }
 
 func NewPlaybackWithProxy(data []byte, sources PlaybackSources, missing func(stub, ref string), origins runnerproxy.Origins) (http.Handler, error) {
-	return NewPlaybackWithWebhooks(data, sources, missing, origins, nil)
+	return NewPlaybackWithOptions(data, PlaybackOptions{Sources: sources, Missing: missing, ProxyOrigins: origins})
 }
 
-func NewPlaybackWithWebhooks(data []byte, sources PlaybackSources, missing func(stub, ref string), origins runnerproxy.Origins, hooks *PlaybackWebhooks) (http.Handler, error) {
+type PlaybackOptions struct {
+	Sources      PlaybackSources
+	Missing      func(stub, ref string)
+	ProxyOrigins runnerproxy.Origins
+	Webhooks     *PlaybackWebhooks
+	RateLimits   *PlaybackRateLimits
+}
+
+func NewPlaybackWithOptions(data []byte, options PlaybackOptions) (http.Handler, error) {
+	sources, missing, hooks := options.Sources, options.Missing, options.Webhooks
 	var bundle wireBundle
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if !json.Valid(data) || decoder.Decode(&bundle) != nil || bundle.Mappings == nil {
 		return nil, errors.New("expected a WireMock mappings bundle")
 	}
-	origins = maps.Clone(origins)
+	origins := maps.Clone(options.ProxyOrigins)
 	stubs, _, err := compileWireMappings(1, bundle.Mappings)
 	if err != nil {
 		return nil, err
 	}
-	store := &playbackStore{sources: sources, stubs: stubs, states: make(map[string]string)}
+	store := &playbackStore{limits: options.RateLimits, sources: sources, stubs: stubs, states: make(map[string]string)}
 	for i := range stubs {
 		stub := &stubs[i]
 		stub.ID = i + 1
@@ -64,8 +75,8 @@ func NewPlaybackWithWebhooks(data []byte, sources PlaybackSources, missing func(
 		if binding := stub.CSVBinding(); binding != nil && missing != nil && (sources[binding.Name] == nil || binding.SourceProjectID != 0 || binding.Kind == "database") {
 			missing(stub.Name, binding.Name)
 		}
-		if stub.RateLimitName != nil {
-			return nil, fmt.Errorf("mapping %d requires server-side rate limits", i+1)
+		if err := store.limits.bind(stub); err != nil {
+			return nil, fmt.Errorf("mapping %d: %w", i+1, err)
 		}
 		for _, hook := range stub.Webhooks() {
 			if err := hooks.validate(hook.URL); err != nil {
@@ -107,9 +118,16 @@ func (s *playbackStore) SelectRestScenario(_ context.Context, _ int, candidates 
 		if rule != nil && rule.Required != "" && s.states[rule.Name] != rule.Required {
 			continue
 		}
-		// Selection is retried after matching the request body; only that second
-		// pass may advance a body-dependent rule.
-		if rule != nil && rule.Next != "" && (bodyChecked || !stub.HasBodyPatterns()) {
+		// Neither a failed body match nor a rejected request advances the scenario.
+		if !bodyChecked && stub.HasBodyPatterns() {
+			return stub, true, nil
+		}
+		if name := stub.EffectiveRateLimit; name != "" {
+			if retry := s.limits.buckets[name].take(time.Now()); retry > 0 {
+				return stub, true, &models.RateLimitExceeded{RetryAfter: retry}
+			}
+		}
+		if rule != nil && rule.Next != "" {
 			s.states[rule.Name] = rule.Next
 		}
 		return stub, true, nil
