@@ -63,11 +63,15 @@ func (storage *Storage) WriteRestStubWithContract(ctx context.Context, stub mode
 	if !update && stub.MappingUUID != "" {
 		// A mapping may supply its own UUID. Return sql.ErrNoRows for a
 		// missing project, including requests made by workspace admins.
-		statement = "INSERT INTO reststubs (mapping_uuid," + restStubColumns +
-			") SELECT :mapping_uuid," + restStubValues + " FROM projects WHERE id=:project_id RETURNING *"
+		statement = "INSERT INTO reststubs (mapping_uuid,mapping_temporary," + restStubColumns +
+			") SELECT :mapping_uuid,:mapping_temporary," + restStubValues + " FROM projects WHERE id=:project_id RETURNING *"
 	}
 	if update {
-		statement = updateRestStub + `, response_sequence_index=0
+		statement = updateRestStub
+		if stub.MappingUUID != "" {
+			statement += ", mapping_temporary=:mapping_temporary"
+		}
+		statement += `, response_sequence_index=0
         WHERE id=:id AND project_id=:project_id`
 		if stub.MappingUUID != "" {
 			statement += " AND mapping_uuid=:mapping_uuid"

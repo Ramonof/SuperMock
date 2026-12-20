@@ -74,5 +74,8 @@ func (s *Storage) DeleteAllMappings(ctx context.Context, project int) error {
 	if remaining {
 		return errors.New("incomplete mapping removal")
 	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM rest_mapping_defaults WHERE project_id=$1", project); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

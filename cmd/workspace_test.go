@@ -94,6 +94,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "read"))
 	checkMappingRead(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingCreate(t, call, admin, old, strconv.Itoa(original.ID))
+	checkTemporaryMapping(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingUpdate(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingDelete(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingRemoval(t, call, admin, old, strconv.Itoa(original.ID))

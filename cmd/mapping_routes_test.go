@@ -83,7 +83,7 @@ func checkMappingCreate(t *testing.T, call mappingCall, owner, reader, project s
 	for _, bad := range []string{
 		raw + raw, `{"mappings":[` + raw + `]}`, `{"id":"1",` + raw[1:],
 		`{"id":"` + uuid.NewString() + `",` + withID[1:],
-		`{"persistent":false,` + raw[1:], `{"unknown":1,` + raw[1:],
+		`{"persistent":"false",` + raw[1:], `{"unknown":1,` + raw[1:],
 		strings.Replace(raw, `"status":202`, `"status":202,"status":200`, 1),
 		`{"request":{"urlPath":"/out"},"response":{"proxyBaseUrl":"https://example.invalid"}}`,
 	} {

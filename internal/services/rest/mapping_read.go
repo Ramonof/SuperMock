@@ -81,7 +81,8 @@ func identifiedMapping(r *http.Request, stub models.RestStub) (wireMapping, erro
 	if err != nil {
 		return wireMapping{}, err
 	}
-	m.Persistent = true
+	persistent := !stub.MappingTemporary
+	m.Persistent = &persistent
 	m.ID = strconv.Itoa(stub.ID)
 	if mux.Vars(r)["scope"] == "mock-apis" && stub.MappingUUID != "" {
 		m.ID, m.UUID = stub.MappingUUID, stub.MappingUUID

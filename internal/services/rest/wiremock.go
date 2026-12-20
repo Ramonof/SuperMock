@@ -165,7 +165,7 @@ type wireMapping struct {
 	ID            string              `json:"id,omitempty"`
 	UUID          string              `json:"uuid,omitempty"`
 	Metadata      json.RawMessage     `json:"metadata,omitempty"`
-	Persistent    bool                `json:"persistent,omitempty"`
+	Persistent    *bool               `json:"persistent,omitempty"`
 	Request       *wireRequest        `json:"request"`
 	Response      *wireResponse       `json:"response"`
 }

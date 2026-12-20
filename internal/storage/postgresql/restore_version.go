@@ -20,27 +20,35 @@ const restVersionFields = `name,created_at,path,method,type,response_body,respon
 const restoreRestPrefix = `WITH snapshot AS (
 	SELECT * FROM jsonb_populate_record(NULL::reststubs, $2::jsonb)
 ) INSERT INTO reststubs (project_id,id,`
-const restoreRestSuffix = ` FROM snapshot
-	ON CONFLICT (id) DO UPDATE SET (` + restVersionFields + `) =
-		(SELECT ` + restVersionFields + ` FROM snapshot),
+
+func restoreRestSuffix(fields string) string {
+	return ` FROM snapshot
+	ON CONFLICT (id) DO UPDATE SET (` + fields + `) =
+		(SELECT ` + fields + ` FROM snapshot),
 	response_sequence_index = CASE WHEN reststubs.response_sequence IS DISTINCT FROM EXCLUDED.response_sequence
 		THEN 0 ELSE reststubs.response_sequence_index END
 	WHERE reststubs.project_id=EXCLUDED.project_id`
+}
 
 // Older snapshots have no UUID. Omit the column on insert so that a
 // migrated database supplies its default and pre-106 restores still work.
 func restoreRestQuery(snapshot []byte) (string, error) {
 	var identity struct {
-		UUID string `json:"mapping_uuid"`
+		UUID      string `json:"mapping_uuid"`
+		Temporary *bool  `json:"mapping_temporary"`
 	}
 	if err := json.Unmarshal(snapshot, &identity); err != nil {
 		return "", err
 	}
-	fields := restVersionFields
+	editable := restVersionFields
+	if identity.Temporary != nil {
+		editable = "mapping_temporary," + editable
+	}
+	fields := editable
 	if identity.UUID != "" {
 		fields = "mapping_uuid," + fields
 	}
-	return restoreRestPrefix + fields + ") SELECT $1,id," + fields + restoreRestSuffix, nil
+	return restoreRestPrefix + fields + ") SELECT $1,id," + fields + restoreRestSuffix(editable), nil
 }
 
 // Only these schema-defined identifiers may be interpolated into restore SQL.

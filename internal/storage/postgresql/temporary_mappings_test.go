@@ -1,0 +1,103 @@
+package postgresql
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/domain/models"
+	"github.com/google/uuid"
+	"github.com/lib/pq"
+)
+
+func TestTemporaryMappingWorkspaceMigration(t *testing.T) {
+	s := auditTestStorage(t, 106)
+	child := "sm_personal_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	schema := pq.QuoteIdentifier(child)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.db.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("CREATE SCHEMA " + schema)
+	defer s.db.Exec("DROP SCHEMA " + schema + " CASCADE")
+	exec("CREATE TABLE " + schema + ".projects(id int primary key); INSERT INTO " + schema + ".projects VALUES(1); CREATE TABLE " + schema + ".reststubs(project_id int,mapping_uuid uuid,response_body text)")
+	exec("INSERT INTO workspace_accounts(user_id,username,personal_schema) VALUES(42,'isolated',$1)", child)
+	exec("INSERT INTO " + schema + ".reststubs VALUES(1,gen_random_uuid(),'original')")
+	migration := func(direction string) string {
+		t.Helper()
+		b, err := os.ReadFile("../../../migrations/107_temporary_mappings." + direction + ".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	exec(migration("up"))
+	exec("UPDATE " + schema + ".reststubs SET mapping_temporary=true,response_body='temporary'")
+	exec("UPDATE " + schema + ".reststubs SET mapping_temporary=true,response_body='changed'")
+	var ok bool
+	if err := s.db.Get(&ok, "SELECT NOT EXISTS(SELECT FROM rest_mapping_defaults) AND (SELECT snapshot->>'response_body'='original' FROM "+schema+".rest_mapping_defaults)"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := s.db.Exec(migration("down")); err == nil {
+		t.Fatal("downgrade lost defaults")
+	}
+	exec("UPDATE " + schema + ".reststubs SET mapping_temporary=false")
+	exec(migration("down"))
+	exec(migration("up"))
+	if err := s.db.Get(&ok, "SELECT NOT mapping_temporary AND response_body='changed' FROM "+schema+".reststubs"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}
+
+func temporaryTestStub(t *testing.T, s *Storage, project int, path string, temp bool) models.RestStub {
+	t.Helper()
+	stub, err := s.SaveStub(context.Background(), models.RestStub{ProjectId: project, MappingUUID: uuid.NewString(), MappingTemporary: temp, Name: path, Method: "GET", Path: path, Type: "text", ResponseBody: "base", ResponseStatus: 200, ResponseHeaders: "{}", ResponseSequence: "[]", QueryParams: "{}"})
+	if err != nil || stub.MappingTemporary != temp {
+		t.Fatal(stub, err)
+	}
+	return stub
+}
+
+func TestTemporaryMappingHistory(t *testing.T) {
+	s := auditTestStorage(t, 107)
+	ctx := context.Background()
+	stub := temporaryTestStub(t, s, 1, "/test", false)
+	stub.MappingTemporary = true
+	stub.ResponseBody = "changed"
+	if _, err := s.UpdateStub(ctx, stub); err != nil {
+		t.Fatal(err)
+	}
+	var version int64
+	if err := s.db.Get(&version, "SELECT max(id) FROM project_versions WHERE project_id=1"); err != nil {
+		t.Fatal(err)
+	}
+	head, err := s.RestoreVersionAsset(ctx, 1, version, models.VersionRestore{Head: version, Asset: "rest_stub", Key: "1", Side: "before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.Stub(ctx, "1", "1")
+	if err != nil || row.MappingTemporary || row.ResponseBody != "base" {
+		t.Fatal(row, err)
+	}
+	if _, err = s.RestoreVersionAsset(ctx, 1, version, models.VersionRestore{Head: head, Asset: "rest_stub", Key: "1", Side: "after"}); err != nil {
+		t.Fatal(err)
+	}
+	row, err = s.Stub(ctx, "1", "1")
+	if err != nil || !row.MappingTemporary || row.ResponseBody != "changed" {
+		t.Fatal(row, err)
+	}
+	var body string
+	if err = s.db.Get(&body, "SELECT snapshot->>'response_body' FROM rest_mapping_defaults WHERE project_id=1"); err != nil || body != "base" {
+		t.Fatal(body, err)
+	}
+	if err = s.DeleteAllMappings(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err = s.db.Get(&n, "SELECT count(*) FROM rest_mapping_defaults"); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+}

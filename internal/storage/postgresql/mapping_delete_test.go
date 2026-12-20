@@ -10,7 +10,7 @@ import (
 )
 
 func TestMappingRemovalSingleVersion(t *testing.T) {
-	s := auditTestStorage(t, 106)
+	s := auditTestStorage(t, 107)
 	ctx := audit.WithActor(context.Background(), "batch")
 	if _, err := s.db.Exec(`INSERT INTO projects(name) VALUES('other');
  INSERT INTO reststubs(project_id,name,path,method) VALUES(1,'a','/a','GET'),(1,'b','/b','GET'),(2,'c','/c','GET')`); err != nil {
@@ -35,7 +35,7 @@ func TestMappingRemovalSingleVersion(t *testing.T) {
 }
 
 func TestMappingRemovalAllIsScopedAndAtomic(t *testing.T) {
-	s := auditTestStorage(t, 106)
+	s := auditTestStorage(t, 107)
 	ctx := audit.WithActor(context.Background(), "clear")
 	if _, err := s.db.Exec(`INSERT INTO projects(name) VALUES('other');
  INSERT INTO reststubs(project_id,name,path,method) VALUES(1,'a','/a','GET'),(1,'b','/b','GET'),(2,'c','/c','GET');

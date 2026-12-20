@@ -14,7 +14,7 @@ import (
 )
 
 type mappingImport struct {
-	Mappings []mappingInput `json:"mappings"`
+	Mappings []wireMapping `json:"mappings"`
 	Meta     *struct {
 		Total int `json:"total"`
 	} `json:"meta"`
@@ -108,7 +108,7 @@ func (s *Rest) ImportMappings(w http.ResponseWriter, r *http.Request) {
 		if n, err := strconv.ParseUint(item.ID, 10, 31); native && err == nil && n > 0 && item.UUID == "" {
 			row.ID = int(n)
 		} else {
-			row.MappingUUID, ok = mappingUUID(item.wireMapping)
+			row.MappingUUID, ok = mappingUUID(item)
 			if !ok {
 				http.Error(w, "invalid mapping UUID", 400)
 				return

@@ -15,13 +15,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// Use a pointer to distinguish an omitted persistence flag from an explicit
-// request for temporary storage. All project mappings are durable.
-type mappingInput struct {
-	wireMapping
-	Persistent *bool `json:"persistent"`
-}
-
 func decodeMappingBody(w http.ResponseWriter, r *http.Request, input any) bool {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, wireProjectLimit))
 	if err != nil {
@@ -45,15 +38,9 @@ func decodeMappingBody(w http.ResponseWriter, r *http.Request, input any) bool {
 }
 
 func readMapping(w http.ResponseWriter, r *http.Request) (wireMapping, bool) {
-	var input mappingInput
-	if !decodeMappingBody(w, r, &input) {
-		return wireMapping{}, false
-	}
-	if input.Persistent != nil && !*input.Persistent {
-		http.Error(w, "temporary mappings are not supported", 400)
-		return wireMapping{}, false
-	}
-	return input.wireMapping, true
+	var m wireMapping
+	ok := decodeMappingBody(w, r, &m)
+	return m, ok
 }
 
 func (s *Rest) CreateMapping(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +93,7 @@ func (s *Rest) saveMapping(w http.ResponseWriter, r *http.Request, m wireMapping
 		return
 	}
 	stub.ID, stub.MappingUUID = target.ID, target.MappingUUID
+	stub.MappingTemporary = m.Persistent != nil && !*m.Persistent
 	// Validate the response representation before committing the write.
 	if _, err = mappingFromStub(stub); err != nil {
 		http.Error(w, err.Error(), 422)
