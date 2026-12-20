@@ -9,10 +9,15 @@ import (
 )
 
 // Only the names in this grammar can become SQL function calls.
-var csvTextCall = regexp.MustCompile(`(?i)^(LOWER|UPPER|TRIM|LTRIM|RTRIM)\s*\(`)
+var csvTextCall = regexp.MustCompile(`(?i)^(LOWER|UPPER|TRIM|LTRIM|RTRIM|SUBSTRING)\s*\(`)
 var csvTextColumn = regexp.MustCompile(`(?i)^` + csvIdentifier)
 
-type csvTextOps []string
+type csvTextOp struct {
+	name      string
+	substring *csvSubstring
+}
+
+type csvTextOps []csvTextOp
 
 func (p *csvPredicateParser) textCalls(depth int) (csvTextOps, error) {
 	var ops csvTextOps
@@ -25,13 +30,21 @@ func (p *csvPredicateParser) textCalls(depth int) (csvTextOps, error) {
 		if p.nodes > 256 || depth+len(ops) >= 64 {
 			return nil, errors.New("text expression too complex")
 		}
-		ops = append(ops, strings.ToUpper(m[1]))
+		ops = append(ops, csvTextOp{name: strings.ToUpper(m[1])})
 		p.advance(len(m[0]))
 	}
 }
 
 func (p *csvPredicateParser) closeCalls(ops csvTextOps) error {
-	for range ops {
+	for i := len(ops) - 1; i >= 0; i-- {
+		if ops[i].name == "SUBSTRING" {
+			bounds, err := p.substringBounds()
+			if err != nil {
+				return err
+			}
+			ops[i].substring = bounds
+			continue
+		}
 		if !strings.HasPrefix(p.rest, ")") {
 			return errors.New("expected one argument to a text function")
 		}
@@ -68,7 +81,9 @@ func (p *csvPredicateParser) textValue(column, op string, depth int) (*csvPredic
 
 func (ops csvTextOps) apply(value string) string {
 	for i := len(ops) - 1; i >= 0; i-- {
-		switch ops[i] {
+		switch ops[i].name {
+		case "SUBSTRING":
+			value = ops[i].substring.apply(value)
 		case "LOWER":
 			value = strings.ToLower(value)
 		case "UPPER":
@@ -94,13 +109,21 @@ func (ops csvTextOps) cell(table models.CSVTable, column int, row []string) mode
 	return result
 }
 
-func (ops csvTextOps) write(sql *strings.Builder, writeArg func()) {
+func (ops csvTextOps) write(sql *strings.Builder, driver string, writeArg func()) {
 	for _, op := range ops {
-		sql.WriteString(op)
+		if op.substring != nil {
+			op.substring.open(sql, driver)
+			continue
+		}
+		sql.WriteString(op.name)
 		sql.WriteByte('(')
 	}
 	writeArg()
-	for range ops {
+	for i := len(ops) - 1; i >= 0; i-- {
+		if sub := ops[i].substring; sub != nil {
+			sub.close(sql, driver)
+			continue
+		}
 		sql.WriteByte(')')
 	}
 }

@@ -226,8 +226,8 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 				operand(*p)
 			}
 		}
-		writeLeft := func() { p.columnOps.write(&sql, rawLeft) }
-		writeRight := func() { p.valueOps.write(&sql, rawRight) }
+		writeLeft := func() { p.columnOps.write(&sql, driver, rawLeft) }
+		writeRight := func() { p.valueOps.write(&sql, driver, rawRight) }
 		if p.op == csvSame && driver == "oracle" {
 			// DECODE treats two NULLs as equal. Its first search value
 			// determines conversion, so use the typed column in that slot.
@@ -258,7 +258,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 				if i > 0 {
 					sql.WriteByte(',')
 				}
-				item.valueOps.write(&sql, func() {
+				item.valueOps.write(&sql, driver, func() {
 					if item.rhs != nil {
 						writeNumber(item.rhs)
 					} else {
@@ -294,7 +294,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 				writeNumber(key.expr)
 				return
 			}
-			key.ops.write(&sql, func() { sql.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column)) })
+			key.ops.write(&sql, driver, func() { sql.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column)) })
 		}
 		emulate := driver == "mysql" || driver == "sqlserver"
 		if key.nulls != "" && emulate {
