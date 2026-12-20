@@ -77,3 +77,20 @@ func TestMountebankDeepEquals(t *testing.T) {
 	})
 	rejectMBPredicates(t, `{"deepEquals":{}}`, `{"deepEquals":{"query":"bad"}}`, `{"deepEquals":{"headers":{"bad key":"v"}}}`, `{"deepEquals":{"unknown":"x"}}`)
 }
+
+func TestMountebankExcept(t *testing.T) {
+	checkMBPredicate(t, `{"equals":{"body":"AbC","query":{"id":"K-01"}},"except":"-?[0-9]+","comment":"discard runs of digits"}`, []mbPredicateCase{
+		{"?id=k-999", "a1b2c3", 201}, {"?id=K-1", "ABd", 404}, {"?id=l-01", "ABC", 404},
+	})
+	checkMBPredicate(t, `{"equals":{"body":"Harry Potter"},"except":"!$","caseSensitive":true}`, []mbPredicateCase{
+		{"", "Harry Potter!", 201}, {"", "harry potter!", 404}, {"", "Harry! Potter", 404},
+	})
+	checkMBPredicate(t, `{"matches":{"body":"^X[0-9]+$"},"except":"tmp"}`, []mbPredicateCase{
+		{"", "TXMP1", 404}, {"", "TMPx123tmp", 201},
+	})
+	checkMBPredicate(t, `{"deepEquals":{"query":{"value":["a","b"]}},"except":"(foo|bar)"}`, []mbPredicateCase{
+		{"?value=barA&value=BFOO", "", 201}, {"?value=barA&value=BFOO&extra=1", "", 404},
+	})
+	checkMBPredicate(t, `{"exists":{"body":false},"except":"[0-9]"}`, []mbPredicateCase{{"", "123", 201}, {"", "ab", 404}})
+	rejectMBPredicates(t, `{"equals":{"body":"x"},"except":"["}`, `{"matches":{"body":"."},"except":1}`, `{"not":{"equals":{"body":"x"}},"except":"x"}`, `{"equals":{"body":"x"},"comment":{"unsupported":true}}`)
+}

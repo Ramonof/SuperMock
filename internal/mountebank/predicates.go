@@ -115,6 +115,18 @@ func (in *input) loadBody(form bool) {
 
 type compiler struct{ remaining int }
 
+type options struct {
+	sensitive bool
+	except    *regexp.Regexp
+}
+
+func (o options) strip(value string) string {
+	if o.except == nil {
+		return value
+	}
+	return o.except.ReplaceAllString(value, "")
+}
+
 func (c *compiler) group(nodes []json.RawMessage, anyOf bool, depth int) (check, error) {
 	if len(nodes) == 0 {
 		return nil, errors.New("expected nonempty logical predicate array")
@@ -156,16 +168,41 @@ func (c *compiler) node(raw json.RawMessage, depth int) (check, error) {
 	if hasFlag && string(flag) != "false" && string(flag) != "true" {
 		return nil, errors.New("caseSensitive must be boolean")
 	}
-	sensitive := string(flag) == "true"
+	opts := options{sensitive: string(flag) == "true"}
 	delete(p, "caseSensitive")
+	if comment, ok := p["comment"]; ok {
+		var text *string
+		if json.Unmarshal(comment, &text) != nil || text == nil {
+			return nil, errors.New("expected a predicate comment string")
+		}
+		delete(p, "comment")
+	}
+	except, hasExcept := p["except"]
+	if hasExcept {
+		var pattern *string
+		if json.Unmarshal(except, &pattern) != nil || pattern == nil {
+			return nil, errors.New("except requires a regular expression string")
+		}
+		if *pattern != "" {
+			expr, err := predicatePattern(*pattern, opts.sensitive)
+			if err != nil {
+				return nil, err
+			}
+			opts.except, err = regexp.Compile(expr)
+			if err != nil {
+				return nil, err
+			}
+		}
+		delete(p, "except")
+	}
 	if len(p) != 1 {
 		return nil, errors.New("expected one predicate operator")
 	}
 	for op, v := range p {
 		switch op {
 		case "not", "and", "or":
-			if hasFlag {
-				return nil, errors.New("place caseSensitive on individual predicates")
+			if hasFlag || hasExcept {
+				return nil, errors.New("place predicate options on individual predicates")
 			}
 			if op == "not" {
 				child, err := c.node(v, depth+1)
@@ -180,9 +217,9 @@ func (c *compiler) node(raw json.RawMessage, depth int) (check, error) {
 			}
 			return c.group(list, op == "or", depth+1)
 		case "deepEquals":
-			return c.deepEquals(v, sensitive)
+			return c.deepEquals(v, opts)
 		case "equals", "contains", "startsWith", "endsWith", "matches", "exists":
-			return c.fields(op, v, sensitive)
+			return c.fields(op, v, opts)
 		default:
 			return nil, fmt.Errorf("unsupported Mountebank predicate %q", op)
 		}
@@ -190,7 +227,7 @@ func (c *compiler) node(raw json.RawMessage, depth int) (check, error) {
 	return nil, errors.New("missing predicate")
 }
 
-func (c *compiler) fields(op string, raw json.RawMessage, sensitive bool) (check, error) {
+func (c *compiler) fields(op string, raw json.RawMessage, opts options) (check, error) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || len(fields) == 0 {
 		return nil, errors.New("expected predicate fields")
@@ -223,12 +260,12 @@ func (c *compiler) fields(op string, raw json.RawMessage, sensitive bool) (check
 				if c.remaining < 0 {
 					return nil, errors.New("too many Mountebank predicate values")
 				}
-				test, err := scalar(op, field, target, sensitive)
+				test, err := opts.scalar(op, field, target)
 				if err != nil {
 					return nil, err
 				}
 				checks = append(checks, func(in *input) bool {
-					values := in.values(field, name, sensitive)
+					values := in.values(field, name, opts.sensitive)
 					if len(values) == 0 {
 						values = []string{""}
 					}
@@ -243,7 +280,16 @@ func (c *compiler) fields(op string, raw json.RawMessage, sensitive bool) (check
 	return combine(checks, false), nil
 }
 
-func scalar(op, field string, raw json.RawMessage, sensitive bool) (func(string) bool, error) {
+func (o options) scalar(op, field string, raw json.RawMessage) (func(string) bool, error) {
+	test, err := o.compileScalar(op, field, raw)
+	if err != nil || o.except == nil {
+		return test, err
+	}
+	return func(value string) bool { return test(o.strip(value)) }, nil
+}
+
+func (o options) compileScalar(op, field string, raw json.RawMessage) (func(string) bool, error) {
+	sensitive := o.sensitive
 	if op == "exists" {
 		var expected *bool
 		if json.Unmarshal(raw, &expected) != nil || expected == nil {
@@ -262,7 +308,7 @@ func scalar(op, field string, raw json.RawMessage, sensitive bool) (func(string)
 		return nil, errors.New("empty path")
 	}
 	if op == "matches" {
-		pattern, err := SearchPattern(*want, sensitive)
+		pattern, err := predicatePattern(*want, sensitive)
 		if err != nil {
 			return nil, err
 		}
@@ -272,6 +318,7 @@ func scalar(op, field string, raw json.RawMessage, sensitive bool) (func(string)
 		}
 		return re.MatchString, nil
 	}
+	*want = o.strip(*want)
 	compare := strings.EqualFold
 	switch op {
 	case "equals":

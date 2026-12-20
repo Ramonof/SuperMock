@@ -10,6 +10,15 @@ import (
 // SearchPattern adapts the search semantics of RegExp.test to a matcher
 // that requires a full value. Only the surrounding wildcards span lines.
 func SearchPattern(source string, sensitive bool) (string, error) {
+	pattern, err := predicatePattern(source, sensitive)
+	if err != nil {
+		return "", err
+	}
+	return "(?s:.*)" + pattern + "(?s:.*)", nil
+}
+
+// Keep the unwrapped expression for global substitutions with except.
+func predicatePattern(source string, sensitive bool) (string, error) {
 	var b strings.Builder
 	class := false
 	for i := 0; i < len(source); i++ {
@@ -51,5 +60,5 @@ func SearchPattern(source string, sensitive bool) (string, error) {
 	if !sensitive {
 		flags = "i"
 	}
-	return "(?s:.*)(?" + flags + ":" + b.String() + ")(?s:.*)", nil
+	return "(?" + flags + ":" + b.String() + ")", nil
 }

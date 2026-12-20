@@ -13,7 +13,7 @@ import (
 
 // The top-level fields are independent. Inside each field deepEquals
 // compares the entire value, including extra keys and duplicate array items.
-func (c *compiler) deepEquals(raw json.RawMessage, sensitive bool) (check, error) {
+func (c *compiler) deepEquals(raw json.RawMessage, opts options) (check, error) {
 	var fields map[string]any
 	if json.Unmarshal(raw, &fields) != nil || len(fields) == 0 {
 		return nil, errors.New("expected deepEquals request fields")
@@ -39,7 +39,7 @@ func (c *compiler) deepEquals(raw json.RawMessage, sensitive bool) (check, error
 		default:
 			return nil, errors.New("unsupported deepEquals request field")
 		}
-		expected, ok := deepKey(want, sensitive, 0, &c.remaining)
+		expected, ok := opts.deepKey(want, 0, &c.remaining)
 		if !ok {
 			return nil, errors.New("deepEquals predicate too complex")
 		}
@@ -77,9 +77,9 @@ func (c *compiler) deepEquals(raw json.RawMessage, sensitive bool) (check, error
 					actual = in.body
 				}
 			default:
-				actual = in.values(field, "", sensitive)[0]
+				actual = in.values(field, "", opts.sensitive)[0]
 			}
-			key, ok := deepKey(actual, sensitive, 0, nil)
+			key, ok := opts.deepKey(actual, 0, nil)
 			return ok && key == expected
 		})
 	}
@@ -105,7 +105,7 @@ func fieldMap(fields map[string][]string) map[string]any {
 
 // Quote each leaf before joining. Keys and array items are sorted separately
 // at every level, so object order and array order never affect equality.
-func deepKey(value any, sensitive bool, depth int, budget *int) (string, bool) {
+func (o options) deepKey(value any, depth int, budget *int) (string, bool) {
 	if depth > 64 {
 		return "", false
 	}
@@ -116,7 +116,7 @@ func deepKey(value any, sensitive bool, depth int, budget *int) (string, bool) {
 		}
 	}
 	quote := func(s string) string {
-		if !sensitive {
+		if !o.sensitive {
 			s = strings.ToLower(s)
 		}
 		return strconv.Quote(s)
@@ -125,7 +125,7 @@ func deepKey(value any, sensitive bool, depth int, budget *int) (string, bool) {
 	case map[string]any:
 		parts := make([]string, 0, len(v))
 		for k, item := range v {
-			key, ok := deepKey(item, sensitive, depth+1, budget)
+			key, ok := o.deepKey(item, depth+1, budget)
 			if !ok {
 				return "", false
 			}
@@ -136,7 +136,7 @@ func deepKey(value any, sensitive bool, depth int, budget *int) (string, bool) {
 	case []any:
 		parts := make([]string, len(v))
 		for i, item := range v {
-			key, ok := deepKey(item, sensitive, depth+1, budget)
+			key, ok := o.deepKey(item, depth+1, budget)
 			if !ok {
 				return "", false
 			}
@@ -145,10 +145,10 @@ func deepKey(value any, sensitive bool, depth int, budget *int) (string, bool) {
 		slices.Sort(parts)
 		return "[" + strings.Join(parts, ",") + "]", true
 	case string:
-		return quote(v), true
+		return quote(o.strip(v)), true
 	default:
 		// Mountebank coerces numbers, booleans and null to their text form.
 		raw, err := json.Marshal(v)
-		return quote(string(raw)), err == nil
+		return quote(o.strip(string(raw))), err == nil
 	}
 }
