@@ -27,7 +27,7 @@ func documentCommand(ctx context.Context, args []string, stdin io.Reader, stdout
 	push := args[1] == "push"
 	flags := flag.NewFlagSet(args[0]+" "+args[1], flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	api := flags.String("api", "http://127.0.0.1:8080", "SuperMock management API")
+	api := flags.String("api", "", "SuperMock management API")
 	var file string
 	flags.StringVar(&file, "file", "", "local document file (default: stdin or stdout)")
 	flags.StringVar(&file, "f", "", "short form of --file")

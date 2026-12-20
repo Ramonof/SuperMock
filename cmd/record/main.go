@@ -174,9 +174,6 @@ func (o *options) validate() error {
 	if o.project < 0 || local == remote || local && o.api != "" {
 		return errors.New("choose -out DIRECTORY or -project ID with optional -api URL")
 	}
-	if o.project > 0 && o.api == "" {
-		o.api = "http://127.0.0.1:8080"
-	}
 	return nil
 }
 
@@ -186,19 +183,16 @@ type adminClient struct {
 }
 
 func newAdminClient(api string) (*adminClient, error) {
-	if api == "" {
-		api = "http://127.0.0.1:8080"
+	cfg, err := readCLIConfig()
+	if err != nil {
+		return nil, err
 	}
-	u, err := url.Parse(api)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
-		return nil, errors.New("invalid SuperMock server URL")
-	}
-	token := os.Getenv("SUPERMOCK_TOKEN")
-	if token == "" {
-		return nil, errors.New("set SUPERMOCK_TOKEN for the SuperMock API")
+	endpoint, token, err := cfg.credentials(api)
+	if err != nil {
+		return nil, err
 	}
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &adminClient{base: strings.TrimSuffix(u.String(), "/") + "/api/v1", token: token, client: client}, nil
+	return &adminClient{base: endpoint + "/api/v1", token: token, client: client}, nil
 }
 
 func (c *adminClient) post(ctx context.Context, path string, data []byte) (*http.Response, error) {
@@ -404,6 +398,8 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "config":
+			return configCommand(args[1:], os.Stdin, stdout, stderr)
 		case "templates":
 			return templatesCommand(ctx, args[1:], os.Stdin, stdout, stderr)
 		case "import":
