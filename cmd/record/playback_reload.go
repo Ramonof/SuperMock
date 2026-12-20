@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"SuperStub/internal/runnerext"
 	"SuperStub/internal/services/rest"
 )
 
@@ -22,6 +23,9 @@ type playbackSnapshot struct {
 }
 
 type playbackService struct {
+	useExtensions           bool
+	initial                 []byte
+	engine                  *runnerext.Engine
 	rpc                     *localGRPC
 	config, key, path, name string
 	catalog                 *playbackCatalog
@@ -65,6 +69,15 @@ func (s *playbackService) reload() (bool, error) {
 	if err != nil {
 		return false, errors.New("invalid stub-mappings.yaml bundle")
 	}
+	if s.useExtensions {
+		if s.engine == nil {
+			s.initial = data
+		} else if err := s.engine.Load(context.Background(), data); err != nil {
+			return false, err
+		}
+		s.current.Store(&playbackSnapshot{hash: hash, handler: s.engine})
+		return true, nil
+	}
 	var sources rest.PlaybackSources
 	if s.catalog != nil {
 		sources = s.catalog.byID
@@ -82,10 +95,11 @@ func (s *playbackService) reload() (bool, error) {
 }
 
 type playbackGroup struct {
-	catalog  *playbackCatalog
-	logger   *log.Logger
-	mu       sync.Mutex
-	services []*playbackService
+	extensions *runnerext.Config
+	catalog    *playbackCatalog
+	logger     *log.Logger
+	mu         sync.Mutex
+	services   []*playbackService
 }
 
 type reloadResult struct {

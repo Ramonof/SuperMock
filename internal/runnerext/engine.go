@@ -1,0 +1,218 @@
+// Package runnerext hosts trusted WireMock extensions in a private JVM per service.
+package runnerext
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed ExtensionHost.java
+var hostSource []byte
+
+type Config struct {
+	java, core string
+	jars       []string
+}
+
+// Discover never executes code. The core path must be supplied explicitly
+// by the operator, never through a downloaded manifest or a mode change.
+func Discover(core, dir string) (*Config, error) {
+	path, err := filepath.Abs(core)
+	if err != nil || strings.ContainsAny(path, "*"+string(os.PathListSeparator)) || !regularJar(path) {
+		return nil, errors.New("expected a WireMock Standalone JAR")
+	}
+	root, err := os.Lstat(dir)
+	if err != nil || !root.IsDir() || root.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("expected a local extensions directory beside the manifest")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	cfg := &Config{core: path}
+	for _, entry := range entries {
+		if !strings.EqualFold(filepath.Ext(entry.Name()), ".jar") {
+			continue
+		}
+		jar, err := filepath.Abs(filepath.Join(dir, entry.Name()))
+		if err != nil || !regularJar(jar) {
+			return nil, errors.New("expected regular extension JAR files")
+		}
+		cfg.jars = append(cfg.jars, jar)
+	}
+	if len(cfg.jars) == 0 {
+		return nil, errors.New("no JAR files found in extensions directory")
+	}
+	java := "java"
+	if runtime.GOOS == "windows" {
+		java += ".exe"
+	}
+	if home := os.Getenv("JAVA_HOME"); home != "" {
+		if !filepath.IsAbs(home) {
+			return nil, errors.New("expected an absolute JAVA_HOME")
+		}
+		java = filepath.Join(home, "bin", java)
+	}
+	cfg.java, err = exec.LookPath(java)
+	if err != nil {
+		return nil, errors.New("extensions require a JDK 17+ installation in JAVA_HOME or PATH")
+	}
+	return cfg, nil
+}
+
+func regularJar(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && strings.EqualFold(filepath.Ext(path), ".jar")
+}
+
+type Engine struct {
+	dir       string
+	cmd       *exec.Cmd
+	input     io.WriteCloser
+	output    *bufio.Scanner
+	gate      chan struct{}
+	closeOnce sync.Once
+}
+
+type response struct {
+	Error   string
+	Status  int
+	Headers http.Header
+	Body    []byte
+	Delay   int64
+	Fault   string
+}
+
+func (cfg *Config) Start(ctx context.Context, bundle []byte) (*Engine, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "supermock-extensions-*")
+	if err != nil {
+		return nil, err
+	}
+	e := &Engine{dir: dir, gate: make(chan struct{}, 1)}
+	started := false
+	defer func() {
+		if !started {
+			e.Close()
+		}
+	}()
+	src := filepath.Join(dir, "ExtensionHost.java")
+	if err = os.WriteFile(src, hostSource, 0600); err != nil {
+		return nil, err
+	}
+	args := []string{"-Xmx256m", "-Dfile.encoding=UTF-8", "--class-path", cfg.core, src}
+	e.cmd = exec.Command(cfg.java, append(args, cfg.jars...)...)
+	e.cmd.Dir = dir
+	// Do not inherit API tokens, JVM injection options or a user classpath.
+	e.cmd.Env = []string{}
+	for _, name := range []string{"SystemRoot", "TEMP", "TMP", "TMPDIR", "LANG", "TZ"} {
+		if value, ok := os.LookupEnv(name); ok {
+			e.cmd.Env = append(e.cmd.Env, name+"="+value)
+		}
+	}
+	e.input, err = e.cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	output, err := e.cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	e.output = bufio.NewScanner(output)
+	e.output.Buffer(make([]byte, 64<<10), 32<<20)
+	if err = e.cmd.Start(); err != nil {
+		return nil, err
+	}
+	if err = e.Load(ctx, bundle); err != nil {
+		return nil, fmt.Errorf("start extension host with JDK 17+, WireMock Standalone and registered extensions: %w", err)
+	}
+	started = true
+	return e, nil
+}
+
+func (e *Engine) Close() {
+	e.closeOnce.Do(func() {
+		if e.input != nil {
+			_ = e.input.Close()
+		}
+		if e.cmd != nil && e.cmd.Process != nil {
+			timer := time.AfterFunc(3*time.Second, func() { _ = e.cmd.Process.Kill() })
+			_ = e.cmd.Wait()
+			timer.Stop()
+		}
+		_ = os.RemoveAll(e.dir)
+	})
+}
+
+func (e *Engine) Load(ctx context.Context, bundle []byte) error {
+	var data struct {
+		Mappings json.RawMessage `json:"mappings"`
+	}
+	if json.Unmarshal(bundle, &data) != nil || len(data.Mappings) == 0 || data.Mappings[0] != '[' {
+		return errors.New("expected a mapping bundle")
+	}
+	// WireMock supplies defaults for missing objects. Preserve Runner's
+	// validation contract so a partially written file cannot replace live stubs.
+	var rules []struct{ Request, Response *struct{} }
+	if json.Unmarshal(data.Mappings, &rules) != nil {
+		return errors.New("invalid WireMock mapping objects")
+	}
+	for _, rule := range rules {
+		if rule.Request == nil || rule.Response == nil {
+			return errors.New("expected request and response objects")
+		}
+	}
+	_, err := e.send(ctx, 'L', data.Mappings)
+	return err
+}
+
+// Serialize updates with requests so no call can see half-loaded mappings.
+// Delays are applied in Go after the worker has returned its result.
+func (e *Engine) send(ctx context.Context, op byte, payload []byte) (response, error) {
+	select {
+	case <-ctx.Done():
+		return response{}, ctx.Err()
+	case e.gate <- struct{}{}:
+	}
+	defer func() { <-e.gate }()
+	var request bytes.Buffer
+	request.WriteByte(op)
+	if err := json.Compact(&request, payload); err != nil {
+		return response{}, err
+	}
+	request.WriteByte('\n')
+	timer := time.AfterFunc(45*time.Second, func() { _ = e.cmd.Process.Kill() })
+	defer timer.Stop()
+	if _, err := request.WriteTo(e.input); err != nil || !e.output.Scan() {
+		_ = e.cmd.Process.Kill()
+		return response{}, errors.New("extension host stopped or exceeded the response limit")
+	}
+	var reply response
+	if err := json.Unmarshal(e.output.Bytes(), &reply); err != nil {
+		_ = e.cmd.Process.Kill()
+		return response{}, errors.New("invalid extension host reply")
+	}
+	if reply.Error != "" {
+		return response{}, fmt.Errorf("WireMock extension processing failed (%s)", reply.Error)
+	}
+	if reply.Status < 200 || reply.Status > 599 {
+		return response{}, errors.New("invalid extension response status")
+	}
+	return reply, nil
+}

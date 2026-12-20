@@ -1,0 +1,58 @@
+package fixture;
+
+import com.github.tomakehurst.wiremock.admin.Router;
+import com.github.tomakehurst.wiremock.extension.*;
+import com.github.tomakehurst.wiremock.extension.requestfilter.*;
+import com.github.tomakehurst.wiremock.http.*;
+import com.github.tomakehurst.wiremock.matching.*;
+import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class Fixture implements ExtensionFactory {
+    public List<Extension> create(WireMockServices services) {
+        if (System.getenv("WMC_API_TOKEN") != null) throw new IllegalStateException();
+        try {
+            Class.forName("wiremock.com.fasterxml.jackson.databind.ObjectMapper");
+            throw new IllegalStateException("unexpected access to a host dependency");
+        } catch (ClassNotFoundException expected) {}
+        System.out.println("fixture log outside the protocol");
+        AtomicInteger served = new AtomicInteger();
+        return List.of(
+            new ServeEventListener() {
+                public String getName() { return "fixture-events"; }
+                public void afterComplete(ServeEvent event, Parameters params) { served.incrementAndGet(); }
+            },
+            new AdminApiExtension() {
+                public String getName() { return "fixture-stats"; }
+                public void contributeAdminApiRoutes(Router router) {
+                    router.add(RequestMethod.GET, "/stats", (admin, event, params) ->
+                        ResponseDefinition.okForJson(Map.of("served", served.get())));
+                }
+            },
+            new RequestMatcherExtension() {
+                public String getName() { return "fixture-header"; }
+                public MatchResult match(Request request, Parameters params) {
+                    return MatchResult.of("yes".equals(request.getHeader("X-Fixture")));
+                }
+            },
+            new ResponseTransformerV2() {
+                public String getName() { return "fixture-transform"; }
+                public boolean applyGlobally() { return false; }
+                public Response transform(Response response, ServeEvent event) {
+                    return Response.Builder.like(response).body("changed:" + response.getBodyAsString()).build();
+                }
+            }
+        );
+    }
+
+    public static class Filter implements StubRequestFilterV2 {
+        public String getName() { return "fixture-filter"; }
+        public RequestFilterAction filter(Request req, ServeEvent event) {
+            return req.getUrl().equals("/stop")
+                ? RequestFilterAction.stopWith(ResponseDefinition.noContent())
+                : RequestFilterAction.continueWith(req);
+        }
+    }
+}

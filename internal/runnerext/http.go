@@ -1,0 +1,97 @@
+package runnerext
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const maxBody = 20 << 20
+
+func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	op := byte('R')
+	if r.URL.Path == "/__admin" || strings.HasPrefix(r.URL.Path, "/__admin/") {
+		if !localAdmin(r) {
+			http.Error(w, "local requests only", 403)
+			return
+		}
+		op = 'A'
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err != nil {
+		http.Error(w, "cannot read extension request within 20 MiB", 413)
+		return
+	}
+	if body == nil {
+		body = []byte{}
+	}
+	headers := r.Header.Clone()
+	headers.Set("Host", r.Host)
+	client, _, _ := net.SplitHostPort(r.RemoteAddr)
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	cookies := map[string]string{}
+	for _, cookie := range r.Cookies() {
+		cookies[cookie.Name] = cookie.Value
+	}
+	requestURI := r.URL.RequestURI()
+	payload, err := json.Marshal(map[string]any{"method": r.Method, "url": requestURI, "absoluteUrl": scheme + "://" + r.Host + requestURI,
+		"clientIp": client, "protocol": r.Proto, "headers": headers, "bodyAsBase64": body, "cookies": cookies, "loggedDate": time.Now().UnixMilli()})
+	if err != nil {
+		http.Error(w, "invalid extension request", 400)
+		return
+	}
+	reply, err := e.send(r.Context(), op, payload)
+	if err != nil {
+		http.Error(w, "WireMock extension processing failed", 502)
+		return
+	}
+	if reply.Delay > 0 {
+		if reply.Delay > int64((24*time.Hour)/time.Millisecond) {
+			http.Error(w, "invalid extension delay", 502)
+			return
+		}
+		timer := time.NewTimer(time.Duration(reply.Delay) * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	if reply.Fault != "" {
+		panic(http.ErrAbortHandler)
+	}
+	for k, values := range reply.Headers {
+		switch http.CanonicalHeaderKey(k) {
+		case "Content-Length", "Connection", "Transfer-Encoding", "Upgrade", "Trailer", "Keep-Alive", "Proxy-Connection":
+			continue
+		}
+		for _, v := range values {
+			w.Header().Add(k, v)
+		}
+	}
+	w.WriteHeader(reply.Status)
+	_, _ = w.Write(reply.Body)
+}
+
+func localAdmin(r *http.Request) bool {
+	host := r.Host
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	if host != "127.0.0.1" && !strings.EqualFold(host, "localhost") {
+		return false
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	origin := r.Header.Get("Origin")
+	return (origin == "" || origin == scheme+"://"+r.Host) && r.Header.Get("Sec-Fetch-Site") != "cross-site"
+}

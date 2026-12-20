@@ -325,3 +325,33 @@ open_api:
 | `environments create` | `profile`, `config` |
 
 Адрес управления `--api` и флаги `--force`, `--overwrite`, `--allow-empty` не берутся из файла значений. Используйте только доверенные настройки проекта. Они могут определять локальные файлы, которые CLI будет читать и публиковать.
+
+## Java-расширения WireMock
+
+Команда `serve` умеет подключать [расширения WireMock](https://docs.wiremock.io/runner/serve-mode-extensions) через ServiceLoader. Режим проверен на JDK 17 и WireMock Standalone 3.13.1. Задайте `JAVA_HOME` или добавьте `java` из JDK в PATH. Укажите путь к доверенному WireMock Standalone отдельно от каталога расширений.
+
+```powershell
+.\supermock.exe serve --wiremock-dir .wiremock --wiremock-jar C:\tools\wiremock-standalone-3.13.1.jar
+```
+
+Рядом с `wiremock.yaml` создайте каталог `extensions`. Поместите в него JAR расширения и его зависимости обычными файлами без символических ссылок и без `Class-Path` в манифесте. В JAR укажите полные имена классов в файлах ServiceLoader.
+
+| Назначение | Файл внутри JAR |
+| --- | --- |
+| Реализация Extension | `META-INF/services/com.github.tomakehurst.wiremock.extension.Extension` |
+| Фабрика расширений | `META-INF/services/com.github.tomakehurst.wiremock.extension.ExtensionFactory` |
+
+Параметр `--wiremock-jar` разрешает выполнение локального Java-кода с правами пользователя. Выбирайте только доверенное ядро, расширения и пакеты правил. Отдельный процесс не является песочницей. По умолчанию CLI игнорирует каталог `extensions`. Включить режим из скачанного манифеста или HTTP-запроса смены режима нельзя.
+
+Для каждого HTTP-сервиса Runner запускает отдельную JVM. Она обрабатывает `stub-mappings.yaml` через WireMock, в том числе фильтры, пользовательские условия, преобразователи и слушатели событий. Маршруты `AdminApiExtension` доступны под `/__admin/` на локальном порту сервиса. Встроенные операции администрирования WireMock закрыты. Перезагрузка правил через `--watch` и `/v1/serve/reload` сохраняет процесс и экземпляры расширений. Для обновления JAR перезапустите Runner. gRPC продолжает обслуживать SuperMock.
+
+В этом режиме HTTP-сервисы используют семантику WireMock Standalone. Общие CSV Runner, `proxyBaseUrl` и `bodyFileName` не поддерживаются. Запросы передаются последовательно в JVM каждого сервиса через стандартные потоки, без отдельного сетевого порта. Лимит тела запроса составляет 20 МиБ, лимит сериализованного ответа с кодированием Base64 составляет 32 МиБ. После зависания обработчика дольше 45 секунд CLI завершает дочерний процесс. Для восстановления перезапустите Runner. Имитация сбоев прерывает HTTP-поток, детали транспортных ошибок и порционная передача отличаются от Jetty.
+
+### Проверка с тестовым JAR
+
+[Тестовый пример](../cmd/record/testdata/extensions/Fixture.java) содержит фабрику с отдельным счётчиком для каждого сервиса, маршрутом `GET /__admin/stats`, условием `fixture-header` и преобразователем `fixture-transform`. Фильтр `Fixture$Filter` загружается напрямую. Чтобы запустить интеграционный тест, укажите `JAVA_HOME` и путь к проверенному JAR ядра.
+
+```powershell
+$env:SUPERMOCK_TEST_WIREMOCK_JAR = 'C:\tools\wiremock-standalone-3.13.1.jar'
+go test ./cmd/record ./internal/runnerext -run TestRunnerExtensions -count=1 -v
+```

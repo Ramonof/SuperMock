@@ -11,9 +11,12 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"SuperStub/internal/runnerext"
 )
 
 type playbackConfig struct {
+	coreJar         string
 	requestLogLevel string
 	manifest        string
 	tlsCertOut      string
@@ -37,6 +40,13 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	defaultPort := 0
 	if serve {
 		defaultPort = -1
+		fs.Func("wiremock-jar", "use WireMock Standalone with trusted JARs from extensions/ for HTTP services", func(value string) error {
+			if strings.TrimSpace(value) == "" || cfg.coreJar != "" {
+				return errors.New("expected one WireMock Standalone JAR path")
+			}
+			cfg.coreJar = value
+			return nil
+		})
 	}
 	fs.IntVar(&cfg.adminPort, "admin-port", defaultPort, "loopback reload endpoint (-1 selects a free port, 0 disables)")
 	dir := fs.String("wiremock-dir", ".wiremock", "directory containing wiremock.yaml")
@@ -94,6 +104,16 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 	if err != nil {
 		return nil, err
 	}
+	var extensions *runnerext.Config
+	if cfg.coreJar != "" {
+		if len(manifest.DataSources) > 0 {
+			return nil, errors.New("WireMock extensions do not support Runner CSV sources")
+		}
+		extensions, err = runnerext.Discover(cfg.coreJar, filepath.Join(filepath.Dir(cfg.manifest), "extensions"))
+		if err != nil {
+			return nil, err
+		}
+	}
 	logger := log.New(stderr, "", 0)
 	sources, err := loadPlaybackSources(cfg.manifest, manifest.DataSources, logger)
 	if err != nil {
@@ -105,7 +125,7 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 	}
 	sort.Strings(names)
 	services := make([]options, 0, len(names)+1)
-	group := playbackGroup{catalog: sources, logger: logger}
+	group := playbackGroup{catalog: sources, logger: logger, extensions: extensions}
 	for _, key := range names {
 		svc := manifest.Services[key]
 		opt, err := playbackOptions(cfg.manifest, key, svc)
@@ -113,6 +133,7 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 			return nil, fmt.Errorf("service %q: %w", key, err)
 		}
 		instance := &playbackService{rpc: opt.grpcPlayback, config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
+		instance.useExtensions = extensions != nil && opt.grpcPlayback == nil
 		if _, err := instance.reload(); err != nil {
 			return nil, fmt.Errorf("service %q: %w", key, err)
 		}

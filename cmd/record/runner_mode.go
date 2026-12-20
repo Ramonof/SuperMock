@@ -24,6 +24,21 @@ type runnerPlan struct {
 }
 
 func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recordingAdmin, ready func()) error {
+	if p.group != nil && p.group.extensions != nil {
+		for _, service := range p.group.services {
+			if !service.useExtensions {
+				continue
+			}
+			engine, err := p.group.extensions.Start(ctx, service.initial)
+			if err != nil {
+				return fmt.Errorf("service %q: %w", service.name, err)
+			}
+			defer engine.Close()
+			service.engine = engine
+			service.initial = nil
+			service.current.Store(&playbackSnapshot{hash: service.current.Load().hash, handler: engine})
+		}
+	}
 	if p.watch {
 		watchCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
