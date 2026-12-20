@@ -85,7 +85,6 @@ func TestProjectSettingsAudit(t *testing.T) {
 
 func TestExpressionOutputMigrationRoundTrip(t *testing.T) {
 	s := auditTestStorage(t, 64)
-	ctx := context.Background()
 	if _, err := s.db.Exec("INSERT INTO project_journal_capture(project_id,record_webhook_traffic) VALUES(1,true)"); err != nil {
 		t.Fatal(err)
 	}
@@ -99,18 +98,25 @@ func TestExpressionOutputMigrationRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Read only the columns in schema 65. The current settings reader also
+	// requires fields introduced by later migrations.
+	checkSettings := func(wantWebhook bool) {
+		t.Helper()
+		var webhook, expression bool
+		err := s.db.QueryRow("SELECT record_webhook_traffic, record_expression_output FROM project_journal_capture WHERE project_id=1").Scan(&webhook, &expression)
+		if err != nil || webhook != wantWebhook || expression {
+			t.Fatal(webhook, expression, err)
+		}
+	}
 	apply("up")
-	settings, err := s.JournalSettings(ctx, 1)
-	if err != nil || !settings.RecordWebhookTraffic || settings.RecordExpressionOutput {
-		t.Fatal(settings, err)
+	checkSettings(true)
+	if _, err := s.db.Exec("UPDATE project_journal_capture SET record_expression_output=true WHERE project_id=1"); err != nil {
+		t.Fatal(err)
 	}
 	apply("down")
 	if _, err := s.db.Exec("UPDATE project_journal_capture SET record_webhook_traffic=false WHERE project_id=1"); err != nil {
 		t.Fatal(err)
 	}
 	apply("up")
-	settings, err = s.JournalSettings(ctx, 1)
-	if err != nil || settings.RecordWebhookTraffic || settings.RecordExpressionOutput {
-		t.Fatal(settings, err)
-	}
+	checkSettings(false)
 }
