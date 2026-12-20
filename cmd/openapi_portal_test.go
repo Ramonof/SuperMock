@@ -22,6 +22,8 @@ func checkOIDCPortal(t *testing.T, root *postgresql.Storage, call mappingCall, a
 	call("PUT", local, admin, document, 204)
 	defer call("DELETE", local, admin, "", 204)
 	const protected = `{"openapi":{"portalEnabled":true,"portalSecurity":{"type":"OIDC"},"validationMode":"soft"}}`
+	call("PUT", local+"?publicDocumentation=true&portalSecurity=%zz", admin, document, 400)
+	call("GET", portal, "", "", 404)
 	call("PUT", path, admin, protected, 200)
 	call("PUT", path, admin, `{"openapi":{"portalEnabled":true,"validationMode":"soft"}}`, 200)
 	call("PUT", local+"?mode=soft", admin, document, 204)

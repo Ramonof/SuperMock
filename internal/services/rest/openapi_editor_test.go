@@ -40,6 +40,9 @@ func TestOpenAPIEditorRevision(t *testing.T) {
 	call("PUT", "revision=0", 409)
 	call("PUT", "revision=1", 204)
 	call("DELETE", "revision=1", 409)
+	call("PUT", "revision=%ZZ", 400)
+	call("DELETE", "revision=%ZZ", 400)
+	read("2", widgetContract, "hard")
 	for _, q := range []string{"revision=", "revision=-1", "revision=1&revision=2", "revision=text", "revision=99999999999999999999"} {
 		call("PUT", q, 400)
 	}

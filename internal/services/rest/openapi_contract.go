@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -88,9 +89,16 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	// URL.Query silently drops malformed values. Losing a revision or
+	// a portal security option would change the meaning of a write.
+	params, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "invalid contract query", 400)
+		return
+	}
 	var revision *int64
 	if r.Method == http.MethodPut || r.Method == http.MethodDelete {
-		if raw, exists := r.URL.Query()["revision"]; exists {
+		if raw, exists := params["revision"]; exists {
 			value, parseErr := strconv.ParseInt(raw[0], 10, 64)
 			if len(raw) != 1 || parseErr != nil || value < 0 || value == 0 && r.Method == http.MethodDelete {
 				http.Error(w, "invalid contract revision", http.StatusBadRequest)
@@ -102,13 +110,13 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		var contract models.OpenAPIContract
-		settings := r.URL.Query().Get("view") == "settings"
+		settings := params.Get("view") == "settings"
 		var known int64
 		if settings {
 			known = -1
 		}
 		contract, err = store.OpenAPIContract(ctx, project, known)
-		editor := r.URL.Query().Get("view") == "editor"
+		editor := params.Get("view") == "editor"
 		if (settings || editor) && (err == nil || errors.Is(err, sql.ErrNoRows)) {
 			mode := contract.Mode
 			if errors.Is(err, sql.ErrNoRows) {
@@ -147,7 +155,7 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			err = nil
 		}
 	case http.MethodPut:
-		mode := r.URL.Query().Get("mode")
+		mode := params.Get("mode")
 		if mode == "" {
 			mode = "hard"
 		}
@@ -155,7 +163,7 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "unknown validation mode", 400)
 			return
 		}
-		scope := r.URL.Query().Get("scope")
+		scope := params.Get("scope")
 		if scope != "" && scope != "requests" && scope != "requests-and-responses" {
 			http.Error(w, "unknown validation scope", 400)
 			return
@@ -172,7 +180,7 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 		}
 		var option, generateDocument, generateDefaults, publicDocumentation *bool
 		for name, target := range map[string]**bool{"generateStubs": &option, "generateDocument": &generateDocument, "generateDefaults": &generateDefaults, "publicDocumentation": &publicDocumentation} {
-			value, ok := r.URL.Query()[name]
+			value, ok := params[name]
 			if !ok {
 				continue
 			}
@@ -184,7 +192,7 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			*target = &enabled
 		}
 		var portalOIDC *bool
-		if values, ok := r.URL.Query()["portalSecurity"]; ok {
+		if values, ok := params["portalSecurity"]; ok {
 			if len(values) != 1 || values[0] != "NONE" && values[0] != "OIDC" {
 				http.Error(w, "invalid portal security", 400)
 				return
