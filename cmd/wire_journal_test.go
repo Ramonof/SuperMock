@@ -61,6 +61,7 @@ func checkWireJournal(t *testing.T, call mappingCall, owner, reader, id string) 
 	call("DELETE", alias+key, owner, "", 200)
 	call("DELETE", root+key, owner, "", 404)
 	call("GET", root+key, reader, "", 404)
+	checkJournalUnmatched(t, call, root, alias, public, owner, reader)
 }
 
 type journalPage struct {
@@ -118,5 +119,29 @@ func checkJournalList(t *testing.T, call mappingCall, root, alias, reader string
 	}
 	for _, bad := range []string{"limit=0", "limit=1&limit=2", "since=yesterday", "other=1", "limit=%zz"} {
 		call("GET", root+"?"+bad, reader, "", 400)
+	}
+}
+
+func checkJournalUnmatched(t *testing.T, call mappingCall, root, alias, public, owner, reader string) {
+	t.Helper()
+	mappings := strings.TrimSuffix(root, "/requests") + "/mappings"
+	raw := call("POST", mappings, owner, `{"request":{"method":"GET","urlPath":"/configured-404"},"response":{"status":404,"body":"expected"}}`, 201)
+	var mapping testMapping
+	if json.Unmarshal([]byte(raw), &mapping) != nil || mapping.ID == "" {
+		t.Fatal(raw)
+	}
+	if body := call("GET", public+"/configured-404", "", "", 404); body != "expected" {
+		t.Fatal(body)
+	}
+	call("DELETE", mappings+"/"+mapping.ID, owner, "", 200)
+	call("GET", public+"/real-miss", "", "", 404)
+	call("GET", root+"/unmatched", "", "", 401)
+	call("GET", root+"/unmatched?status=404", owner, "", 400)
+	for _, base := range []string{root, alias} {
+		var result struct{ Requests []struct{ ID, URL string } }
+		raw = call("GET", base+"/unmatched", reader, "", 200)
+		if json.Unmarshal([]byte(raw), &result) != nil || len(result.Requests) == 0 || result.Requests[0].URL != "/real-miss" || uuid.Validate(result.Requests[0].ID) != nil || strings.Contains(raw, "configured-404") {
+			t.Fatal(raw)
+		}
 	}
 }

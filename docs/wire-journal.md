@@ -21,3 +21,5 @@
 ## Поиск
 
 [POST /find](https://docs.wiremock.io/api-reference/requests/find-requests-by-criteria) использует те же критерии и права, что и `/count`. Возвращает `requests` с данными запросов от новых к старым. Каждый элемент содержит UUID в `id`. Без совпадений массив пуст.
+
+[GET /unmatched](https://docs.wiremock.io/api-reference/requests/find-unmatched-requests) возвращает только запросы, для которых не нашлось правила во время вызова. Настроенный ответ 404 не попадёт в список даже после удаления правила.

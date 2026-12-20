@@ -22,6 +22,7 @@ const requestsPath = "/{scope:projects|mock-apis}/{project_id}/requests"
 
 func (s *Rest) registerWireJournal(api *mux.Router, auth utils.ProjectAuthorizer) {
 	api.Handle(requestsPath+"/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveRequestsByMetadata))).Methods("POST", "OPTIONS")
+	api.Handle(requestsPath+"/unmatched", utils.ProjectAccess(auth, http.HandlerFunc(s.unmatchedWireRequests))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.listWireRequests))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath+"/{request_id}", utils.ProjectAccess(auth, http.HandlerFunc(s.getWireRequest))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath+"/{request_id}", utils.ProjectAccess(auth, http.HandlerFunc(s.deleteWireRequest))).Methods("DELETE")
@@ -243,4 +244,17 @@ func (s *Rest) matchingWireRequests(w http.ResponseWriter, r *http.Request, filt
 			return emit(request)
 		})
 	})
+}
+
+func (s *Rest) unmatchedWireRequests(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "OPTIONS" {
+		w.WriteHeader(204)
+		return
+	}
+	if r.URL.RawQuery != "" {
+		http.Error(w, "unexpected journal parameters", 400)
+		return
+	}
+	matched := false
+	s.matchingWireRequests(w, r, models.RequestLogFilter{Protocol: "http", Matched: &matched})
 }
