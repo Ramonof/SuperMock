@@ -25,6 +25,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026. [Номера документов в Faker](https://docs.wiremock.io/response-templating/random-faker).** Добавлены 22 поля `IdNumber`, `CPF`, `CNPJ` и `Passport`, включая отрицательные примеры для тестов валидации.
+
 **20 декабря 2026. [Медицинские коды Faker](https://docs.wiremock.io/response-templating/random-faker).** Реализованы обе маски кодов для тестовых ответов `Medical`.
 
 **20 декабря 2026. [Business и Finance](https://docs.wiremock.io/response-templating/random-faker).** Добавлены шесть полей для синтетических банковских реквизитов и карточных данных. Контрольные цифры и форматы проверяются отдельно в тестах.
