@@ -35,7 +35,7 @@ func TestCreateReturnsStoredProject(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest("POST", "/projects", strings.NewReader(`{"id":8,"name":"test","created_at":"1999-01-01T00:00:00Z"}`))
 			w := httptest.NewRecorder()
-			New(nil, createSaver{stored, tc.saveErr}, nil, nil, nil).Create(w, r)
+			New(createSaver{stored, tc.saveErr}, nil, nil).Create(w, r)
 			if w.Code != tc.status {
 				t.Fatalf("status=%d body=%s", w.Code, w.Body)
 			}

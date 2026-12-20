@@ -270,7 +270,7 @@ func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *m
 }
 
 func registerWorkspaceAPI(subRouter *mux.Router, storage *postgresql.Storage, grpcPort int, restService *r.Rest) {
-	projectService := project.New(nil, storage, storage, storage, storage)
+	projectService := project.New(storage, storage, storage)
 	grpcService := g.New(nil, storage, storage, storage, storage, storage)
 	userService := usersvc.New(storage)
 
@@ -297,6 +297,8 @@ func registerWorkspaceAPI(subRouter *mux.Router, storage *postgresql.Storage, gr
 		return utils.ProjectAccess(storage, utils.AdminOnly(handler))
 	}
 	subRouter.Handle("/projects/{project_id}", projectHandler(projectService.GetById)).Methods("GET", "OPTIONS")
+	subRouter.Handle("/projects/{project_id}", adminProjectHandler(projectService.Update)).Methods("PUT")
+	subRouter.Handle("/projects/{project_id}", adminProjectHandler(project.DeleteMockAPI(storage))).Methods("DELETE")
 	project.RegisterMockAPIDeletion(subRouter, storage)
 	usersvc.RegisterProjectRoles(subRouter, storage)
 	usersvc.RegisterOIDCLinks(subRouter, storage)

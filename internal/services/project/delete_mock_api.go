@@ -17,7 +17,11 @@ type mockAPIDeleter interface {
 }
 
 func RegisterMockAPIDeletion(router *mux.Router, store mockAPIDeleter) {
-	router.HandleFunc("/mock-apis/{project_id}", func(w http.ResponseWriter, r *http.Request) {
+	router.HandleFunc("/mock-apis/{project_id}", DeleteMockAPI(store)).Methods("DELETE", "OPTIONS")
+}
+
+func DeleteMockAPI(store mockAPIDeleter) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(204)
@@ -44,5 +48,5 @@ func RegisterMockAPIDeletion(router *mux.Router, store mockAPIDeleter) {
 		default:
 			w.WriteHeader(204)
 		}
-	}).Methods("DELETE", "OPTIONS")
+	}
 }

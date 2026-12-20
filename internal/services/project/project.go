@@ -2,15 +2,17 @@ package project
 
 import (
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
 	"SuperStub/internal/utils"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"github.com/gorilla/mux"
-	"log/slog"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 type Saver interface {
@@ -39,30 +41,17 @@ type UserProjectSaver interface {
 }
 
 type Updater interface {
-	UpdateProject(
-		ctx context.Context,
-		stub models.Project,
-	) (int64, error)
-}
-
-type Deleter interface {
-	DeleteProject(
-		ctx context.Context,
-		projectId string,
-		stubId string,
-	) (int64, error)
+	UpdateMockAPI(context.Context, int, int, models.MockAPIUpdate) (models.MockAPI, error)
 }
 
 type Project struct {
-	log      *slog.Logger
 	saver    Saver
 	provider Provider
 	updater  Updater
-	deleter  Deleter
 }
 
-func New(log *slog.Logger, saver Saver, provider Provider, updater Updater, deleter Deleter) *Project {
-	return &Project{log, saver, provider, updater, deleter}
+func New(saver Saver, provider Provider, updater Updater) *Project {
+	return &Project{saver, provider, updater}
 }
 
 func (service *Project) GetAll(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +73,7 @@ func (service *Project) GetAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	json.NewEncoder(w).Encode(stubs)
+	writeJSON(w, stubs)
 }
 
 func (service *Project) GetById(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +84,7 @@ func (service *Project) GetById(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stub, err := service.provider.GetByIdProject(context.TODO(), id)
+	stub, err := service.provider.GetByIdProject(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
@@ -104,7 +93,7 @@ func (service *Project) GetById(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	json.NewEncoder(w).Encode(stub)
+	writeJSON(w, stub)
 }
 
 func (service *Project) Create(w http.ResponseWriter, r *http.Request) {
@@ -129,39 +118,41 @@ func (service *Project) Create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(stub)
+	writeJSON(w, stub)
 }
 
 func (service *Project) Update(w http.ResponseWriter, r *http.Request) {
-	params := mux.Vars(r)
-	id := params["id"]
-	var stub models.Project
-	err := json.NewDecoder(r.Body).Decode(&stub)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	actor, ok := utils.PrincipalFromContext(r.Context())
+	if !ok || actor.UserID < 1 {
+		http.Error(w, "authentication required", 401)
 		return
 	}
-
-	_, err = service.updater.UpdateProject(context.TODO(), stub)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	id, err := strconv.ParseInt(mux.Vars(r)["project_id"], 10, 32)
+	var input struct {
+		Name string `json:"name"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err != nil || id < 1 || decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || strings.TrimSpace(input.Name) == "" || strings.ContainsRune(input.Name, 0) {
+		http.Error(w, "invalid project update", 400)
 		return
 	}
-	stub.ID, _ = strconv.Atoi(id)
-	stub.CreatedAt = "now" // Placeholder
-	json.NewEncoder(w).Encode(stub)
+	name := strings.TrimSpace(input.Name)
+	saved, err := service.updater.UpdateMockAPI(r.Context(), actor.UserID, int(id), models.MockAPIUpdate{Name: &name})
+	switch {
+	case errors.Is(err, storage.ErrNotProjectAdmin):
+		http.Error(w, "project administrator required", 403)
+	case errors.Is(err, sql.ErrNoRows):
+		http.NotFound(w, r)
+	case errors.Is(err, storage.ErrConflict):
+		http.Error(w, "project name already in use", 409)
+	case err != nil:
+		http.Error(w, "could not update project", 500)
+	default:
+		writeJSON(w, models.Project{ID: saved.ID, Name: saved.Name, CreatedAt: saved.CreatedDate})
+	}
 }
 
-func (service *Project) DeleteProject(w http.ResponseWriter, r *http.Request) {
-	params := mux.Vars(r)
-	id := params["id"]
-	projectId := params["project_id"]
-
-	_, err := service.deleter.DeleteProject(context.TODO(), projectId, id)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+func writeJSON(w http.ResponseWriter, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(value)
 }

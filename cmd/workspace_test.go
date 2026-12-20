@@ -88,6 +88,42 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	}
 	admin, old := login("owner"), login("peer")
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "read"))
+	t.Run("ProjectManagement", func(t *testing.T) {
+		call := workspaceTestCall(t, router)
+		entry, err := root.CreateMockAPI(ctx, models.MockAPI{Name: "To rename", Hostname: "rename"}, manager.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = root.SetProjectRole(ctx, entry.ID, "user", member.ID, "write"); err != nil {
+			t.Fatal(err)
+		}
+		url := "/api/v1/projects/" + strconv.Itoa(entry.ID)
+		for _, verb := range []string{"PUT", "DELETE"} {
+			call(verb, url, "", "{}", 401)
+			call(verb, url, old, `{"name":"forbidden"}`, 403)
+		}
+		for _, body := range []string{`{"name":" "}`, `{"name":"bad"}{}`, `{}`} {
+			call("PUT", url, admin, body, 400)
+		}
+		call("PUT", url, admin, `{"name":"Shared"}`, 409)
+		body := call("PUT", url, admin, fmt.Sprintf(`{"id":%d,"name":" Renamed "}`, original.ID), 200)
+		var got models.Project
+		if json.Unmarshal([]byte(body), &got) != nil || got.ID != entry.ID || got.Name != "Renamed" || !got.CreatedAt.Equal(entry.CreatedDate) {
+			t.Fatal(body)
+		}
+		if other, err := root.MockAPI(ctx, original.ID); err != nil || other.Name != "Shared" {
+			t.Fatal(other, err)
+		}
+		if id, err := root.MockProjectID(ctx, "rename"); err != nil || id != entry.ID {
+			t.Fatal(id, err)
+		}
+		call("DELETE", url, admin, "", 204)
+		call("DELETE", url, admin, "", 404)
+		call("PUT", url, admin, `{"name":"missing"}`, 404)
+		if _, err = root.MockProjectID(ctx, "rename"); err != sql.ErrNoRows {
+			t.Fatal(err)
+		}
+	})
 	t.Run("MockAPIUpdate", func(t *testing.T) {
 		call := workspaceTestCall(t, router)
 		p, err := root.CreateMockAPI(ctx, models.MockAPI{Name: "Before", Hostname: "before"}, manager.ID)
