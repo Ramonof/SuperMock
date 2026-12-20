@@ -2718,6 +2718,44 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_template_catalogue(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        slug = "template-" + uuid.uuid4().hex[:12]
+        name = "Orders " + slug
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page(viewport={"width": 390, "height": 844})
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                page.get_by_label("Project name").fill(name)
+                headers = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+                root = api + "/api/v1/api-templates"
+                revision = page.request.get(root, headers=headers).json()["revision"]
+                payload = {"revision": revision, "templates": [{
+                    "name": "Orders", "slug": slug, "type": "Unstructured", "tags": ["commerce"],
+                    "description": "Demo service", "mappings": [{
+                        "request": {"method": "GET", "urlPath": "/orders"},
+                        "response": {"status": 202, "body": "from catalogue"}}]}]}
+                self.assertEqual(page.request.post(root + "/sync", headers=headers, data=payload).status, 200)
+                page.get_by_role("button", name="Start from a template").click()
+                page.get_by_label("Search templates").fill("commerce")
+                page.get_by_label("API template", exact=True).select_option(slug)
+                expect(page.get_by_text("/orders", exact=True)).to_be_visible()
+                self.assertTrue(page.locator(".project-create").evaluate("e => e.scrollWidth <= e.clientWidth"))
+                with page.expect_response(lambda r: slug + "/projects?" in r.url and r.request.method == "POST") as response:
+                    page.get_by_label("Create project").click()
+                self.assertEqual(response.value.status, 201)
+                project = response.value.json()["id"]
+                expect(page.get_by_role("link").filter(has_text=name)).to_be_visible()
+                mock = page.request.get(f"{api}/projects/{project}/orders")
+                self.assertEqual((mock.status, mock.text()), (202, "from catalogue"))
+            finally:
+                browser.close()
+
     def test_project_subdomain(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")

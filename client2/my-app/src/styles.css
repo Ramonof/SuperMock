@@ -306,3 +306,22 @@ details.recording-options textarea { font-family: monospace; resize: vertical; }
 .audit-settings pre { white-space: pre-wrap; }
 .audit-settings summary { cursor: pointer; }
 .audit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+
+.project-create-options { display: flex; flex-wrap: wrap; padding: 0 10px 5px; align-items: center; gap: 10px 20px; }
+.project-create-options .project-host-toggle { padding: 0; }
+.project-create .template-toggle, .project-create .template-picker button { width: auto; height: auto; padding: 0; color: var(--primary); background: transparent; font-size: 13px; font-weight: 650; cursor: pointer; }
+.project-create .template-toggle:hover, .template-picker button:hover { text-decoration: underline; }
+.project-create-options :disabled, .project-host-toggle:has(:disabled) { opacity: .6; cursor: not-allowed; }
+.template-picker { min-width: 0; margin: 0 4px 4px; padding: 14px; border-radius: 12px; background: var(--panel-solid); border: 1px solid var(--line); font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.template-picker__filters { display: grid; gap: 10px; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.template-picker__filters input, .template-picker__filters select { width: 100%; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--panel-solid); }
+.template-picker__details { display: grid; gap: 10px; margin-top: 14px; }
+.template-picker__summary, .template-picker__tags { display: flex; align-items: center; gap: 10px; }
+.template-picker__summary img { flex: none; object-fit: contain; border-radius: 8px; }
+.template-picker__summary strong { font-size: 16px; color: var(--ink); }
+.template-picker__tags { flex-wrap: wrap; gap: 6px; }
+.template-picker__tags span { padding: 2px 8px; border-radius: 6px; background: var(--primary-soft); color: var(--primary); font-size: 12px; }
+.template-picker li { display: grid; grid-template-columns: minmax(42px, auto) minmax(0, 1fr) auto; gap: 12px; border-top: 1px solid var(--line); padding: 7px 0; align-items: baseline; font-size: 13px; }
+.template-picker li b { color: var(--primary); font-size: 12px; }
+.template-picker li code { color: var(--ink); overflow-wrap: anywhere; }
+@media (max-width: 560px) { .template-picker__filters { grid-template-columns: minmax(0, 1fr); } }

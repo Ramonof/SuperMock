@@ -83,3 +83,55 @@ it("preserves input after a conflict and ignores the host after opting out", asy
     await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
     expect(request.mock.calls[1][0]).toMatchObject({url: "/api/v1/projects", data: JSON.stringify({name: "catalog"})});
 });
+
+const template = { name: "Orders", slug: "orders", type: "REST", count: 2, tags: ["commerce"],
+    digest: "abcd", description: "Order lookup", routes: [{method: "GET", url: "/orders", status: 200}] };
+
+it("filters templates, previews routes and creates the reviewed version only", async () => {
+    request.mockResolvedValueOnce({data: {templates: [template, {...template, name: "Other", slug: "other", tags: []}]}})
+        .mockResolvedValueOnce({data: template}).mockResolvedValueOnce({data: {id: 9}});
+    const form = setup();
+    fireEvent.click(screen.getByRole("button", {name: "Start from a template"}));
+    const select = await screen.findByLabelText("API template");
+    expect((screen.getByLabelText("Use a custom subdomain") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText("Search templates"), {target: {value: "COMMERCE"}});
+    expect(screen.queryByText("Other (other)")).toBeNull();
+    fireEvent.change(select, {target: {value: "orders"}});
+    await screen.findByText("/orders");
+    expect(screen.getByText("Order lookup")).toBeTruthy();
+    expect(request.mock.calls[1][0].url).toBe("/api/v1/api-templates/orders/preview");
+    fireEvent.submit(form);
+    await screen.findByRole("button", {name: "Start from a template"});
+    expect(request.mock.calls[2][0]).toMatchObject({url: "/api/v1/api-templates/orders/projects", method: "POST",
+        params: {name: "catalog"}, data: {digest: "abcd"}});
+    expect((screen.getByLabelText("Project name") as HTMLInputElement).value).toBe("");
+});
+
+it("requires a new preview when publication changed and preserves the proposed name", async () => {
+    request.mockResolvedValueOnce({data: {templates: [template]}}).mockResolvedValueOnce({data: template})
+        .mockRejectedValueOnce({isAxiosError: true, response: {status: 412}})
+        .mockResolvedValue({data: {templates: [template]}});
+    const form = setup();
+    fireEvent.click(screen.getByText("Start from a template"));
+    fireEvent.change(await screen.findByLabelText("API template"), {target: {value: "orders"}});
+    await screen.findByText("/orders");
+    fireEvent.submit(form);
+    expect((await screen.findByRole("alert")).textContent).toContain("template changed");
+    expect((screen.getByLabelText("API template") as HTMLSelectElement).value).toBe("");
+    expect((screen.getByLabelText("Project name") as HTMLInputElement).value).toBe("catalog");
+    expect((screen.getByLabelText("Create project") as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("retries a failed catalogue and supports returning to blank creation", async () => {
+    request.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({data: {templates: []}})
+        .mockResolvedValueOnce({data: {id: 7}});
+    const form = setup();
+    fireEvent.click(screen.getByText("Start from a template"));
+    fireEvent.click(await screen.findByText("Retry"));
+    await screen.findByText("templates sync");
+    fireEvent.click(screen.getByText("Start with a blank project"));
+    fireEvent.submit(form);
+    await waitFor(() => expect(request.mock.calls[2][0].url).toBe("/api/v1/projects"));
+});

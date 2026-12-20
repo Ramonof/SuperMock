@@ -5,34 +5,58 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { isAxiosError } from "axios";
 import { IoMdAdd } from "react-icons/io";
+import TemplatePicker, { useTemplatePreview, type TemplateChoice } from "./TemplatePicker";
 
 const ProjectForm = () => {
+	const [useTemplate, setUseTemplate] = useState(false);
+	const [slug, setSlug] = useState("");
+	const preview = useTemplatePreview(slug);
 	const [newProject, setNewProject] = useState("");
 	const [useHost, setUseHost] = useState(false);
 	const [hostname, setHostname] = useState("");
 	const [error, setError] = useState("");
 	const label = hostname.trim().toLowerCase();
 	const validHost = !useHost || /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label);
-	const canSubmit = !!newProject.trim() && validHost;
+	const canSubmit = !!newProject.trim() && validHost &&
+		(!useTemplate || (!!slug && preview.data?.slug === slug && !preview.isFetching && !preview.isError));
 
 	const queryClient = useQueryClient();
 
 	const { mutate: createProject, isPending: isCreating } = useMutation({
 		mutationKey: ["createProject"],
-		mutationFn: ({ name, hostname }: { name: string; hostname?: string }) => apiClient({
-			url: BASE_URL + (hostname ? "/mock-apis" : "/projects"),
-			method: "POST",
-			data: JSON.stringify(hostname ? { mockApi: { name, hostname } } : { name }),
-		}),
+		mutationFn: async ({ name, hostname, template }: { name: string; hostname?: string; template?: TemplateChoice }) => {
+			if (template) {
+				await apiClient({
+					url: BASE_URL + "/api-templates/" + encodeURIComponent(template.slug) + "/projects",
+					method: "POST",
+					params: { name },
+					data: { digest: template.digest },
+				});
+				return;
+			}
+			await apiClient({
+				url: BASE_URL + (hostname ? "/mock-apis" : "/projects"),
+				method: "POST",
+				data: JSON.stringify(hostname ? { mockApi: { name, hostname } } : { name }),
+			});
+		},
 		onSuccess: async () => {
 			setNewProject("");
 			setHostname("");
 			setUseHost(false);
+			setUseTemplate(false);
+			setSlug("");
 			// The initial list request may still contain the pre-creation snapshot.
 			await queryClient.cancelQueries({ queryKey: ["projects"], exact: true });
 			await queryClient.invalidateQueries({ queryKey: ["projects"] });
 		},
 		onError: (reason) => {
+			if (useTemplate && isAxiosError(reason) && [404, 412].includes(reason.response?.status ?? 0)) {
+				setSlug("");
+				setError("The template changed or was removed. Choose a template again to review the latest version.");
+				void queryClient.invalidateQueries({ queryKey: ["api-templates", "list"] });
+				return;
+			}
 			setError(isAxiosError(reason) && reason.response?.status === 409
 				? "That project name or subdomain is already in use."
 				: "Could not create the project. Check the name and try again.");
@@ -44,7 +68,10 @@ const ProjectForm = () => {
 			event.preventDefault();
 			if (isCreating || !canSubmit) return;
 			setError("");
-			createProject({ name: newProject.trim(), hostname: useHost ? label : undefined });
+			createProject({
+				name: newProject.trim(), hostname: useHost ? label : undefined,
+				template: useTemplate ? preview.data : undefined,
+			});
 		}}>
 			<Flex gap={2} flex={1}>
 				<Input
@@ -66,11 +93,20 @@ const ProjectForm = () => {
 					{isCreating ? <Spinner size={"xs"} /> : <IoMdAdd size={24} />}
 				</Button>
 			</Flex>
-			<label className="project-host-toggle">
-				<input type="checkbox" checked={useHost} disabled={isCreating}
-					onChange={event => { setUseHost(event.target.checked); setError(""); }} />
-				Use a custom subdomain
-			</label>
+			<div className="project-create-options">
+				<button className="template-toggle" type="button" disabled={isCreating || useHost}
+					aria-expanded={useTemplate}
+					onClick={() => { setUseTemplate(!useTemplate); setSlug(""); setError(""); }}>
+					{useTemplate ? "Start with a blank project" : "Start from a template"}
+				</button>
+				<label className="project-host-toggle">
+					<input type="checkbox" checked={useHost} disabled={isCreating || useTemplate}
+						onChange={event => { setUseHost(event.target.checked); setError(""); }} />
+					Use a custom subdomain
+				</label>
+			</div>
+			{useTemplate && <TemplatePicker slug={slug} disabled={isCreating} preview={preview}
+				choose={value => { setSlug(value); setError(""); }} />}
 			{useHost && <div className="project-host-field">
 				<Input aria-label="Mock subdomain" placeholder="orders" value={hostname}
 					disabled={isCreating} maxLength={63} autoCapitalize="none" spellCheck={false}
