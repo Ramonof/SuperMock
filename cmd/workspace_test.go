@@ -152,6 +152,9 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		}
 		checkRunnerDelivery(t, router, workspaceTestCall(t, router), admin, old, strconv.Itoa(project.ID))
 	})
+	t.Run("RecordingStatus", func(t *testing.T) {
+		checkRecordingStatus(t, root, workspaceTestCall(t, router), admin, old, original.ID)
+	})
 	checkMappingRead(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingCreate(t, call, admin, old, strconv.Itoa(original.ID))
 	checkTemporaryMapping(t, call, admin, old, strconv.Itoa(original.ID))
