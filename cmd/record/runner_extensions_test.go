@@ -89,6 +89,8 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
       queryParameters: {q: {equalTo: one}}
       cookies: {session: {equalTo: two}}
     response: {status: 201, base64Body: AP8B}
+  - request: {method: GET, url: /from-file}
+    response: {status: 200, bodyFileName: pages/item.txt, transformers: [fixture-transform]}
   - request: {method: GET, url: /empty}
     response: {fault: EMPTY_RESPONSE}
   - request: {method: GET, url: /broken}
@@ -107,6 +109,8 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
 `
 	writePlayback(t, dir, "orders/stub-mappings.yaml", bundle)
 	writePlayback(t, dir, "billing/stub-mappings.yaml", bundle)
+	writePlayback(t, dir, "orders/__files/pages/item.txt", "order")
+	writePlayback(t, dir, "billing/__files/pages/item.txt", "bill")
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
@@ -154,6 +158,17 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
 	other := playbackRequest(t, "GET", routes["Serving billing"]+"/__admin/stats", "", 200)
 	if json.Unmarshal([]byte(other), &counts) != nil || counts.Served != 0 {
 		t.Fatal("shared extension state between services", other)
+	}
+	if got := playbackRequest(t, "GET", base+"/from-file", "", 200); got != "changed:order" {
+		t.Fatal(got)
+	}
+	writePlayback(t, dir, "orders/__files/pages/item.txt", "update")
+	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 200)
+	if got := playbackRequest(t, "GET", base+"/from-file", "", 200); got != "changed:update" {
+		t.Fatal(got)
+	}
+	if got := playbackRequest(t, "GET", routes["Serving billing"]+"/from-file", "", 200); got != "changed:bill" {
+		t.Fatal(got)
 	}
 	testExtensionFaults(t, strings.TrimPrefix(base, "http://"))
 	start := time.Now()

@@ -36,7 +36,9 @@ func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recor
 			defer engine.Close()
 			service.engine = engine
 			service.initial = nil
-			service.current.Store(&playbackSnapshot{hash: service.current.Load().hash, handler: engine})
+			snapshot := *service.current.Load()
+			snapshot.handler = engine
+			service.current.Store(&snapshot)
 		}
 	}
 	if p.watch {

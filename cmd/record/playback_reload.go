@@ -18,6 +18,7 @@ import (
 )
 
 type playbackSnapshot struct {
+	files   bodyFileHashes
 	hash    [sha256.Size]byte
 	handler http.Handler
 }
@@ -62,12 +63,16 @@ func (s *playbackService) reload() (bool, error) {
 		}
 	}
 	hash := sha256.Sum256(raw)
-	if old := s.current.Load(); old != nil && old.hash == hash {
+	if old := s.current.Load(); old != nil && old.hash == hash && old.files.unchanged(dir) {
 		return false, nil
 	}
 	data, err := parseMappingBundle(raw, true)
 	if err != nil {
 		return false, errors.New("invalid stub-mappings.yaml bundle")
+	}
+	data, files, err := inlineBodyFiles(dir, data)
+	if err != nil {
+		return false, err
 	}
 	if s.useExtensions {
 		if s.engine == nil {
@@ -75,7 +80,7 @@ func (s *playbackService) reload() (bool, error) {
 		} else if err := s.engine.Load(context.Background(), data); err != nil {
 			return false, err
 		}
-		s.current.Store(&playbackSnapshot{hash: hash, handler: s.engine})
+		s.current.Store(&playbackSnapshot{hash: hash, files: files, handler: s.engine})
 		return true, nil
 	}
 	var sources rest.PlaybackSources
@@ -90,7 +95,7 @@ func (s *playbackService) reload() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	s.current.Store(&playbackSnapshot{hash, handler})
+	s.current.Store(&playbackSnapshot{hash: hash, files: files, handler: handler})
 	return true, nil
 }
 
