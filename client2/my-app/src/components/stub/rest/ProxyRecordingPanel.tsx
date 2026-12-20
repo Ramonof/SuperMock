@@ -39,7 +39,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const [deferred, setDeferred] = useState(false);
     const [persist, setPersist] = useState(true);
     const [repeats, setRepeats] = useState(true);
-    const [result, setResult] = useState<{id: string; count: number; href: string}>();
+    const [result, setResult] = useState<{id: string; count: number; href: string; ids: boolean}>();
     useEffect(() => () => { if (result) URL.revokeObjectURL(result.href); }, [result]);
     const [target, setTarget] = useState("");
     const [policy, setPolicy] = useState<Policy>("");
@@ -54,7 +54,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
                 } else {
                     const {data} = await apiClient({url: recordingURL + "/stop", method: "POST", params: {sessionId: session.id}});
                     const blob = new Blob([JSON.stringify(data)], {type: "application/json"});
-                    setResult({id: session.id, count: data.mappings.length, href: URL.createObjectURL(blob)});
+                    setResult({id: session.id, count: (data.mappings ?? data.ids).length, ids: !!data.ids, href: URL.createObjectURL(blob)});
                 }
                 return {};
             }
@@ -81,7 +81,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
         ? change.error.response.data.trim() : "Could not change recording session.";
     return <section aria-label="Traffic recording" className="request-log">
         {result && <p role="status"><a download={`recording-${result.id}.json`} href={result.href}>
-            Download recording ({result.count} mappings)</a> · Save this file before leaving or starting another recording.</p>}
+            Download recording ({result.count} {result.ids ? "IDs" : "mappings"})</a> · Save this file before leaving or starting another recording.</p>}
         {current.data?.id ? <>
             <p>Recording to {current.data.target}</p>
             {!!current.data.ruleCount && <p>Active recording rules · {current.data.ruleCount}</p>}

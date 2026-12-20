@@ -51,11 +51,12 @@ type wireRecorder interface {
 }
 
 type wireRecordingOptions struct {
-	Body    *models.RecordingBodyPattern    `json:"requestBodyPattern,omitempty"`
-	Filters *wireRequest                    `json:"filters,omitempty"`
-	Headers map[string]captureHeaderOptions `json:"captureHeaders,omitempty"`
-	Persist *bool                           `json:"persist,omitempty"`
-	Repeats *bool                           `json:"repeatsAsScenarios,omitempty"`
+	OutputFormat string                          `json:"outputFormat,omitempty"`
+	Body         *models.RecordingBodyPattern    `json:"requestBodyPattern,omitempty"`
+	Filters      *wireRequest                    `json:"filters,omitempty"`
+	Headers      map[string]captureHeaderOptions `json:"captureHeaders,omitempty"`
+	Persist      *bool                           `json:"persist,omitempty"`
+	Repeats      *bool                           `json:"repeatsAsScenarios,omitempty"`
 }
 
 func recordingInput(w http.ResponseWriter, r *http.Request, input any) bool {
@@ -97,7 +98,7 @@ func (s *Rest) startWireRecording(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid recording options", 400)
 		return
 	}
-	if _, err := input.compile(); err != nil {
+	if _, err := input.compile(); err != nil || !input.validOutput() {
 		http.Error(w, "invalid recording filter or capture options", 400)
 		return
 	}
@@ -208,7 +209,19 @@ func (s *Rest) stopWireRecording(w http.ResponseWriter, r *http.Request) {
 		recordingFailure(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"mappings": batch.output})
+	batch.respond(w)
+}
+
+func (b *recordedBatch) respond(w http.ResponseWriter) {
+	if b.options.OutputFormat == "IDS" {
+		ids := make([]string, len(b.output))
+		for i, m := range b.output {
+			ids[i] = m.UUID
+		}
+		writeJSON(w, map[string]any{"ids": ids})
+		return
+	}
+	writeJSON(w, map[string]any{"mappings": b.output})
 }
 
 type recordedBatch struct {
@@ -254,4 +267,8 @@ func (b *recordedBatch) plan(current []models.RestStub, group []json.RawMessage)
 		b.output = append(b.output, result)
 	}
 	return changes, nil
+}
+
+func (o wireRecordingOptions) validOutput() bool {
+	return o.OutputFormat == "" || o.OutputFormat == "FULL" || o.OutputFormat == "IDS"
 }

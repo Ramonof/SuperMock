@@ -26,6 +26,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026. Формат ответа записи.** Поддержаны [FULL и IDS](https://wiremock.org/docs/record-playback/#output-format). В режиме IDS возвращается только список UUID без содержимого ответов. [Применение](wire-recordings.md#формат-результата).
+
 **20 декабря 2026. Сопоставление записанного тела.** Параметр [requestBodyPattern](https://wiremock.org/docs/record-playback/#request-body-matching) поддерживает автоматический выбор, сравнение текста, JSON и XML. [Настройки](wire-recordings.md#сопоставление-тела).
 
 **20 декабря 2026. Фильтры записи и захват заголовков.** [Параметры запуска](https://docs.wiremock.io/api-reference/recordings/start-recording) позволяют отбирать запросы по правилам WireMock и включать в заглушки выбранные заголовки. [Пример](wire-recordings.md#фильтры-и-заголовки).

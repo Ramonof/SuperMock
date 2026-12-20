@@ -162,6 +162,25 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	if calls.Load() != 4 {
 		t.Fatal(calls.Load())
 	}
+	t.Run("RecordingIDs", func(t *testing.T) {
+		call("POST", start, peer, body+`,"outputFormat":"UNKNOWN"}`, 400)
+		call("POST", start, peer, body+`,"outputFormat":"IDS"}`, 200)
+		got := call("PATCH", target, "", "", 202)
+		var out struct {
+			IDs []string `json:"ids"`
+		}
+		raw := call("POST", stop, peer, "", 200)
+		if err := json.Unmarshal([]byte(raw), &out); err != nil || len(out.IDs) != 1 || strings.Contains(raw, "mappings") || strings.Contains(raw, got) {
+			t.Fatal(raw, err)
+		}
+		if saved := call("GET", path+"/mappings/"+out.IDs[0], peer, "", 200); !strings.Contains(saved, got) {
+			t.Fatal(saved)
+		}
+		call("POST", start, peer, body+`,"outputFormat":"IDS"}`, 200)
+		if raw := call("POST", stop, peer, "", 200); strings.TrimSpace(raw) != `{"ids":[]}` {
+			t.Fatal(raw)
+		}
+	})
 	t.Run("BodyPattern", func(t *testing.T) {
 		call("POST", start, peer, body+`,"requestBodyPattern":{"matcher":"equalToXml","ignoreExtraElements":true}}`, 400)
 		call("POST", start, peer, body+`,"requestBodyPattern":{"matcher":"equalToJson","ignoreArrayOrder":false,"ignoreExtraElements":true}}`, 200)

@@ -108,3 +108,14 @@ it("requires explicit confirmation to discard a staged recording", async () => {
     await screen.findByText("Start recording");
     expect(request).toHaveBeenCalledWith({url, method: "DELETE", params: {id, discard: true}});
 });
+
+it("downloads ID-only results for a session created through the API", async () => {
+    vi.stubGlobal("URL", class extends URL {
+        static createObjectURL = vi.fn(() => "blob:ids");
+        static revokeObjectURL = vi.fn();
+    });
+    panel({id, target, deferred: {persist: true, repeatsAsScenarios: false}});
+    request.mockResolvedValueOnce({data: {ids: ["one", "two"]}});
+    fireEvent.click(screen.getByText("Stop and save"));
+    await screen.findByText("Download recording (2 IDs)");
+});
