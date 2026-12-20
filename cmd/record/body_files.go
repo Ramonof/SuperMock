@@ -146,3 +146,13 @@ func inlineBodyFiles(dir string, data []byte) ([]byte, bodyFileHashes, error) {
 	}
 	return expanded, hashes, nil
 }
+
+// Publish a self-contained copy without rewriting the user's local bundle.
+func readPublishedBundle(dir string, allowEmpty bool) ([]byte, error) {
+	data, err := readMappingBundle(dir, allowEmpty)
+	if err != nil {
+		return nil, err
+	}
+	expanded, _, err := inlineBodyFiles(dir, data)
+	return expanded, err
+}

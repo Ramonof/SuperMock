@@ -49,7 +49,7 @@ func readLocalUpload(dir, key, kind string, allowEmpty bool) (mappingUpload, int
 		u.grpcOnly = true
 		return u, len(desc) + len(raw), nil
 	}
-	body, err := readMappingBundle(dir, allowEmpty)
+	body, err := readPublishedBundle(dir, allowEmpty)
 	if err != nil {
 		return u, 0, err
 	}

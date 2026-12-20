@@ -156,3 +156,64 @@ func TestPushChecksAllInputsBeforeWriting(t *testing.T) {
 		t.Fatal("alternate target changed default version")
 	}
 }
+
+func TestPushBodyFilesThroughProjectAPI(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test-secret")
+	store := &syncStore{}
+	svc := rest.New(nil, store, store, nil, nil)
+	router := mux.NewRouter()
+	router.HandleFunc("/api/v1/projects/{project_id}/wiremock", svc.ExportWireMock).Methods("GET")
+	router.HandleFunc("/api/v1/projects/{project_id}/wiremock", svc.ReplaceWireMock).Methods("PUT")
+	admin := httptest.NewServer(router)
+	defer admin.Close()
+	cfg := writeManifest(t, "api: "+admin.URL+"\nservices: {shop: {project: 9, type: unstructured}}")
+	dir := filepath.Join(filepath.Dir(cfg), "shop")
+	run := func(action string) error {
+		return runCommand([]string{"mock-apis", action, "shop", "--config", cfg}, io.Discard, io.Discard)
+	}
+	if err := run("pull"); err != nil {
+		t.Fatal(err)
+	}
+	writePlayback(t, dir, "stub-mappings.yaml", filePlaybackBundle)
+	writePlayback(t, dir, "__files/empty", "")
+	writePlayback(t, dir, "__files/image.dat", "\x00\xfe\xff")
+	for _, text := range []string{"first", "second"} {
+		writePlayback(t, dir, "__files/nested/example.txt", text+" {{request.method}}")
+		if err := run("push"); err != nil {
+			t.Fatal(err)
+		}
+		byPath := map[string]models.RestStub{}
+		for _, stub := range store.saved {
+			if stub.RequestConditions == nil || stub.RequestConditions.URL == nil {
+				t.Fatal("lost exact URL condition", stub)
+			}
+			byPath[stub.RequestConditions.URL.EqualTo] = stub
+		}
+		if len(store.saved) != 3 || byPath["/file"].Type != "template" || byPath["/file"].ResponseBody != text+" {{request.method}}" || byPath["/image"].Type != "base64" || byPath["/image"].ResponseBody != "AP7/" || byPath["/empty"].Type != "text" || byPath["/empty"].ResponseBody != "" {
+			t.Fatal(store.saved)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, "stub-mappings.yaml"))
+		if err != nil || string(raw) != filePlaybackBundle {
+			t.Fatal("push rewrote local bundle", err)
+		}
+	}
+	store.saved[0].ResponseBody = "remote"
+	if err := run("push"); err == nil || store.writes != 2 {
+		t.Fatal("stale push accepted", err)
+	}
+}
+
+func TestPushBodyFilesPreflight(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test-secret")
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1); w.WriteHeader(500) }))
+	defer server.Close()
+	cfg := writeManifest(t, "api: "+server.URL+"\nservices:\n  a: {type: unstructured, project: 1}\n  b: {type: unstructured, project: 2}\n")
+	root := filepath.Dir(cfg)
+	writePlayback(t, root, "a/stub-mappings.yaml", playbackBody("first"))
+	writePlayback(t, root, "b/stub-mappings.yaml", filePlaybackBundle)
+	err := runCommand([]string{"mock-apis", "push", "--all", "--overwrite", "--config", cfg}, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "__files") || requests.Load() != 0 {
+		t.Fatal("expected local preflight before all network requests", err, requests.Load())
+	}
+}
