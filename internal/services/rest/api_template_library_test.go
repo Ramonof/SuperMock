@@ -1,0 +1,91 @@
+package rest
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"SuperStub/internal/domain/models"
+)
+
+func TestBuiltinTemplateLibrary(t *testing.T) {
+	lib, err := builtinTemplates()
+	if err != nil || len(lib.items) == 0 || len(lib.items) != len(lib.summaries) {
+		t.Fatal(err, len(lib.items))
+	}
+	ctx := context.Background()
+	for _, summary := range lib.summaries {
+		t.Run(summary.Slug, func(t *testing.T) {
+			item, err := lookupAPITemplate(ctx, nil, summary.Slug)
+			if err != nil || summary.Count == 0 || len(summary.Tags) == 0 || summary.Description == "" {
+				t.Fatal(summary, err)
+			}
+			again, err := templateFromSpec(item.Slug, item.OpenAPI)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, version, err := again.Encode()
+			if err != nil || version.Digest != summary.Digest {
+				t.Fatal("unstable digest", err)
+			}
+			stubs, err := compileAPITemplate(ctx, &item)
+			if err != nil || len(stubs) != summary.Count {
+				t.Fatal(err, len(stubs))
+			}
+			if _, _, _, err := planTemplates(ctx, models.TemplateCatalogue{}, models.TemplateSync{Templates: []models.APITemplate{item}}); err == nil {
+				t.Fatal("sync allowed a reserved identifier")
+			}
+			preview, err := previewAPITemplate(item, summary)
+			if err != nil || len(preview.Routes) != len(stubs) {
+				t.Fatal(err)
+			}
+			for _, s := range stubs {
+				if s.Type != "json" || !json.Valid([]byte(s.ResponseBody)) || s.ResponseBody == "{}" || len(s.Webhooks()) > 0 {
+					t.Fatalf("expected a local JSON example for %s", s.Name)
+				}
+			}
+		})
+	}
+}
+
+type libraryRequest struct {
+	method, path string
+	status       int
+	contains     string
+}
+
+func checkLibraryRoutes(t *testing.T, slug string, cases []libraryRequest) {
+	t.Helper()
+	item, err := lookupAPITemplate(context.Background(), nil, builtinPrefix+slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stubs, err := compileAPITemplate(context.Background(), &item)
+	if err != nil || len(stubs) != len(cases) {
+		t.Fatalf("got %d routes: %v", len(stubs), err)
+	}
+	for i := range stubs {
+		stubs[i].ProjectId = 1
+		stubs[i].ID = i + 1
+	}
+	service := newTestService(&testStore{stubs: stubs})
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, "/projects/1"+tc.path, strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		service.ServeStub(w, req)
+		if w.Code != tc.status || !json.Valid(w.Body.Bytes()) || !strings.Contains(w.Body.String(), tc.contains) || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/json") {
+			t.Errorf("%s %s got %d %s", tc.method, tc.path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestBuiltinJiraCloud(t *testing.T) {
+	checkLibraryRoutes(t, "jira-cloud", []libraryRequest{
+		{"GET", "/rest/api/3/myself", 200, "Alex Morgan"},
+		{"POST", "/rest/api/3/issue", 201, "DEMO-1"},
+		{"GET", "/rest/api/3/issue/DEMO-1?fields=status", 200, "In Progress"},
+	})
+}

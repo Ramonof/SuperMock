@@ -26,6 +26,39 @@ func checkCatalogue(t *testing.T, call workspaceCall, owner, reader, slug string
 		return view
 	}
 	initial := snapshot()
+	const source = catalogueAPI + "/builtin.jira-cloud"
+	call("GET", source, "", "", 401)
+	call("GET", catalogueAPI+"/builtin.unknown", reader, "", 404)
+	var mixed models.TemplateCatalogue
+	if err := json.Unmarshal([]byte(call("GET", catalogueAPI+"?includeBuiltins=true", reader, "", 200)), &mixed); err != nil || mixed.Revision != initial.Revision || len(mixed.Templates) == 0 {
+		t.Fatal(err, mixed)
+	}
+	var selected models.TemplateSummary
+	for _, entry := range mixed.Templates {
+		if entry.Slug == "builtin.jira-cloud" {
+			selected = entry
+		}
+	}
+	if selected.Count != 3 || len(selected.Digest) != 64 {
+		t.Fatal(selected)
+	}
+	if got := call("GET", source+"/preview", reader, "", 200); !strings.Contains(got, selected.Digest) || strings.Contains(got, "Alex Morgan") {
+		t.Fatal(got)
+	}
+	call("POST", source+"/projects?name=jira", reader, `{"digest":"outdated"}`, 412)
+	created := call("POST", source+"/projects?name=jira", reader, `{"digest":"`+selected.Digest+`"}`, 201)
+	var jira struct{ ID, Imported int }
+	if json.Unmarshal([]byte(created), &jira) != nil || jira.ID < 1 || jira.Imported != 3 {
+		t.Fatal(created)
+	}
+	id := strconv.Itoa(jira.ID)
+	if got := call("GET", "/projects/"+id+"/rest/api/3/issue/DEMO-1", "", "", 200); !strings.Contains(got, "In Progress") {
+		t.Fatal(got)
+	}
+	if got := call("GET", "/api/v1/projects/"+id+"/openapi-contract", reader, "", 200); !strings.Contains(got, "Jira Cloud Platform") {
+		t.Fatal(got)
+	}
+	call("DELETE", "/api/v1/mock-apis/"+id, reader, "", 204)
 	if len(initial.Templates) != 0 {
 		t.Fatal("unexpected workspace data", initial)
 	}

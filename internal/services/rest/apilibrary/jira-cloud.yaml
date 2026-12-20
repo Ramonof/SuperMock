@@ -1,0 +1,45 @@
+openapi: 3.0.3
+info:
+  title: "Jira Cloud Platform"
+  version: '1.0'
+  description: "Read the current user's profile, create an issue and look up its status."
+  x-tags: ["atlassian","issues","project management"]
+paths:
+  /rest/api/3/myself:
+    get:
+      summary: "Current user"
+      responses:
+        '200':
+          description: "Current user"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"accountId":"demo-1","displayName":"Alex Morgan","active":true,"accountType":"atlassian"}
+  /rest/api/3/issue:
+    post:
+      summary: "Create an issue"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"fields":{"project":{"key":"DEMO"},"summary":"Review launch checklist","issuetype":{"name":"Task"}}}
+      responses:
+        '201':
+          description: "Create an issue"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"id":"10001","key":"DEMO-1","self":"https://jira.example.invalid/rest/api/3/issue/10001"}
+  /rest/api/3/issue/{issueIdOrKey}:
+    parameters:
+      - {name: issueIdOrKey, in: path, required: true, schema: {type: string}}
+    get:
+      summary: "Issue details"
+      responses:
+        '200':
+          description: "Issue details"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"id":"10001","key":"DEMO-1","fields":{"summary":"Review launch checklist","status":{"id":"3","name":"In Progress"},"issuetype":{"name":"Task"},"project":{"key":"DEMO"}}}

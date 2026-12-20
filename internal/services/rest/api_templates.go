@@ -65,7 +65,7 @@ func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request, domain strin
 		return
 	}
 	if slug := mux.Vars(r)["slug"]; slug != "" {
-		item, err := store.APITemplate(r.Context(), slug)
+		item, err := lookupAPITemplate(r.Context(), store, slug)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
 			return
@@ -143,6 +143,15 @@ func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request, domain strin
 		http.Error(w, "cannot read catalogue", 500)
 		return
 	}
+	if r.URL.Query().Get("includeBuiltins") == "true" {
+		library, err := builtinTemplates()
+		if err != nil {
+			http.Error(w, "cannot load built-in templates", 500)
+			return
+		}
+		// The revision applies only to the editable workspace catalogue.
+		list.Templates = append(list.Templates, library.summaries...)
+	}
 	writeJSON(w, list)
 }
 
@@ -174,7 +183,7 @@ func validTemplateLogo(logo *models.TemplateLogo) bool {
 }
 
 func compileAPITemplate(ctx context.Context, item *models.APITemplate) ([]models.RestStub, error) {
-	if !templateSlug.MatchString(item.Slug) || !templateText(item.Name, 512) || len(item.Description) > 4096 || strings.ContainsRune(item.Description, 0) || len(item.Tags) > 64 || !validTemplateLogo(item.Logo) {
+	if !templateSlug.MatchString(strings.TrimPrefix(item.Slug, builtinPrefix)) || !templateText(item.Name, 512) || len(item.Description) > 4096 || strings.ContainsRune(item.Description, 0) || len(item.Tags) > 64 || !validTemplateLogo(item.Logo) {
 		return nil, errors.New("invalid template metadata or logo")
 	}
 	for _, tag := range item.Tags {
@@ -235,6 +244,9 @@ func planTemplates(ctx context.Context, current models.TemplateCatalogue, in mod
 	var remove []string
 	seen := map[string]bool{}
 	for i, item := range in.Templates {
+		if strings.HasPrefix(item.Slug, builtinPrefix) {
+			return plan, nil, nil, errors.New("built-in templates are read-only")
+		}
 		if seen[item.Slug] {
 			return plan, nil, nil, errors.New("duplicate template slug")
 		}
