@@ -234,3 +234,25 @@ func TestMatchNanoOfDayInJSONBody(t *testing.T) {
 		}
 	}
 }
+
+func TestISODateDispatchAcrossOverlap(t *testing.T) {
+	const rule = `{"request":{"method":"GET","urlPath":"/late","headers":{"X-Time":{"after":"2024-10-27T02:00+01:00[Europe/Paris]"}},"queryParameters":{"wall":{"equalToDateTime":"2024-10-27T02:30"}}},"response":{"status":202}}`
+	var mapping wireMapping
+	if err := json.Unmarshal([]byte(rule), &mapping); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := mapping.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newTestService(&testStore{stubs: []models.RestStub{stub}})
+	for stamp, status := range map[string]int{"2024-10-27T02:30+02:00[Europe/Paris]": 404, "2024-10-27T02:30+01:00[Europe/Paris]": 202, "2024-10-27T01:30z": 202, "2024-10-27T02:30+01:00[Bad/Zone]": 404} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/projects/1/late?wall=2024-10-27T01:30Z[Europe/Paris]", nil)
+		req.Header.Set("X-Time", stamp)
+		service.ServeStub(w, req)
+		if w.Code != status {
+			t.Errorf("%s: %d %s", stamp, w.Code, w.Body)
+		}
+	}
+}

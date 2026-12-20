@@ -79,13 +79,12 @@ func compileDate(before, after, equal *string, format, language string, adjust D
 }
 
 func parseDate(value string) (time.Time, bool, error) {
-	if t, err := time.Parse(time.RFC3339Nano, value); err == nil {
-		return t, true, nil
+	if len(value) > 10 && (value[10] == 'T' || value[10] == 't') && value[4] == '-' {
+		return parseISODateTime(value)
 	}
-	for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04", time.DateOnly} {
-		if t, err := time.Parse(layout, value); err == nil {
-			return t, false, nil
-		}
+	if len(value) == len(time.DateOnly) {
+		t, err := time.Parse(time.DateOnly, value)
+		return t, false, err
 	}
 	t, err := http.ParseTime(value)
 	return t, true, err
