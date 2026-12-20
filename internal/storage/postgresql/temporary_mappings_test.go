@@ -188,3 +188,35 @@ func TestTemporaryMappingSaveProjectAndAudit(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 }
+
+func TestTemporaryMappingProjectTransfer(t *testing.T) {
+	s := auditTestStorage(t, 107)
+	ctx := context.Background()
+	if _, err := s.db.Exec("INSERT INTO users(username,password_hash,role) VALUES('test','','user')"); err != nil {
+		t.Fatal(err)
+	}
+	row := temporaryTestStub(t, s, 1, "/stock", true)
+	id, rows, err := s.CreateWireProject(ctx, "Copy", 1, []models.RestStub{row})
+	if err != nil || len(rows) != 1 || !rows[0].MappingTemporary || rows[0].MappingUUID == row.MappingUUID {
+		t.Fatal(id, rows, err)
+	}
+	ok := func([]models.RestStub) error { return nil }
+	row.MappingTemporary = false
+	row.ResponseBody = "new base"
+	saved, err := s.ReplaceWireMappings(ctx, id, []models.RestStub{row}, ok)
+	if err != nil || len(saved) != 1 || saved[0].MappingTemporary || saved[0].ID != rows[0].ID {
+		t.Fatal(saved, err)
+	}
+	row.MappingTemporary = true
+	row.ResponseBody = "test"
+	if _, err = s.ReplaceWireMappings(ctx, id, []models.RestStub{row}, ok); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ResetMappings(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.MappingByKey(ctx, id, rows[0].MappingUUID)
+	if err != nil || got.ResponseBody != "new base" || got.MappingTemporary {
+		t.Fatal(got, err)
+	}
+}

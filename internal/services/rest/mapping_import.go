@@ -99,7 +99,6 @@ func (s *Rest) ImportMappings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), 400)
 			return
 		}
-		row.MappingTemporary = item.Persistent != nil && !*item.Persistent
 		// Local IDs are references to existing project rows only. They must
 		// never allocate sequence values or retarget another project's stub.
 		if n, err := strconv.ParseUint(item.ID, 10, 31); native && err == nil && n > 0 && item.UUID == "" {

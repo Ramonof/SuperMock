@@ -311,6 +311,11 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		res.Headers["Content-Type"] = defaultType
 	}
 	m := wireMapping{Name: s.Name, Priority: s.Priority, Request: &req, Response: &res}
+	// Keep durable snapshots byte-compatible with previous exports.
+	if s.MappingTemporary {
+		persistent := false
+		m.Persistent = &persistent
+	}
 	for _, hook := range s.Webhooks() {
 		m.Listeners = append(m.Listeners, wireEventListener{Name: "webhook", Parameters: hook})
 	}
@@ -543,6 +548,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	if err := res.applyProxy(&s, metadata); err != nil {
 		return s, err
 	}
+	s.MappingTemporary = m.Persistent != nil && !*m.Persistent
 	return s, validateRestStub(s)
 }
 

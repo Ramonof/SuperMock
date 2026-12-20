@@ -11,6 +11,13 @@ import (
 	"github.com/lib/pq"
 )
 
+func wireInsertStatement(stub models.RestStub) string {
+	if stub.MappingTemporary {
+		return "INSERT INTO reststubs (mapping_temporary," + restStubColumns + ") VALUES (true," + restStubValues + ")"
+	}
+	return insertRestStub
+}
+
 func lockProjectForWireChange(ctx context.Context, tx *sqlx.Tx, project int) error {
 	var id int
 	err := tx.GetContext(ctx, &id, "SELECT id FROM projects WHERE id=$1 FOR UPDATE", project)
@@ -84,8 +91,10 @@ func (s *Storage) ReplaceWireMappingsWithDocuments(ctx context.Context, project 
 		return nil, err
 	}
 	existing := make(map[string]int, len(current))
+	temporary := make(map[int]bool)
 	for _, stub := range current {
 		existing[stub.Name] = stub.ID
+		temporary[stub.ID] = stub.MappingTemporary
 	}
 	if err := check(current); err != nil {
 		return nil, err
@@ -99,9 +108,13 @@ func (s *Storage) ReplaceWireMappingsWithDocuments(ctx context.Context, project 
 	for _, stub := range stubs {
 		stub.ProjectId = project
 		stub.ID = existing[stub.Name]
-		query := insertRestStub
+		query := wireInsertStatement(stub)
 		if stub.ID != 0 {
-			query = updateRestStub + ", response_sequence_index=0 WHERE project_id=:project_id AND id=:id"
+			query = updateRestStub
+			if stub.MappingTemporary || temporary[stub.ID] {
+				query += ", mapping_temporary=:mapping_temporary"
+			}
+			query += ", response_sequence_index=0 WHERE project_id=:project_id AND id=:id"
 			delete(existing, stub.Name)
 		}
 		if _, err := tx.NamedExecContext(ctx, query, &stub); err != nil {
@@ -178,7 +191,7 @@ func (s *Storage) applyRecordedMappings(ctx context.Context, project int, sessio
 	}
 	for _, row := range changes {
 		row.ProjectId = project
-		query := insertRestStub
+		query := wireInsertStatement(row)
 		if row.ID != 0 {
 			if name, ok := ids[row.ID]; !ok || name != row.Name {
 				return 0, storage.ErrConflict

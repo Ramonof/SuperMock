@@ -65,3 +65,16 @@ func TestWireMockExportRefusesSequence(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestWireMockTemporaryMappingChangesETag(t *testing.T) {
+	row := models.RestStub{ID: 7, Name: "stock", Path: "/stock", Method: "GET", Type: "text", ResponseBody: "ok"}
+	durable, tag, err := wireSnapshot([]models.RestStub{row})
+	if err != nil || bytes.Contains(durable, []byte("persistent")) {
+		t.Fatal(string(durable), err)
+	}
+	row.MappingTemporary = true
+	temporary, changed, err := wireSnapshot([]models.RestStub{row})
+	if err != nil || tag == changed || !bytes.Contains(temporary, []byte(`"persistent":false`)) {
+		t.Fatal(string(temporary), err)
+	}
+}

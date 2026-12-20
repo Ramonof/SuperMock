@@ -93,7 +93,6 @@ func (s *Rest) saveMapping(w http.ResponseWriter, r *http.Request, m wireMapping
 		return
 	}
 	stub.ID, stub.MappingUUID = target.ID, target.MappingUUID
-	stub.MappingTemporary = m.Persistent != nil && !*m.Persistent
 	// Validate the response representation before committing the write.
 	if _, err = mappingFromStub(stub); err != nil {
 		http.Error(w, err.Error(), 422)

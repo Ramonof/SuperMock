@@ -35,7 +35,7 @@ func (s *Storage) CreateWireProjectAtHost(ctx context.Context, name, hostname st
 	}
 	for _, stub := range stubs {
 		stub.ProjectId = id
-		if _, err := tx.NamedExecContext(ctx, insertRestStub, &stub); err != nil {
+		if _, err := tx.NamedExecContext(ctx, wireInsertStatement(stub), &stub); err != nil {
 			return 0, nil, wireWriteError(err)
 		}
 	}

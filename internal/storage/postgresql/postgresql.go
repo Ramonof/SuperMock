@@ -165,7 +165,7 @@ func (storage *Storage) SaveStubs(ctx context.Context, stubs []models.RestStub) 
 	}
 	defer tx.Rollback()
 	for _, stub := range stubs {
-		if _, err := tx.NamedExecContext(ctx, insertRestStub, &stub); err != nil {
+		if _, err := tx.NamedExecContext(ctx, wireInsertStatement(stub), &stub); err != nil {
 			if rateLimitForeignKeyError(err) {
 				return models.ErrUnknownRateLimit
 			}

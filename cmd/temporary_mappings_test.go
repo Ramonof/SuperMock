@@ -154,3 +154,25 @@ func checkTemporaryImport(t *testing.T, call mappingCall, owner, reader, project
 	}
 	call("DELETE", base, owner, "", 200)
 }
+
+func checkTemporaryTransfer(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	base := "/api/v1/projects/" + project
+	payload := `{"name":"portable","persistent":false,"request":{"urlPath":"/portable"},"response":{"body":"one"}}`
+	call("POST", base+"/wiremock", owner, payload, 200)
+	bundle := call("GET", base+"/wiremock", reader, "", 200)
+	if !strings.Contains(bundle, `"persistent":false`) || strings.Contains(bundle, `"uuid"`) {
+		t.Fatal(bundle)
+	}
+	call("POST", base+"/mappings/reset", owner, "", 200)
+	call("GET", "/projects/"+project+"/portable", "", "", 404)
+	call("POST", base+"/wiremock", owner, bundle, 200)
+	if got := call("GET", base+"/wiremock", reader, "", 200); got != bundle {
+		t.Fatal(got, bundle)
+	}
+	call("POST", base+"/mappings/save", owner, "", 200)
+	if got := call("GET", base+"/wiremock", reader, "", 200); strings.Contains(got, `"persistent"`) {
+		t.Fatal(got)
+	}
+	call("DELETE", base+"/mappings", owner, "", 200)
+}
