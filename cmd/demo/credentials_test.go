@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +32,12 @@ func TestDemoCredentialsUniqueAndPreserved(t *testing.T) {
 		}
 		for _, line := range strings.Split(string(first), "\n") {
 			key, v, _ := strings.Cut(line, "=")
-			if key == "AUTH_PASSWORD" || key == "AUTH_JWT_SECRET" {
+			if key == "SUPERMOCK_DB_CONNECTION_KEY" {
+				if data, err := base64.StdEncoding.DecodeString(v); err != nil || len(data) != 32 {
+					t.Fatal("invalid generated key")
+				}
+			}
+			if key == "AUTH_PASSWORD" || key == "AUTH_JWT_SECRET" || key == "SUPERMOCK_DB_CONNECTION_KEY" {
 				if len(v) < 32 || seen[v] {
 					t.Fatal("short or reused secret")
 				}
@@ -49,7 +55,7 @@ func TestDemoCredentialsUniqueAndPreserved(t *testing.T) {
 			t.Fatal("credentials changed")
 		}
 	}
-	if len(seen) != 4 {
+	if len(seen) != 6 {
 		t.Fatal("missing generated credentials")
 	}
 }

@@ -57,7 +57,7 @@ func TestDemoSeedTwice(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		run("../../seeds/demo.sql")
 		var count int
-		if err := tx.QueryRow("SELECT count(*) FROM reststubs JOIN projects ON projects.id=reststubs.project_id WHERE projects.name='SuperMock Demo'").Scan(&count); err != nil || count != 5 {
+		if err := tx.QueryRow("SELECT count(*) FROM reststubs JOIN projects ON projects.id=reststubs.project_id WHERE projects.name='SuperMock Demo'").Scan(&count); err != nil || count != 9 {
 			t.Fatalf("count=%d err=%v", count, err)
 		}
 	}

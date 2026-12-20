@@ -16,7 +16,7 @@ func createDemoCredentials(path string, template []byte) error {
 	found := map[string]bool{}
 	for i, line := range lines {
 		key, _, ok := strings.Cut(line, "=")
-		if !ok || (key != "AUTH_PASSWORD" && key != "AUTH_JWT_SECRET") {
+		if !ok || (key != "AUTH_PASSWORD" && key != "AUTH_JWT_SECRET" && key != "SUPERMOCK_DB_CONNECTION_KEY") {
 			continue
 		}
 		if found[key] {
@@ -26,10 +26,21 @@ func createDemoCredentials(path string, template []byte) error {
 		if _, err := rand.Read(secret[:]); err != nil {
 			return err
 		}
-		lines[i] = key + "=" + base64.RawURLEncoding.EncodeToString(secret[:])
+		encoding := base64.RawURLEncoding
+		if key == "SUPERMOCK_DB_CONNECTION_KEY" {
+			encoding = base64.StdEncoding
+		}
+		lines[i] = key + "=" + encoding.EncodeToString(secret[:])
 		found[key] = true
 	}
-	if len(found) != 2 {
+	if !found["SUPERMOCK_DB_CONNECTION_KEY"] {
+		var key [32]byte
+		if _, err := rand.Read(key[:]); err != nil {
+			return err
+		}
+		lines = append(lines, "SUPERMOCK_DB_CONNECTION_KEY="+base64.StdEncoding.EncodeToString(key[:]), "")
+	}
+	if !found["AUTH_PASSWORD"] || !found["AUTH_JWT_SECRET"] {
 		return errors.New("demo template requires AUTH_PASSWORD and AUTH_JWT_SECRET")
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".supermock-credentials-*")

@@ -366,6 +366,41 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	if _, err = grpcWorkspace(metadata.NewIncomingContext(ctx, metadata.Pairs("x-project-id", "90001")), root); err == nil {
 		t.Fatal("unknown project reached primary workspace")
 	}
+	t.Run("DemoOrderLifecycle", func(t *testing.T) {
+		seed, err := os.ReadFile("../seeds/demo.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, err = db.Exec(string(seed)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var demoID int
+		if err = db.QueryRow("SELECT id FROM projects WHERE name='SuperMock Demo'").Scan(&demoID); err != nil {
+			t.Fatal(err)
+		}
+		probe := workspaceTestCall(t, router)
+		prefix := "/projects/" + strconv.Itoa(demoID) + "/demo"
+		if !strings.Contains(probe("GET", prefix, "", "", 200), "/sandboxes") {
+			t.Fatal("missing directory")
+		}
+		for _, step := range []struct {
+			method, id, status string
+			code               int
+		}{
+			{"GET", "42", "pending", 200}, {"POST", "42", "confirmed", 201}, {"GET", "42", "confirmed", 200},
+			{"GET", "43", "pending", 200}, {"DELETE", "42", "pending", 200}, {"GET", "42", "pending", 200},
+		} {
+			got := probe(step.method, prefix+"/orders/"+step.id, "", "", step.code)
+			if !strings.Contains(got, step.status) {
+				t.Fatal(step, got)
+			}
+		}
+		if got := probe("GET", "/sandboxes/github/user", "", "", 200); !strings.Contains(got, "octocat") {
+			t.Fatal(got)
+		}
+	})
 }
 
 func workspaceTestCall(t *testing.T, router *mux.Router) mappingCall {
