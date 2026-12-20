@@ -185,7 +185,8 @@ func addPrototype(doc specObject, stub models.RestStub) error {
 				}
 			}
 		}
-		schema = inferPrototypeSchema(values, 0)
+		version, _ := doc["openapi"].(string)
+		schema = inferPrototypeSchema(values, 0, strings.HasPrefix(version, "3.1."))
 		if stub.Type == "base64" {
 			schema = specObject{"type": "string", "format": "byte"}
 		}
@@ -276,20 +277,19 @@ func addPrototypeParameters(item, op specObject, stub models.RestStub) {
 
 // Infer only constraints shared by all examples. Optional properties and
 // mixed arrays must not invalidate previously saved mock responses.
-func inferPrototypeSchema(values []any, depth int) specObject {
+func inferPrototypeSchema(values []any, depth int, dialect31 bool) specObject {
 	schema := specObject{}
 	if depth > 32 {
 		return schema
 	}
-	var kind string
+	kinds := map[string]bool{}
 	props := map[string][]any{}
 	var items []any
 	for _, v := range values {
 		t := "string"
 		switch x := v.(type) {
 		case nil:
-			schema["nullable"] = true
-			continue
+			t = "null"
 		case bool:
 			t = "boolean"
 		case json.Number:
@@ -306,27 +306,36 @@ func inferPrototypeSchema(values []any, depth int) specObject {
 			t = "array"
 			items = append(items, x...)
 		}
-		if kind == "" {
-			kind = t
+		kinds[t] = true
+	}
+	// A number already covers integers. In 3.1 null belongs to the type
+	// set, and items/properties apply only to values of the relevant type.
+	if kinds["number"] {
+		delete(kinds, "integer")
+	}
+	if !dialect31 {
+		if kinds["null"] {
+			schema["nullable"] = true
+			delete(kinds, "null")
 		}
-		if kind != t {
-			if kind == "integer" && t == "number" || kind == "number" && t == "integer" {
-				kind = "number"
-			} else {
-				return specObject{"nullable": true}
-			}
+		if len(kinds) > 1 {
+			return specObject{"nullable": true}
 		}
 	}
-	if kind != "" {
-		schema["type"] = kind
+	if len(kinds) == 1 {
+		for kind := range kinds {
+			schema["type"] = kind
+		}
+	} else if len(kinds) > 1 {
+		schema["type"] = slices.Sorted(maps.Keys(kinds))
 	}
-	if kind == "array" {
-		schema["items"] = inferPrototypeSchema(items, depth+1)
+	if kinds["array"] {
+		schema["items"] = inferPrototypeSchema(items, depth+1, dialect31)
 	}
-	if kind == "object" {
+	if kinds["object"] {
 		properties := specChild(schema, "properties")
 		for key, vs := range props {
-			properties[key] = inferPrototypeSchema(vs, depth+1)
+			properties[key] = inferPrototypeSchema(vs, depth+1, dialect31)
 		}
 	}
 	return schema

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -113,5 +114,68 @@ func TestPrototypeSkipsDynamicAndRejectsOversize(t *testing.T) {
 	stub.ResponseBody = strings.Repeat("x", 2<<20)
 	if _, err := prototypeDocument(context.Background(), models.OpenAPIContract{Document: emptyPrototype}, stub); !errors.Is(err, errPrototype) {
 		t.Fatal(err)
+	}
+}
+
+func TestPrototypeOpenAPI31UnionsValidateSavedExamples(t *testing.T) {
+	stub := models.RestStub{ID: 1, Name: "item", Method: "GET", Path: "/items", Type: "json", ResponseStatus: 200, ResponseHeaders: `{"Content-Type":"application/json"}`}
+	first := `{"value":null,"alt":null,"list":[1,null,{"id":5},true],"nested":{"code":null}}`
+	second := `{"value":"available","alt":null,"list":[2.5,{"id":6}],"nested":{"code":"abc"}}`
+	doc := strings.Replace(emptyPrototype, "3.0.3", "3.1.0", 1)
+	stub.ResponseBody = first
+	doc = projectExample(t, doc, stub)
+	stub.ID, stub.ResponseBody = 2, second
+	doc = projectExample(t, doc, stub)
+	if strings.Contains(doc, `"nullable"`) || doc != projectExample(t, doc, stub) {
+		t.Fatalf("unexpected or unstable schema: %s", doc)
+	}
+	var root specObject
+	if err := json.Unmarshal([]byte(doc), &root); err != nil {
+		t.Fatal(err)
+	}
+	schema := root
+	for _, key := range []string{"paths", stub.Path, "get", "responses", "200", "content", "application/json", "schema", "properties"} {
+		schema = specChild(schema, key)
+	}
+	assertTypes := func(s specObject, want string) {
+		t.Helper()
+		raw, err := json.Marshal(s["type"])
+		if err != nil || string(raw) != want {
+			t.Fatalf("%s: want %s in %s", raw, want, doc)
+		}
+	}
+	assertTypes(specChild(schema, "value"), `["null","string"]`)
+	assertTypes(specChild(schema, "alt"), `"null"`)
+	items := specChild(specChild(schema, "list"), "items")
+	assertTypes(items, `["boolean","null","number","object"]`)
+	assertTypes(specChild(specChild(items, "properties"), "id"), `"integer"`)
+	for body, want := range map[string]int{
+		first: 200, second: 200, `{"alt":false}`: 500, `{"value":1}`: 500, `{"nested":{"code":2}}`: 500,
+		`{"list":["unexpected"]}`: 500, `{"list":[{"id":false}]}`: 500, `{"list":[2,true,null,{}]}`: 200,
+	} {
+		store := &widgetStore{doc: doc, revision: 1, validateResponses: true}
+		stub.ResponseBody = body
+		store.stubs = []models.RestStub{stub}
+		service := New(nil, store, store, store, store)
+		w := httptest.NewRecorder()
+		service.ServeStub(w, httptest.NewRequest("GET", "/projects/1/items", nil))
+		if w.Code != want {
+			t.Errorf("%s: got %d %s, want %d", body, w.Code, w.Body.String(), want)
+		}
+	}
+	stub.ResponseBody = first
+	updated := projectExample(t, doc, stub)
+	if strings.Contains(updated, `"available"`) || strings.Contains(updated, `["null","string"]`) {
+		t.Fatal("stale types after edit", updated)
+	}
+}
+
+func TestPrototypeOpenAPI30UsesNullable(t *testing.T) {
+	stub := models.RestStub{ID: 1, Name: "item", Method: "GET", Path: "/items", Type: "json", ResponseStatus: 200, ResponseBody: `{"value":"a"}`}
+	doc := projectExample(t, emptyPrototype, stub)
+	stub.ID, stub.ResponseBody = 2, `{"value":null}`
+	doc = projectExample(t, doc, stub)
+	if !strings.Contains(doc, `"nullable":true`) || strings.Contains(doc, `"type":[`) {
+		t.Fatal(doc)
 	}
 }
