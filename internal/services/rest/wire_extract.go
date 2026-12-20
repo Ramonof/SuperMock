@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"SuperStub/internal/domain/models"
-	"github.com/google/uuid"
+	"SuperStub/internal/responsefile"
 	"github.com/gorilla/mux"
 )
 
@@ -118,19 +118,6 @@ func recordedFileName(s models.RestStub) string {
 	return ""
 }
 
-func recordingFileKey(name string) string {
-	stem, ext, _ := strings.Cut(name, ".")
-	key, ok := strings.CutPrefix(stem, "recorded-")
-	if !ok || (ext != "txt" && ext != "bin") || len(key) != 36 {
-		return ""
-	}
-	id, err := uuid.Parse(key)
-	if err != nil || id.String() != key {
-		return ""
-	}
-	return key
-}
-
 // Persistent files share the mapping's storage, authorization and lifetime.
 // Preview mappings have no backing row, so return their bytes in the bundle.
 func referenceRecordedFile(s models.RestStub, res *wireResponse) error {
@@ -178,7 +165,7 @@ func (s *Rest) readRecordingFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := mux.Vars(r)["filename"]
-	key := recordingFileKey(name)
+	key := responsefile.RecordingKey(name)
 	if key == "" || r.URL.RawQuery != "" {
 		http.NotFound(w, r)
 		return

@@ -102,7 +102,7 @@ func (res *wireResponse) storeFiles(stub *models.RestStub) error {
 	if params == nil || params.Files == nil {
 		return errors.New("bodyFileName requires a project containing __files")
 	}
-	if stub.Type == "text" && recordingFileKey(*res.FileName) != "" {
+	if stub.Type == "text" && responsefile.RecordingKey(*res.FileName) != "" {
 		return res.storeRecordedFile(stub)
 	}
 	if stub.Type != "template" || res.Body != nil || res.JSON != nil || res.Base64 != nil || res.Fault != "" {

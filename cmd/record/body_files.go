@@ -87,6 +87,15 @@ func inlineBodyFiles(dir string, data []byte) ([]byte, bodyFileHashes, error) {
 	return expandBodyFiles(dir, data, nil, &playbackFileCatalog{publish: true})
 }
 
+func inlineResponseBody(body []byte) (string, json.RawMessage) {
+	key, text := "body", string(body)
+	if !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
+		key, text = "base64Body", base64.StdEncoding.EncodeToString(body)
+	}
+	value, _ := json.Marshal(text)
+	return key, value
+}
+
 func expandBodyFiles(dir string, data []byte, fileMappings *[]int, catalog *playbackFileCatalog) ([]byte, bodyFileHashes, error) {
 	var bundle struct {
 		Mappings []json.RawMessage `json:"mappings"`
@@ -139,13 +148,7 @@ func expandBodyFiles(dir string, data []byte, fileMappings *[]int, catalog *play
 				return nil, nil, errors.New("response file changed during load")
 			}
 			hashes[name] = hash
-			file.key = "body"
-			text := string(body)
-			if !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
-				file.key = "base64Body"
-				text = base64.StdEncoding.EncodeToString(body)
-			}
-			file.value, _ = json.Marshal(text)
+			file.key, file.value = inlineResponseBody(body)
 			cache[name] = file
 		}
 		remaining -= len(file.value)
@@ -160,7 +163,7 @@ func expandBodyFiles(dir string, data []byte, fileMappings *[]int, catalog *play
 		mapping["response"], _ = json.Marshal(res)
 		bundle.Mappings[index], _ = json.Marshal(mapping)
 	}
-	if len(hashes) == 0 && len(catalog.templates) == 0 {
+	if len(hashes) == 0 && catalog.entries == 0 {
 		return data, nil, nil
 	}
 	expanded, err := json.Marshal(bundle)

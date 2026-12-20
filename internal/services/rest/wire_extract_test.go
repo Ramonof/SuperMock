@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/responsefile"
 )
 
 func TestWireRecordingThreshold(t *testing.T) {
@@ -76,7 +77,7 @@ func TestWireRecordingExtractBody(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"../recorded-" + key + ".txt", "recorded-" + key + ".txt/../", "recorded-" + key + ".exe", "recorded-" + strings.ToUpper(key) + ".txt", "recorded-42.bin"} {
-		if recordingFileKey(name) != "" {
+		if responsefile.RecordingKey(name) != "" {
 			t.Error(name)
 		}
 	}

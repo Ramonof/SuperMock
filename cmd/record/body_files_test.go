@@ -135,3 +135,50 @@ func TestPlaybackBodyFileRejectsLinks(t *testing.T) {
 		}
 	}
 }
+
+const recordingPreview = `{"mappings":[
+  {"request":{"method":"GET","url":"/literal"},"response":{"status":200,"bodyFileName":"recorded-01020304-1234-4aac-8888-000000000000.txt","transformerParameters":{"supermockBodyFiles":{"recorded-01020304-1234-4aac-8888-000000000000.txt":"e3tyZXF1ZXN0Lm1ldGhvZH19"}}}},
+  {"request":{"method":"GET","url":"/bin"},"response":{"status":200,"bodyFileName":"recorded-01020304-1234-4aac-8888-000000000001.bin","transformerParameters":{"supermockBodyFiles":{"recorded-01020304-1234-4aac-8888-000000000001.bin":"AP7/"}}}}
+]}`
+
+func TestPlaybackRecordingPreview(t *testing.T)         { checkRecordingPreview(t, false) }
+func TestRunnerExtensionsRecordingPreview(t *testing.T) { checkRecordingPreview(t, true) }
+
+func checkRecordingPreview(t *testing.T, java bool) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+	writePlayback(t, dir, "shop/stub-mappings.yaml", recordingPreview)
+	writePlayback(t, dir, "other/stub-mappings.yaml", "mappings: []")
+	writePlayback(t, dir, "shop/__files/recorded-01020304-1234-4aac-8888-000000000000.txt", "local file")
+	var base string
+	if java {
+		_, routes := startExtensionFixture(t, dir, "--use-chunked-encoding", "body_file")
+		base = routes["Serving shop"]
+	} else {
+		base = startPlayback(t, 3, "--wiremock-dir", dir, "--admin-port=-1", "--use-chunked-encoding", "body_file")["shop"]
+	}
+	for path, want := range map[string]string{"/literal": "{{request.method}}", "/bin": "\x00\xfe\xff"} {
+		if got := playbackRequest(t, "GET", base+path, "", 200); got != want {
+			t.Errorf("%s: %q", path, got)
+		}
+	}
+}
+
+func TestRecordingPreviewFiles(t *testing.T) {
+	dir := t.TempDir()
+	const name = "recorded-01020304-1234-4aac-8888-000000000000.txt"
+	writePlayback(t, dir, "__files/"+name, "fallback")
+	data, hashes, err := inlineBodyFiles(dir, []byte(recordingPreview))
+	if err != nil || len(hashes) != 0 || !bytes.Contains(data, []byte(`"body":"{{request.method}}"`)) || !bytes.Contains(data, []byte(`"base64Body":"AP7/"`)) || bytes.Contains(data, []byte("bodyFileName")) || bytes.Contains(data, []byte("transformerParameters")) {
+		t.Fatal(string(data), hashes, err)
+	}
+	for _, bad := range []string{
+		strings.Replace(recordingPreview, name, "recorded-01020304-1234-4aac-8888-000000000009.txt", 1),
+		strings.Replace(recordingPreview, `"e3tyZXF1ZXN0Lm1ldGhvZH19"`, `null`, 1),
+		strings.Replace(recordingPreview, `"supermockBodyFiles":{`, `"supermockBodyFiles":{"other":"YQ==",`, 1),
+	} {
+		if _, _, err := inlineBodyFiles(dir, []byte(bad)); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}

@@ -270,6 +270,26 @@ func (c *playbackFileCatalog) collect(dir, name string, index int, res rawObject
 	var transformers []string
 	templated := json.Unmarshal(res["transformers"], &transformers) == nil && slices.Contains(transformers, "response-template")
 	if !templated {
+		if embedded != nil && responsefile.RecordingKey(name) != "" {
+			// Download-only recordings carry a single literal file. Never read a
+			// local fallback or interpret request expressions in the payload.
+			var files map[string][]byte
+			if len(transformers) != 0 || disable || json.Unmarshal(embedded, &files) != nil || len(files) != 1 || files[name] == nil {
+				return false, errors.New("expected one static recorded response file")
+			}
+			c.entries++
+			if c.entries > 4096 {
+				return false, errors.New("too many response file candidates")
+			}
+			key, value := inlineResponseBody(files[name])
+			*remaining -= len(value)
+			if *remaining < 0 {
+				return false, errors.New("expanded responses exceed 20 MiB")
+			}
+			delete(res, "bodyFileName")
+			res[key] = value
+			return true, nil
+		}
 		if !static {
 			return false, errors.New("templated bodyFileName requires response-template")
 		}
