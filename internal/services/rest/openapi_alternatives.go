@@ -17,6 +17,9 @@ func (b *sampleBudget) alternative(s *openapi3.Schema, field string) (any, error
 			idx := (start + i) % len(branches)
 			remaining := b.bytes
 			value, err := b.generate(branches[idx].Value, field)
+			if err == nil && s.Discriminator != nil {
+				value, err = b.discriminatedValue(s.Discriminator, branches[idx], value)
+			}
 			if errors.Is(err, errSampleLimit) {
 				return nil, err
 			}
