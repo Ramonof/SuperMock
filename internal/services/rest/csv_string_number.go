@@ -5,52 +5,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"SuperStub/internal/dbsource"
 	"SuperStub/internal/domain/models"
 )
-
-// A numeric function can take a text column or a bound value, optionally
-// transformed by the same text functions used in string comparisons.
-func (p *csvPredicateParser) stringArgument(depth int) *csvPredicate {
-	p.nodes++
-	if depth > 64 || p.nodes > 256 {
-		return nil
-	}
-	ops, err := p.textCalls(depth)
-	if err != nil {
-		return nil
-	}
-	var arg *csvPredicate
-	switch {
-	case strings.HasPrefix(p.rest, "'"), strings.HasPrefix(p.rest, "{{"):
-		arg, err = p.simpleOperand("", "")
-		if err != nil || arg == nil {
-			return nil
-		}
-	case csvNullLiteral.MatchString(p.rest):
-		p.advance(4)
-		arg = &csvPredicate{op: "NULL"}
-	default:
-		col := csvTextColumn.FindString(p.rest)
-		if col == "" || strings.EqualFold(col, "true") || strings.EqualFold(col, "false") {
-			return nil
-		}
-		p.advance(len(col))
-		arg = &csvPredicate{column: csvColumn(col)}
-	}
-	if p.closeCalls(ops) != nil {
-		return nil
-	}
-	arg.valueOps = ops
-	return arg
-}
 
 func (p *csvPredicateParser) stringNumber(name string, depth int) *csvArithmetic {
 	arg := p.stringArgument(depth + 1)
 	if arg == nil {
 		return nil
 	}
-	args := []*csvPredicate{arg}
+	args := []*csvString{arg}
 	if name == "POSITION" {
 		if !p.keyword("IN") {
 			return nil
@@ -77,20 +40,9 @@ func (p *csvPredicateParser) stringNumber(name string, depth int) *csvArithmetic
 	return &csvArithmetic{op: name, textArgs: args}
 }
 
-func (arg *csvPredicate) bindString(table models.CSVTable, meta requestMetadata) func([]string) (string, bool) {
-	if arg.column == "" {
-		value, ok := arg.operandValue(meta)
-		value = arg.valueOps.apply(value)
-		return func([]string) (string, bool) { return value, ok && arg.op != "NULL" }
-	}
-	col := arg.column.index(table)
-	return func(row []string) (string, bool) {
-		v := table.Cell(col, row[col])
-		if v.Null() {
-			return "", false
-		}
-		return arg.valueOps.apply(v.Text()), true
-	}
+func (arg *csvString) bindString(table models.CSVTable, meta requestMetadata) func([]string) (string, bool) {
+	read := arg.bind(table, meta)
+	return func(row []string) (string, bool) { v := read(row); return v.Text(), !v.Null() }
 }
 
 func (term *csvArithmetic) bindStringNumber(table models.CSVTable, meta requestMetadata) func([]string) *big.Rat {
@@ -129,14 +81,7 @@ func (term *csvArithmetic) bindStringNumber(table models.CSVTable, meta requestM
 
 func (term *csvArithmetic) writeStringNumber(sql *strings.Builder, driver string, operand func(csvPredicate)) {
 	writeArg := func(index int) {
-		arg := term.textArgs[index]
-		arg.valueOps.write(sql, driver, operand, func() {
-			if arg.column != "" {
-				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, arg.column.name()))
-			} else {
-				operand(*arg)
-			}
-		})
+		term.textArgs[index].write(sql, driver, operand)
 	}
 	if term.op == "POSITION" {
 		writePosition(sql, driver, writeArg)

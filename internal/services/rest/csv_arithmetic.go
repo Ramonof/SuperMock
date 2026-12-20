@@ -16,7 +16,7 @@ type csvArithmetic struct {
 	ref         *templatePart
 	left, right *csvArithmetic
 	args        []*csvArithmetic
-	textArgs    []*csvPredicate
+	textArgs    []*csvString
 	extract     *csvExtract
 	scale       int // ROUND decimal places
 }
@@ -243,7 +243,7 @@ func (term *csvArithmetic) numericColumns(table models.CSVTable) bool {
 		return err == nil && arithmeticCell(v) != nil
 	}
 	for _, arg := range term.textArgs {
-		if arg.column != "" && !table.TextColumn(arg.column.index(table)) {
+		if !arg.valid(table) {
 			return false
 		}
 	}

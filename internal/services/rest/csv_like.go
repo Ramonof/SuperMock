@@ -5,8 +5,6 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
-
-	"SuperStub/internal/domain/models"
 )
 
 var csvLikeStart = regexp.MustCompile(`(?i)^(NOT\s+)?LIKE\s+`)
@@ -92,7 +90,7 @@ func (p csvPredicate) likePattern(meta requestMetadata, driver string) (string, 
 	return out.String(), !escaped
 }
 
-func (p csvPredicate) bindLike(table models.CSVTable, column int, meta requestMetadata) func([]string) csvTruth {
+func (p csvPredicate) bindLike(readLeft csvCellReader, meta requestMetadata) func([]string) csvTruth {
 	pattern, ok := p.likePattern(meta, "")
 	if !ok {
 		return func([]string) csvTruth { return csvUnknown }
@@ -102,7 +100,7 @@ func (p csvPredicate) bindLike(table models.CSVTable, column int, meta requestMe
 		return func([]string) csvTruth { return csvUnknown }
 	}
 	return func(row []string) csvTruth {
-		cell := p.columnOps.cell(table, column, row)
+		cell := readLeft(row)
 		if cell.Null() {
 			return csvUnknown
 		}

@@ -30,7 +30,7 @@ func (p *csvPredicateParser) pageBound(keyword string, fallback int) (int, *temp
 func (f csvFilter) bodyFields() csvBodyFields {
 	fields := f.predicate.bodyFields() | csvFieldBody(f.limitRef) | csvFieldBody(f.offsetRef)
 	for _, key := range f.order {
-		fields |= key.expr.bodyFields()
+		fields |= key.expr.bodyFields() | key.text.bodyFields()
 	}
 	return fields
 }

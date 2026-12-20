@@ -12,27 +12,18 @@ import (
 type csvSortKey struct {
 	nulls  string
 	column csvColumn
-	ops    csvTextOps
+	text   *csvString
 	expr   *csvArithmetic
 	desc   bool
 }
 
 func (p *csvPredicateParser) sortKey() (csvSortKey, error) {
 	var key csvSortKey
-	if csvTextCall.MatchString(p.rest) {
-		ops, err := p.textCalls(0)
-		if err != nil {
-			return key, err
+	if text := p.textExpression(0); text != nil {
+		if text.column == "" {
+			return key, errors.New("ORDER BY requires a source column")
 		}
-		col := csvTextColumn.FindString(p.rest)
-		if col == "" {
-			return key, errors.New("expected a column in ORDER BY text function")
-		}
-		p.advance(len(col))
-		if err = p.closeCalls(ops); err != nil {
-			return key, err
-		}
-		key.column, key.ops = csvColumn(col), ops
+		key.column, key.text = text.column, text
 	} else {
 		term := p.numberExpression(1, 0, false)
 		if term == nil || !term.hasColumn() {
@@ -55,7 +46,7 @@ func (key csvSortKey) valid(table models.CSVTable) bool {
 		return key.expr.numericColumns(table)
 	}
 	col := key.column.index(table)
-	return col >= 0 && (len(key.ops) == 0 || table.TextColumn(col))
+	return col >= 0 && key.text.valid(table)
 }
 
 type csvOrderValue struct {
@@ -105,6 +96,10 @@ func (f csvFilter) sortRows(table models.CSVTable, meta requestMetadata, rows []
 	groups := [][2]int{{0, len(rows)}}
 	for k, key := range f.order {
 		col := key.column.index(table)
+		var text csvCellReader
+		if key.text != nil {
+			text = key.text.bind(table, meta)
+		}
 		var number func([]string) *big.Rat
 		if key.expr != nil {
 			number = key.expr.bind(table, meta)
@@ -117,8 +112,10 @@ func (f csvFilter) sortRows(table models.CSVTable, meta requestMetadata, rows []
 				group[i] = csvOrderValue{row: row}
 				if number != nil {
 					group[i].number = number(row)
+				} else if text != nil {
+					group[i].cell = text(row)
 				} else {
-					group[i].cell = key.ops.cell(table, col, row)
+					group[i].cell = table.Cell(col, row[col])
 				}
 			}
 			slices.SortStableFunc(group, key.compare)

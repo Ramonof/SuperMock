@@ -214,22 +214,24 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			sql.WriteByte(')')
 			return
 		}
-		rawLeft := func() {
-			if p.arithmetic != nil {
+		writeLeft := func() {
+			if p.columnText != nil {
+				p.columnText.write(&sql, driver, operand)
+			} else if p.arithmetic != nil {
 				writeNumber(p.arithmetic)
 			} else {
 				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column.name()))
 			}
 		}
-		rawRight := func() {
-			if p.rhs != nil {
+		writeRight := func() {
+			if p.valueText != nil {
+				p.valueText.write(&sql, driver, operand)
+			} else if p.rhs != nil {
 				writeNumber(p.rhs)
 			} else {
 				operand(*p)
 			}
 		}
-		writeLeft := func() { p.columnOps.write(&sql, driver, operand, rawLeft) }
-		writeRight := func() { p.valueOps.write(&sql, driver, operand, rawRight) }
 		if p.op == csvSame && driver == "oracle" {
 			// DECODE treats two NULLs as equal. Its first search value
 			// determines conversion, so use the typed column in that slot.
@@ -260,14 +262,14 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 				if i > 0 {
 					sql.WriteByte(',')
 				}
-				item.valueOps.write(&sql, driver, operand, func() {
-					if item.rhs != nil {
-						writeNumber(item.rhs)
-					} else {
-						item.arithmetic = p.arithmetic
-						operand(item)
-					}
-				})
+				if item.valueText != nil {
+					item.valueText.write(&sql, driver, operand)
+				} else if item.rhs != nil {
+					writeNumber(item.rhs)
+				} else {
+					item.arithmetic = p.arithmetic
+					operand(item)
+				}
 			}
 			sql.WriteByte(')')
 		default:
@@ -296,7 +298,11 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 				writeNumber(key.expr)
 				return
 			}
-			key.ops.write(&sql, driver, operand, func() { sql.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column.name())) })
+			if key.text != nil {
+				key.text.write(&sql, driver, operand)
+				return
+			}
+			sql.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column.name()))
 		}
 		emulate := driver == "mysql" || driver == "sqlserver"
 		if key.nulls != "" && emulate {

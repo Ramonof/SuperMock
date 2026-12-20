@@ -20,72 +20,6 @@ type csvTextOp struct {
 
 type csvTextOps []csvTextOp
 
-func (p *csvPredicateParser) textCalls(depth int) (csvTextOps, error) {
-	var ops csvTextOps
-	for {
-		m := csvTextCall.FindStringSubmatch(p.rest)
-		if m == nil {
-			return ops, nil
-		}
-		p.nodes++
-		if p.nodes > 256 || depth+len(ops) >= 64 {
-			return nil, errors.New("text expression too complex")
-		}
-		op := csvTextOp{name: strings.ToUpper(m[1])}
-		p.advance(len(m[0]))
-		if op.name == "TRIM" {
-			if err := p.trimPrefix(&op); err != nil {
-				return nil, err
-			}
-		}
-		ops = append(ops, op)
-	}
-}
-
-func (p *csvPredicateParser) closeCalls(ops csvTextOps) error {
-	for i := len(ops) - 1; i >= 0; i-- {
-		if ops[i].name == "SUBSTRING" {
-			bounds, err := p.substringBounds()
-			if err != nil {
-				return err
-			}
-			ops[i].substring = bounds
-			continue
-		}
-		if !strings.HasPrefix(p.rest, ")") {
-			return errors.New("expected one argument to a text function")
-		}
-		p.advance(1)
-	}
-	return nil
-}
-
-func (p *csvPredicateParser) textValue(column csvColumn, op string, depth int) (*csvPredicate, error) {
-	ops, err := p.textCalls(depth)
-	if err != nil {
-		return nil, err
-	}
-	value, err := p.simpleOperand(column, op)
-	if err != nil {
-		return nil, err
-	}
-	if value == nil {
-		col := csvTextColumn.FindString(p.rest)
-		if col != "" {
-			value = &csvPredicate{column: column, op: op, rhs: &csvArithmetic{column: csvColumn(col)}}
-			p.advance(len(col))
-		}
-	}
-	if value == nil {
-		return nil, errors.New("expected a text operand")
-	}
-	if err = p.closeCalls(ops); err != nil {
-		return nil, err
-	}
-	value.valueOps = ops
-	return value, nil
-}
-
 func (ops csvTextOps) apply(value string) string {
 	for i := len(ops) - 1; i >= 0; i-- {
 		char := ops[i].trimChar
@@ -144,28 +78,29 @@ func (ops csvTextOps) write(sql *strings.Builder, driver string, operand func(cs
 }
 
 // BETWEEN expands to two comparisons and NOT wraps its operand.
-func (p *csvPredicate) setColumnOps(ops csvTextOps) error {
+func (p *csvPredicate) setColumnText(text *csvString) error {
 	if p.left != nil {
-		if err := p.left.setColumnOps(ops); err != nil {
+		if err := p.left.setColumnText(text); err != nil {
 			return err
 		}
 		if p.right != nil {
-			return p.right.setColumnOps(ops)
+			return p.right.setColumnText(text)
 		}
 		return nil
 	}
 	if p.arithmetic != nil {
 		return errors.New("cannot compare text with an arithmetic expression")
 	}
-	p.columnOps = ops
+	p.columnText = text
 	return nil
 }
+
 func (p csvPredicate) usesText() bool {
-	if len(p.columnOps)+len(p.valueOps) > 0 {
+	if p.columnText != nil || p.valueText != nil {
 		return true
 	}
 	for i := range p.list {
-		if len(p.list[i].valueOps) > 0 {
+		if p.list[i].valueText != nil {
 			return true
 		}
 	}

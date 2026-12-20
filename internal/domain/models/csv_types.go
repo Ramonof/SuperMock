@@ -41,6 +41,14 @@ type CSVValue struct {
 	null    bool
 }
 
+// CSVTextValue preserves the distinction between an empty string and SQL NULL.
+func CSVTextValue(text string, present bool) CSVValue {
+	if !present {
+		return CSVValue{null: true}
+	}
+	return CSVValue{text: text}
+}
+
 func (v CSVValue) Null() bool   { return v.null }
 func (v CSVValue) Text() string { return v.text }
 
