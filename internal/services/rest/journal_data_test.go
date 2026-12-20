@@ -26,7 +26,7 @@ func TestJournalDataExistsSnapshot(t *testing.T) {
 		opts, err := service.requestJournalOptions(httptest.NewRecorder(), req, false)
 		return opts.filter.Custom, err
 	}
-	match, err := compile(`sku = '{{request.query.sku}}' AND sku = '{{request.path.code}}' AND origin = '{{request.baseUrl}}' ORDER BY sku LIMIT 1 OFFSET 1`)
+	match, err := compile(`sku = '{{request.query.sku}}' AND sku = '{{request.path.code}}' AND origin = '{{request.baseUrl}}' ORDER BY LOWER(TRIM(sku)) LIMIT 1 OFFSET 1`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestJournalDataExistsSnapshot(t *testing.T) {
 		}
 		check(query == "")
 	}
-	for _, query := range []string{"no such query", "ORDER BY unknown", "sku = '{{request.body.unknown}}'"} {
+	for _, query := range []string{"no such query", "ORDER BY unknown", "ORDER BY LOWER(unknown)", "sku = '{{request.body.unknown}}'"} {
 		if _, err = compile(query); err == nil {
 			t.Fatal("accepted", query)
 		}

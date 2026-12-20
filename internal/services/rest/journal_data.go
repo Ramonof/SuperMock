@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -69,8 +68,8 @@ func (s *Rest) journalDataExists(r *http.Request, binding *models.CSVBinding, ru
 		}
 	}
 	for _, key := range filter.order {
-		if len(table.Columns) != 0 && !slices.Contains(table.Columns, key.column) {
-			return nil, errors.New("unknown order column in data-exists")
+		if len(table.Columns) != 0 && key.index(table) < 0 {
+			return nil, errors.New("unknown or incompatible order column in data-exists")
 		}
 	}
 	match := &journalCSV{table: table, filter: filter}

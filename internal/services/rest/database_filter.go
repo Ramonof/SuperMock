@@ -280,7 +280,11 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 		} else {
 			sql.WriteByte(',')
 		}
-		column := "t." + dbsource.QuoteIdentifier(driver, key.column)
+		var expr strings.Builder
+		key.ops.write(&expr, func() {
+			expr.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column))
+		})
+		column := expr.String()
 		emulate := driver == "mysql" || driver == "sqlserver"
 		if key.nulls != "" && emulate {
 			// Sort null and non-null groups independently of the value direction.

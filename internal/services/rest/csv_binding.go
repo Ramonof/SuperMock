@@ -20,13 +20,23 @@ import (
 const csvIdentifier = `(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_]*)`
 
 var csvOrderBy = regexp.MustCompile(`(?i)^ORDER\s+BY\s+`)
-var csvOrderTerm = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)(?:\s+(ASC|DESC)\b)?(?:\s+NULLS\s+(FIRST|LAST)\b)?`)
+var csvOrderModifiers = regexp.MustCompile(`(?i)^(?:(ASC|DESC)\b\s*)?(?:NULLS\s+(FIRST|LAST)\b)?`)
 
 type csvSortKey struct {
 	nulls  string // FIRST, LAST, or the existing source default
 	column string
+	ops    csvTextOps
 	desc   bool
 }
+
+func (key csvSortKey) index(table models.CSVTable) int {
+	col := slices.Index(table.Columns, key.column)
+	if len(key.ops) > 0 && !table.TextColumn(col) {
+		return -1
+	}
+	return col
+}
+
 type csvFilter struct {
 	predicate           *csvPredicate
 	order               []csvSortKey
@@ -63,14 +73,23 @@ func parseCSVFilter(binding *models.CSVBinding) (csvFilter, error) {
 	if prefix := csvOrderBy.FindString(parser.rest); prefix != "" {
 		parser.advance(len(prefix))
 		for {
-			m := csvOrderTerm.FindStringSubmatch(parser.rest)
-			if m == nil {
+			ops, err := parser.textCalls(0)
+			if err != nil {
+				return f, err
+			}
+			column := csvTextColumn.FindString(parser.rest)
+			if column == "" {
 				return f, errors.New("ORDER BY requires a column name after each separator")
 			}
 			if len(f.order) >= 128 {
 				return f, errors.New("ORDER BY exceeds the CSV limit of 128 columns")
 			}
-			f.order = append(f.order, csvSortKey{column: csvColumn(m[1]), desc: strings.EqualFold(m[2], "DESC"), nulls: strings.ToUpper(m[3])})
+			parser.advance(len(column))
+			if err := parser.closeCalls(ops); err != nil {
+				return f, err
+			}
+			m := csvOrderModifiers.FindStringSubmatch(parser.rest)
+			f.order = append(f.order, csvSortKey{column: csvColumn(column), ops: ops, desc: strings.EqualFold(m[1], "DESC"), nulls: strings.ToUpper(m[2])})
 			parser.advance(len(m[0]))
 			if !strings.HasPrefix(parser.rest, ",") {
 				break
@@ -102,7 +121,7 @@ func (f csvFilter) selectRows(table models.CSVTable, meta requestMetadata) model
 	}
 	columns := make([]int, len(f.order))
 	for i, key := range f.order {
-		columns[i] = slices.Index(table.Columns, key.column)
+		columns[i] = key.index(table)
 		if columns[i] < 0 {
 			return result
 		}
@@ -118,9 +137,33 @@ func (f csvFilter) selectRows(table models.CSVTable, meta requestMetadata) model
 		result.Rows = append(result.Rows, row)
 	}
 	if len(columns) > 0 {
+		// Only evaluate secondary keys on ties. Bound the cache across all keys
+		// so repeated expressions cannot each retain a copy of the whole table.
+		type entry struct {
+			key int
+			raw string
+		}
+		cache := make(map[entry]models.CSVValue)
+		budget := 2 << 20
+		value := func(k int, row []string) models.CSVValue {
+			col, ops := columns[k], f.order[k].ops
+			if len(ops) == 0 {
+				return table.Cell(col, row[col])
+			}
+			id := entry{k, row[col]}
+			if v, ok := cache[id]; ok {
+				return v
+			}
+			v := ops.cell(table, col, row)
+			if size := len(v.Text()) + len(id.raw); size <= budget && len(cache) < 10000 {
+				cache[id] = v
+				budget -= size
+			}
+			return v
+		}
 		sort.SliceStable(result.Rows, func(i, j int) bool {
-			for k, col := range columns {
-				a, b := table.Cell(col, result.Rows[i][col]), table.Cell(col, result.Rows[j][col])
+			for k := range columns {
+				a, b := value(k, result.Rows[i]), value(k, result.Rows[j])
 				if placement := f.order[k].nulls; placement != "" && a.Null() != b.Null() {
 					return a.Null() == (placement == "FIRST")
 				}
