@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import ProxyRecordingPanel from "./ProxyRecordingPanel";
@@ -195,8 +195,40 @@ it("offers authorized downloads for external response files and retries without 
     const data = new Blob([new Uint8Array([0, 255])]);
     request.mockResolvedValueOnce({data});
     fireEvent.click(button);
-    await vi.waitFor(() => expect(click).toHaveBeenCalledOnce());
+    await waitFor(() => {
+        expect(click).toHaveBeenCalledOnce();
+        expect((button as HTMLButtonElement).disabled).toBe(false);
+        expect(screen.queryByRole("alert")).toBeNull();
+    });
     expect(create).toHaveBeenLastCalledWith(data);
     expect((click.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe(file);
     expect(request).toHaveBeenCalledTimes(3);
+});
+
+it.each(["stop", "file"])("does not start a late %s download after the panel closes", async action => {
+    const create = vi.fn(() => "blob:recording");
+    vi.stubGlobal("URL", class extends URL {
+        static createObjectURL = create;
+        static revokeObjectURL = vi.fn();
+    });
+    const file = "recorded-01020304-1234-4aac-8888-000000000000.bin";
+    const result = {data: {mappings: [{response: {bodyFileName: file}}]}};
+    let finish!: (value: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    panel({id, target, deferred: {persist: true, repeatsAsScenarios: true}});
+    request.mockResolvedValueOnce(action === "file" ? result : pending);
+    fireEvent.click(screen.getByText("Stop and save"));
+    if (action === "file") {
+        fireEvent.click(await screen.findByText("Response files (1)"));
+        request.mockReturnValueOnce(pending);
+        fireEvent.click(screen.getByText("Download " + file));
+    }
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(action === "file" ? 2 : 1));
+    cleanup();
+    create.mockClear();
+    await act(async () => {
+        finish(action === "file" ? {data: new Blob(["late"])} : result);
+        await pending;
+    });
+    expect(create).not.toHaveBeenCalled();
 });

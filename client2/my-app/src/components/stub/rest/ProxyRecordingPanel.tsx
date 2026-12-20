@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
@@ -39,10 +39,22 @@ function externalFiles(mappings: RecordedMapping[] = []) {
     });
 }
 
+// A request can finish after the panel closes or the operator changes projects.
+function usePanelActive() {
+    const active = useRef(true);
+    useEffect(() => {
+        active.current = true;
+        return () => { active.current = false; };
+    }, []);
+    return active;
+}
+
 function RecordingFiles({project, names}: {project: string; names: string[]}) {
+    const active = usePanelActive();
     const download = useMutation({
         mutationFn: async (name: string) => {
             const {data} = await apiClient({url: BASE_URL + `/mock-apis/${project}/files/${encodeURIComponent(name)}`, responseType: "blob"});
+            if (!active.current) return;
             const link = document.createElement("a");
             link.href = URL.createObjectURL(data);
             link.download = name;
@@ -86,6 +98,7 @@ function parseRules(raw: string): { value?: unknown[]; error?: string } {
 }
 
 export default function ProxyRecordingPanel({ project }: { project: string }) {
+    const active = usePanelActive();
     const client = useQueryClient();
     const key = ["proxyRecording", project];
     const url = BASE_URL + `/projects/${project}/recording`;
@@ -115,6 +128,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
                     await apiClient({ url, method: "DELETE", params: {id: session.id, discard: true} });
                 } else {
                     const {data} = await apiClient({url: recordingURL + "/stop", method: "POST", params: {sessionId: session.id}});
+                    if (!active.current) return {};
                     const blob = new Blob([JSON.stringify(data)], {type: "application/json"});
                     setResult({id: session.id, count: (data.mappings ?? data.ids).length, ids: !!data.ids, files: externalFiles(data.mappings), href: URL.createObjectURL(blob)});
                 }
