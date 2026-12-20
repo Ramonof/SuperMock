@@ -97,7 +97,7 @@ func syncOpenAPIStubs(ctx context.Context, tx *sqlx.Tx, project int, document st
 		// Retained operations may already serve these exact request conditions.
 		// Only generated rows participate. A manual route collision fails the save.
 		query, args, err := tx.BindNamed(`SELECT priority FROM reststubs WHERE project_id=:project_id AND path=:path AND method=:method
-			AND query_params=:query_params AND request_conditions=COALESCE(:request_conditions,CAST('{}' AS jsonb))
+			AND query_params=:query_params AND (request_conditions - 'metadata')=(COALESCE(:request_conditions,CAST('{}' AS jsonb)) - 'metadata')
 			AND openapi_source_key IS NOT NULL AND id<>:id AND priority>=COALESCE(:priority,5) ORDER BY priority`, &stub)
 		if err != nil {
 			return err

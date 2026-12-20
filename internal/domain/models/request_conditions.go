@@ -225,6 +225,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
+	Metadata              StubMetadata             `json:"metadata,omitempty"`
 	PreferredMedia        *PreferredMedia          `json:"preferredMedia,omitempty"`
 	OpenAPIValidBody      *openapimatch.Rule       `json:"openAPIValidBody,omitempty"`
 	OpenAPIRequestError   *openapimatch.Rule       `json:"openAPIRequestError,omitempty"`
@@ -272,6 +273,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	if err := parsed.PreferredMedia.Validate(); err != nil {
 		return err
 	}
+	normalized.Metadata = parsed.Metadata
 	normalized.PreferredMedia = parsed.PreferredMedia
 	normalized.OpenAPIRequestError = parsed.OpenAPIRequestError
 	normalized.OpenAPIValidBody = parsed.OpenAPIValidBody

@@ -264,6 +264,11 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	}
 	defaultType := ""
 	metadata := map[string]any{}
+	if c := s.RequestConditions; c != nil {
+		for key, value := range c.Metadata {
+			metadata[key] = value
+		}
+	}
 	switch s.Type {
 	case "proxy":
 		proxy, err := parseProxyResponse(s.ResponseBody)
@@ -370,7 +375,10 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	}
 	s := models.RestStub{Fault: res.Fault, ChunkedDelay: res.ChunkedDelay, Name: m.Name, Priority: m.Priority, ProjectId: project, Path: path, Method: req.Method, Type: "text", ResponseStatus: res.Status, ResponseDelayMs: res.Delay, DelayDistribution: res.Distribution, ResponseSequence: "[]"}
 	var metadata map[string]json.RawMessage
-	_ = json.Unmarshal(m.Metadata, &metadata)
+	if len(m.Metadata) != 0 && json.Unmarshal(m.Metadata, &metadata) != nil {
+		return s, errors.New("metadata must be a JSON object")
+	}
+	userMetadata := models.UserMetadata(metadata)
 	rawBinding := metadata["supermockDataSource"]
 	rawOps := metadata["supermockStateOperations"]
 	expr := metadata["supermockExpression"]
@@ -378,7 +386,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	rawBodyRule := metadata["supermockOpenAPIValidBody"]
 	rawError := metadata["supermockOpenAPIRequestError"]
 	rawMedia := metadata["supermockPreferredMedia"]
-	if req.CustomMatcher != nil || rawBodyRule != nil || rawMedia != nil || rawError != nil || expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	if userMetadata != nil || req.CustomMatcher != nil || rawBodyRule != nil || rawMedia != nil || rawError != nil || expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
 			return s, err
@@ -387,6 +395,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		if err != nil {
 			return s, err
 		}
+		conditions.Metadata = userMetadata
 		s.RequestConditions = &conditions
 		if rawMedia != nil {
 			var rule models.PreferredMedia
