@@ -2,6 +2,7 @@ package runnerext
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -92,6 +93,19 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Error(w, "WireMock extension processing failed", 502)
 		return
+	}
+	if reply.Delivery != 0 {
+		// Always release the event, even on disconnect or ErrAbortHandler.
+		// A post-serve failure cannot change the HTTP response already written.
+		started := time.Now()
+		defer func() {
+			elapsed := time.Since(started)
+			if reply.Delay > 0 && reply.Delay <= (24*time.Hour).Milliseconds() {
+				elapsed = max(0, elapsed-time.Duration(reply.Delay)*time.Millisecond)
+			}
+			receipt, _ := json.Marshal([2]uint64{reply.Delivery, uint64(elapsed)})
+			_, _ = e.send(context.WithoutCancel(r.Context()), 'C', receipt, nil)
+		}()
 	}
 	reply.writeTo(w, r)
 }

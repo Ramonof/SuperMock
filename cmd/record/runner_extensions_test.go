@@ -509,3 +509,79 @@ func TestRunnerExtensionsLoaderData(t *testing.T) {
 	playbackRequest(t, "POST", base+"/loaded-data", "box", 404)
 	checkFirst(other)
 }
+
+func TestRunnerExtensionsDeliveryEvents(t *testing.T) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+	const bundle = `mappings:
+  - request: {method: GET, url: /paced-events}
+    response:
+      status: 200
+      body: abc
+      chunkedDribbleDelay: {numberOfChunks: 3, totalDuration: 1200}
+    postServeActions:
+      fixture-action: {expected: /paced-events}
+  - request: {method: GET, url: /fast}
+    response: {status: 200, body: ready}
+  - request: {method: GET, url: /listener-error}
+    response: {status: 201, body: created}
+`
+	for _, service := range []string{"shop", "other"} {
+		writePlayback(t, dir, service+"/stub-mappings.yaml", bundle)
+	}
+	_, routes := startExtensionFixture(t, dir)
+	base := routes["Serving shop"]
+	type stats struct{ Sent, Served, Actions, SendTime int }
+	read := func() stats {
+		t.Helper()
+		var s stats
+		if err := json.Unmarshal([]byte(playbackRequest(t, "GET", base+"/__admin/stats", "", 200)), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	open := func() *http.Response {
+		t.Helper()
+		res, err := http.Get(base + "/paced-events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { res.Body.Close() })
+		if res.StatusCode != 200 {
+			t.Fatal(res.StatusCode)
+		}
+		return res
+	}
+	// The first flush exposes headers before the body arrives. A fast request
+	// to the same JVM must be able to finish while this response is pending.
+	slow := open()
+	if got := read(); got != (stats{Sent: 1}) {
+		t.Fatalf("at first flush: %+v", got)
+	}
+	playbackRequest(t, "GET", base+"/fast", "", 200)
+	if got := read(); got != (stats{Sent: 2, Served: 1}) {
+		t.Fatalf("while sending: %+v", got)
+	}
+	if body, err := io.ReadAll(slow.Body); err != nil || string(body) != "abc" {
+		t.Fatal(string(body), err)
+	}
+	if got := read(); got.Sent != 2 || got.Served != 2 || got.Actions != 1 || got.SendTime < 1000 {
+		t.Fatalf("finished: %+v", got)
+	}
+	if got := playbackRequest(t, "GET", base+"/listener-error", "", 201); got != "created" {
+		t.Fatal(got)
+	}
+	aborted := open()
+	aborted.Body.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		got := read()
+		if got.Sent == 4 && got.Served == 4 && got.Actions == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after disconnect: %+v", got)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

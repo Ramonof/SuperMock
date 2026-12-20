@@ -27,6 +27,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026.** В [Java-режиме Runner](runner.md#java-расширения-wiremock) действия `PostServeAction` и события `afterComplete` теперь привязаны к завершению HTTP-записи. Тесты проверяют выдачу по частям, одновременную обработку быстрых запросов, обрыв соединения и исключение в слушателе.
+
 **20 декабря 2026.** В [Java-режиме Runner](runner.md#java-расширения-wiremock) проверены [точки расширения WireMock Cloud](https://docs.wiremock.io/runner/serve-mode-extensions). Правила `MappingsLoaderExtension` работают вместе с YAML и поддерживают выборки CSV. При сбое загрузчика или слушателя Runner восстанавливает правила и состояния сценариев. Стандартный клиент проверяет адреса прокси, в том числе после `ResponseDefinitionTransformerV2`.
 
 **20 декабря 2026.** [Фильтры источников](https://docs.wiremock.io/data-sources/overview) используют [тело запроса](https://docs.wiremock.io/response-templating/request-model) в текстовом и двоичном виде, включая поиск по журналу. Для числовых выражений добавлены `MOD`, `%`, `COALESCE` и `NULLIF`. Условия дат `actualFormat` поддерживают часы `k` и `K`, UTC-смещения с секундами и числовые поля `A`, `N` и `n`. Подробности и примеры есть в [справочнике SuperMock](rest-templates.md).

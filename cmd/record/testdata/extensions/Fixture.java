@@ -22,6 +22,9 @@ public class Fixture implements ExtensionFactory {
         } catch (ClassNotFoundException expected) {}
         System.out.println("fixture log outside the protocol");
         AtomicInteger served = new AtomicInteger();
+        AtomicInteger sent = new AtomicInteger();
+        AtomicInteger actions = new AtomicInteger();
+        AtomicInteger sendTime = new AtomicInteger();
         return List.of(
             new StubLifecycleListener() {
                 public String getName() { return "fixture-lifecycle"; }
@@ -61,13 +64,29 @@ public class Fixture implements ExtensionFactory {
             },
             new ServeEventListener() {
                 public String getName() { return "fixture-events"; }
-                public void afterComplete(ServeEvent event, Parameters params) { served.incrementAndGet(); }
+                public void beforeResponseSent(ServeEvent event, Parameters params) { sent.incrementAndGet(); }
+                public void afterComplete(ServeEvent event, Parameters params) {
+                    if (event.getRequest().getUrl().equals("/paced-events"))
+                        sendTime.set(event.getTiming().getResponseSendTime());
+                    served.incrementAndGet();
+                    if (event.getRequest().getUrl().equals("/listener-error"))
+                        throw new IllegalStateException("fixture afterComplete failure");
+                }
+            },
+            new PostServeAction() {
+                public String getName() { return "fixture-action"; }
+                public void doAction(ServeEvent event, com.github.tomakehurst.wiremock.core.Admin admin,
+                                     Parameters params) {
+                    if (event.getRequest().getUrl().equals(params.getString("expected")))
+                        actions.incrementAndGet();
+                }
             },
             new AdminApiExtension() {
                 public String getName() { return "fixture-stats"; }
                 public void contributeAdminApiRoutes(Router router) {
                     router.add(RequestMethod.GET, "/stats", (admin, event, params) ->
-                        ResponseDefinition.okForJson(Map.of("served", served.get())));
+                        ResponseDefinition.okForJson(Map.of("served", served.get(), "sent", sent.get(),
+                            "actions", actions.get(), "sendTime", sendTime.get())));
                 }
             },
             new RequestMatcherExtension() {

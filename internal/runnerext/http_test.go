@@ -1,7 +1,9 @@
 package runnerext
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -106,6 +108,42 @@ func TestRunnerExtensionsMultipartLimit(t *testing.T) {
 		new(Engine).ServeHTTP(w, req)
 		if w.Code != 400 {
 			t.Fatal(w.Code)
+		}
+	}
+}
+
+func TestRunnerExtensionsDeliveryProtocol(t *testing.T) {
+	const replies = `{"status":200,"body":"YWJj","delivery":41,"chunks":{"numberOfChunks":3,"totalDuration":9}}
+{"error":"IllegalStateException"}
+{"status":201,"delivery":42,"delay":15}
+{"status":204}
+{"status":202}
+`
+	in := new(loaderInput)
+	e := &Engine{input: in, gate: make(chan struct{}, 1), output: bufio.NewScanner(strings.NewReader(replies))}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &chunksRecorder{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}
+	e.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/slow", nil))
+	if w.Body.String() != "a" || ctx.Err() == nil {
+		t.Fatal(w.Body.String(), ctx.Err())
+	}
+	for _, status := range []int{201, 202} {
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, httptest.NewRequest("GET", "/fast", nil))
+		if w.Code != status {
+			t.Fatalf("got %d, want %d", w.Code, status)
+		}
+	}
+	lines := strings.Split(strings.TrimSpace(in.String()), "\n")
+	if len(lines) != 5 {
+		t.Fatal(in.String())
+	}
+	for i, id := range []uint64{41, 42} {
+		var receipt [2]uint64
+		line := lines[2*i+1]
+		if !strings.HasPrefix(line, "C") || json.Unmarshal([]byte(line[1:]), &receipt) != nil || receipt[0] != id {
+			t.Fatalf("unexpected delivery receipt %q", line)
 		}
 	}
 }

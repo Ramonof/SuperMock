@@ -98,13 +98,14 @@ type Engine struct {
 }
 
 type response struct {
-	Error   string
-	Status  int
-	Headers http.Header
-	Body    []byte
-	Delay   int64
-	Chunks  *models.ChunkedDelay
-	Fault   models.ResponseFault
+	Error    string
+	Delivery uint64
+	Status   int
+	Headers  http.Header
+	Body     []byte
+	Delay    int64
+	Chunks   *models.ChunkedDelay
+	Fault    models.ResponseFault
 }
 
 func (cfg *Config) Start(ctx context.Context, bundle []byte, sources rest.PlaybackSources, missing func(stub, ref string), origins runnerproxy.Origins) (*Engine, error) {

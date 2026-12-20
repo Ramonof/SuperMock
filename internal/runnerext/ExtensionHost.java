@@ -196,6 +196,7 @@ class ExtensionHost implements Container {
     private final CSV csv;
     private final WireMockApp app;
     private final RequestHandler stubs;
+    private final DeliveryHandler delivery;
     private final RequestHandler admin;
     private int port;
 
@@ -228,8 +229,11 @@ class ExtensionHost implements Container {
             throw new IllegalArgumentException("reserved matcher name");
         if (proxyEnabled && !app.getExtensions().ofType(com.github.tomakehurst.wiremock.http.client.HttpClientFactory.class).isEmpty())
             throw new IllegalArgumentException("Runner manages the proxy HTTP client");
-        stubs = app.buildStubRequestHandler();
         var extensions = app.getExtensions();
+        delivery = extensions.ofType(ServeEventListener.class).isEmpty()
+                && extensions.ofType(PostServeAction.class).isEmpty()
+            ? null : new DeliveryHandler(app, config, extensions);
+        stubs = delivery == null ? app.buildStubRequestHandler() : delivery;
         var defaults = AdminRoutes.forClient();
         var routes = new AdminRoutes(extensions.ofType(AdminApiExtension.class).values(), config.getStores()) {
             @Override public AdminTask taskFor(RequestMethod method, String path) {
@@ -245,16 +249,80 @@ class ExtensionHost implements Container {
             config.getDataTruncationSettings());
     }
 
+    // WireMock's normal responder completes as soon as it returns to Java.
+    // Here it only hands the response to Go. Keep the original event until
+    // the HTTP writer finishes, without holding the JVM during a slow stream.
+    private static class DeliveryHandler extends StubRequestHandler {
+        private record Pending(ServeEvent event, Response response, long bytes) {}
+        private final Map<Long,Pending> pending = new HashMap<>();
+        private long retained, sequence;
+
+        DeliveryHandler(WireMockApp app, WireMockConfiguration config, Extensions extensions) {
+            super(app, renderer(config, extensions), app, extensions.ofType(PostServeAction.class),
+                extensions.ofType(ServeEventListener.class),
+                new com.github.tomakehurst.wiremock.verification.DisabledRequestJournal(),
+                extensions.ofType(RequestFilter.class).values().stream().filter(RequestFilter::applyToStubs).toList(),
+                extensions.ofType(RequestFilterV2.class).values().stream().filter(RequestFilterV2::applyToStubs).toList(),
+                config.getStubRequestLoggingDisabled(), config.getDataTruncationSettings(),
+                config.getNotMatchedRendererFactory().apply(extensions));
+        }
+
+        private static ResponseRenderer renderer(WireMockConfiguration config, Extensions extensions) {
+            var stores = config.getStores();
+            var clients = extensions.ofType(com.github.tomakehurst.wiremock.http.client.HttpClientFactory.class)
+                .values().stream().findFirst().orElse(config.httpClientFactory());
+            var browser = config.browserProxySettings();
+            var proxy = new ProxyResponseRenderer(config.shouldPreserveHostHeader(), config.proxyHostHeader(),
+                stores.getSettingsStore(), config.getStubCorsEnabled(), config.getSupportedProxyEncodings(),
+                clients.buildHttpClient(config, true, List.of(), true),
+                clients.buildHttpClient(config, browser.trustAllProxyTargets(),
+                    browser.trustAllProxyTargets() ? List.of() : browser.trustedProxyTargets(), false));
+            return new StubResponseRenderer(stores.getFilesBlobStore(), stores.getSettingsStore(), proxy,
+                List.copyOf(extensions.ofType(ResponseTransformer.class).values()),
+                List.copyOf(extensions.ofType(ResponseTransformerV2.class).values()));
+        }
+
+        boolean busy() { return pending.size() >= 256 || retained >= (32 << 20); }
+
+        @Override protected void afterResponseSent(ServeEvent event, Response response) {
+            var requestBody = event.getRequest().getBody();
+            var responseBody = response.getBody();
+            long bytes = (requestBody == null ? 0L : requestBody.length)
+                       + (responseBody == null ? 0L : responseBody.length);
+            pending.put(++sequence, new Pending(event, response, bytes));
+            retained += bytes;
+        }
+
+        // WireMock's Timing accepts only a Guava stopwatch. Advance its ticker
+        // by the measured write time, excluding delay and JVM queue time.
+        private static class WriteClock extends wiremock.com.google.common.base.Ticker {
+            long nanos;
+            @Override public long read() { return nanos; }
+        }
+
+        void complete(long[] receipt) {
+            var sent = pending.remove(receipt[0]);
+            if (sent == null) throw new IllegalArgumentException("unknown delivery");
+            retained -= sent.bytes();
+            var clock = new WriteClock();
+            var elapsed = wiremock.com.google.common.base.Stopwatch.createStarted(clock);
+            clock.nanos = receipt[1];
+            sent.event().getTiming().logResponseSendTime(elapsed);
+            super.afterResponseSent(sent.event(), sent.response());
+        }
+    }
+
     private boolean loaded;
+
+    private static void checkChunks(ChunkedDribbleDelay chunks) {
+        if (chunks != null && (chunks.getNumberOfChunks() < 1 || chunks.getNumberOfChunks() > 10000
+                || chunks.getTotalDuration() < 1 || chunks.getTotalDuration() > 60000))
+            throw new IllegalArgumentException();
+    }
 
     private void prepare(StubMapping mapping) {
         var response = mapping.getResponse();
-        if (response != null && response.getChunkedDribbleDelay() != null) {
-            var chunks = response.getChunkedDribbleDelay();
-            if (chunks.getNumberOfChunks() < 1 || chunks.getNumberOfChunks() > 10000
-                    || chunks.getTotalDuration() < 1 || chunks.getTotalDuration() > 60000)
-                throw new IllegalArgumentException();
-        }
+        if (response != null) checkChunks(response.getChunkedDribbleDelay());
         if (mapping.getRequest() == null || response == null || response.specifiesBodyFile())
             throw new IllegalArgumentException();
         if (response.isProxyResponse()) {
@@ -371,6 +439,7 @@ class ExtensionHost implements Container {
     }
 
     private Map<String,Object> handle(String json, boolean isAdmin) {
+        if (!isAdmin && delivery != null && delivery.busy()) return Map.of("status", 503);
         Request request;
         try {
             request = withForm(Json.read(json, LoggedRequest.class));
@@ -380,6 +449,10 @@ class ExtensionHost implements Container {
         port = request.getPort();
         var output = new HashMap<String,Object>();
         (isAdmin ? admin : stubs).handle(request, (req, res, attrs) -> {
+            // A transformer can also produce an invalid response. Reject it
+            // before retaining an event that the Go decoder cannot acknowledge.
+            if (res.getStatus() < 200 || res.getStatus() > 599) throw new IllegalArgumentException();
+            checkChunks(res.getChunkedDribbleDelay());
             var headers = new LinkedHashMap<String,List<String>>();
             if (res.getHeaders() != null) {
                 for (var header : res.getHeaders().all()) headers.put(header.key(), header.values());
@@ -391,6 +464,7 @@ class ExtensionHost implements Container {
             output.put("chunks", res.getChunkedDribbleDelay());
             if (res.getFault() != null) output.put("fault", res.getFault().name());
         }, null);
+        if (!isAdmin && delivery != null) output.put("delivery", delivery.sequence);
         return output;
     }
 
@@ -405,6 +479,7 @@ class ExtensionHost implements Container {
                     }
                     switch (line.charAt(0)) {
                         case 'L' -> { reload(message); out.println("{\"status\":200}"); }
+                        case 'C' -> { delivery.complete(Json.read(message, long[].class)); out.println("{\"status\":204}"); }
                         case 'A', 'R' -> out.println(Json.write(handle(message, line.charAt(0) == 'A'))
                             .replace("\n", "").replace("\r", ""));
                         default -> throw new IllegalArgumentException();
@@ -416,6 +491,7 @@ class ExtensionHost implements Container {
                     proxy.rewrite = false;
                     proxy.owner = null;
                     csv.end();
+                    com.github.tomakehurst.wiremock.common.RequestCache.onRequestEnd();
                 }
             }
         } finally {
