@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 var templateVariableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
@@ -12,6 +13,26 @@ type boundVariable struct {
 	value any
 	size  int
 	form  bool
+}
+
+// Only val with an explicit fallback can read an undeclared variable.
+// Keep malformed paths, request fields and invalid loop references as errors.
+func (p *templateParser) absentVariable(expr string) bool {
+	head, path, nested := strings.Cut(expr, ".")
+	if !templateVariableName.MatchString(head) || p.variables[head] || nested && path == "" {
+		return false
+	}
+	switch head {
+	case "request", "originalRequest", "data", "previousValue", "response", "message", "errors", "this", "hostname":
+		return false
+	}
+	for _, binding := range p.scopes {
+		if binding.value == head || binding.key == head {
+			return false
+		}
+	}
+	_, err := parseJSONProperties(path)
+	return err == nil
 }
 
 func (p *templateParser) declareVariable(call *templateHelperCall, arg templatePart) error {

@@ -66,6 +66,10 @@ func (p *templateParser) parsePredicate(op, args, close string, depth int) (*tem
 
 // Parse one argument and leave the next delimiter to its enclosing expression.
 func (p *templateParser) operand(args string, depth int) (templatePart, string, error) {
+	return p.parseOperand(args, depth, false)
+}
+
+func (p *templateParser) parseOperand(args string, depth int, optionalVariable bool) (templatePart, string, error) {
 	var part templatePart
 	if args == "" || depth > 32 {
 		return part, "", errors.New("missing or deeply nested template argument")
@@ -131,6 +135,9 @@ func (p *templateParser) operand(args string, depth int) (templatePart, string, 
 		if len(expr) > 0 && strings.ContainsRune("-0123456789", rune(expr[0])) && json.Valid([]byte(expr)) {
 			part.constant = json.Number(expr)
 		} else if err := p.field(expr, &part); err != nil {
+			if optionalVariable && p.absentVariable(expr) {
+				return templatePart{field: "absentVariable", key: expr}, args[end:], nil
+			}
 			return part, "", err
 		}
 	}

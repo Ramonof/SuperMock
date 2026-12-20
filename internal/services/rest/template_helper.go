@@ -78,6 +78,14 @@ func (p *templateParser) parseTemplateHelper(name, args, close string, depth int
 		if len(call.args) != 1 {
 			return nil, "", errors.New("val requires one value")
 		}
+		if call.args[0].field == "absentVariable" {
+			_, or := call.options["or"]
+			_, fallback := call.options["default"]
+			if !or && !fallback {
+				return nil, "", fmt.Errorf("unknown template variable %.120q", call.args[0].key)
+			}
+			call.args[0] = templatePart{field: "constant"}
+		}
 		if variable, ok := call.options["assign"]; ok {
 			err = p.declareVariable(call, variable)
 		}
@@ -167,7 +175,7 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 		if p.count > 4096 {
 			return nil, "", errors.New("too many template expressions")
 		}
-		part, rest, err := p.operand(value, depth+1)
+		part, rest, err := p.parseOperand(value, depth+1, name == "val" && key == "")
 		if err != nil {
 			return nil, "", err
 		}

@@ -30,3 +30,26 @@ func TestValNestedObjectAndNumericAssignment(t *testing.T) {
 		}
 	}
 }
+
+func TestValAbsentVariableFallback(t *testing.T) {
+	req := httptest.NewRequest("POST", "/?name=sam", nil)
+	for source, want := range map[string]string{
+		`{{#jsonArrayAdd (val existingArray or='[]')}}{"id":321,"name":"sam"}{{/jsonArrayAdd}}`: `[{"id":321,"name":"sam"}]`,
+		`{{val user.name default=request.query.name.first assign='name'}}{{name}}`:              `"sam"`,
+		`{{val user.[postal code] or=123}}`:                                                     `123`,
+		`{{val or=(array 1 2) missing}}`:                                                        `[1,2]`,
+		`{{val cart or=false assign='cart'}}{{val cart or=true}}`:                               `false`,
+		`{{val 0 assign='count'}}{{val count or=5}}`:                                            `0`,
+		`{{#each (array 'a') as |entry|}}{{val entry or='z'}}{{/each}}`:                         `"a"`,
+	} {
+		got, err := RenderMessageTemplate(source, req, nil)
+		if err != nil || string(got) != want {
+			t.Errorf("%s = %s, %v, want %s", source, got, err, want)
+		}
+	}
+	for _, source := range []string{`{{missing}}`, `{{val missing}}`, `{{val request.bad or=1}}`, `{{val data.bad or=1}}`, `{{val missing..bad default=1}}`, `{{val (typo) or=1}}`, `{{val absent or=1}}{{absent}}`, `{{val absent or=typo}}`} {
+		if ValidateMessageTemplate(source) == nil {
+			t.Errorf("accepted %s", source)
+		}
+	}
+}
