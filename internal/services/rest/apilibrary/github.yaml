@@ -1,0 +1,346 @@
+openapi: 3.0.3
+info:
+  title: GitHub
+  version: '1.0'
+  description: Read a user or repository, file issues, edit titles and bodies, and close or reopen issues. Each
+    repository has its own issue sequence.
+  x-tags:
+    - git
+    - issues
+    - developer
+    - stateful
+paths:
+  /user:
+    get:
+      summary: Current user
+      responses:
+        '200':
+          description: Current user
+  /repos/{owner}/{repo}:
+    parameters:
+      - name: owner
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: repo
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get repository
+      responses:
+        '200':
+          description: Get repository
+  /repos/{owner}/{repo}/issues:
+    parameters:
+      - name: owner
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: repo
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: List all local issues
+      responses:
+        '200':
+          description: List all local issues
+    post:
+      summary: Create issue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+              properties:
+                title: {}
+      responses:
+        '201':
+          description: Create issue
+        '422':
+          description: Error response
+  /repos/{owner}/{repo}/issues/{number}:
+    parameters:
+      - name: owner
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: repo
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: number
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get issue
+      responses:
+        '200':
+          description: Get issue
+        '404':
+          description: Error response
+    patch:
+      summary: Update an issue
+      responses:
+        '200':
+          description: Update an issue
+        '404':
+          description: Error response
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+x-supermock-mappings:
+  - name: Current user
+    request:
+      method: GET
+      urlPath: /user
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        login: octocat
+        id: 1
+        type: User
+        name: Demo developer
+        public_repos: 1
+  - name: Get repository
+    request:
+      method: GET
+      urlPathTemplate: /repos/{owner}/{repo}
+      pathParameters:
+        owner:
+          matches: |-
+            [A-Za-z0-9-]+
+        repo:
+          matches: |-
+            [A-Za-z0-9_.-]+
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {"id":1,"name":"{{request.path.repo}}","full_name":"{{request.path.owner}}/{{request.path.repo}}","owner":{"login":"{{request.path.owner}}","type":"User","id":1},"private":false,"default_branch":"main"}
+      transformers:
+        - response-template
+  - name: List issues
+    request:
+      method: GET
+      urlPathTemplate: /repos/{owner}/{repo}/issues
+      pathParameters:
+        owner:
+          matches: |-
+            [A-Za-z0-9-]+
+        repo:
+          matches: |-
+            [A-Za-z0-9_.-]+
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {{#assign 'ctx'}}github.issues/{{request.path.owner}}/{{request.path.repo}}{{/assign}}[{{#each (listState ctx)}}{{{this}}}{{#unless @last}},{{/unless}}{{/each}}]
+      transformers:
+        - response-template
+  - name: Create issue
+    priority: 2
+    request:
+      method: POST
+      urlPathTemplate: /repos/{owner}/{repo}/issues
+      bodyPatterns:
+        - matchesJsonPath: $.title
+      pathParameters:
+        owner:
+          matches: |-
+            [A-Za-z0-9-]+
+        repo:
+          matches: |-
+            [A-Za-z0-9_.-]+
+    response:
+      status: 201
+      headers:
+        Content-Type: application/json
+      body: |-
+        {{#assign 'ctx'}}github.issues/{{request.path.owner}}/{{request.path.repo}}{{/assign}}{{{state issueNumber context=ctx}}}
+      transformers:
+        - response-template
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - operation: SET
+              context: github.sequence
+              key: |-
+                {{request.path.owner}}/{{request.path.repo}}
+              value: |-
+                {{#if previousValue}}{{math previousValue '+' 1}}{{else}}1{{/if}}
+            - operation: REQUEST_VAR
+              key: issueNumber
+              value: |-
+                {{#assign 'repoKey'}}{{request.path.owner}}/{{request.path.repo}}{{/assign}}{{state repoKey context='github.sequence'}}
+            - operation: SET
+              context: github.issues/{{request.path.owner}}/{{request.path.repo}}
+              key: |-
+                {{issueNumber}}
+              value: |-
+                {{parseJson request.body 'issue'}}
+                {"number":{{issueNumber}},"id":{{issueNumber}},"state":"open","title":{{{toJson issue.title}}},
+                "body":{{#if issue.body}}{{{toJson issue.body}}}{{else}}null{{/if}},
+                "labels":[],"user":{"login":"octocat","id":1,"type":"User"},"html_url":"https://github.com/{{request.path.owner}}/{{request.path.repo}}/issues/{{issueNumber}}"}
+  - name: Missing issue title
+    priority: 10
+    request:
+      method: POST
+      urlPathTemplate: /repos/{owner}/{repo}/issues
+      pathParameters:
+        owner:
+          matches: |-
+            [A-Za-z0-9-]+
+        repo:
+          matches: |-
+            [A-Za-z0-9_.-]+
+    response:
+      status: 422
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        message: Validation Failed
+        errors:
+          - resource: Issue
+            field: title
+            code: missing_field
+  - name: Get issue
+    priority: 2
+    request:
+      method: GET
+      urlPathTemplate: /repos/{owner}/{repo}/issues/{number}
+      pathParameters:
+        owner:
+          matches: |-
+            [A-Za-z0-9-]+
+        repo:
+          matches: |-
+            [A-Za-z0-9_.-]+
+        number:
+          matches: |-
+            [0-9]+
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {{#assign 'ctx'}}github.issues/{{request.path.owner}}/{{request.path.repo}}{{/assign}}{{{state request.path.number context=ctx}}}
+      transformers:
+        - response-template
+    metadata:
+      supermockStateMatchers:
+        - context: github.issues/{{request.path.owner}}/{{request.path.repo}}
+          key: |-
+            {{request.path.number}}
+          matcher:
+            matchesJsonPath: $.number
+  - name: Update issue
+    priority: 2
+    request:
+      method: PATCH
+      urlPathTemplate: /repos/{owner}/{repo}/issues/{number}
+      bodyPatterns:
+        - matchesJsonPath: $
+      pathParameters:
+        owner:
+          matches: |-
+            [A-Za-z0-9-]+
+        repo:
+          matches: |-
+            [A-Za-z0-9_.-]+
+        number:
+          matches: |-
+            [0-9]+
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {{#assign 'ctx'}}github.issues/{{request.path.owner}}/{{request.path.repo}}{{/assign}}{{{state request.path.number context=ctx}}}
+      transformers:
+        - response-template
+    metadata:
+      supermockStateMatchers:
+        - context: github.issues/{{request.path.owner}}/{{request.path.repo}}
+          key: |-
+            {{request.path.number}}
+          matcher:
+            matchesJsonPath: $.number
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - operation: SET
+              context: github.issues/{{request.path.owner}}/{{request.path.repo}}
+              key: |-
+                {{request.path.number}}
+              value: |-
+                {{parseJson request.body 'fields'}}
+                {{#jsonMerge previousValue}}
+                {"number":{{jsonPath previousValue '$.number'}}
+                {{#if fields.title}},"title":{{fields.title}}{{/if}}
+                {{#if fields.body}},"body":{{fields.body}}{{/if}}
+                {{#if (or (eq fields.state 'open') (eq fields.state 'closed'))}},"state":{{fields.state}}{{/if}}
+                }
+                {{/jsonMerge}}
+  - name: Unknown issue GET
+    priority: 10
+    request:
+      method: GET
+      urlPathTemplate: /repos/{owner}/{repo}/issues/{number}
+      pathParameters:
+        owner:
+          matches: |-
+            [A-Za-z0-9-]+
+        repo:
+          matches: |-
+            [A-Za-z0-9_.-]+
+        number:
+          matches: |-
+            [0-9]+
+    response:
+      status: 404
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        message: Not Found
+  - name: Unknown issue PATCH
+    priority: 10
+    request:
+      method: PATCH
+      urlPathTemplate: /repos/{owner}/{repo}/issues/{number}
+      pathParameters:
+        owner:
+          matches: |-
+            [A-Za-z0-9-]+
+        repo:
+          matches: |-
+            [A-Za-z0-9_.-]+
+        number:
+          matches: |-
+            [0-9]+
+    response:
+      status: 404
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        message: Not Found
