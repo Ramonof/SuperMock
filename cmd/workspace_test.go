@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage/postgresql"
 	"SuperStub/internal/utils"
 	"SuperStub/migrations"
@@ -119,6 +120,24 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	const base = "/api/v1"
 	shared := base + "/mock-apis/" + strconv.Itoa(original.ID)
 	call("GET", shared, old, "", 200)
+	const usagePath = "/api/v1/subscriptions/self/usage"
+	call("GET", usagePath, "", "", 401)
+	call("GET", usagePath, old, "", 403)
+	readUsage := func(token string) models.WorkspaceUsage {
+		t.Helper()
+		var result struct{ Usage models.WorkspaceUsage }
+		raw := call("GET", usagePath, token, "", 200)
+		if err := json.Unmarshal([]byte(raw), &result); err != nil || result.Usage.ID == "" || !strings.Contains(raw, `"seatLimit":null`) {
+			t.Fatal(raw, err)
+		}
+		return result.Usage
+	}
+	sharedUsage := readUsage(admin)
+	if sharedUsage.OrganisationMemberCount < 2 || sharedUsage.StubCalledCount == 0 || sharedUsage.ExportCalledCount == 0 {
+		t.Fatal(sharedUsage)
+	}
+	call("GET", "/api/v1/subscriptions/"+sharedUsage.ID+"/usage", admin, "", 200)
+	call("GET", usagePath+"?from=now", admin, "", 400)
 	oldKey, digest, err := utils.NewAPIToken()
 	must(err)
 	_, err = root.RotateAPIToken(ctx, member.ID, 0, 0, digest)
@@ -134,8 +153,17 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	call("GET", shared, old, "", 401)
 	call("GET", shared, oldKey, "", 401)
 	fresh := login("peer")
+	if empty := readUsage(fresh); empty.StubCalledCount != 0 || empty.ExportCalledCount != 0 || empty.ID == sharedUsage.ID {
+		t.Fatal("new workspace inherited usage", empty)
+	}
 	checkCatalogue(t, call, fresh, fresh, "private-template")
 	checkStripeProjects(t, call, fresh, router)
+	// The catalogue tests exercise and delete temporary projects. Their calls
+	// remain in the monthly counters, but not in the inventory.
+	prior := readUsage(fresh)
+	if prior.StubCalledCount == 0 || prior.TotalMockAPICount != 0 {
+		t.Fatal(prior)
+	}
 	call("GET", catalogueAPI+"/shared-template", fresh, "", 404)
 	call("GET", catalogueAPI+"/private-template", admin, "", 404)
 	call("GET", shared, fresh, "", 403)
@@ -170,6 +198,19 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		}
 	}
 	call("GET", "http://team.mock.localhost/hello", "", "", 404)
+	personalUsage := readUsage(fresh)
+	if personalUsage.ID == sharedUsage.ID || personalUsage.TotalMockAPICount != 1 || personalUsage.OrganisationMemberCount != 1 || personalUsage.StubCalledCount != prior.StubCalledCount+2 || personalUsage.ExportCalledCount != prior.ExportCalledCount+1 {
+		t.Fatal(sharedUsage, personalUsage)
+	}
+	call("GET", "/api/v1/subscriptions/"+sharedUsage.ID+"/usage", fresh, "", 404)
+	call("GET", "/api/v1/subscriptions/"+personalUsage.ID+"/usage", admin, "", 404)
+	call("GET", base+"/projects/"+id+"/wiremock", fresh, "", 200)
+	if got := readUsage(fresh); got.ExportCalledCount != prior.ExportCalledCount+2 {
+		t.Fatal(got)
+	}
+	if got := readUsage(admin); got.ExportCalledCount != sharedUsage.ExportCalledCount || got.StubCalledCount != sharedUsage.StubCalledCount {
+		t.Fatal("personal counters leaked", sharedUsage, got)
+	}
 	call("GET", "http://mine.mock.localhost/api/v1/projects", admin, "", 404)
 	grpcCtx := metadata.NewIncomingContext(ctx, metadata.Pairs("x-project-id", id))
 	child, err := grpcWorkspace(grpcCtx, root)

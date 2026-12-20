@@ -145,3 +145,8 @@ func (s *organisationFixture) SetWorkspaceRole(_ context.Context, actor, target 
 	}
 	return nil
 }
+
+func (s *organisationFixture) WorkspaceUsage(ctx context.Context, id string) (models.WorkspaceUsage, error) {
+	org, err := s.Organisation(ctx, id)
+	return models.WorkspaceUsage{ID: org.ID, StubCalledCount: 42}, err
+}

@@ -17,6 +17,7 @@ import (
 )
 
 type organisationStore interface {
+	WorkspaceUsage(context.Context, string) (models.WorkspaceUsage, error)
 	SetWorkspaceRole(context.Context, int, int, string) error
 	OrganisationMembers(context.Context, string, int, int) ([]models.OrganisationMember, int, error)
 	RemoveOrganisationMember(context.Context, int, int) error
@@ -26,6 +27,7 @@ type organisationStore interface {
 
 func RegisterOrganisation(router *mux.Router, store organisationStore) {
 	registerOrganisationMembers(router, store)
+	registerWorkspaceUsage(router, store)
 	router.HandleFunc("/organisations/{organisation_id}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method == http.MethodOptions {
