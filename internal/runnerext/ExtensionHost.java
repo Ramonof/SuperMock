@@ -13,6 +13,7 @@ import com.github.tomakehurst.wiremock.stubbing.StubMapping;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import java.io.*;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -262,8 +263,45 @@ class ExtensionHost implements Container {
         }
     }
 
+    // LoggedRequest's JSON constructor does not populate formParameters.
+    // Match the servlet adapter's body-only view before invoking any filters.
+    private static Request withForm(LoggedRequest request) {
+        var type = request.contentTypeHeader();
+        if (!"application/x-www-form-urlencoded".equalsIgnoreCase(type.mimeTypePart())) return request;
+        var charset = type.charset();
+        var raw = request.getBodyAsString();
+        var fields = new LinkedHashMap<String,List<String>>();
+        int count = 0;
+        for (int from = 0; from < raw.length();) {
+            int end = raw.indexOf('&', from);
+            if (end < 0) end = raw.length();
+            if (end > from) {
+                if (++count > 10000) throw new IllegalArgumentException("too many form fields");
+                var pair = raw.substring(from, end);
+                int eq = pair.indexOf('=');
+                var name = URLDecoder.decode(eq < 0 ? pair : pair.substring(0, eq), charset);
+                var value = eq < 0 ? "" : URLDecoder.decode(pair.substring(eq + 1), charset);
+                fields.computeIfAbsent(name, k -> new ArrayList<>()).add(value);
+            }
+            from = end + 1;
+        }
+        var params = new LinkedHashMap<String,FormParameter>();
+        fields.forEach((key, values) -> params.put(key, new FormParameter(key, values)));
+        return new RequestWrapper(request) {
+            @Override public FormParameter formParameter(String key) {
+                return params.getOrDefault(key, FormParameter.absent(key));
+            }
+            @Override public Map<String,FormParameter> formParameters() { return params; }
+        };
+    }
+
     private Map<String,Object> handle(String json, boolean isAdmin) {
-        var request = Json.read(json, LoggedRequest.class);
+        Request request;
+        try {
+            request = withForm(Json.read(json, LoggedRequest.class));
+        } catch (IllegalArgumentException malformed) {
+            return Map.of("status", 400);
+        }
         port = request.getPort();
         var output = new HashMap<String,Object>();
         (isAdmin ? admin : stubs).handle(request, (req, res, attrs) -> {
