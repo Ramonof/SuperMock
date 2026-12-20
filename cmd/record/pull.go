@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,7 +35,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	profileFlags(flags, &profile)
 	all := flags.Bool("all", false, "select all configured services")
 	var to string
-	var overwrite, allowEmpty bool
+	var overwrite, allowEmpty, includeRateLimits bool
 	if push {
 		flags.Func("to", "target cloud:ID or create a project with cloud:new", func(value string) error {
 			if value == "" || to != "" {
@@ -54,6 +55,7 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			into = value
 			return nil
 		})
+		flags.BoolVar(&includeRateLimits, "include-rate-limits", false, "download rate-limits.yaml for HTTP services")
 		flags.BoolVar(&overwrite, "overwrite", false, "replace existing mapping and contract files")
 	}
 	keys, err := commandOperands(flags, args[1:])
@@ -156,6 +158,15 @@ func syncAPIs(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 			if err != nil {
 				return fmt.Errorf("service %q: %w", key, err)
 			}
+		}
+		if includeRateLimits && !strings.EqualFold(svc.Type, "grpc") {
+			settings, err := client.pullRateLimits(ctx, svc.Project, batch[0].body)
+			if err != nil {
+				return fmt.Errorf("service %q: %w", key, err)
+			}
+			// Keep the version marker last. Rate settings are local inputs,
+			// not contract documents to write back on a mappings push.
+			batch = slices.Insert(batch, len(batch)-1, pullFile{filepath.Join(dir, "rate-limits.yaml"), settings})
 		}
 		for _, f := range batch {
 			info, err := os.Lstat(f.path)
@@ -371,4 +382,41 @@ func syncManifest(flags *flag.FlagSet, config, dir string) (string, error) {
 		return "", err
 	}
 	return "", errors.New("both record.yaml and .wiremock/wiremock.yaml exist; select --config or --wiremock-dir")
+}
+
+func (c *adminClient) pullRateLimits(ctx context.Context, project int, mappings []byte) ([]byte, error) {
+	data, err := c.download(ctx, "/projects/"+strconv.Itoa(project)+"/rate-limits", 1<<20, false)
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(data) {
+		return nil, errors.New("invalid rate limits response")
+	}
+	settings, err := decodePlaybackLimits(data)
+	if err != nil || settings.Validate() != nil {
+		return nil, errors.New("invalid rate limits settings")
+	}
+	// Mappings and limits come from separate reads. A concurrent rename
+	// must not publish a directory that cannot start locally.
+	var doc struct {
+		Mappings []struct {
+			Response struct {
+				Transformers []string `json:"transformers"`
+				Parameters   struct {
+					Name string `json:"rateLimitName"`
+				} `json:"transformerParameters"`
+			} `json:"response"`
+		} `json:"mappings"`
+	}
+	if json.Unmarshal(mappings, &doc) != nil {
+		return nil, errors.New("invalid mapping rate limit reference")
+	}
+	for i, m := range doc.Mappings {
+		if slices.Contains(m.Response.Transformers, "rate-limit") {
+			if _, ok := settings.Limits[m.Response.Parameters.Name]; !ok {
+				return nil, fmt.Errorf("mapping %d references a missing rate limit", i+1)
+			}
+		}
+	}
+	return data, nil
 }

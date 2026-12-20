@@ -361,7 +361,7 @@ open_api:
 
 ## Локальные лимиты запросов
 
-Встроенный Runner в режимах `run` и `serve` читает необязательный файл `rate-limits.yaml` рядом со `stub-mappings.yaml`. Имя файла принято в SuperMock. Внутри используйте YAML или JSON в [формате настроек WireMock Cloud](https://docs.wiremock.io/user-rate-limits). Подойдёт и ответ `GET /api/v1/projects/7/rate-limits`. Размер файла ограничен 1 МиБ.
+Встроенный Runner в режимах `run` и `serve` читает необязательный файл `rate-limits.yaml` рядом со `stub-mappings.yaml`. Имя файла принято в SuperMock. Внутри используйте YAML или JSON в [формате настроек WireMock Cloud](https://docs.wiremock.io/user-rate-limits). Скачать файл вместе с заглушками можно командой [`mock-apis pull orders --include-rate-limits`](mock-apis-cli.md#синхронизировать-несколько-сервисов). Подойдёт и ответ `GET /api/v1/projects/7/rate-limits`. Размер файла ограничен 1 МиБ.
 
 ```yaml
 rateLimits:
