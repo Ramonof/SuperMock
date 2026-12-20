@@ -354,18 +354,21 @@ func (o options) compileScalar(op, field string, raw json.RawMessage) (func(stri
 		}
 		return func(v string) bool { return (v != "") == *expected }, nil
 	}
-	var want *string
-	if json.Unmarshal(raw, &want) != nil || want == nil {
-		return nil, errors.New("expected a string predicate value")
+	if (field == "path" || field == "method" || field == "ip" || field == "requestFrom") && raw[0] != '"' {
+		return nil, errors.New("expected a string request method, path or address")
 	}
-	if field == "method" && op == "equals" && (*want == "" || strings.EqualFold(*want, "ANY")) {
+	want, err := PredicateText(op, raw)
+	if err != nil {
+		return nil, err
+	}
+	if field == "method" && op == "equals" && (want == "" || strings.EqualFold(want, "ANY")) {
 		return nil, errors.New("expected a concrete method")
 	}
-	if field == "path" && *want == "" && op != "matches" {
+	if field == "path" && want == "" && op != "matches" {
 		return nil, errors.New("empty path")
 	}
 	if op == "matches" {
-		pattern, err := predicatePattern(*want, sensitive)
+		pattern, err := predicatePattern(want, sensitive)
 		if err != nil {
 			return nil, err
 		}
@@ -375,12 +378,12 @@ func (o options) compileScalar(op, field string, raw json.RawMessage) (func(stri
 		}
 		return re.MatchString, nil
 	}
-	*want = o.strip(*want)
+	want = o.strip(want)
 	compare := strings.EqualFold
 	switch op {
 	case "equals":
 		if !sensitive {
-			return func(v string) bool { return strings.EqualFold(v, *want) }, nil
+			return func(v string) bool { return strings.EqualFold(v, want) }, nil
 		}
 		compare = func(a, b string) bool { return a == b }
 	case "contains":
@@ -391,12 +394,12 @@ func (o options) compileScalar(op, field string, raw json.RawMessage) (func(stri
 		compare = strings.HasSuffix
 	}
 	if !sensitive {
-		*want = strings.ToLower(*want)
+		want = strings.ToLower(want)
 	}
 	return func(v string) bool {
 		if !sensitive {
 			v = strings.ToLower(v)
 		}
-		return compare(v, *want)
+		return compare(v, want)
 	}, nil
 }

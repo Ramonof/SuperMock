@@ -101,13 +101,6 @@ func (c *compiler) jsonPredicate(op string, raw json.RawMessage, opts options, d
 			return true
 		}, nil
 	}
-	if op == "equals" && raw[0] != '"' {
-		var value any
-		if json.Unmarshal(raw, &value) != nil || value == nil {
-			return nil, errors.New("expected a JSON scalar")
-		}
-		raw, _ = json.Marshal(scalarText(value))
-	}
 	test, err := opts.scalar(op, "body", raw)
 	if err != nil {
 		return nil, err
@@ -132,7 +125,29 @@ func (c *compiler) jsonPredicate(op string, raw json.RawMessage, opts options, d
 	}), nil
 }
 
+// PredicateText keeps native matchers and nested predicates consistent.
+// Mountebank equals compares JavaScript string representations. Numbers
+// consequently use decimal notation for 1e-6 <= abs(n) < 1e21.
+func PredicateText(op string, raw json.RawMessage) (string, error) {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return "", err
+	}
+	switch value := v.(type) {
+	case string:
+		return value, nil
+	case float64, bool:
+		if op == "equals" {
+			return scalarText(value), nil
+		}
+	}
+	return "", errors.New("expected a string predicate or a numeric or boolean equals value")
+}
+
 func scalarText(value any) string {
+	if number, ok := value.(float64); ok && number == 0 {
+		return "0"
+	}
 	if value == nil {
 		return ""
 	}

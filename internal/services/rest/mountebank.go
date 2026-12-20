@@ -516,20 +516,20 @@ func mbPattern(op, text string, sensitive bool) (string, error) {
 }
 
 func mbMatcher(op string, raw json.RawMessage, sensitive bool) ([]byte, error) {
-	var value *string
-	if json.Unmarshal(raw, &value) != nil || value == nil {
-		return nil, errors.New("expected a string predicate value")
+	value, err := mountebank.PredicateText(op, raw)
+	if err != nil {
+		return nil, err
 	}
-	if *value == "" {
+	if value == "" {
 		if op == "equals" {
 			return []byte(`{"or":[{"absent":true},{"equalTo":""}]}`), nil
 		}
 		return []byte(`{"or":[{"absent":true},{"matches":"(?s).*"}]}`), nil
 	}
 	if op == "equals" {
-		return json.Marshal(models.StringMatcher{EqualTo: value, CaseInsensitive: !sensitive})
+		return json.Marshal(models.StringMatcher{EqualTo: &value, CaseInsensitive: !sensitive})
 	}
-	pattern, err := mbPattern(op, *value, sensitive)
+	pattern, err := mbPattern(op, value, sensitive)
 	if err != nil {
 		return nil, err
 	}

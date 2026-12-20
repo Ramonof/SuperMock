@@ -81,3 +81,28 @@ func TestDeepEqualsCompleteHeaders(t *testing.T) {
 		t.Fatal("ignored an extra field")
 	}
 }
+
+func TestPredicateTextNumbersAndBooleans(t *testing.T) {
+	for raw, want := range map[string]string{
+		`-0`: "0", `1.25e2`: "125", `0.0000001`: "1e-7", `1e21`: "1e+21",
+		`true`: "true", `false`: "false", `"9007199254740993"`: "9007199254740993",
+	} {
+		if got, err := PredicateText("equals", json.RawMessage(raw)); err != nil || got != want {
+			t.Errorf("%s: %q %v", raw, got, err)
+		}
+	}
+	var p Predicates
+	if err := json.Unmarshal([]byte(`[{"and":[{"equals":{"headers":{"X-Count":2,"X-Flag":true}}}]}]`), &p); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("X-Count", "2")
+	r.Header.Set("X-Flag", "true")
+	if ok, err := p.Matches(r, "/", nil); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	r.Header.Set("X-Count", "002")
+	if ok, err := p.Matches(r, "/", nil); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+}

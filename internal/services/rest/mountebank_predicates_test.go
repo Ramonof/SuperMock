@@ -181,3 +181,23 @@ func TestMountebankJSONPathExceptFilter(t *testing.T) {
 		{"", order, 201}, {"", strings.Replace(order, "sku-GREEN", "SKU-GREEN", 1), 404},
 	})
 }
+
+func TestMountebankScalarEquals(t *testing.T) {
+	const simple = `{"equals":{"query":{"page":2.0,"available":true,"sku":"01"},"form":{"qty":1e1,"partial":false}}}`
+	for _, rule := range []string{simple, `{"or":[{"equals":{"path":"/other"}},` + simple + `]}`} {
+		checkMBPredicate(t, rule, []mbPredicateCase{
+			{"?page=2&AVAILABLE=TRUE&sku=01", "qty=10&partial=false", 201},
+			{"?page=2.0&available=true&sku=01", "qty=10&partial=false", 404},
+			{"?page=2&available=true&sku=1", "qty=10&partial=false", 404},
+			{"?page=2&available=true&sku=01", "qty=10", 404},
+		})
+	}
+	checkMBPredicate(t, `{"equals":{"body":-0.0,"query":{"v":[1e-6,false]}}}`, []mbPredicateCase{
+		{"?v=false&v=0.000001", "0", 201}, {"?v=false", "0", 404}, {"?v=0.000001&v=false", "-0", 404},
+	})
+	checkMBPredicate(t, `{"equals":{"body":false},"caseSensitive":true}`, []mbPredicateCase{
+		{"", "false", 201}, {"", "FALSE", 404}, {"", "", 404},
+	})
+	rejectMBPredicates(t, `{"equals":{"body":null}}`, `{"equals":{"path":3}}`, `{"equals":{"method":true}}`,
+		`{"matches":{"query":{"id":42}}}`, `{"equals":{"headers":{"x-a":[true,null]}}}`)
+}
