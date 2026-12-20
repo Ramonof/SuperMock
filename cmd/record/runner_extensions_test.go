@@ -441,3 +441,34 @@ func TestRunnerExtensionsMappingsLoader(t *testing.T) {
 	playbackRequest(t, "POST", reload, "", 200)
 	check(orders, "loaded-4", "default")
 }
+
+func TestRunnerExtensionsScenarioRollback(t *testing.T) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  orders: {port: -1}\n  billing: {port: -1}\n")
+	const file = "orders/stub-mappings.yaml"
+	writePlayback(t, dir, file, playbackYAML)
+	writePlayback(t, dir, "billing/stub-mappings.yaml", playbackYAML)
+	_, routes := startExtensionFixture(t, dir)
+	orders, billing := routes["Serving orders"], routes["Serving billing"]
+	reload := routes["Serving Runner admin"] + "/v1/serve/reload"
+	playbackRequest(t, "POST", orders+"/cart", "apple", 202)
+	playbackRequest(t, "GET", orders+"/cart", "", 200)
+	playbackRequest(t, "GET", billing+"/cart", "", 404)
+	writePlayback(t, dir, file, playbackYAML+`  - name: reject-after-create
+    request: {method: GET, url: /partial}
+    response: {body: rejected}
+`)
+	playbackRequest(t, "POST", reload, "", 500)
+	if got := playbackRequest(t, "GET", orders+"/cart", "", 200); got != "full" {
+		t.Fatal(got)
+	}
+	playbackRequest(t, "GET", orders+"/partial", "", 404)
+	playbackRequest(t, "GET", billing+"/cart", "", 404)
+	writePlayback(t, dir, file, strings.Replace(playbackYAML, "body: full", "body: ready", 1))
+	playbackRequest(t, "POST", reload, "", 200)
+	playbackRequest(t, "GET", orders+"/cart", "", 404)
+	playbackRequest(t, "POST", orders+"/cart", "apple", 202)
+	if got := playbackRequest(t, "GET", orders+"/cart", "", 200); got != "ready" {
+		t.Fatal(got)
+	}
+}

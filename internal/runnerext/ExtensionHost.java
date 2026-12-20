@@ -9,6 +9,7 @@ import com.github.tomakehurst.wiremock.http.*;
 import com.github.tomakehurst.wiremock.http.multipart.PartParser;
 import com.github.tomakehurst.wiremock.matching.MatchResult;
 import com.github.tomakehurst.wiremock.matching.RequestMatcherExtension;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
@@ -255,6 +256,7 @@ class ExtensionHost implements Container {
         // changed bundle refresh these defaults before installing local rules.
         // Keep Java objects (including custom matchers) in insertion order for
         // rollback, without calling a potentially stateful loader a second time.
+        var scenarios = app.getAllScenarios().getScenarios();
         var previous = app.listAllStubMappings().getMappings().stream()
             .sorted(Comparator.comparingLong(StubMapping::getInsertionIndex)).toList();
         try {
@@ -275,6 +277,12 @@ class ExtensionHost implements Container {
             if (current != null) {
                 app.resetMappings();
                 app.loadMappingsUsing(store -> previous.forEach(store::addMapping));
+                // Adding the old mappings reconstructs every scenario at
+                // Started, even when a listener failed after a partial install.
+                for (var scenario : scenarios) {
+                    if (!Scenario.STARTED.equals(scenario.getState()))
+                        app.setScenarioState(scenario.getId(), scenario.getState());
+                }
                 csv.register(current);
             }
             throw failure;

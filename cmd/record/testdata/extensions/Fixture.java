@@ -23,6 +23,13 @@ public class Fixture implements ExtensionFactory {
         System.out.println("fixture log outside the protocol");
         AtomicInteger served = new AtomicInteger();
         return List.of(
+            new StubLifecycleListener() {
+                public String getName() { return "fixture-lifecycle"; }
+                public void afterStubCreated(StubMapping mapping) {
+                    if ("reject-after-create".equals(mapping.getName()))
+                        throw new IllegalArgumentException("fixture rejected mapping");
+                }
+            },
             new MappingsLoaderExtension() {
                 private int loads;
                 public String getName() { return "fixture-loader"; }
