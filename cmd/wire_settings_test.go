@@ -66,6 +66,7 @@ func checkWireSettings(t *testing.T, call mappingCall, owner, reader, id string)
 		t.Fatal(body)
 	}
 	checkWireStateReset(t, call, owner, reader, base, public, check)
+	checkWireStateSettings(t, call, owner, reader, base, id)
 	for _, key := range keys {
 		call("DELETE", base+"/mappings/"+key, owner, "", 200)
 	}
@@ -99,4 +100,32 @@ func checkWireStateReset(t *testing.T, call mappingCall, owner, reader, base, pu
 	call("POST", public+"/basket", "", "", 201)
 	check("", "Full")
 	call("POST", reset, owner, "", 200)
+}
+
+func checkWireStateSettings(t *testing.T, call mappingCall, owner, reader, base, id string) {
+	t.Helper()
+	path := base + "/settings/state"
+	local := "/api/v1/projects/" + id + "/scenarios?view=settings"
+	const initial = `{"state":{"defaultContextExpression":""}}`
+	const configured = `{"state":{"defaultContextExpression":"{{request.headers.X-Session-Id}}"}}`
+	read := func(url, want string) {
+		t.Helper()
+		if raw := call("GET", url, reader, "", 200); strings.TrimSpace(raw) != want {
+			t.Fatal(url, raw)
+		}
+	}
+	read(path, initial)
+	call("PUT", path, reader, configured, 403)
+	call("PUT", path, owner, configured, 200)
+	read(path, configured)
+	read(local, configured)
+	for _, bad := range []string{`{}`, `{"state":{"defaultContextExpression":null}}`, `{"state":{"defaultContextExpression":"{{bad}}"}}`, `{"state":{"defaultContextExpression":"a","defaultContextExpression":"b"}}`, configured + initial} {
+		call("PUT", path, owner, bad, 400)
+	}
+	call("PUT", path+"?extra=1", owner, initial, 400)
+	call("PUT", path, owner, strings.Repeat(" ", 65537), 413)
+	call("POST", base+"/scenarios/reset", owner, "", 200)
+	read(path, configured)
+	call("PUT", local, owner, initial, 200)
+	read(path, initial)
 }

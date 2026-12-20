@@ -1,12 +1,16 @@
 package rest
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/utils"
@@ -25,6 +29,7 @@ func (s *Rest) RegisterWireSettings(api *mux.Router, auth utils.ProjectAuthorize
 		api.Handle(wireAPIPath+suffix, utils.ProjectAccess(auth, s.wireProject(handler))).Methods(append(methods, "OPTIONS")...)
 	}
 	route("/scenarios", s.wireScenarios, "GET")
+	route("/settings/state", wireSettingsRequest(64<<10, s.wireStateSettings), "GET", "PUT")
 	route("/scenarios/reset", s.resetWireState, "POST")
 }
 
@@ -128,4 +133,38 @@ func (s *Rest) resetWireState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(200)
+}
+
+// Enforce the same input constraints across the Cloud settings routes
+// before dispatching to the native project handlers.
+func wireSettingsRequest(limit int64, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" {
+			http.Error(w, "unexpected settings query", 400)
+			return
+		}
+		if r.Method == http.MethodPut || r.Method == http.MethodPost {
+			raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "settings document too large", 413)
+				return
+			}
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.UseNumber()
+			if err != nil || !utf8.Valid(raw) || !json.Valid(raw) || !uniquePattern(dec, 0) {
+				http.Error(w, "expected a single settings document with unique fields", 400)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+		} else if !emptyWireRequest(w, r) {
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Rest) wireStateSettings(w http.ResponseWriter, r *http.Request) {
+	project, _ := strconv.Atoi(mux.Vars(r)["project_id"])
+	s.manageStateSettings(w, r, project)
 }

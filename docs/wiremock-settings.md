@@ -9,3 +9,7 @@
 `GET /scenarios?detail=summary` возвращает только `name` и `state` без загрузки тел ответов. Другие значения `detail` дают полное представление. У исходного `/api/v1/projects/{project_id}/scenarios` сохранён прежний формат массива.
 
 [POST /scenarios/reset](https://docs.wiremock.io/api-reference/state/reset-all-state) без тела и параметров возвращает все сценарии проекта в `Started` и удаляет динамические значения в одной транзакции. Ответ при успехе имеет код 200. Журнал запросов и настройки контекстов сохраняются. Существующий маршрут `/projects/{project_id}/scenarios/reset` без `scope=project` затрагивает только сценарии.
+
+## Контекст по умолчанию
+
+`GET` и [PUT /settings/state](https://docs.wiremock.io/api-reference/settings/update-state-settings) читают и сохраняют выражение для [динамического состояния](wiremock-state.md). Например, `{"state":{"defaultContextExpression":"{{request.headers.X-Session-Id}}"}}` разделяет значения по заголовку сессии. Пустая строка возвращает общий контекст проекта. Настройка доступна и через `/projects/{project_id}/scenarios?view=settings`.
