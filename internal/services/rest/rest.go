@@ -261,7 +261,7 @@ func validateRestStub(stub models.RestStub) error {
 	if stub.Method == "" {
 		return errors.New("method is required")
 	}
-	if stub.Method != "ANY" && stub.Method != http.MethodGet && stub.Method != http.MethodPost && stub.Method != http.MethodPut && stub.Method != http.MethodPatch && stub.Method != http.MethodDelete && stub.Method != http.MethodHead && stub.Method != http.MethodOptions {
+	if stub.Method != "ANY" && !mockRequestMethod(stub.Method) {
 		return errors.New("method must be a supported HTTP method or ANY")
 	}
 	if stub.Type == "json" && !json.Valid([]byte(stub.ResponseBody)) {

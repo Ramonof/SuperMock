@@ -101,7 +101,7 @@ func TestValidateRestStub(t *testing.T) {
 	}{
 		{"missing name", func(s *models.RestStub) { s.Name = " " }},
 		{"invalid status", func(s *models.RestStub) { s.ResponseStatus = 99 }},
-		{"unsupported method", func(s *models.RestStub) { s.Method = "TRACE" }},
+		{"unsupported method", func(s *models.RestStub) { s.Method = "CONNECT" }},
 		{"invalid JSON body", func(s *models.RestStub) { s.ResponseBody = "{" }},
 		{"invalid headers", func(s *models.RestStub) { s.ResponseHeaders = `{"X-Bad":"a\r\nb"}` }},
 		{"invalid query parameters", func(s *models.RestStub) { s.QueryParams = `[]` }},

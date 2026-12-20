@@ -76,7 +76,7 @@ func (s *Rest) testHTTPRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (in httpTestInput) request(ctx context.Context, project int, outer *http.Request) (*http.Request, error) {
-	if !validHTTPMethod(in.Method) {
+	if !mockRequestMethod(in.Method) {
 		return nil, errors.New("unsupported HTTP method")
 	}
 	if !strings.HasPrefix(in.Path, "/") || strings.HasPrefix(in.Path, "//") || strings.ContainsAny(in.Path, "#\\ ") || len(in.Path) > 16384 {

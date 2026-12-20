@@ -84,7 +84,7 @@ func compileOpenAPIWithDefaults(specBytes []byte, projectID int, generate, contr
 			method = strings.ToUpper(method)
 			if method == "X-SUPERMOCK-ANY" {
 				method = "ANY"
-			} else if !map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true}[method] {
+			} else if !mockRequestMethod(method) {
 				continue
 			}
 			var operation importOperation
