@@ -9,14 +9,14 @@ export function loginTarget(value: unknown): string {
   return url.pathname + url.search + url.hash
 }
 
-export async function startSSO(api: string, redirect: string, storage: Storage): Promise<string> {
-  const response = await fetch(api + '/sso/start', { method: 'POST', cache: 'no-store' })
+export async function startSSO(api: string, redirect: string, storage: Storage, saml = false): Promise<string> {
+  const response = await fetch(api + (saml ? '/sso/saml/start' : '/sso/start'), { method: 'POST', cache: 'no-store' })
   if (!response.ok) throw new Error('Sign-in unavailable')
   const { authorizationUrl, state, verifier } = await response.json()
   const url = new URL(authorizationUrl)
   if (url.protocol !== 'https:' || url.username || url.password || !verifierFormat.test(state) ||
-      !verifierFormat.test(verifier) || url.searchParams.get('state') !== state) throw new Error('Invalid sign-in')
-  storage.setItem(pendingKey, JSON.stringify({ state, verifier, redirect: loginTarget(redirect) }))
+      !verifierFormat.test(verifier) || url.searchParams.get(saml ? 'RelayState' : 'state') !== state) throw new Error('Invalid sign-in')
+  storage.setItem(pendingKey, JSON.stringify({ state, verifier, saml, redirect: loginTarget(redirect) }))
   return url.href
 }
 
@@ -30,7 +30,7 @@ export async function completeSSO(api: string, query: URLSearchParams, storage: 
   if (!saved || query.has('error') || !code || query.getAll('code').length !== 1 ||
       query.getAll('state').length !== 1 || query.get('state') !== saved.state ||
       !verifierFormat.test(saved.verifier)) throw new Error('Invalid or expired sign-in')
-  const response = await fetch(api + '/sso/complete', {
+  const response = await fetch(api + (saved.saml === true ? '/sso/saml/complete' : '/sso/complete'), {
     method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, state: saved.state, verifier: saved.verifier }),

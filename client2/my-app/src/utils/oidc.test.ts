@@ -55,3 +55,22 @@ it('rejects insecure provider URLs before navigation', async () => {
   await expect(startSSO(api, '/', sessionStorage)).rejects.toThrow()
   expect(sessionStorage.length).toBe(0)
 })
+
+it('binds the SAML RelayState and the exchange endpoint to the initiating tab', async () => {
+  const samlURL = 'https://sso.example/login?RelayState=' + state
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...start, authorizationUrl: samlURL }))
+    .mockResolvedValueOnce(Response.json({ accessToken: 'signed' }))
+  vi.stubGlobal('fetch', fetch)
+  expect(await startSSO(api, '/projects', sessionStorage, true)).toBe(samlURL)
+  expect(fetch.mock.calls[0][0]).toBe(api + '/sso/saml/start')
+  const query = new URLSearchParams({ code: 'once', state, saml: 'false' })
+  expect((await completeSSO(api, query, sessionStorage)).target).toBe('/projects')
+  expect(fetch.mock.calls[1][0]).toBe(api + '/sso/saml/complete')
+  await expect(completeSSO(api, query, sessionStorage)).rejects.toThrow()
+})
+
+it('rejects a SAML sign-in URL that does not echo the RelayState', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(start)))
+  await expect(startSSO(api, '/', sessionStorage, true)).rejects.toThrow()
+  expect(sessionStorage.length).toBe(0)
+})

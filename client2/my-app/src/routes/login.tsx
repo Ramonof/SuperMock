@@ -20,6 +20,7 @@ function LoginComponent() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
+  const [samlEnabled, setSamlEnabled] = useState(false)
   const [enabled, setEnabled] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const [invitation, setInvitation] = useState<string>()
@@ -53,7 +54,10 @@ function LoginComponent() {
     }
     fetch(BASE_URL + '/sso', { cache: 'no-store', referrerPolicy: 'no-referrer' })
       .then(response => response.ok ? response.json() : null)
-      .then(config => setEnabled(config?.enabled === true))
+      .then(config => {
+        setEnabled(config?.enabled === true)
+        setSamlEnabled(config?.saml === true)
+      })
       .catch(() => setEnabled(false))
   }, [auth])
 
@@ -66,11 +70,11 @@ function LoginComponent() {
     <a href="/login?redirect=/projects">Sign in to your workspace</a>
   </div></section>
 
-  const begin = async () => {
+  const begin = async (saml = false) => {
     setError('')
     setSigningIn(true)
     try {
-      window.location.assign(await startSSO(BASE_URL, redirect, window.sessionStorage))
+      window.location.assign(await startSSO(BASE_URL, redirect, window.sessionStorage, saml))
     } catch {
       setError('Single sign-on is unavailable. Try again or use your password.')
       setSigningIn(false)
@@ -109,8 +113,11 @@ function LoginComponent() {
           </label>
           <button type="submit" disabled={isLoading || signingIn}>{isLoading ? 'Signing in…' : 'Sign in'}</button>
         </form>
-        {enabled && <button type="button" className="sso-action" onClick={begin} disabled={isLoading || signingIn}>
+        {enabled && <button type="button" className="sso-action" onClick={() => begin()} disabled={isLoading || signingIn}>
           {signingIn ? 'Continuing…' : 'Sign in with SSO'}
+        </button>}
+        {samlEnabled && <button type="button" className="sso-action" onClick={() => begin(true)} disabled={isLoading || signingIn}>
+          {signingIn ? 'Continuing…' : 'Sign in with SAML'}
         </button>}
       </div>
     </section>

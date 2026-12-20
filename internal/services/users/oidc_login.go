@@ -30,6 +30,7 @@ type loginStore interface {
 }
 
 type singleSignOn struct {
+	samlEnabled    bool
 	store          loginStore
 	settings       models.OIDCLogin
 	secret, origin string
@@ -44,6 +45,7 @@ func RegisterSSO(router *mux.Router, store loginStore) {
 	settings := models.OIDCLogin{Issuer: os.Getenv("SUPERMOCK_OIDC_ISSUER"), ClientID: os.Getenv("SUPERMOCK_OIDC_CLIENT_ID"), RedirectURI: os.Getenv("SUPERMOCK_OIDC_REDIRECT_URI")}
 	s := &singleSignOn{store: store, settings: settings, cliCallback: os.Getenv("SUPERMOCK_OIDC_CLI_REDIRECT_URI"), secret: os.Getenv("SUPERMOCK_OIDC_CLIENT_SECRET"),
 		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	s.samlEnabled = registerSAML(router, store)
 	s.register(router)
 }
 
@@ -72,7 +74,11 @@ func (s *singleSignOn) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		_ = json.NewEncoder(w).Encode(map[string]bool{"enabled": s.origin != ""})
+		settings := map[string]bool{"enabled": s.origin != ""}
+		if s.samlEnabled {
+			settings["saml"] = true
+		}
+		_ = json.NewEncoder(w).Encode(settings)
 		return
 	}
 	if s.origin == "" {
