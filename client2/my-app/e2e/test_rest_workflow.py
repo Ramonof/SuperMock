@@ -2982,6 +2982,59 @@ class RestWorkflow(unittest.TestCase):
                         proc.terminate()
                     proc.wait(timeout=10)
 
+    def test_openapi_operation_tree(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                name = "operations-" + uuid.uuid4().hex[:8]
+                page.get_by_label("Project name").fill(name)
+                page.get_by_label("Create project").click()
+                page.get_by_role("link").filter(has_text=name).click()
+                project = re.search(r"/project/(\d+)", page.url).group(1)
+                auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+                contract = f"{api}/projects/{project}/openapi-contract"
+                document = """openapi: 3.0.3
+info: {title: Orders, version: '1'}
+paths:
+  /orders/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: findOrder
+      responses:
+        '200': {description: OK}
+    post:
+      operationId: submitOrder
+      summary: Submit order
+      responses:
+        '201': {description: Created}
+        '404': {description: Missing}
+"""
+                saved = page.request.put(contract, params={"mode": "none", "generateStubs": "false"},
+                                          headers={**auth, "Content-Type": "application/yaml"}, data=document)
+                self.assertEqual(saved.status, 204, saved.text())
+                page.get_by_role("link").filter(has_text="REST API").click()
+                listing = page.get_by_role("region", name="REST stubs")
+                expect(listing.get_by_text("No request stubs yet")).to_be_visible()
+                listing.get_by_role("button", name="Tree view").click()
+                expect(listing.get_by_text("findOrder", exact=True)).to_be_visible()
+                expect(listing.get_by_text("submitOrder", exact=True)).to_be_visible()
+                expect(listing.get_by_text(re.compile("No stub for this method and path"))).to_have_count(2)
+                listing.get_by_label("Search HTTP stubs").fill("SUBMITorder")
+                expect(listing.get_by_text("findOrder", exact=True)).to_have_count(0)
+                expect(listing.get_by_text("Submit order", exact=True)).to_be_visible()
+                expect(listing).to_contain_text("201, 404")
+                self.assertFalse(page.request.get(f"{api}/projects/{project}/stub", headers=auth).json())
+            finally:
+                browser.close()
+
     def test_clear_http_stubs(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")

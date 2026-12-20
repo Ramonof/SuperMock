@@ -1,23 +1,36 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { BASE_URL } from '@/main'
+import apiClient from '@/utils/request'
 import type { RestStub } from './RestStubList'
 import { readUrlMatch } from './UrlMatchMode'
 
+export type ContractOperation = {
+  path: string
+  method: string
+  operationId?: string
+  summary?: string
+  deprecated?: boolean
+  responses: string[]
+  line?: number
+  column?: number
+}
+type ContractIndex = { revision: string, operations: ContractOperation[] }
+type Route = { operation?: ContractOperation, stubs: RestStub[] }
 type Branch = {
   count: number
+  operations: number
   children: Map<string, Branch>
-  methods: Map<string, RestStub[]>
+  methods: Map<string, Route>
 }
 type RenderStub = (stub: RestStub) => ReactNode
 
 function branch(): Branch {
-  return { count: 0, children: new Map(), methods: new Map() }
+  return { count: 0, operations: 0, children: new Map(), methods: new Map() }
 }
 
-function segments(stub: RestStub) {
-  const { mode, value } = readUrlMatch(stub)
-  if (mode === 'matches' || mode === 'pathMatches') return ['Regular expressions']
-  if (value === '*') return ['Any URL']
-  const path = mode === 'equalTo' ? value.split('?', 1)[0] : value
+function segments(path: string) {
+  if (path === '*') return ['Any URL']
   if (!path.startsWith('/')) return ['Other matchers']
   // Preserve repeated slashes and encoded delimiters. Bound the nesting of
   // arbitrary imported paths without discarding the rest of a deep path.
@@ -26,38 +39,75 @@ function segments(stub: RestStub) {
   return parts.map(part => '/' + part)
 }
 
-function group(stubs: RestStub[]) {
+function matches(terms: string[], ...fields: (string | undefined)[]) {
+  const text = fields.join(' ').toLowerCase()
+  return terms.every(term => text.includes(term))
+}
+
+function group(stubs: RestStub[], operations: ContractOperation[], terms: string[]) {
   const root = branch()
-  for (const stub of stubs) {
+  function route(labels: string[], method: string, kind: 'count' | 'operations') {
     let current = root
-    for (const label of segments(stub)) {
+    for (const label of labels) {
       let child = current.children.get(label)
       if (!child) {
         child = branch()
         current.children.set(label, child)
       }
       current = child
-      current.count++
+      current[kind]++
     }
-    const rows = current.methods.get(stub.method) ?? []
-    rows.push(stub)
-    current.methods.set(stub.method, rows)
+    if (!current.methods.has(method)) current.methods.set(method, { stubs: [] })
+    return current.methods.get(method)!
+  }
+
+  const byRoute = new Map<string, ContractOperation>()
+  for (const op of operations) {
+    byRoute.set(op.method + ' ' + op.path, op)
+    if (matches(terms, op.method, op.path, op.operationId, op.summary)) {
+      route(segments(op.path), op.method, 'operations').operation = op
+    }
+  }
+  for (const stub of stubs) {
+    const { mode, value } = readUrlMatch(stub)
+    const pattern = mode === 'matches' || mode === 'pathMatches'
+    const path = mode === 'equalTo' ? value.split('?', 1)[0] : value
+    const op = pattern ? undefined : byRoute.get(stub.method + ' ' + path)
+    if (!matches(terms, stub.method, value, stub.name, op?.operationId, op?.summary)) continue
+    const labels = pattern ? ['Regular expressions'] : segments(path)
+    const row = route(labels, stub.method, 'count')
+    if (op && !row.operation) route(labels, stub.method, 'operations').operation = op
+    row.stubs.push(stub)
   }
   return root
 }
 
 function Branches({ node, renderStub }: { node: Branch, renderStub: RenderStub }) {
   return <>
-    {Array.from(node.methods.keys()).sort().map(method => (
-      <div role="group" aria-label={method + ' stubs'} key={method} className="stub-operations">
-        {node.methods.get(method)?.map(renderStub)}
-      </div>
-    ))}
+    {Array.from(node.methods.keys()).sort().map(method => {
+      const { operation, stubs } = node.methods.get(method)!
+      return (
+        <div role="group" aria-label={method + ' stubs'} key={method} className="stub-operations">
+          {operation && <div className="contract-operation">
+            <span className="method-pill">{method}</span>
+            <div>
+              <code>{operation.path}</code>
+              {operation.deprecated && <strong> · Deprecated</strong>}
+              {operation.operationId && <div>{operation.operationId}</div>}
+              {operation.summary && <div>{operation.summary}</div>}
+              <small>OpenAPI{operation.responses.length > 0 && ' · ' + operation.responses.join(', ')}
+                {!stubs.length && ' · No stub for this method and path'}</small>
+            </div>
+          </div>}
+          {stubs.map(renderStub)}
+        </div>
+      )
+    })}
     {Array.from(node.children.keys()).sort().map(label => {
       const child = node.children.get(label)!
       return (
         <details key={label} open>
-          <summary>{label} <span>{child.count}</span></summary>
+          <summary>{label} <span>{child.count}{child.operations > 0 && ' stubs · ' + child.operations + ' OpenAPI'}</span></summary>
           <div className="stub-branches"><Branches node={child} renderStub={renderStub} /></div>
         </details>
       )
@@ -65,29 +115,43 @@ function Branches({ node, renderStub }: { node: Branch, renderStub: RenderStub }
   </>
 }
 
-export default function StubBrowser({ stubs, renderStub }: { stubs: RestStub[], renderStub: RenderStub }) {
+type Props = { project: string, stubs: RestStub[], renderStub: RenderStub, empty?: ReactNode }
+
+export default function StubBrowser({ project, stubs, renderStub, empty }: Props) {
   const [tree, setTree] = useState(false)
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
+  const index = useQuery<ContractIndex>({
+    queryKey: ['openapiContract', project, 'operations'],
+    enabled: tree,
+    retry: false,
+    queryFn: async ({ signal }) => (await apiClient({
+      url: BASE_URL + '/projects/' + project + '/openapi-contract',
+      params: { view: 'operations' }, signal,
+    })).data,
+  })
+  const terms = useMemo(() => query ? query.split(/\s+/) : [], [query])
   const visible = useMemo(() => {
-    if (!query) return stubs
-    const terms = query.split(/\s+/)
-    return stubs.filter(stub => {
-      const text = [stub.method, readUrlMatch(stub).value, stub.name].join(' ').toLowerCase()
-      return terms.every(term => text.includes(term))
-    })
-  }, [stubs, query])
-  const root = useMemo(() => tree ? group(visible) : null, [tree, visible])
+    if (tree || !query) return stubs
+    return stubs.filter(stub => matches(terms, stub.method, readUrlMatch(stub).value, stub.name))
+  }, [stubs, query, terms, tree])
+  const root = useMemo(() => tree ? group(stubs, index.data?.operations ?? [], terms) : null,
+    [tree, stubs, index.data, terms])
+  const hasResults = root ? root.children.size > 0 : visible.length > 0
 
   return <>
     <div className="stub-navigation">
-      <input type="search" aria-label="Search HTTP stubs" placeholder="Find by name, method or path"
+      <input type="search" aria-label="Search HTTP stubs" placeholder={tree ? 'Find a stub or OpenAPI operation' : 'Find by name, method or path'}
         value={search} onChange={event => setSearch(event.target.value)} />
       <button type="button" aria-pressed={tree} onClick={() => setTree(!tree)}>Tree view</button>
       {query && <button type="button" onClick={() => setSearch('')}>Clear search</button>}
     </div>
-    {!visible.length ? <p role="status">No HTTP stubs match your search.</p>
-      : root ? <div className="stub-tree" key={query}><Branches node={root} renderStub={renderStub} /></div>
-      : visible.map(renderStub)}
+    {tree && index.isLoading && <p role="status">Loading OpenAPI operations…</p>}
+    {tree && index.isError && <p role="alert">Could not load OpenAPI operations.{' '}
+      <button type="button" onClick={() => void index.refetch()}>Retry operations</button></p>}
+    {hasResults
+      ? root ? <div className="stub-tree" key={query}><Branches node={root} renderStub={renderStub} /></div> : visible.map(renderStub)
+      : tree && index.isLoading ? null : query
+        ? <p role="status">No HTTP stubs{tree && ' or operations'} match your search.</p> : empty}
   </>
 }

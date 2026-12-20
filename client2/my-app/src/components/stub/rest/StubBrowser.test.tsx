@@ -1,18 +1,25 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { RestStub } from './RestStubList'
-import StubBrowser from './StubBrowser'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import StubBrowser, { type ContractOperation } from './StubBrowser'
+
+const request = vi.hoisted(() => vi.fn())
+vi.mock('@/main', () => ({ BASE_URL: '/api/v1' }))
+vi.mock('@/utils/request', () => ({ default: request }))
 
 vi.mock('@chakra-ui/react', () => ({ Select: 'select' }))
-afterEach(cleanup)
+afterEach(() => { cleanup(); request.mockReset() })
 
 function stub(id: number, path: string, method = 'GET', url?: unknown) {
   return { id, name: 'Stub ' + id, path, method, request_conditions: url ? { url } : {} } as RestStub
 }
 
-function setup(stubs: RestStub[]) {
-  const view = render(<StubBrowser stubs={stubs} renderStub={entry =>
-    <a key={entry.id} href={'/stub/' + entry.id}>{entry.name}</a>} />)
+function setup(stubs: RestStub[], operations: ContractOperation[] | null = []) {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  if (operations) client.setQueryData(['openapiContract', '7', 'operations'], { revision: '1', operations })
+  const view = render(<QueryClientProvider client={client}><StubBrowser project="7" stubs={stubs} renderStub={entry =>
+    <a key={entry.id} href={'/stub/' + entry.id}>{entry.name}</a>} /></QueryClientProvider>)
   const toggle = screen.getByRole('button', { name: 'Tree view' })
   const search = (value: string) => fireEvent.change(screen.getByRole('searchbox'), { target: { value } })
   return { ...view, toggle, search }
@@ -61,4 +68,42 @@ it('bounds deep imported paths without losing their final segments', () => {
   expect(container.querySelectorAll('details')).toHaveLength(8)
   expect(container.querySelectorAll('summary')[7].textContent).toContain('/last')
   expect(screen.getByRole('link')).toBeTruthy()
+})
+
+const operation = { method: 'GET', path: '/items/{id}', operationId: 'getItem', summary: 'Find an item', responses: ['200','404'] }
+
+it('shows uncovered operations even for a project without any stubs and loads only in tree view', async () => {
+  request.mockResolvedValue({ data: { revision: '4', operations: [{ ...operation, deprecated: true }] } })
+  const { toggle } = setup([], null)
+  expect(request).not.toHaveBeenCalled()
+  fireEvent.click(toggle)
+  await screen.findByText('getItem')
+  expect(request.mock.calls[0][0]).toMatchObject({ url: '/api/v1/projects/7/openapi-contract', params: { view: 'operations' } })
+  expect(screen.getByText(/No stub for this method and path/).textContent).toContain('200, 404')
+  expect(screen.getByText(/Deprecated/)).toBeTruthy()
+})
+
+it('joins by method and path, retains variants, and searches operation identifiers and summaries', () => {
+  const { toggle, search } = setup([stub(1, operation.path), stub(2, '*', 'GET', { equalTo: operation.path + '?currency=usd' }),
+    stub(3, '*', 'GET', { matches: operation.path })], [operation, { ...operation, operationId: 'postItem', method: 'POST' }])
+  fireEvent.click(toggle)
+  expect(screen.getAllByText(/No stub for this method and path/)).toHaveLength(1)
+  search('GETitem find')
+  expect(screen.getAllByRole('link').map(item => item.textContent)).toEqual(['Stub 1', 'Stub 2'])
+  expect(screen.queryByText('postItem')).toBeNull()
+  search('stub 2')
+  expect(screen.getByText('getItem')).toBeTruthy()
+  expect(screen.getByRole('link').textContent).toBe('Stub 2')
+})
+
+it('keeps stubs accessible if the contract cannot be read and retries without changing the search', async () => {
+  request.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: { revision: '6', operations: [operation] } })
+  const { toggle, search } = setup([stub(1, '/items')], null)
+  fireEvent.click(toggle)
+  await screen.findByRole('alert')
+  search('items')
+  expect(screen.getByRole('link').textContent).toBe('Stub 1')
+  fireEvent.click(screen.getByText('Retry operations'))
+  await screen.findByText('getItem')
+  expect(screen.queryByRole('alert')).toBeNull()
 })

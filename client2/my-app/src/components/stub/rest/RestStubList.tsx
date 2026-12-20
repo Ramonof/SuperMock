@@ -361,10 +361,9 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allow
 					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>}
 			<div className="stub-list" tabIndex={-1} ref={list} role="region" aria-label="REST stubs">
-				{restStubs.length > 0 && <StubBrowser key={ProjectId} stubs={restStubs} renderStub={stub =>
+				<StubBrowser key={ProjectId} project={ProjectId} stubs={restStubs} renderStub={stub =>
 					<RestStubItem key={stub.id} Project={stub} sourceWarning={sourceWarning(stub.request_conditions?.dataSource)} />
-				} />}
-				{!isLoading && restStubs.length === 0 && <div className="empty-state"><div className="empty-state__mark">↗</div><Text className="section-title">No request stubs yet</Text><Text className="section-copy">Add an endpoint to start shaping your mock API.</Text></div>}
+				} empty={!isLoading && <div className="empty-state"><div className="empty-state__mark">↗</div><Text className="section-title">No request stubs yet</Text><Text className="section-copy">Add an endpoint to start shaping your mock API.</Text></div>} />
 			</div>
 		</>
 	);
