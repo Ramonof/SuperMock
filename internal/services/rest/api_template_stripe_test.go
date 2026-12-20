@@ -256,3 +256,84 @@ func TestBuiltinStripeRequiresAction(t *testing.T) {
 		}
 	}
 }
+
+func TestBuiltinStripeRefunds(t *testing.T) {
+	c := newStripeClient(t)
+	intent := c.call("POST", "payment_intents", "amount=1550&currency=usd&confirm=true&payment_method=pm_card_visa", 200)
+	charge := intent["latest_charge"].(string)
+	ref := "charge=" + charge
+	byIntent := "payment_intent=" + intent["id"].(string)
+	c.call("GET", "refunds/re_missing", "", 404)
+	c.call("POST", "refunds", "charge=ch_missing", 404)
+	c.call("POST", "refunds", "payment_intent=pi_missing", 404)
+	manual := c.call("POST", "payment_intents", "amount=550&currency=usd&capture_method=manual&confirm=true&payment_method=pm_card_visa", 200)
+	for _, form := range []string{"", ref + "&" + byIntent, ref + "&amount=0", ref + "&amount=-1", ref + "&amount=1551", ref + "&amount=1&amount=2", ref + "&reason=bad", ref + "&reason=duplicate&reason=fraudulent", ref + "&charge=ch_other", byIntent + "&payment_intent=pi_other", "charge=" + manual["latest_charge"].(string)} {
+		c.call("POST", "refunds", form, 400)
+	}
+	if rows := c.call("GET", "refunds", "", 200)["data"].([]any); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	first := c.call("POST", "refunds", ref+"&amount=550&reason=duplicate", 200)
+	id := first["id"].(string)
+	if !strings.HasPrefix(id, "re_") || first["charge"] != charge || first["payment_intent"] != intent["id"] || first["reason"] != "duplicate" || first["currency"] != "usd" || first["amount"] != 550.0 || first["status"] != "succeeded" {
+		t.Fatal(first)
+	}
+	if got := c.call("GET", "charges/"+charge, "", 200); got["amount_refunded"] != 550.0 || got["refunded"] != false {
+		t.Fatal(got)
+	}
+	c.call("POST", "refunds", byIntent+"&amount=1001", 400)
+	last := c.call("POST", "refunds", byIntent, 200)
+	if last["amount"] != 1000.0 || last["charge"] != charge || last["reason"] != nil || last["id"] == id {
+		t.Fatal(last)
+	}
+	c.call("POST", "refunds", ref, 400)
+	if got := c.call("GET", "charges/"+charge, "", 200); got["amount_refunded"] != 1550.0 || got["refunded"] != true {
+		t.Fatal(got)
+	}
+	if got := c.call("GET", "refunds/"+id, "", 200); got["amount"] != 550.0 || got["id"] != id {
+		t.Fatal(got)
+	}
+	rows := c.call("GET", "refunds", "", 200)["data"].([]any)
+	if len(rows) != 2 || rows[0].(map[string]any)["id"] != last["id"] || rows[1].(map[string]any)["id"] != id {
+		t.Fatal(rows)
+	}
+}
+
+func TestBuiltinStripeConcurrentRefunds(t *testing.T) {
+	c := newStripeClient(t)
+	intent := c.call("POST", "payment_intents", "amount=1000&currency=usd&confirm=true&payment_method=pm_card_visa", 200)
+	charge := intent["latest_charge"].(string)
+	const count = 8
+	results := make(chan int, count)
+	start := make(chan struct{})
+	for range count {
+		go func() {
+			req := httptest.NewRequest("POST", "/v1/refunds", strings.NewReader("charge="+charge+"&amount=800"))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			<-start
+			c.api.ServeHTTP(w, req)
+			results <- w.Code
+		}()
+	}
+	close(start)
+	successes := 0
+	for range count {
+		switch status := <-results; status {
+		case 200:
+			successes++
+		case 400, 409:
+		default:
+			t.Errorf("unexpected refund status %d", status)
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("accepted %d refunds", successes)
+	}
+	if got := c.call("GET", "charges/"+charge, "", 200); got["amount_refunded"] != 800.0 || got["refunded"] != false {
+		t.Fatal(got)
+	}
+	if got := c.call("GET", "refunds", "", 200)["data"].([]any); len(got) != 1 {
+		t.Fatal(got)
+	}
+}

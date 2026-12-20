@@ -308,4 +308,15 @@ func checkStripePayments(t *testing.T, router http.Handler, base string) {
 	if got := call("GET", "payment_intents/"+id, "", 200); got["latest_charge"] != charge || got["status"] != "succeeded" {
 		t.Fatal(got)
 	}
+	partial := call("POST", "refunds", "charge="+charge+"&amount=400", 200)
+	if got := call("GET", "refunds/"+partial["id"].(string), "", 200); got["amount"] != 400.0 || got["payment_intent"] != id {
+		t.Fatal(got)
+	}
+	call("POST", "refunds", "payment_intent="+id+"&amount=700", 400)
+	if got := call("POST", "refunds", "payment_intent="+id, 200); got["amount"] != 699.0 {
+		t.Fatal(got)
+	}
+	if got := call("GET", "charges/"+charge, "", 200); got["amount_refunded"] != 1099.0 || got["refunded"] != true {
+		t.Fatal(got)
+	}
 }

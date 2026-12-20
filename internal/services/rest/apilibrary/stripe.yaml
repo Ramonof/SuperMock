@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Stripe
   version: '1.0'
-  description: Manage local customers and confirm test payments, then retrieve the linked charge.
+  description: Manage local customers, confirm or cancel test payments, capture charges and issue refunds.
   x-tags: [payments, customers, billing, stateful]
 paths:
   /v1/customers:
@@ -128,6 +128,36 @@ paths:
       responses:
         '200': {description: Canceled payment}
         '400': {description: Invalid reason or current payment state}
+        '404': {$ref: '#/components/responses/Missing'}
+  /v1/refunds:
+    post:
+      summary: Refund all or part of a captured test payment
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                charge: {type: string}
+                payment_intent: {type: string}
+                amount: {type: integer, minimum: 1}
+                reason: {type: string, enum: [duplicate, fraudulent, requested_by_customer]}
+      responses:
+        '200': {description: Created refund}
+        '400': {description: 'Invalid amount, references or payment state'}
+        '404': {$ref: '#/components/responses/Missing'}
+    get:
+      summary: List refunds, newest first
+      responses:
+        '200': {description: Refund list}
+  /v1/refunds/{refund}:
+    parameters:
+      - {name: refund, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Retrieve a refund
+      responses:
+        '200': {description: Refund}
         '404': {$ref: '#/components/responses/Missing'}
 components:
   requestBodies:
@@ -628,3 +658,106 @@ x-supermock-mappings:
             - *existingId
             - *requireAction
     response: *intentResult
+
+  - name: Refund a captured payment
+    priority: 1
+    request:
+      method: POST
+      urlPath: /v1/refunds
+      formParameters:
+        amount: {or: [{absent: true}, {matches: '[1-9][0-9]{0,7}'}]}
+        reason: {or: [{absent: true}, {matches: 'duplicate|fraudulent|requested_by_customer'}]}
+    metadata:
+      supermockExpression: >-
+        {{formData request.body 'f' nested=true urlDecode=true}}{{#assign 'chargeKey'}}{{#if f.charge}}{{f.charge.first}}{{else}}{{jsonPath (state f.payment_intent.first context='stripe.intents') '$.latest_charge'}}{{/if}}{{/assign}}{{parseJson (state chargeKey context='stripe.charges') 'charge'}}{{and (not (and f.charge f.payment_intent)) (or (not f.charge) (eq f.charge f.charge.first)) (or (not f.payment_intent) (eq f.payment_intent f.payment_intent.first)) (or (not f.reason) (eq f.reason f.reason.first)) charge.captured (not charge.refunded) (or (not f.amount) (and (eq f.amount f.amount.first) (matches f.amount.first '[1-9][0-9]{0,7}') (lte (math f.amount.first '+' 0) (math charge.amount_captured '-' charge.amount_refunded))))}}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - {operation: REQUEST_VAR, key: refundId, value: "re_{{randomValue type='ALPHANUMERIC' length=24}}"}
+            - operation: REQUEST_VAR
+              key: chargeId
+              value: >-
+                {{formData request.body 'f' nested=true urlDecode=true}}{{#if f.charge}}{{f.charge.first}}{{else}}{{jsonPath (state f.payment_intent.first context='stripe.intents') '$.latest_charge'}}{{/if}}
+            - operation: SET
+              context: stripe.sequence
+              key: refunds
+              value: "{{#if previousValue}}{{math previousValue '+' 1}}{{else}}1{{/if}}"
+            - operation: SET
+              context: stripe.refunds
+              key: "{{refundId}}"
+              value: >-
+                {{formData request.body 'f' nested=true urlDecode=true}}
+                {{parseJson (state chargeId context='stripe.charges') 'charge'}}
+                {"order":{{state 'refunds' context='stripe.sequence'}},"data":{
+                "id":"{{refundId}}","object":"refund","charge":"{{chargeId}}","payment_intent":"{{charge.payment_intent}}",
+                "status":"succeeded","created":{{now format='unix'}},"currency":"{{charge.currency}}",
+                "amount":{{#if f.amount}}{{math f.amount.first '+' 0}}{{else}}{{math charge.amount_captured '-' charge.amount_refunded}}{{/if}},
+                "reason":{{#if f.reason}}{{{toJson f.reason.first}}}{{else}}null{{/if}} }}
+            - operation: SET
+              context: stripe.charges
+              key: "{{chargeId}}"
+              value: >-
+                {{parseJson previousValue 'charge'}}
+                {{val (math charge.amount_refunded '+' (jsonPath (state refundId context='stripe.refunds') '$.data.amount')) assign='total'}}
+                {{#jsonMerge previousValue}}
+                {"amount_refunded":{{total}},"refunded":{{eq total charge.amount_captured}}}
+                {{/jsonMerge}}
+    response:
+      headers: *json
+      transformers: [response-template]
+      body: "{{{toJson (jsonPath (state refundId context='stripe.refunds') '$.data')}}}"
+  - name: Unknown charge for refund
+    priority: 3
+    request:
+      method: POST
+      urlPath: /v1/refunds
+      formParameters: {charge: {matches: '.+'}, payment_intent: {absent: true}}
+    metadata:
+      supermockExpression: "{{formData request.body 'f' urlDecode=true}}{{not (state f.charge.first context='stripe.charges')}}"
+    response:
+      status: 404
+      headers: *json
+      jsonBody: {error: {type: invalid_request_error, code: resource_missing, param: charge, message: No such charge}}
+  - name: Unknown payment intent for refund
+    priority: 3
+    request:
+      method: POST
+      urlPath: /v1/refunds
+      formParameters: {payment_intent: {matches: '.+'}, charge: {absent: true}}
+    metadata:
+      supermockExpression: "{{formData request.body 'f' urlDecode=true}}{{not (state f.payment_intent.first context='stripe.intents')}}"
+    response: *missingIntent
+  - name: Invalid refund
+    priority: 10
+    request: {method: POST, urlPath: /v1/refunds}
+    response:
+      status: 400
+      headers: *json
+      jsonBody: {error: {type: invalid_request_error, message: Check the captured amount and provide one valid payment reference}}
+  - name: Retrieve refund
+    priority: 1
+    request: &getRefund {method: GET, urlPathTemplate: '/v1/refunds/{refund}'}
+    metadata:
+      supermockStateMatchers:
+        - {key: "{{request.path.refund}}", context: stripe.refunds, matcher: {matchesJsonPath: '$.data.id'}}
+    response:
+      headers: *json
+      transformers: [response-template]
+      body: "{{{toJson (jsonPath (state request.path.refund context='stripe.refunds') '$.data')}}}"
+  - name: Unknown refund
+    priority: 10
+    request: *getRefund
+    response:
+      status: 404
+      headers: *json
+      jsonBody: {error: {type: invalid_request_error, code: resource_missing, param: id, message: No such refund}}
+  - name: List refunds
+    request: {method: GET, urlPath: /v1/refunds}
+    response:
+      headers: *json
+      transformers: [response-template]
+      body: >-
+        {{#assign 'rows'}}[{{#each (listState 'stripe.refunds')}}{{{this}}}{{#unless @last}},{{/unless}}{{/each}}]{{/assign}}
+        {"object":"list","url":"/v1/refunds","has_more":false,"data":[
+        {{#each (jsonSort rows '$[*].order' order='desc')}}{{{toJson this.data}}}{{#unless @last}},{{/unless}}{{/each}}]}
