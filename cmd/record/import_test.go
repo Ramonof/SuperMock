@@ -176,7 +176,7 @@ func TestImportHAR(t *testing.T) {
 	runImport(t, admin.URL, filepath.Join(root, "input.har"), "--import-config-file", filepath.Join(root, "settings.yaml"))
 	for _, bad := range []string{`{"log":{}}`, `{"log":{"entries":[]}}`, strings.Replace(raw, "201", "0", 1), strings.Replace(raw, `"log"`, `"request":{},"log"`, 1)} {
 		writePlayback(t, root, "invalid.har", bad)
-		if _, err := (options{}).readImport(filepath.Join(root, "invalid.har"), 0); err == nil {
+		if _, err := (options{}).readImport(filepath.Join(root, "invalid.har"), 0, false); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -220,7 +220,7 @@ func TestImportPostmanForms(t *testing.T) {
 	}
 	for _, bad := range []string{strings.Replace(collection, "2.0.0", "1.0.0", 1), strings.Replace(collection, "urlencoded", "file", 1), strings.Replace(collection, "yes", "{{missing}}", 1)} {
 		writePlayback(t, root, "collection.json", bad)
-		if _, err := (options{}).readImport(path, 0); err == nil {
+		if _, err := (options{}).readImport(path, 0, false); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -262,7 +262,7 @@ components:
 	for _, bad := range []string{`{"openapi":"3.0.0","paths":null}`, `{"openapi":"2.0","paths":{}}`, `openapi: 3.0.1
 paths: {"/bad": {get: {responses: {"200": {$ref: 'file:///other.yaml'}}}}}`} {
 		writePlayback(t, root, "bad.yml", bad)
-		if _, err := (options{}).readImport(filepath.Join(root, "bad.yml"), 0); err == nil {
+		if _, err := (options{}).readImport(filepath.Join(root, "bad.yml"), 0, false); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -317,7 +317,7 @@ responses:
 	}
 	for _, bad := range []string{strings.Replace(spec, "#/definitions/Tag", "file:///untrusted.yaml", 1), strings.Replace(spec, "2.0", "1.2", 1), `{"swagger":"2.0","paths":{"/test":null}}`, `{"swagger":"2.0","paths":{"/test":{"get":{"responses":{"200":null}}}}}`} {
 		writePlayback(t, root, "bad.json", bad)
-		if _, err := (options{}).readImport(filepath.Join(root, "bad.json"), 0); err == nil {
+		if _, err := (options{}).readImport(filepath.Join(root, "bad.json"), 0, false); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -451,6 +451,98 @@ func TestImportMountebankFailsBeforeUpload(t *testing.T) {
 		args[0] = filepath.Join(root, args[0])
 		if err := runCommand(append([]string{"import", "--api", server.URL, "--to=42"}, args...), io.Discard, io.Discard); err == nil {
 			t.Error(args)
+		}
+	}
+}
+
+func TestImportGeneratedOpenAPIParameters(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: Trips, version: '1'}
+paths:
+  /trips/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, enum: [abc]}}
+    get:
+      parameters:
+        - {name: view, in: query, required: true, schema: {type: string, default: summary}}
+        - {name: ignored, in: query, schema: {type: string, default: unused}}
+      responses:
+        200:
+          description: ok
+          content:
+            text/plain:
+              examples:
+                first: {value: simple}
+                second: {value: detail, x-parameter-values: {view: full}}
+`
+	root := t.TempDir()
+	writePlayback(t, root, "spec.yml", spec)
+	path := filepath.Join(root, "spec.yml")
+	t.Setenv("WMC_IMPORT_GENERATE_PARAMETERS", "")
+	writePlayback(t, root, "config.yml", "import: {generate_parameters: true}\n")
+	t.Setenv("WMC_VALUES_CONFIG_FILE", filepath.Join(root, "config.yml"))
+	for i, args := range [][]string{nil, {"--generate-parameters"}} {
+		store, api := importServer(t)
+		if i == 1 {
+			t.Setenv("WMC_IMPORT_GENERATE_PARAMETERS", "false")
+		}
+		if out := runImport(t, api, path, args...); out != "imported 2\n" {
+			t.Fatal(out)
+		}
+		if len(store.saved) != 2 {
+			t.Fatal(store.sizes)
+		}
+		a, b := store.saved[0], store.saved[1]
+		if a.Path != "/trips/abc" || b.Path != a.Path || a.QueryParams != `{"view":"summary"}` || b.QueryParams != `{"view":"full"}` ||
+			a.ResponseBody != "simple" || b.ResponseBody != "detail" {
+			t.Fatal(a, b)
+		}
+	}
+	t.Setenv("WMC_IMPORT_GENERATE_PARAMETERS", "true")
+	writePlayback(t, root, "config.yml", "import: {generate_parameters: false}\n")
+	writePlayback(t, root, "swagger.yml", `swagger: "2.0"
+info: {title: Trips, version: "1"}
+basePath: /v2
+paths:
+  /trips/{id}:
+    get:
+      parameters:
+        - {name: id, in: path, required: true, type: string, enum: [trip]}
+      responses:
+        "200": {description: ok, examples: {text/plain: trip}}
+`)
+	swagger := filepath.Join(root, "swagger.yml")
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "/v2/trips/trip"}, {[]string{"--generate-parameters=false"}, "/v2/trips/{id}"},
+	} {
+		store, api := importServer(t)
+		runImport(t, api, swagger, tc.args...)
+		if len(store.saved) != 1 || store.saved[0].Path != tc.want {
+			t.Fatal(store.saved)
+		}
+	}
+}
+
+func TestImportGeneratedParametersRejectBeforeUpload(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test")
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("unexpected upload") }))
+	defer api.Close()
+	root := t.TempDir()
+	writePlayback(t, root, "mappings/a.json", singleImport)
+	writePlayback(t, root, "bad.yml", "openapi: 3.0.3\npaths: {'/bad/{missing}': {get: {responses: {'200': {description: ok}}}}}\n")
+	writePlayback(t, root, "mb.json", `{"protocol":"http","stubs":[{"responses":[{"is":{"body":"ok"}}]}]}`)
+	writePlayback(t, root, "archive.zip", "PK\x03\x04")
+	for _, name := range []string{".", "mappings/a.json", "bad.yml", "mb.json", "archive.zip"} {
+		err := runCommand([]string{"import", "--generate-parameters", "--api", api.URL, "--to=42", filepath.Join(root, name)}, io.Discard, io.Discard)
+		want := "--generate-parameters"
+		if name == "bad.yml" {
+			want = "undeclared path parameter"
+		}
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "flag provided but not defined") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

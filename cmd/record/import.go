@@ -32,6 +32,7 @@ func importCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		o.project = id
 		return nil
 	})
+	generate := flags.Bool("generate-parameters", false, "generate path and required query values from OpenAPI or Swagger schemas")
 	var imposter int
 	flags.Func("imposter", "one-based imposter number in a Mountebank JSON document", func(value string) error {
 		n, err := strconv.Atoi(value)
@@ -46,17 +47,17 @@ func importCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return err
 	}
-	if err = runnerDefaults(flags, "WMC_IMPORT_", "to", "import-config-file", "imposter"); err != nil {
+	if err = runnerDefaults(flags, "WMC_IMPORT_", "to", "import-config-file", "imposter", "generate-parameters"); err != nil {
 		return err
 	}
 	if len(paths) != 1 || paths[0] == "" || o.project == 0 {
-		return errors.New("usage: import FILE_OR_DIRECTORY --to PROJECT_ID [--api URL] [--import-config-file FILE] [--imposter N]")
+		return errors.New("usage: import FILE_OR_DIRECTORY --to PROJECT_ID [--api URL] [--import-config-file FILE] [--imposter N | --generate-parameters]")
 	}
 	admin, err := newAdminClient(o.api)
 	if err != nil {
 		return err
 	}
-	batch, err := o.readImport(paths[0], imposter)
+	batch, err := o.readImport(paths[0], imposter, *generate)
 	if err != nil {
 		return err
 	}
@@ -91,7 +92,7 @@ type projectImport struct {
 	count           int
 }
 
-func (o options) readImport(path string, imposter int) (*projectImport, error) {
+func (o options) readImport(path string, imposter int, generate bool) (*projectImport, error) {
 	path = filepath.Clean(path)
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -99,6 +100,9 @@ func (o options) readImport(path string, imposter int) (*projectImport, error) {
 	}
 	var mappings rest.ImportMappings
 	if info.IsDir() {
+		if generate {
+			return nil, errors.New("--generate-parameters requires an OpenAPI or Swagger file")
+		}
 		if imposter != 0 {
 			return nil, errors.New("--imposter requires a Mountebank JSON file")
 		}
@@ -113,12 +117,15 @@ func (o options) readImport(path string, imposter int) (*projectImport, error) {
 			return nil, errMB
 		}
 		if data != nil {
+			if generate {
+				return nil, errors.New("--generate-parameters does not apply to Mountebank imports")
+			}
 			if o.policy != "" || o.target.Rules != nil {
 				return nil, errors.New("--import-config-file does not apply to Mountebank imports")
 			}
 			return &projectImport{endpoint: fmt.Sprintf("/projects/%d/mountebank", o.project), media: "application/json", data: data, count: count}, nil
 		}
-		mappings, err = rest.ReadImportFile(raw)
+		mappings, err = rest.ReadImportFileWithOptions(raw, rest.ImportFileOptions{GenerateParameters: generate})
 	}
 	if err != nil {
 		return nil, err

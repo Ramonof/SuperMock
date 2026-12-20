@@ -18,11 +18,23 @@ type ImportMappings []wireMapping
 
 const ImportLimit = wireProjectLimit
 
+type ImportFileOptions struct {
+	GenerateParameters bool
+}
+
 func ReadImportFile(data []byte) (ImportMappings, error) {
+	return ReadImportFileWithOptions(data, ImportFileOptions{})
+}
+
+func ReadImportFileWithOptions(data []byte, opts ImportFileOptions) (ImportMappings, error) {
+	const needsSpec = "--generate-parameters requires an OpenAPI or Swagger file"
 	if len(data) > wireProjectLimit {
 		return nil, errors.New("import exceeds 20 MiB")
 	}
 	if bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+		if opts.GenerateParameters {
+			return nil, errors.New(needsSpec)
+		}
 		archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 		if err != nil {
 			return nil, err
@@ -38,8 +50,8 @@ func ReadImportFile(data []byte) (ImportMappings, error) {
 		}
 	}
 	var fields map[string]json.RawMessage
+	format := ""
 	if json.Unmarshal(data, &fields) == nil {
-		format := ""
 		for _, key := range []string{"request", "mappings", "log", "item", "openapi", "swagger"} {
 			if fields[key] == nil {
 				continue
@@ -52,20 +64,23 @@ func ReadImportFile(data []byte) (ImportMappings, error) {
 		if isYAML && format != "openapi" && format != "swagger" {
 			return nil, errors.New("YAML import requires an API specification")
 		}
-		switch format {
-		case "swagger":
-			converted, err := convertSwagger(data)
-			if err != nil {
-				return nil, err
-			}
-			return readOpenAPIImport(converted)
-		case "openapi":
-			return readOpenAPIImport(data)
-		case "log":
-			return readHARImport(data)
-		case "item":
-			return readCollectionImport(data)
+	}
+	if opts.GenerateParameters && format != "openapi" && format != "swagger" {
+		return nil, errors.New(needsSpec)
+	}
+	switch format {
+	case "swagger":
+		converted, err := convertSwagger(data)
+		if err != nil {
+			return nil, err
 		}
+		return readOpenAPIImport(converted, opts.GenerateParameters)
+	case "openapi":
+		return readOpenAPIImport(data, opts.GenerateParameters)
+	case "log":
+		return readHARImport(data)
+	case "item":
+		return readCollectionImport(data)
 	}
 	return decodeWireMappings(data)
 }
@@ -176,10 +191,8 @@ func readHARImport(data []byte) (ImportMappings, error) {
 	return mappings, nil
 }
 
-func readOpenAPIImport(data []byte) (ImportMappings, error) {
-	// Preserve path templates. The schema generator supplies a response when
-	// there is no example, without fixing path parameters to sample values.
-	stubs, err := openAPIStubs(data, 1, false)
+func readOpenAPIImport(data []byte, generate bool) (ImportMappings, error) {
+	stubs, err := openAPIStubs(data, 1, generate)
 	if err != nil {
 		return nil, err
 	}
