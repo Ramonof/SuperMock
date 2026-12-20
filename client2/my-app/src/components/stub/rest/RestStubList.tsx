@@ -4,6 +4,7 @@ import { Flex, Spinner, Text, Button, HStack, Box } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
+import StubBrowser from "./StubBrowser";
 import ClearHttpStubs from "./ClearHttpStubs";
 import MatchedStub, { type StubMatch } from "./MatchedStub";
 import { useCSVSourceCatalog, type CSVSourceRef } from "./csvSourceCatalog";
@@ -360,7 +361,9 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allow
 					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>}
 			<div className="stub-list" tabIndex={-1} ref={list} role="region" aria-label="REST stubs">
-				{restStubs?.map(stub => <RestStubItem key={stub.id} Project={stub} sourceWarning={sourceWarning(stub.request_conditions?.dataSource)} />)}
+				{restStubs.length > 0 && <StubBrowser key={ProjectId} stubs={restStubs} renderStub={stub =>
+					<RestStubItem key={stub.id} Project={stub} sourceWarning={sourceWarning(stub.request_conditions?.dataSource)} />
+				} />}
 				{!isLoading && restStubs.length === 0 && <div className="empty-state"><div className="empty-state__mark">↗</div><Text className="section-title">No request stubs yet</Text><Text className="section-copy">Add an endpoint to start shaping your mock API.</Text></div>}
 			</div>
 		</>
