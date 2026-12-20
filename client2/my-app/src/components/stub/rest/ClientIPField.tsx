@@ -28,10 +28,23 @@ export default function ClientIPField({conditions, onChange}: Props) {
         else delete next.clientIp;
         onChange(JSON.stringify(next, null, 2));
     }
+    return <ClientIPMatch mode={mode} value={value} update={update} disabled={!rules} />;
+}
+
+type MatchProps = {
+    mode: string;
+    value: string;
+    update: (operator: string, text: string) => void;
+    disabled?: boolean;
+    recorded?: boolean;
+};
+
+export function ClientIPMatch({mode, value, update, disabled, recorded}: MatchProps) {
     const exact = mode === "equalTo";
+    const label = recorded ? "Recorded client IP" : "Client IP";
     return <>
-        <label>Client IP match
-            <select disabled={!rules} value={mode} onChange={event => update(event.target.value, value)}>
+        <label>{label} match
+            <select disabled={disabled} value={mode} onChange={event => update(event.target.value, value)}>
                 <option value="">Any address</option>
                 <option value="equalTo">Exact address</option>
                 <option value="matches">Matches regex</option>
@@ -39,11 +52,13 @@ export default function ClientIPField({conditions, onChange}: Props) {
             </select>
         </label>
         {mode && <>
-            <label>{exact ? "Client IP address" : "Client IP pattern"}
+            <label>{label} {exact ? "address" : "pattern"}
                 <input required value={value} placeholder={exact ? "192.0.2.7" : "2001:db8:.*"}
                     onChange={event => update(mode, event.target.value)} />
             </label>
-            <small>Uses the direct connection address. Behind a proxy this is the proxy’s IP address.</small>
+            <small>{recorded
+                ? "Only requests with a recorded client IP can match, including when using a negative pattern."
+                : "Uses the direct connection address. Behind a proxy this is the proxy’s IP address."}</small>
         </>}
     </>;
 }
