@@ -83,3 +83,34 @@ func TestWireDataExistsNativeBindingsRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestWireDatabaseIDWithoutMetadata(t *testing.T) {
+	raw := json.RawMessage(`{"name":"data-exists","parameters":{"id":"database:stock","query":"sku = 'tea'"}}`)
+	binding, err := decodeWireDataExists(raw, nil)
+	if err != nil || binding.Kind != "database" || binding.Name != "stock" || binding.Where != "sku = 'tea'" {
+		t.Fatal(binding, err)
+	}
+	stub := models.RestStub{Name: "stock", Method: "GET", Path: "/stock", Type: "text", ResponseBody: "ok", ResponseStatus: 200,
+		RequestConditions: &models.RequestConditions{DataSource: binding}}
+	m, err := mappingFromStub(stub)
+	if err != nil || string(m.Request.CustomMatcher) != string(raw) {
+		t.Fatal(m, err)
+	}
+	m.Metadata = nil
+	imported, err := m.stub(1)
+	if err != nil || imported.CSVBinding() == nil || *imported.CSVBinding() != *binding {
+		t.Fatal(imported, err)
+	}
+	if _, err := decodeWireDataExists(raw, &models.CSVBinding{Name: "stock", Kind: "csv", Where: binding.Where}); err == nil {
+		t.Fatal("explicit database ID was silently changed to CSV")
+	}
+	legacy := json.RawMessage(strings.Replace(string(raw), "database:stock", "stock", 1))
+	if got, err := decodeWireDataExists(legacy, binding); err != nil || *got != *binding {
+		t.Fatal(got, err)
+	}
+	for _, id := range []string{"database:", "database:../stock", "database:2:stock", "csv:stock"} {
+		if _, err := decodeWireDataExists(json.RawMessage(strings.Replace(string(raw), "database:stock", id, 1)), nil); err == nil {
+			t.Fatal(id)
+		}
+	}
+}

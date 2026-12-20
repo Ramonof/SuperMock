@@ -109,14 +109,23 @@ func decodeWireDataExists(raw json.RawMessage, binding *models.CSVBinding) (*mod
 	var matcher wireDataExists
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&matcher) != nil || matcher.Name != "data-exists" || !models.ValidCSVSourceName(matcher.Parameters.ID) {
+	if decoder.Decode(&matcher) != nil || matcher.Name != "data-exists" {
 		return nil, errors.New("expected a data-exists customMatcher with a local source ID and optional query")
 	}
 	params := matcher.Parameters
-	if binding == nil {
-		return &models.CSVBinding{Name: params.ID, Where: string(params.Query)}, nil
+	name, database := strings.CutPrefix(params.ID, "database:")
+	if !models.ValidCSVSourceName(name) {
+		return nil, errors.New("expected a valid local data source ID")
 	}
-	if binding.Name != params.ID || binding.Where != string(params.Query) || binding.SourceProjectID != 0 || binding.AllowEmpty {
+	if binding == nil {
+		binding = &models.CSVBinding{Name: name, Where: string(params.Query)}
+		if database {
+			binding.Kind = "database"
+		}
+		return binding, nil
+	}
+	// Older exports supply an unqualified ID and the engine in metadata.
+	if database && binding.Kind != "database" || binding.Name != name || binding.Where != string(params.Query) || binding.SourceProjectID != 0 || binding.AllowEmpty {
 		return nil, errors.New("data-exists conflicts with the SuperMock data source binding")
 	}
 	return binding, nil
@@ -316,7 +325,11 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		// Preserve the native binding for older readers and engine selection.
 		metadata["supermockDataSource"] = binding
 		if !binding.AllowEmpty && binding.SourceProjectID == 0 {
-			req.CustomMatcher, err = json.Marshal(wireDataExists{Name: "data-exists", Parameters: wireSourceQuery{ID: binding.Name, Query: wireDataQuery(binding.Where)}})
+			id := binding.Name
+			if binding.Kind == "database" {
+				id = "database:" + id
+			}
+			req.CustomMatcher, err = json.Marshal(wireDataExists{Name: "data-exists", Parameters: wireSourceQuery{ID: id, Query: wireDataQuery(binding.Where)}})
 			if err != nil {
 				return wireMapping{}, err
 			}
