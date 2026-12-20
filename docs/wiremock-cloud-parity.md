@@ -25,6 +25,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026. [Составные поля Faker](https://docs.wiremock.io/response-templating/random-faker).** Добавлены `SlackEmoji.emoji`, `Superhero.name`, `Avatar.image`, `StarWars.callSign`, `Minecraft.tileItemName`, оба рейтинга и числовой результат `Hearthstone`.
+
 **20 декабря 2026. [Характеристики дронов](https://docs.wiremock.io/response-templating/random-faker).** Добавлено 17 вычисляемых полей `Drone`. Вместе с 8 словарными полями доступны все 25 ключей категории.
 
 **20 декабря 2026. [Штрихкоды и идентификаторы](https://docs.wiremock.io/response-templating/random-faker).** Добавлены 16 полей `Barcode` и `Code` с контрольными цифрами GTIN, ISBN и IMEI и отдельными составляющими ISBN.
