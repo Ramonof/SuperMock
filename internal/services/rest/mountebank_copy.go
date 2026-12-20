@@ -36,7 +36,7 @@ func (r mbResponseEntry) step(defaults mbResponse) (models.ResponseStep, error) 
 		}
 		response.StatusCode = nil
 	}
-	step, err := response.step(defaults)
+	step, err := response.step(defaults, len(copies) > 0)
 	step.Delay = delay
 	if err != nil || len(copies) == 0 {
 		return step, err
@@ -123,10 +123,30 @@ func renderMBCopy(stub *models.RestStub, req *http.Request, path string) error {
 		length = len(data)
 	}
 	remaining := 64 << 10
+	rendered := make(responseHeaders, len(headers))
 	for name, values := range headers {
-		for i, v := range values {
+		key := http.CanonicalHeaderKey(name)
+		if protectedMBHeader(key) {
 			remaining -= len(name)
-			if strings.EqualFold(name, "Content-Length") {
+		} else {
+			replaced, err := copies.Apply(name, &remaining)
+			if err != nil || !httpguts.ValidHeaderFieldName(replaced) {
+				return errInvalidRenderedHeader
+			}
+			key = http.CanonicalHeaderKey(replaced)
+			if protectedMBHeader(key) || (key == "Content-Type" && len(values) > 1) {
+				return errInvalidRenderedHeader
+			}
+		}
+		if _, exists := rendered[key]; exists {
+			return errInvalidRenderedHeader
+		}
+		rendered[key] = values
+		for i, v := range values {
+			if i > 0 {
+				remaining -= len(key)
+			}
+			if key == "Content-Length" {
 				values[i] = strconv.Itoa(length)
 				remaining -= len(values[i])
 			} else {
@@ -141,11 +161,21 @@ func renderMBCopy(stub *models.RestStub, req *http.Request, path string) error {
 		}
 	}
 	if headers != nil {
-		data, _ := json.Marshal(headers)
+		data, _ := json.Marshal(rendered)
 		stub.ResponseHeaders = string(data)
 	}
 	stub.ResponseBody, stub.Type = body, cfg.Type
 	return nil
+}
+
+// Do not allow request data to introduce or rename framing and connection fields.
+func protectedMBHeader(name string) bool {
+	switch name {
+	case "Host", "Content-Length", "Connection", "Keep-Alive", "Transfer-Encoding", "Te", "Trailer",
+		"Upgrade", "Proxy-Connection", "Proxy-Authenticate", "Proxy-Authorization", "Expect":
+		return true
+	}
+	return false
 }
 
 func (cfg mbCopyResponse) renderBody(copies mountebank.Replacements) (string, error) {

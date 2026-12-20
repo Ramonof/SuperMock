@@ -208,3 +208,24 @@ func TestMountebankCopyXPath(t *testing.T) {
 		}
 	}
 }
+
+func TestMountebankCopyHeaderNames(t *testing.T) {
+	const doc = `{"protocol":"http","stubs":[{"responses":[{"is":{"headers":{"X-TOKEN":["first","TOKEN"],"X-Static":"fixed","content-length":"1"},"body":"TOKEN"},"behaviors":[{"copy":{"from":{"query":"v"},"into":"TOKEN","using":{"method":"regex","selector":"([\\s\\S]+)"}}}]}]}]}`
+	out := serveMBCopy(t, doc, "/run?v=Ref", "", nil)
+	if out.Code != 200 || strings.Join(out.Header().Values("X-Ref"), ",") != "first,Ref" || out.Header().Get("X-Token") != "" || out.Header().Get("Content-Length") != "3" {
+		t.Fatal(out.Code, out.Header(), out.Body.String())
+	}
+	for _, name := range []string{"sTAtic", "a+b", "bad%0D%0AX-Injected", "bad%3Aname"} {
+		out := serveMBCopy(t, doc, "/run?v="+name, "", nil)
+		if out.Code != 400 || out.Header().Get("X-Static") != "" || out.Header().Get("X-Injected") != "" {
+			t.Error(name, out.Code, out.Header())
+		}
+	}
+	doc2 := strings.Replace(doc, "X-TOKEN", "TOKEN", 1)
+	for _, name := range []string{"Content-Type", "Host", "connection", "Transfer-Encoding", "trailer", "UPGRADE", "Proxy-Connection", "keep-alive", "TE"} {
+		out := serveMBCopy(t, doc2, "/run?v="+name, "", nil)
+		if out.Code != 400 {
+			t.Error(name, out.Code, out.Header())
+		}
+	}
+}

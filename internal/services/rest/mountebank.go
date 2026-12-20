@@ -203,7 +203,7 @@ func (imp mbImposter) convert(project int) ([]models.RestStub, error) {
 	if fallbackNeeded {
 		priority := int32(2147483647)
 		s := models.RestStub{ProjectId: project, Method: "ANY", Path: anyURL, Name: label + " default", Priority: &priority, QueryParams: "{}", ResponseSequence: "[]"}
-		step, err := (mbResponse{}).step(imp.DefaultResponse)
+		step, err := (mbResponse{}).step(imp.DefaultResponse, false)
 		if err != nil {
 			return nil, err
 		}
@@ -217,7 +217,7 @@ func (imp mbImposter) convert(project int) ([]models.RestStub, error) {
 	return stubs, nil
 }
 
-func (response mbResponse) step(defaults mbResponse) (models.ResponseStep, error) {
+func (response mbResponse) step(defaults mbResponse, copying bool) (models.ResponseStep, error) {
 	status := 200
 	for _, raw := range []json.RawMessage{defaults.StatusCode, response.StatusCode} {
 		if len(raw) > 0 && json.Unmarshal(raw, &status) != nil {
@@ -234,7 +234,12 @@ func (response mbResponse) step(defaults mbResponse) (models.ResponseStep, error
 	headers := responseHeaders{}
 	if fields != nil {
 		for key, values := range *fields {
-			headers[http.CanonicalHeaderKey(key)] = values
+			// Header names can contain case-sensitive copy tokens.
+			canonical := http.CanonicalHeaderKey(key)
+			if !copying || protectedMBHeader(canonical) {
+				key = canonical
+			}
+			headers[key] = values
 		}
 	}
 	if _, hasConnection := headers["Connection"]; !hasConnection {
