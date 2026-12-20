@@ -129,3 +129,11 @@ func TestBuiltinDiscord(t *testing.T) {
 		{"POST", "/api/v10/channels/1453632921600000003/messages", 200, "Deployment finished"},
 	})
 }
+
+func TestBuiltinSnowflake(t *testing.T) {
+	checkLibraryRoutes(t, "snowflake", []libraryRequest{
+		{"POST", "/api/v2/statements", 200, "TOTAL"},
+		{"GET", "/api/v2/statements/01b70111-0000-1000-0000-000000001234?partition=0", 200, "jsonv2"},
+		{"POST", "/api/v2/statements/01b70111-0000-1000-0000-000000001234/cancel", 200, "canceled"},
+	})
+}

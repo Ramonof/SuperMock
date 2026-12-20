@@ -1,0 +1,47 @@
+openapi: 3.0.3
+info:
+  title: "Snowflake"
+  version: '1.0'
+  description: "Submit a SQL statement, inspect a sample result set or cancel a statement. No SQL is executed."
+  x-tags: ["sql","warehouse","analytics"]
+paths:
+  /api/v2/statements:
+    post:
+      summary: "Submit a statement"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"statement":"SELECT 42 AS TOTAL","timeout":30}
+      responses:
+        '200':
+          description: "Submit a statement"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"statementHandle":"01b70111-0000-1000-0000-000000001234","statementStatusUrl":"/api/v2/statements/01b70111-0000-1000-0000-000000001234","createdOn":1767225600000,"code":"090001","message":"Statement executed successfully.","sqlState":"00000","resultSetMetaData":{"numRows":1,"format":"jsonv2","partitionInfo":[{"rowCount":1,"uncompressedSize":8}],"rowType":[{"name":"TOTAL","type":"fixed","precision":38,"scale":0,"nullable":false}]},"data":[["42"]]}
+  /api/v2/statements/{statementHandle}:
+    parameters:
+      - {name: statementHandle, in: path, required: true, schema: {type: string}}
+    get:
+      summary: "Read a statement result"
+      responses:
+        '200':
+          description: "Read a statement result"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"statementHandle":"01b70111-0000-1000-0000-000000001234","statementStatusUrl":"/api/v2/statements/01b70111-0000-1000-0000-000000001234","createdOn":1767225600000,"code":"090001","message":"Statement executed successfully.","sqlState":"00000","resultSetMetaData":{"numRows":1,"format":"jsonv2","partitionInfo":[{"rowCount":1,"uncompressedSize":8}],"rowType":[{"name":"TOTAL","type":"fixed","precision":38,"scale":0,"nullable":false}]},"data":[["42"]]}
+  /api/v2/statements/{statementHandle}/cancel:
+    parameters:
+      - {name: statementHandle, in: path, required: true, schema: {type: string}}
+    post:
+      summary: "Cancel a statement"
+      responses:
+        '200':
+          description: "Cancel a statement"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"code":"000604","message":"Statement canceled.","sqlState":"57014","statementHandle":"01b70111-0000-1000-0000-000000001234"}

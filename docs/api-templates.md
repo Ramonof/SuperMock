@@ -18,6 +18,7 @@
 | [Tavily](https://docs.tavily.com/documentation/api-reference/endpoint/search) | `builtin.tavily` | Поиск, извлечение текста и карта сайта |
 | [Perplexity](https://docs.perplexity.ai/api-reference/sonar-post) | `builtin.perplexity` | Ответ Sonar с источниками и результаты поиска |
 | [Discord](https://docs.discord.com/developers/resources/message) | `builtin.discord` | Аккаунт бота, история канала, чтение и отправка сообщения |
+| [Snowflake](https://docs.snowflake.com/en/developer-guide/sql-api/reference) | `builtin.snowflake` | Отправка, результат и отмена запроса без выполнения SQL |
 
 ## Выбор шаблона в интерфейсе
 
