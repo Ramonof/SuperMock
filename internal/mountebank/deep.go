@@ -31,9 +31,9 @@ func (c *compiler) deepEquals(raw json.RawMessage, opts options) (check, error) 
 					return nil, errors.New("invalid deepEquals field name")
 				}
 			}
-		case "method", "path":
+		case "method", "path", "ip", "requestFrom":
 			if s, ok := want.(string); !ok || s == "" {
-				return nil, errors.New("expected a nonempty method or path")
+				return nil, errors.New("expected a nonempty method, path or client address")
 			}
 		case "body":
 		default:

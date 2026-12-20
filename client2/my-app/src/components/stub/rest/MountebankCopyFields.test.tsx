@@ -150,3 +150,15 @@ it("rejects filesystem paths and invalid key indexes before saving", async () =>
     await waitFor(()=>expect(alert).toHaveBeenCalledWith(expect.stringMatching(/index/i)));
     expect(request).toHaveBeenCalledOnce();
 });
+
+it("stores socket fields without a named field selector", async () => {
+    form(true);
+    await screen.findByDisplayValue("//b:Title");
+    change("Source 2", "ip");
+    change("Source 3", "requestFrom");
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    const response = JSON.parse(JSON.parse(request.mock.calls[1][0].data).response_body);
+    expect(response.copy[1].from).toBe("ip");
+    expect(response.copy[2].from).toBe("requestFrom");
+});

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -69,6 +70,17 @@ func (p *Predicates) Matches(r *http.Request, path string, readBody func() ([]by
 func (in *input) values(field, name string, sensitive bool) []string {
 	var params url.Values
 	switch field {
+	case "ip", "requestFrom":
+		// Mountebank reads the socket, never the proxy headers. Its socketName
+		// concatenates the port directly, even when the address is IPv6.
+		host, port, err := net.SplitHostPort(in.request.RemoteAddr)
+		if err != nil {
+			return []string{in.request.RemoteAddr}
+		}
+		if field == "requestFrom" && port != "" && port != "0" {
+			host += ":" + port
+		}
+		return []string{host}
 	case "path":
 		return []string{in.path}
 	case "method":
@@ -262,7 +274,7 @@ func (c *compiler) fields(op string, raw json.RawMessage, opts options) (check, 
 			if json.Unmarshal(v, &names) != nil || len(names) == 0 {
 				return nil, errors.New("expected named predicate fields")
 			}
-		case "path", "body", "method":
+		case "path", "body", "method", "ip", "requestFrom":
 			names = map[string]json.RawMessage{"": v}
 		default:
 			return nil, fmt.Errorf("unsupported request field %q", field)

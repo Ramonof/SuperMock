@@ -154,7 +154,7 @@ export default function MountebankCopyFields({ draft, project, onChange }: { dra
                 <label>Token<Input aria-label={`Token ${n}`} value={rule.into} onChange={e => edit({ into: e.target.value })} /></label>
                 <label>Source
                     <Select aria-label={`Source ${n}`} value={rule.source} onChange={e => edit({ source: e.target.value })}>
-                        {["body", "method", "path", "headers", "query", "form"].map(s => <option key={s} value={s}>{s}</option>)}
+                        {["body", "method", "path", "headers", "query", "form", "ip", "requestFrom"].map(s => <option key={s} value={s}>{s}</option>)}
                     </Select>
                 </label>
                 {named(rule.source) && <label>Field name

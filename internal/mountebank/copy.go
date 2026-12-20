@@ -72,7 +72,7 @@ func (c Copy) compile() (copyRule, error) {
 	}
 	if json.Unmarshal(c.From, &rule.field) == nil {
 		switch rule.field {
-		case "body", "method", "path":
+		case "body", "method", "path", "ip", "requestFrom":
 		default:
 			return rule, errors.New("unsupported copy source")
 		}
