@@ -14,8 +14,9 @@ import (
 )
 
 type subgraph struct {
-	document string
-	keys     map[string][]entityKey
+	document                     string
+	keys                         map[string][]entityKey
+	contextName, fromContextName string
 }
 
 type entityKey struct {
@@ -29,6 +30,8 @@ var federationURL = regexp.MustCompile(`^https://specs\.apollo\.dev/federation/v
 // Each signature is installed under the name imported by @link, or the
 // specification namespace when the directive is not imported.
 var federationDirectives = map[string]string{
+	"context":          "(name: String!) repeatable on OBJECT | INTERFACE | UNION",
+	"fromContext":      "(field: %s) on ARGUMENT_DEFINITION",
 	"authenticated":    "on FIELD_DEFINITION | OBJECT | INTERFACE | SCALAR | ENUM",
 	"requiresScopes":   "(scopes: [[%s!]!]!) on FIELD_DEFINITION | OBJECT | INTERFACE | SCALAR | ENUM",
 	"policy":           "(policies: [[%s!]!]!) on FIELD_DEFINITION | OBJECT | INTERFACE | SCALAR | ENUM",
@@ -49,7 +52,7 @@ var federationDirectives = map[string]string{
 
 // Federation helper scalars use the same @link namespace and import rules
 // as directives, but their names and aliases have no @ prefix.
-var federationScalars = map[string]string{"Scope": "requiresScopes", "Policy": "policy"}
+var federationScalars = map[string]string{"Scope": "requiresScopes", "Policy": "policy", "ContextFieldValue": "fromContext"}
 
 func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error) {
 	names := map[string]string{}
@@ -64,6 +67,8 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 			return minor >= 5
 		case "policy":
 			return minor >= 6
+		case "context", "fromContext":
+			return minor >= 8
 		case "cost", "listSize":
 			return minor >= 9
 		}
@@ -168,7 +173,7 @@ func prepareSubgraph(sdl *ast.SchemaDocument, document string) (*subgraph, error
 	if err != nil {
 		return nil, err
 	}
-	sg := &subgraph{document: document, keys: map[string][]entityKey{}}
+	sg := &subgraph{document: document, keys: map[string][]entityKey{}, contextName: names["context"], fromContextName: names["fromContext"]}
 	// Federation 1 subgraphs may describe an entity entirely with extend type.
 	defined := map[string]bool{}
 	hasObject := false

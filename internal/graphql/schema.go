@@ -68,6 +68,9 @@ func CompileProjectSchema(document string, federated bool) (*Schema, error) {
 		if err := federation.validateKeys(schema); err != nil {
 			return nil, err
 		}
+		if err := federation.validateContexts(schema); err != nil {
+			return nil, err
+		}
 	}
 	limit := 1 << 20
 	if federated {
