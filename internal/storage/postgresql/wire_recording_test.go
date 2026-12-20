@@ -98,7 +98,8 @@ func TestApplyRecordedMappingsTransaction(t *testing.T) {
 }
 
 func TestWireRecordingRejectsStaleCapturesAndRollsBack(t *testing.T) {
-	s := auditTestStorage(t, 114)
+	s := auditTestStorage(t, 115)
+	entry := models.RestRequestLog{Method: "GET", Path: "/test", Status: 200}
 	ctx := context.Background()
 	must := func(err error) {
 		t.Helper()
@@ -113,8 +114,8 @@ func TestWireRecordingRejectsStaleCapturesAndRollsBack(t *testing.T) {
 		return session.ID
 	}
 	id := start()
-	must(s.StageWireCapture(ctx, 1, id, []byte("first")))
-	must(s.StageWireCapture(ctx, 1, id, []byte("second")))
+	must(s.StageWireCapture(ctx, 1, id, []byte("first"), entry))
+	must(s.StageWireCapture(ctx, 1, id, []byte("second"), entry))
 	abort := errors.New("reject plan")
 	plan := func(_ []models.RestStub, raw []json.RawMessage) ([]models.RestStub, error) {
 		if len(raw) != 2 || string(raw[0]) != "first" || string(raw[1]) != "second" {
@@ -128,18 +129,18 @@ func TestWireRecordingRejectsStaleCapturesAndRollsBack(t *testing.T) {
 	abort = nil
 	must(s.FinishWireRecording(ctx, 1, id, false, plan))
 	next := start()
-	if err := s.StageWireCapture(ctx, 1, id, []byte("late")); !errors.Is(err, storage.ErrConflict) {
+	if err := s.StageWireCapture(ctx, 1, id, []byte("late"), entry); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
 	if err := s.FinishWireRecording(ctx, 1, id, true, plan); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
-	if err := s.StageWireCapture(ctx, 2, next, []byte("other")); !errors.Is(err, storage.ErrConflict) {
+	if err := s.StageWireCapture(ctx, 2, next, []byte("other"), entry); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
 	_, err := s.db.Exec("INSERT INTO wire_recording_captures(session_id,mapping) SELECT $1,'{}' FROM generate_series(1,1000)", next)
 	must(err)
-	if err := s.StageWireCapture(ctx, 1, next, []byte("too many")); !errors.Is(err, storage.ErrConflict) {
+	if err := s.StageWireCapture(ctx, 1, next, []byte("too many"), entry); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
 	must(s.StopProxyRecording(ctx, 1, next))

@@ -1,0 +1,179 @@
+package rest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"SuperStub/internal/domain/models"
+	"github.com/google/uuid"
+)
+
+type recordingEvents interface {
+	VisitRecordingEvents(context.Context, int, bool, []string, func(models.WireJournalEntry, []byte) error) error
+}
+
+type snapshotInput struct {
+	wireRecordingOptions
+	Filters *struct {
+		wireRequest
+		IDs             []string `json:"ids,omitempty"`
+		AllowNonProxied bool     `json:"allowNonProxied,omitempty"`
+	} `json:"filters,omitempty"`
+}
+
+var errSnapshotSize = errors.New("recording snapshot exceeds 1000 mappings or 32 MiB")
+var errSnapshotData = errors.New("cannot reconstruct recorded exchange")
+
+func (s *Rest) snapshotWireRecording(w http.ResponseWriter, r *http.Request) {
+	project, _, ok := mappingTarget(w, r)
+	if !ok {
+		return
+	}
+	var input snapshotInput
+	if !recordingInput(w, r, &input) || !input.validOutput() {
+		http.Error(w, "invalid recording snapshot", 400)
+		return
+	}
+	var ids []string
+	var all bool
+	if f := input.Filters; f != nil {
+		input.wireRecordingOptions.Filters = &f.wireRequest
+		ids = f.IDs
+		all = f.AllowNonProxied
+		for _, id := range ids {
+			if _, err := uuid.Parse(id); len(id) != 36 || err != nil {
+				http.Error(w, "expected request UUIDs", 400)
+				return
+			}
+		}
+	}
+	spec, err := input.compile()
+	if err != nil {
+		http.Error(w, "invalid snapshot filter or capture options", 400)
+		return
+	}
+	store, ok := s.stubProvider.(recordingEvents)
+	if !ok {
+		http.Error(w, "recording journal unavailable", 503)
+		return
+	}
+	var group []json.RawMessage
+	size := 0
+	err = store.VisitRecordingEvents(r.Context(), project, all, ids, func(event models.WireJournalEntry, raw []byte) error {
+		m, err := spec.snapshotMapping(project, event, raw)
+		if err != nil {
+			return errSnapshotData
+		}
+		if len(m) == 0 {
+			return nil
+		}
+		size += len(m)
+		if len(group) >= 1000 || size > 32<<20 {
+			return errSnapshotSize
+		}
+		group = append(group, m)
+		return nil
+	})
+	if errors.Is(err, errSnapshotSize) {
+		http.Error(w, err.Error(), 413)
+		return
+	}
+	if errors.Is(err, errSnapshotData) {
+		http.Error(w, err.Error(), 422)
+		return
+	}
+	if err != nil {
+		recordingFailure(w, err)
+		return
+	}
+	batch := recordedBatch{project: project, request: r, options: input.wireRecordingOptions}
+	if !batch.persist() || len(group) == 0 {
+		_, err = batch.plan(nil, group)
+	} else {
+		writer, ok := s.stubSaver.(recordingWriter)
+		if !ok {
+			http.Error(w, "mapping storage unavailable", 503)
+			return
+		}
+		_, err = writer.ApplyRecordedMappings(r.Context(), project, func(current []models.RestStub) ([]models.RestStub, error) {
+			return batch.plan(current, group)
+		})
+	}
+	if err != nil {
+		recordingFailure(w, err)
+		return
+	}
+	batch.respond(w)
+}
+
+// The active buffer owns the actual upstream response. For explicitly
+// selected ordinary journal events only the recorded status is known.
+// Never replay a request or render a live stub to invent an earlier response.
+func (spec captureSpec) snapshotMapping(project int, event models.WireJournalEntry, raw []byte) (json.RawMessage, error) {
+	var m wireMapping
+	var body []byte
+	if event.BinaryBody != nil {
+		body = *event.BinaryBody
+	} else if event.RequestBody != nil {
+		body = []byte(*event.RequestBody)
+	}
+	fields := event.RequestFields
+	full := event.Path
+	req := &http.Request{Method: event.Method, Header: make(http.Header)}
+	if fields != nil {
+		if fields.URL != "" {
+			full = fields.URL
+		}
+		if fields.Headers != nil {
+			req.Header = recordingRequestHeaders(http.Header(fields.Headers))
+		}
+		req.Host = fields.Host
+		req.RemoteAddr = fields.ClientIP
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &m); err != nil || m.Request == nil || m.Response == nil {
+			return nil, errSnapshotData
+		}
+		full = string(m.Request.URL)
+		for name, matcher := range m.Request.Headers {
+			if len(req.Header.Values(name)) > 0 {
+				continue
+			}
+			if matcher.EqualTo != nil {
+				req.Header.Set(name, *matcher.EqualTo)
+			}
+			for _, item := range matcher.HasExactly {
+				if item.EqualTo != nil {
+					req.Header.Add(name, *item.EqualTo)
+				}
+			}
+		}
+	}
+	u, err := url.ParseRequestURI(full)
+	if err != nil || !strings.HasPrefix(full, "/") {
+		return nil, errSnapshotData
+	}
+	req.URL, req.RequestURI = u, full
+	target := requestTarget{path: u.EscapedPath(), full: full}
+	if !spec.matches(req, target, body) {
+		return nil, nil
+	}
+	if len(raw) == 0 {
+		stub, err := proxyRecordedStub(project, full, event.Method, body, event.Status, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		m, err = mappingFromStub(stub)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err = spec.capture(&m, req, target, body); err != nil {
+		return nil, err
+	}
+	return normalizeCapture(m, project)
+}

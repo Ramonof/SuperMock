@@ -26,6 +26,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026. Снимки HTTP-записи.** [POST /recordings/snapshot](https://docs.wiremock.io/api-reference/recordings/take-a-snapshot-recording) поддерживает выбор событий по UUID и условиям запроса без остановки сеанса. [Доступные поля и ограничения](wire-recordings.md#снимок-без-остановки-записи).
+
 **20 декабря 2026. Формат ответа записи.** Поддержаны [FULL и IDS](https://wiremock.org/docs/record-playback/#output-format). В режиме IDS возвращается только список UUID без содержимого ответов. [Применение](wire-recordings.md#формат-результата).
 
 **20 декабря 2026. Сопоставление записанного тела.** Параметр [requestBodyPattern](https://wiremock.org/docs/record-playback/#request-body-matching) поддерживает автоматический выбор, сравнение текста, JSON и XML. [Настройки](wire-recordings.md#сопоставление-тела).

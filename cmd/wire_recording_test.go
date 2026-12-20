@@ -88,7 +88,7 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 		t.Fatal(err)
 	}
 	links := info.MockAPI.Links.Recordings
-	for _, key := range []string{"start", "status", "stop"} {
+	for _, key := range []string{"start", "status", "stop", "snapshot"} {
 		if links[key] != path+"/recordings/"+key {
 			t.Fatal(links)
 		}
@@ -97,6 +97,7 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	body := `{"targetBaseUrl":"` + upstream.URL + `/v1"`
 	call("POST", start, peer, body+"}", 403)
 	call("POST", stop, peer, "", 403)
+	call("POST", links["snapshot"], peer, "{}", 403)
 	grant("write")
 	call("POST", start, peer, `{"targetBaseUrl":"https://denied.invalid"}`, 403)
 	for _, invalid := range []string{"{}", body + `,"persist":null}`, body + `,"typo":true}`, body + `,"persist":true,"persist":false}`, body + "}{}"} {
@@ -128,6 +129,39 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	}
 	hit("reply-1")
 	hit("reply-2")
+	snap := links["snapshot"]
+	t.Run("RecordingSnapshot", func(t *testing.T) {
+		for _, invalid := range []string{`{"filters":{"ids":["bad"]}}`, `{"filters":{"method":"GET","method":"PUT"}}`, `{"filters":{"typo":"x"}}`, `{"outputFormat":"none"}`, `{"targetBaseUrl":"http://example.org"}`} {
+			call("POST", snap, owner, invalid, 400)
+		}
+		var journal struct{ Requests []struct{ ID string } }
+		raw := call("GET", path+"/requests", peer, "", 200)
+		if err := json.Unmarshal([]byte(raw), &journal); err != nil || len(journal.Requests) != 2 {
+			t.Fatal(raw, err)
+		}
+		newest := journal.Requests[0].ID
+		pick := `{"persist":false,"filters":{"ids":["` + newest + `"],"method":"GET","urlPathPattern":"/sto.*"}}`
+		got := call("POST", snap, peer, pick, 200)
+		if !strings.Contains(got, "reply-2") || strings.Contains(got, "reply-1") || !strings.Contains(got, `"url":"/stock?a=1"`) {
+			t.Fatal(got)
+		}
+		if got := call("POST", snap, peer, `{"persist":false,"filters":{"method":"POST"}}`, 200); strings.TrimSpace(got) != `{"mappings":[]}` {
+			t.Fatal(got)
+		}
+		if got := call("POST", snap, peer, `{"outputFormat":"IDS","filters":{"ids":[]}}`, 200); strings.TrimSpace(got) != `{"ids":[]}` {
+			t.Fatal(got)
+		}
+		if got := call("POST", snap, peer, `{"persist":false}`, 200); !strings.Contains(got, "reply-1") || !strings.Contains(got, "reply-2") || !strings.Contains(got, "scenarioName") {
+			t.Fatal(got)
+		}
+		if got := call("GET", links["status"], peer, "", 200); !strings.Contains(got, "Recording") {
+			t.Fatal(got)
+		}
+		call("DELETE", path+"/requests/"+newest, peer, "", 200)
+		if got := call("POST", snap, peer, pick, 200); strings.TrimSpace(got) != `{"mappings":[]}` {
+			t.Fatal(got)
+		}
+	})
 	if got := call("GET", path+"/mappings", owner, "", 200); !strings.Contains(got, `"total":0`) {
 		t.Fatal(got)
 	}
@@ -162,6 +196,30 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	if calls.Load() != 4 {
 		t.Fatal(calls.Load())
 	}
+	t.Run("SavedSnapshot", func(t *testing.T) {
+		call("POST", start, peer, body+`,"persist":false}`, 200)
+		reply := call("POST", target, "", "", 202)
+		raw := call("POST", snap, peer, `{"outputFormat":"IDS","filters":{"method":"POST"}}`, 200)
+		var result struct{ IDs []string }
+		if err := json.Unmarshal([]byte(raw), &result); err != nil || len(result.IDs) != 1 {
+			t.Fatal(raw, err)
+		}
+		if got := call("GET", path+"/mappings/"+result.IDs[0], peer, "", 200); !strings.Contains(got, reply) {
+			t.Fatal(got)
+		}
+		if got := call("POST", stop, peer, "", 200); !strings.Contains(got, reply) {
+			t.Fatal(got)
+		}
+		if got := call("POST", snap, peer, "{}", 200); strings.TrimSpace(got) != `{"mappings":[]}` {
+			t.Fatal(got)
+		}
+		call("DELETE", path+"/mappings/"+result.IDs[0], peer, "", 200)
+		call("GET", "http://recording.mock.localhost/ordinary", "", "", 404)
+		got := call("POST", snap, peer, `{"persist":false,"filters":{"allowNonProxied":true,"urlPath":"/ordinary"}}`, 200)
+		if !strings.Contains(got, `"status":404`) || !strings.Contains(got, "/ordinary") {
+			t.Fatal(got)
+		}
+	})
 	t.Run("RecordingIDs", func(t *testing.T) {
 		call("POST", start, peer, body+`,"outputFormat":"UNKNOWN"}`, 400)
 		call("POST", start, peer, body+`,"outputFormat":"IDS"}`, 200)

@@ -70,7 +70,7 @@ func (h mockHosts) resource(api models.MockAPI) mockAPIResource {
 		item.Links[resource] = self + "/" + resource
 	}
 	recordings := map[string]string{}
-	for _, action := range []string{"start", "stop", "status"} {
+	for _, action := range []string{"start", "stop", "status", "snapshot"} {
 		recordings[action] = self + "/recordings/" + action
 	}
 	item.Links["recordings"] = recordings

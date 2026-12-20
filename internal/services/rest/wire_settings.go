@@ -32,6 +32,7 @@ func (s *Rest) RegisterWireSettings(api *mux.Router, auth utils.ProjectAuthorize
 	api.Handle(wireAPIPath+"/settings/certificate", utils.AdminOnly(s.wireProject(certificate))).Methods("GET", "PUT", "OPTIONS")
 	route("/recordings/start", s.startWireRecording, "POST")
 	route("/recordings/stop", s.stopWireRecording, "POST")
+	route("/recordings/snapshot", s.snapshotWireRecording, "POST")
 	route("/recordings/status", s.wireRecordingStatus, "GET")
 	route("/scenarios", s.wireScenarios, "GET")
 	route("/request", s.testHTTPRequest, "POST")

@@ -222,22 +222,25 @@ func (s *Rest) serveRecording(w http.ResponseWriter, r *http.Request, project in
 	if session.ID == 0 {
 		return false
 	}
-	status := s.recordExchange(w, r, project, session, target)
+	status, logged := s.recordExchange(w, r, project, session, target)
+	if logged {
+		return true
+	}
 	if logger, ok := s.journalLogger(r); ok {
 		_ = logger.RecordRestRequest(r.Context(), models.RestRequestLog{ProjectID: project, Method: r.Method, Path: target.path, Status: status})
 	}
 	return true
 }
 
-func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project int, session models.ProxyRecording, target requestTarget) int {
+func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project int, session models.ProxyRecording, target requestTarget) (int, bool) {
 	base, err := url.Parse(session.Target)
 	if err != nil || !validRecordingURL(base) || !s.recording.origins[recordingOrigin(base)] {
 		http.Error(w, "recording target is no longer configured", 403)
-		return 403
+		return 403, false
 	}
 	if s.recording.tlsErr != nil {
 		http.Error(w, "recording TLS configuration unavailable", 503)
-		return 503
+		return 503, false
 	}
 	client := s.recording.clients[recordingPeer{project, recordingOrigin(base)}]
 	if client == nil {
@@ -248,12 +251,15 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 		rules, err = CompileRecordingRules([]byte(session.TransformationRules))
 		if err != nil {
 			http.Error(w, "invalid stored recording rules", 500)
-			return 500
+			return 500, false
 		}
 	}
-	return forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub, body []byte) (string, error) {
+	logged := false
+	status := forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub, body []byte) (string, error) {
 		if session.WireOptions != "" {
-			return s.stageWireCapture(r, target, body, project, session, stub)
+			disposition, err := s.stageWireCapture(r, target, body, project, session, stub)
+			logged = err == nil && disposition == "staged"
+			return disposition, err
 		}
 		if rules != nil {
 			// Match the public path and the same sanitized headers as the proxy.
@@ -283,6 +289,7 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 		_, err := s.stubSaver.SaveStub(ctx, stub)
 		return "created", err
 	})
+	return status, logged
 }
 
 type proxyCaptureWriter interface {

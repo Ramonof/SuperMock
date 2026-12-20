@@ -1,12 +1,14 @@
 package postgresql
 
 import (
-	"SuperStub/internal/domain/models"
-	"SuperStub/internal/storage"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
+	"github.com/lib/pq"
 )
 
 // The audit trigger records legacy and Cloud sessions in the same transaction.
@@ -36,7 +38,7 @@ func (s *Storage) StartWireRecording(ctx context.Context, project int, target, o
 
 // Serialize each append with stop, including the size check. An upstream reply
 // completing after stop must never be assigned to a later session.
-func (s *Storage) StageWireCapture(ctx context.Context, project int, session int64, raw []byte) error {
+func (s *Storage) StageWireCapture(ctx context.Context, project int, session int64, raw []byte, entry models.RestRequestLog) error {
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return err
@@ -60,7 +62,15 @@ func (s *Storage) StageWireCapture(ctx context.Context, project int, session int
 	if !fits {
 		return storage.ErrConflict
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO wire_recording_captures(session_id,mapping) VALUES($1,$2)", session, raw); err != nil {
+	// Only the journal's opt-in fields are written to its row. Deleting the
+	// journal entry removes it from snapshots without cancelling the recording.
+	var event string
+	err = tx.QueryRowContext(ctx, `INSERT INTO rest_request_logs(project_id,method,path,status,matched,request_body,request_fields,binary_body)
+ VALUES($1,$2,$3,$4,false,$5,$6,$7) RETURNING request_uuid`, project, entry.Method, entry.Path, entry.Status, entry.RequestBody, entry.RequestFields, entry.BinaryBody).Scan(&event)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO wire_recording_captures(session_id,mapping,request_uuid) VALUES($1,$2,$3)", session, raw, event); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -107,4 +117,39 @@ func (s *Storage) FinishWireRecording(ctx context.Context, project int, session 
 		return err
 	}
 	return wireWriteError(tx.Commit())
+}
+
+// Iterate one consistent journal snapshot. A selected request must belong to
+// this project even when the caller knows a UUID from another workspace.
+func (s *Storage) VisitRecordingEvents(ctx context.Context, project int, all bool, ids []string, visit func(models.WireJournalEntry, []byte) error) error {
+	join := " JOIN "
+	if all {
+		join = " LEFT JOIN "
+	}
+	query := "SELECT " + wireColumns + ", c.mapping FROM rest_request_logs j" + join +
+		`wire_recording_captures c ON c.request_uuid=j.request_uuid
+ WHERE j.project_id=$1 AND j.grpc_code IS NULL`
+	args := []any{project}
+	if ids != nil {
+		query += " AND j.request_uuid=ANY($2::uuid[])"
+		args = append(args, pq.Array(ids))
+	}
+	rows, err := s.db.QueryxContext(ctx, query+" ORDER BY j.id", args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row struct {
+			models.WireJournalEntry
+			Mapping []byte `db:"mapping"`
+		}
+		if err = rows.StructScan(&row); err != nil {
+			return err
+		}
+		if err = visit(row.WireJournalEntry, row.Mapping); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }

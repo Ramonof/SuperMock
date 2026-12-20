@@ -46,7 +46,7 @@ func (s *Rest) wireRecordingStatus(w http.ResponseWriter, r *http.Request) {
 type wireRecorder interface {
 	ProxyRecording(context.Context, int) (models.ProxyRecording, error)
 	StartWireRecording(context.Context, int, string, string) error
-	StageWireCapture(context.Context, int, int64, []byte) error
+	StageWireCapture(context.Context, int, int64, []byte, models.RestRequestLog) error
 	FinishWireRecording(context.Context, int, int64, bool, func([]models.RestStub, []json.RawMessage) ([]models.RestStub, error)) error
 }
 
@@ -159,7 +159,10 @@ func (s *Rest) stageWireCapture(r *http.Request, target requestTarget, body []by
 	if err != nil {
 		return "", err
 	}
-	return "staged", store.StageWireCapture(r.Context(), project, session.ID, raw)
+	data, _ := r.Context().Value(journalCaptureKey{}).(journalCapture)
+	entry := models.RestRequestLog{ProjectID: project, Method: r.Method, Path: target.path, Status: stub.ResponseStatus,
+		RequestFields: data.fields, RequestBody: data.body, BinaryBody: data.binaryBody}
+	return "staged", store.StageWireCapture(r.Context(), project, session.ID, raw, entry)
 }
 
 func (s *Rest) stopWireRecording(w http.ResponseWriter, r *http.Request) {
