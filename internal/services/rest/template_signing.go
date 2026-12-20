@@ -60,6 +60,19 @@ func (s *Rest) TemplateSigningSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "expected certificate settings", 400)
 			return
 		}
+		if mux.Vars(r)["scope"] == "mock-apis" {
+			// Build the public response from this write. A subsequent read could
+			// race with a key rotation. Never echo private material to the client.
+			input := body.Certificate
+			if input.Public == "" || input.Private == "" || input.Certificate == "" || input.HMAC == "" {
+				http.Error(w, "expected all four certificate fields", 400)
+				return
+			}
+			signer, err = mocksign.New(input)
+			if err != nil {
+				break
+			}
+		}
 		err = store.SaveTemplateSigner(r.Context(), project, body.Certificate)
 	default:
 		w.WriteHeader(405)

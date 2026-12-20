@@ -72,6 +72,7 @@ func checkWireSettings(t *testing.T, call mappingCall, owner, reader, id string)
 	checkWireLimits(t, call, owner, reader, base, public, id)
 	checkWireNamedLimit(t, call, owner, reader, base, id)
 	checkWireContract(t, call, owner, reader, base, id)
+	checkWireCertificate(t, call, owner, reader, base, id)
 	for _, key := range keys {
 		call("DELETE", base+"/mappings/"+key, owner, "", 200)
 	}
