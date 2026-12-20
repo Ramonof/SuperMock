@@ -1,0 +1,39 @@
+openapi: 3.0.3
+info:
+  title: "ElevenLabs"
+  version: '1.0'
+  description: "Browse voice profiles and speech synthesis models using local JSON examples."
+  x-tags: ["audio","speech","voices","ai"]
+paths:
+  /v2/voices:
+    get:
+      summary: "Search voices"
+      responses:
+        '200':
+          description: "Search voices"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"voices":[{"voice_id":"demoVoice0abcdefghij","name":"Taylor","category":"premade","labels":{"accent":"american","language":"en"},"description":"Clear narration for tutorials","preview_url":null,"settings":{"stability":0.5,"similarity_boost":0.75,"style":0,"use_speaker_boost":true,"speed":1}}],"has_more":false,"total_count":1,"next_page_token":null}
+  /v1/voices/{voice_id}:
+    parameters:
+      - {name: voice_id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: "Voice details"
+      responses:
+        '200':
+          description: "Voice details"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"voice_id":"demoVoice0abcdefghij","name":"Taylor","category":"premade","labels":{"accent":"american","language":"en"},"description":"Clear narration for tutorials","preview_url":null,"settings":{"stability":0.5,"similarity_boost":0.75,"style":0,"use_speaker_boost":true,"speed":1}}
+  /v1/models:
+    get:
+      summary: "Available models"
+      responses:
+        '200':
+          description: "Available models"
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+              example: [{"model_id":"eleven_multilingual_v2","name":"Eleven Multilingual v2","can_do_text_to_speech":true,"can_do_voice_conversion":false,"languages":[{"language_id":"en","name":"English"}]}]

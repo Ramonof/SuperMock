@@ -97,3 +97,11 @@ func TestBuiltinResend(t *testing.T) {
 		{"GET", "/emails?limit=10", 200, "Your order is ready"},
 	})
 }
+
+func TestBuiltinElevenlabs(t *testing.T) {
+	checkLibraryRoutes(t, "elevenlabs", []libraryRequest{
+		{"GET", "/v2/voices?search=Taylor", 200, "Taylor"},
+		{"GET", "/v1/voices/demoVoice0abcdefghij", 200, "narration"},
+		{"GET", "/v1/models", 200, "eleven_multilingual_v2"},
+	})
+}
