@@ -25,6 +25,7 @@ func (s *Rest) RegisterWireSettings(api *mux.Router, auth utils.ProjectAuthorize
 		api.Handle(wireAPIPath+suffix, utils.ProjectAccess(auth, s.wireProject(handler))).Methods(append(methods, "OPTIONS")...)
 	}
 	route("/scenarios", s.wireScenarios, "GET")
+	route("/scenarios/reset", s.resetWireState, "POST")
 }
 
 // Project administrators bypass membership checks. Still distinguish an
@@ -110,4 +111,21 @@ func (s *Rest) wireScenarios(w http.ResponseWriter, r *http.Request) {
 		item.Mappings = append(item.Mappings, m)
 	}
 	writeJSON(w, map[string]any{"scenarios": results})
+}
+
+func (s *Rest) resetWireState(w http.ResponseWriter, r *http.Request) {
+	if !emptyWireRequest(w, r) {
+		return
+	}
+	project, _ := strconv.Atoi(mux.Vars(r)["project_id"])
+	store, ok := s.stubProvider.(projectStateResetter)
+	if !ok {
+		http.Error(w, "state storage unavailable", 500)
+		return
+	}
+	if err := store.ResetProjectState(r.Context(), project); err != nil {
+		http.Error(w, "cannot reset state", 500)
+		return
+	}
+	w.WriteHeader(200)
 }

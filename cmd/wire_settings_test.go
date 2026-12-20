@@ -65,7 +65,38 @@ func checkWireSettings(t *testing.T, call mappingCall, owner, reader, id string)
 	if body := call("GET", public+"/basket", "", "", 200); body != "loaded" {
 		t.Fatal(body)
 	}
+	checkWireStateReset(t, call, owner, reader, base, public, check)
 	for _, key := range keys {
 		call("DELETE", base+"/mappings/"+key, owner, "", 200)
 	}
+}
+
+func checkWireStateReset(t *testing.T, call mappingCall, owner, reader, base, public string, check func(string, string)) {
+	t.Helper()
+	post := `{"request":{"method":"POST","urlPath":"/seed"},"serveEventListeners":[{"name":"change-state","parameters":{"operations":[{"operation":"SET","context":"local","key":"flag","value":"ready"}]}}],"response":{"status":204}}`
+	get := `{"request":{"method":"GET","urlPath":"/seed","customMatcher":{"name":"require-state","parameters":{"requirements":[{"context":"local","key":"flag","equalTo":"ready"}]}}},"response":{"body":"ready"}}`
+	for _, body := range []string{post, get} {
+		var row testMapping
+		raw := call("POST", base+"/mappings", owner, body, 201)
+		if json.Unmarshal([]byte(raw), &row) != nil || row.ID == "" {
+			t.Fatal(raw)
+		}
+		defer call("DELETE", base+"/mappings/"+row.ID, owner, "", 200)
+	}
+	reset := base + "/scenarios/reset"
+	call("POST", public+"/seed", "", "", 204)
+	call("POST", reset, reader, "", 403)
+	call("POST", reset+"?scope=project", owner, "", 400)
+	call("POST", reset, owner, "{}", 400)
+	call("GET", public+"/seed", "", "", 200)
+	check("", "Full")
+	call("POST", reset, owner, "", 200)
+	check("", "Started")
+	call("GET", public+"/seed", "", "", 404)
+	if got := call("POST", base+"/requests/count", reader, `{"method":"POST","urlPath":"/seed"}`, 200); strings.TrimSpace(got) != `{"count":1}` {
+		t.Fatal(got)
+	}
+	call("POST", public+"/basket", "", "", 201)
+	check("", "Full")
+	call("POST", reset, owner, "", 200)
 }

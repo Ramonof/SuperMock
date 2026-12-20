@@ -7,3 +7,5 @@
 [GET /scenarios](https://docs.wiremock.io/api-reference/state/get-all-scenarios) возвращает объект с массивом `scenarios`. В полном представлении есть имя, текущее состояние, допустимые состояния с `Started` и привязанные правила `mappings`. UUID сценария вычисляется из идентификатора проекта и имени сценария, поэтому остаётся прежним при переходах между состояниями.
 
 `GET /scenarios?detail=summary` возвращает только `name` и `state` без загрузки тел ответов. Другие значения `detail` дают полное представление. У исходного `/api/v1/projects/{project_id}/scenarios` сохранён прежний формат массива.
+
+[POST /scenarios/reset](https://docs.wiremock.io/api-reference/state/reset-all-state) без тела и параметров возвращает все сценарии проекта в `Started` и удаляет динамические значения в одной транзакции. Ответ при успехе имеет код 200. Журнал запросов и настройки контекстов сохраняются. Существующий маршрут `/projects/{project_id}/scenarios/reset` без `scope=project` затрагивает только сценарии.
