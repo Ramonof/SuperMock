@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"SuperStub/internal/domain/models"
@@ -16,15 +17,31 @@ const restVersionFields = `name,created_at,path,method,type,response_body,respon
 
 // Populate only editable fields from the stored snapshot. PostgreSQL defaults
 // initialize a recreated sequence, and existing rows retain their request-log links.
-const restoreRestSnapshot = `WITH snapshot AS (
+const restoreRestPrefix = `WITH snapshot AS (
 	SELECT * FROM jsonb_populate_record(NULL::reststubs, $2::jsonb)
-) INSERT INTO reststubs (project_id,id,mapping_uuid,` + restVersionFields + `)
-	SELECT $1,id,COALESCE(mapping_uuid,gen_random_uuid()),` + restVersionFields + ` FROM snapshot
+) INSERT INTO reststubs (project_id,id,`
+const restoreRestSuffix = ` FROM snapshot
 	ON CONFLICT (id) DO UPDATE SET (` + restVersionFields + `) =
 		(SELECT ` + restVersionFields + ` FROM snapshot),
 	response_sequence_index = CASE WHEN reststubs.response_sequence IS DISTINCT FROM EXCLUDED.response_sequence
 		THEN 0 ELSE reststubs.response_sequence_index END
 	WHERE reststubs.project_id=EXCLUDED.project_id`
+
+// Older snapshots have no UUID. Omit the column on insert so that a
+// migrated database supplies its default and pre-106 restores still work.
+func restoreRestQuery(snapshot []byte) (string, error) {
+	var identity struct {
+		UUID string `json:"mapping_uuid"`
+	}
+	if err := json.Unmarshal(snapshot, &identity); err != nil {
+		return "", err
+	}
+	fields := restVersionFields
+	if identity.UUID != "" {
+		fields = "mapping_uuid," + fields
+	}
+	return restoreRestPrefix + fields + ") SELECT $1,id," + fields + restoreRestSuffix, nil
+}
 
 // Only these schema-defined identifiers may be interpolated into restore SQL.
 var versionSettings = map[string]struct{ table, columns string }{
@@ -81,7 +98,11 @@ func applyVersionSnapshot(ctx context.Context, tx *sqlx.Tx, project int, asset, 
 		_, err := tx.ExecContext(ctx, "DELETE FROM reststubs WHERE project_id=$1 AND id=$2", project, key)
 		return err
 	}
-	result, err := tx.ExecContext(ctx, restoreRestSnapshot, project, string(snapshot))
+	query, err := restoreRestQuery(snapshot)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, query, project, string(snapshot))
 	if err != nil {
 		return err
 	}

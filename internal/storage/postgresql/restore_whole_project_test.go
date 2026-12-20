@@ -12,7 +12,12 @@ import (
 )
 
 func TestWholeProjectRestore(t *testing.T) {
-	s := auditTestStorage(t, 70)
+	t.Run("before UUID migration", func(t *testing.T) { checkWholeProjectRestore(t, 70) })
+	t.Run("with UUIDs", func(t *testing.T) { checkWholeProjectRestore(t, 106) })
+}
+
+func checkWholeProjectRestore(t *testing.T, version int) {
+	s := auditTestStorage(t, version)
 	ctx := audit.WithActor(context.Background(), "editor")
 	run := func(q string, args ...any) {
 		t.Helper()
