@@ -4,7 +4,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,6 +38,8 @@ func checkPlaybackHTTP2(t *testing.T, java bool, flags []string, plainH2, tlsH2 
 	writePlayback(t, dir, "wiremock.yaml", "services:\n  plain: {port: -1}\n  secure: {https: {port: -1}}\n")
 	for _, name := range []string{"plain", "secure"} {
 		writePlayback(t, dir, name+"/stub-mappings.yaml", `mappings:
+  - request: {method: POST, url: /reset}
+    response: {fault: CONNECTION_RESET_BY_PEER}
   - request: {method: GET, url: /slow}
     response: {body: delivered, chunkedDribbleDelay: {numberOfChunks: 3, totalDuration: 24}}
   - request: {method: GET, url: /ok}
@@ -66,6 +70,40 @@ func checkPlaybackHTTP2(t *testing.T, java bool, flags []string, plainH2, tlsH2 
 		transport := &http.Transport{Protocols: protocols, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, DisableCompression: true}
 		client := http.Client{Transport: transport, Timeout: 3 * time.Second}
 		defer client.CloseIdleConnections()
+		if want == 2 {
+			// Prime the connection, reset one stream, then prove that the
+			// transport did not need a new TCP connection for the next call.
+			var conn net.Conn
+			for _, path := range []string{"/ok", "/reset", "/ok"} {
+				method := "GET"
+				if path == "/reset" {
+					method = "POST"
+				}
+				req, err := http.NewRequest(method, url+path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+					if conn == nil {
+						conn = info.Conn
+					} else if info.Conn != conn || !info.Reused {
+						t.Error("reset closed HTTP/2 connection")
+					}
+				}}
+				res, err := client.Do(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+				if res != nil {
+					_, _ = io.Copy(io.Discard, res.Body)
+					res.Body.Close()
+				}
+				if path == "/reset" {
+					if err == nil {
+						t.Fatal("stream did not reset")
+					}
+				} else if err != nil || res.StatusCode != 200 || res.ProtoMajor != 2 || conn == nil {
+					t.Fatal(path, err)
+				}
+			}
+		}
 		for _, pair := range [][2]string{{"/slow", "delivered"}, {"/ok", "ok"}} {
 			res, err := client.Get(url + pair[0])
 			if want == 0 {

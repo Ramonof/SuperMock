@@ -202,3 +202,47 @@ func TestRequestLogPartialReadAndFlush(t *testing.T) {
 		t.Fatal(string(rest))
 	}
 }
+
+func TestRequestLogInterruptedResponse(t *testing.T) {
+	for _, level := range []string{"off", "summary", "full"} {
+		for _, partial := range []bool{true, false} {
+			var logs bytes.Buffer
+			opts := options{name: "shop", requestLog: requestLog{level: level, output: log.New(&logs, "", 0)}}
+			req := httptest.NewRequest("POST", "/reset", strings.NewReader("private"))
+			req.Header.Set("Authorization", "Bearer private")
+			handler := opts.loggedHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if partial {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(202)
+					_, _ = io.WriteString(w, `"private"`)
+				}
+				panic(http.ErrAbortHandler)
+			}))
+			func() {
+				defer func() {
+					if recover() != http.ErrAbortHandler {
+						t.Fatal("lost stream reset")
+					}
+				}()
+				handler.ServeHTTP(httptest.NewRecorder(), req)
+			}()
+			if level == "off" {
+				if logs.Len() != 0 {
+					t.Fatal(logs.String())
+				}
+				continue
+			}
+			var record struct {
+				Aborted bool
+				Status  int
+				Bytes   int `json:"response_bytes"`
+			}
+			if err := json.Unmarshal(logs.Bytes(), &record); err != nil || !record.Aborted || strings.Contains(logs.String(), "private") || strings.Contains(logs.String(), "response_body") {
+				t.Fatal(logs.String(), err)
+			}
+			if partial && (record.Status != 202 || record.Bytes != 9) || !partial && (record.Status != 0 || record.Bytes != 0) {
+				t.Fatal(record)
+			}
+		}
+	}
+}

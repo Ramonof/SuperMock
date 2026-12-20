@@ -262,7 +262,21 @@ func (o options) loggedHTTP(next http.Handler) http.Handler {
 				r.Body = &input
 			}
 		}
+		// ErrAbortHandler must reach net/http to reset only this stream.
+		// Keep the diagnostic record without logging partial bodies or the panic.
+		complete := false
+		if l.enabled() {
+			defer func() {
+				if !complete {
+					entry["aborted"] = true
+					entry["status"] = out.status
+					entry["response_bytes"] = out.body.size
+					l.emit(start, entry)
+				}
+			}()
+		}
 		next.ServeHTTP(out, r)
+		complete = true
 		if out.status == 0 && !out.hijacked {
 			out.status = http.StatusOK
 		}
