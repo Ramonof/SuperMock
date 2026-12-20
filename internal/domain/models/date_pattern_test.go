@@ -80,10 +80,22 @@ func TestActualFormatLocalizedWeekDates(t *testing.T) {
 			t.Errorf("accepted %s for %s", tc.value, tc.format)
 		}
 	}
-	for _, pattern := range []string{"YYYY-'W'ww-e", "yyyy ccc"} {
-		if _, err := NewTemplateDateParser(pattern); err == nil {
-			t.Errorf("response template accepted matcher-only syntax %s", pattern)
-		}
+	p, err := NewTemplateDateParser("YYYY-'W'ww-e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Parse("2024-W01-1"); err != nil || got.Format(time.DateOnly) != "2023-12-31" {
+		t.Errorf("response week date: %v %v", got, err)
+	}
+	if _, err := FormatTemplateDate(time.Now(), "YYYY-'W'ww-e"); err == nil {
+		t.Error("accepted an input-only weekday in a date output pattern")
+	}
+	p, err = NewTemplateDateParser("yyyy ccc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Parse("2024 Thu"); err == nil {
+		t.Errorf("accepted incomplete calendar date %v", got)
 	}
 }
 

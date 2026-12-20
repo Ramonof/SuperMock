@@ -55,6 +55,15 @@ var parseDateExamples = []struct{ source, want string }{
 	{`{{parseDate '2024-02-29 12:34:56 1' format='yyyy-MM-dd HH:mm:ss n'}}`, "2024-02-29T12:34:56Z"},
 	{`{{parseDate '2024-02-29 0 -02:30' format='yyyy-MM-dd A xxx'}}`, "2024-02-29T00:00:00-02:30"},
 	{`{{parseDate '2024-02-29 1' format='yyyy-MM-dd n'}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-W09-5' format="YYYY-'W'ww-e"}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-W09-05' format="YYYY-'W'ww-ee"}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-01-1' format='YYYY-ww-e'}}`, "2023-12-31T00:00:00Z"},
+	{`{{parseDate '2024-09-Thu' format='YYYY-ww-eee'}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-09-Thursday' format='YYYY-ww-eeee'}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-09-5' format='YYYY-ww-c'}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-02-5-5' format='yyyy-MM-W-e'}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-02-29 Thu' format='yyyy-MM-dd ccc'}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-02-29 5' format='yyyy-MM-dd e'}}`, "2024-02-29T00:00:00Z"},
 }
 
 func TestParseDateReferenceCases(t *testing.T) {
@@ -228,6 +237,28 @@ func TestParseDateNumericTime(t *testing.T) {
 		source := "{{parseDate '2024-02-29 " + tc.clock + "' format='yyyy-MM-dd " + tc.pattern + "'}}"
 		if _, err := r.render(source, 256); err == nil {
 			t.Errorf("accepted %s", source)
+		}
+	}
+}
+
+func TestParseDateLocalizedWeek(t *testing.T) {
+	req := httptest.NewRequest("GET", "/?lang=fr-FR", nil)
+	req.Header.Set("Week", "2024-01-1")
+	r := templateRenderer{request: newRequestMetadata(req, "/")}
+	for source, want := range map[string]string{
+		`{{parseDate request.headers.Week format='YYYY-ww-e' locale=request.query.lang.first}}`: "2024-01-01T00:00:00Z",
+		`{{parseDate request.headers.Week format='YYYY-ww-e' locale='en-US'}}`:                  "2023-12-31T00:00:00Z",
+		`{{parseDate '2024-09-jeudi' format='YYYY-ww-eeee' locale='fr-FR'}}`:                    "2024-02-29T00:00:00Z",
+		`{{parseDate '2024-09-четверг' format='YYYY-ww-cccc' locale='ru-RU'}}`:                  "2024-02-29T00:00:00Z",
+		`{{parseDate '-1' format='epoch'}}`:                                                     "1969-12-31T23:59:59.999Z",
+	} {
+		if got, err := r.render(source, 256); err != nil || got != want {
+			t.Errorf("%s: got %q (%v), want %q", source, got, err, want)
+		}
+	}
+	for _, query := range []string{`{{parseDate '2024-09-0' format='YYYY-ww-e'}}`, `{{parseDate '2024-09-8' format='YYYY-ww-c'}}`, `{{parseDate '2024-02-29 3' format='yyyy-MM-dd e'}}`, `{{parseDate '2024-09-04' format='YYYY-ww-cc'}}`} {
+		if _, err := r.render(query, 256); err == nil {
+			t.Errorf("accepted %q", query)
 		}
 	}
 }

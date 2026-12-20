@@ -189,7 +189,7 @@ func NewLocalizedDateParser(format string, locale *datelocale.Locale) (TemplateD
 // accepted by older templates. Quoted text never selects a parser.
 func useDateTimeFormatter(format string) bool {
 	var quoted, year, proleptic bool
-	var clock, extendedOffset, numericTime bool
+	var clock, extendedOffset, datedField bool
 	for i := 0; i < len(format); {
 		c := format[i]
 		i++
@@ -212,9 +212,9 @@ func useDateTimeFormatter(format string) bool {
 		case 'H', 'k', 'K', 'h':
 			clock = true
 		case 'A', 'N':
-			clock, numericTime = true, true
-		case 'n':
-			numericTime = true
+			clock, datedField = true, true
+		case 'n', 'e', 'c':
+			datedField = true
 		case 'y', 'Y':
 			year = true
 		case 'u':
@@ -222,7 +222,7 @@ func useDateTimeFormatter(format string) bool {
 		}
 	}
 	// An offset without a clock cannot identify an instant.
-	return proleptic && !year || extendedOffset && clock || numericTime && year
+	return proleptic && !year || extendedOffset && clock || datedField && year
 }
 
 // UsesDateTimeFormatter distinguishes explicit modern input patterns from
