@@ -19,7 +19,7 @@ func TestWholeProjectRestore(t *testing.T) {
 func checkWholeProjectRestore(t *testing.T, version int) {
 	s := auditTestStorage(t, version)
 	// Exercise both legacy stub layouts with the current project settings schema.
-	for _, name := range []string{"110_openapi_portal_oidc", "111_journal_client_ip"} {
+	for _, name := range []string{"110_openapi_portal_oidc", "111_journal_client_ip", "116_journal_responses"} {
 		data, err := os.ReadFile("../../../migrations/" + name + ".up.sql")
 		if err != nil {
 			t.Fatal(err)
@@ -56,7 +56,7 @@ func checkWholeProjectRestore(t *testing.T, version int) {
 		INSERT INTO project_graphql_schemas(project_id,document) VALUES(1,'type Query { id: ID }');
 		INSERT INTO project_response_delays VALUES(1,'{"type":"fixed","milliseconds":10}');
 		INSERT INTO project_chaos VALUES(1,'{"enabled":false}');
-		INSERT INTO project_journal_capture(project_id,record_url,record_client_ip) VALUES(1,true,true);
+		INSERT INTO project_journal_capture(project_id,record_url,record_client_ip,record_responses) VALUES(1,true,true,true);
 		COMMIT`)
 	selected := history()[0].ID
 	run(`BEGIN;
@@ -72,7 +72,7 @@ func checkWholeProjectRestore(t *testing.T, version int) {
 		DELETE FROM project_chaos; DELETE FROM project_response_delays;
 		UPDATE project_openapi_contracts SET document='new contract',revision=DEFAULT;
 		UPDATE project_graphql_schemas SET document='type Query { value: String }',revision=DEFAULT;
-		UPDATE project_journal_capture SET record_url=false,record_client_ip=false;
+		UPDATE project_journal_capture SET record_url=false,record_client_ip=false,record_responses=false;
 		COMMIT`)
 	if err := s.ReplaceDescriptorSet(ctx, 1, descriptorWithMethods(t, "billing"), []string{"billing"}); err != nil {
 		t.Fatal(err)
@@ -101,6 +101,10 @@ func checkWholeProjectRestore(t *testing.T, version int) {
 	head, err := restore(before[0].ID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	settings, err := s.JournalSettings(ctx, 1)
+	if err != nil || !settings.RecordResponses || !settings.RecordClientIP || !settings.RecordURL {
+		t.Fatal("journal settings not restored", settings, err)
 	}
 	after := history()
 	if head != after[0].ID || len(after) != len(before)+1 || after[0].Count != len(expected.Changes) || after[0].Actor == nil || *after[0].Actor != "editor" {

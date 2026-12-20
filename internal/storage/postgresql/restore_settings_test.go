@@ -24,7 +24,7 @@ func TestRestoreProjectSettings(t *testing.T) {
 		COMMIT`); err != nil {
 		t.Fatal(err)
 	}
-	// Restore a journal version saved before webhook, expression and client IP capture existed.
+	// Restore a journal version saved before webhook, expression, client IP and response capture existed.
 	for _, name := range []string{"60_webhook_traffic", "65_expression_diagnostics", "111_journal_client_ip", "116_journal_responses"} {
 		migration, err := os.ReadFile("../../../migrations/" + name + ".up.sql")
 		if err != nil {
@@ -60,6 +60,9 @@ func TestRestoreProjectSettings(t *testing.T) {
 	for _, asset := range []string{"chaos", "delay", "journal_settings"} {
 		t.Run(asset, func(t *testing.T) {
 			saved, defaults := read(1, asset), read(2, asset)
+			if asset == "journal_settings" && saved.(models.JournalSettings).RecordResponses {
+				t.Fatal("older version enabled response capture")
+			}
 			if reflect.DeepEqual(saved, defaults) {
 				t.Fatal("fixture equals default")
 			}
