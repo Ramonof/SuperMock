@@ -12,7 +12,7 @@ import (
 )
 
 // Cloud's response-template keys use different names from OpenAPI x-faker.
-var templateFakers = stringFakers(baseFakers, commerceFakers, technologyFakers, textFakers, natureFakers, foodFakers, transportFakers, educationFakers, sportsFakers, geographyFakers, measurementFakers, hardwareFakers, mediaFakers, cloudFakers)
+var templateFakers = stringFakers(baseFakers, commerceFakers, technologyFakers, textFakers, natureFakers, foodFakers, transportFakers, educationFakers, sportsFakers, geographyFakers, measurementFakers, hardwareFakers, mediaFakers, cloudFakers, hashingFakers)
 
 func stringFakers(groups ...map[string]func() string) map[string]func() string {
 	result := make(map[string]func() string)
