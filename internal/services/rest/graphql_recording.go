@@ -55,7 +55,7 @@ func manageGraphQLRecording(w http.ResponseWriter, r *http.Request, store graphq
 }
 
 func captureGraphQLRequest(r *http.Request, body []byte) *models.GraphQLCapture {
-	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+	if !mockRequestMethod(r.Method) {
 		return nil
 	}
 	query := graphql.RecordingQuery(r, body)

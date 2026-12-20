@@ -73,9 +73,7 @@ func generatedGraphQLResponse(w http.ResponseWriter, r *http.Request, config *gr
 	}
 	var body []byte
 	var err error
-	switch r.Method {
-	case http.MethodGet:
-	case http.MethodPost:
+	if r.Method != http.MethodGet && r.Body != nil {
 		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 		if err != nil {
 			var large *http.MaxBytesError
@@ -84,9 +82,6 @@ func generatedGraphQLResponse(w http.ResponseWriter, r *http.Request, config *gr
 			}
 			return failure(400, "cannot read GraphQL request")
 		}
-	default:
-		w.Header().Set("Allow", "GET, POST")
-		return failure(405, "use GET or POST for GraphQL requests")
 	}
 	data, err := graphql.Generate(config.schema, r, body, config.settings)
 	if errors.Is(err, graphql.ErrGetMutation) {
