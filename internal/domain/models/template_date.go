@@ -188,7 +188,7 @@ func NewLocalizedDateParser(format string, locale *datelocale.Locale) (TemplateD
 // Distinguish a proleptic year in parseDate from the padded weekday
 // accepted by older templates. Quoted text never selects a parser.
 func useDateTimeFormatter(format string) bool {
-	var quoted, year, proleptic bool
+	var quoted, year, proleptic, clock, extendedOffset bool
 	for i := 0; i < len(format); {
 		c := format[i]
 		i++
@@ -206,13 +206,18 @@ func useDateTimeFormatter(format string) bool {
 		switch c {
 		case '[', ']', 'V':
 			return true
+		case 'x', 'X':
+			extendedOffset = extendedOffset || c == 'x' || i-start > 3
+		case 'H', 'k', 'K', 'h', 'A', 'N':
+			clock = true
 		case 'y', 'Y':
 			year = true
 		case 'u':
 			proleptic = proleptic || i-start == 4
 		}
 	}
-	return proleptic && !year
+	// An offset without a clock cannot identify an instant.
+	return proleptic && !year || extendedOffset && clock
 }
 
 // UsesDateTimeFormatter distinguishes explicit modern input patterns from

@@ -37,6 +37,16 @@ var parseDateExamples = []struct{ source, want string }{
 	{`{{dateFormat (parseDate '2024-02-29 12:12 Europe/Paris' format='yyyy-MM-dd HH:mm VV') 'yyyy-MM-dd HH:mm Z'}}`, "2024-02-29 11:12 +0000"},
 	{`{{parseDate '2024-03-31 12:30 +01:00 Europe/Paris' format='yyyy-MM-dd HH:mm XXX VV'}}`, "2024-03-31T13:30:00+02:00"},
 	{`{{parseDate '2024-10-27 02:30 +01:00 Europe/Paris' format='yyyy-MM-dd HH:mm XXX VV'}}`, "2024-10-27T02:30:00+01:00"},
+	{`{{parseDate '2024-03-01 00:05 +05' format='yyyy-MM-dd HH:mm x'}}`, "2024-03-01T00:05:00+05:00"},
+	{`{{parseDate '2024-03-01 00:05 +0530' format='yyyy-MM-dd HH:mm x'}}`, "2024-03-01T00:05:00+05:30"},
+	{`{{parseDate '2024-03-01 00:05 +0000' format='yyyy-MM-dd HH:mm xx'}}`, "2024-03-01T00:05:00Z"},
+	{`{{parseDate '2024-03-01 00:05 +05:30' format='yyyy-MM-dd HH:mm xxx'}}`, "2024-03-01T00:05:00+05:30"},
+	{`{{parseDate '2024-03-01 00:05 -023015' format='yyyy-MM-dd HH:mm xxxx'}}`, "2024-03-01T02:35:15Z"},
+	{`{{parseDate '2024-03-01 00:05 +02:30:15' format='yyyy-MM-dd HH:mm xxxxx'}}`, "2024-02-29T21:34:45Z"},
+	{`{{parseDate '2024-03-01 00:05 Z' format='yyyy-MM-dd HH:mm XXXX'}}`, "2024-03-01T00:05:00Z"},
+	{`{{parseDate '2024-03-01 00:05 +053015' format='yyyy-MM-dd HH:mm XXXX'}}`, "2024-02-29T18:34:45Z"},
+	{`{{parseDate '2024-03-01 00:05 -00:00:45' format='yyyy-MM-dd HH:mm XXXXX'}}`, "2024-03-01T00:05:45Z"},
+	{`{{parseDate '2024-03-01 00:05 +02:00' format='yyyy-MM-dd HH:mm XXXXX'}}`, "2024-03-01T00:05:00+02:00"},
 }
 
 func TestParseDateReferenceCases(t *testing.T) {
@@ -176,5 +186,23 @@ func TestParseDateZoneID(t *testing.T) {
 		if _, err := r.render("{{parseDate '2024-02-29 12:30 "+zone+"' format='yyyy-MM-dd HH:mm VV'}}", 256); err == nil {
 			t.Errorf("accepted %s", zone)
 		}
+	}
+}
+
+func TestParseDateExtendedOffsetLimits(t *testing.T) {
+	r := templateRenderer{}
+	for _, tc := range []struct{ format, offset string }{
+		{"x", "Z"}, {"xxx", "Z"}, {"xxxx", "Z"}, {"xxxxx", "+18:00:01"}, {"XXXX", "+006000"}, {"XXXXX", "+01:00:60"}, {"XXXXX", "+00:0001"}, {"XXXXXX", "Z"}, {"xxxxxx", "+00"},
+	} {
+		query := "{{parseDate '2024-02-29 11:12 " + tc.offset + "' format='yyyy-MM-dd HH:mm " + tc.format + "'}}"
+		if _, err := r.render(query, 256); err == nil {
+			t.Errorf("accepted %q", query)
+		}
+	}
+	if _, err := parseRequestTemplate(`{{now format='XXXX'}}`); err == nil {
+		t.Error("output accepted an input-only offset")
+	}
+	if got, err := r.render(`{{parseDate '2024-02-29 00:00:00.2 xxxx' format="yyyy-MM-dd HH:mm:ss.S 'xxxx'"}}`, 256); err != nil || got != "2024-02-29T00:00:00.002Z" {
+		t.Fatal(got, err)
 	}
 }
