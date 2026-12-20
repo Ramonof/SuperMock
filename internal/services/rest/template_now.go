@@ -12,6 +12,18 @@ import (
 	"SuperStub/internal/domain/models/datelocale"
 )
 
+type boundDate struct {
+	instant      time.Time
+	preserveZone bool
+}
+
+func (r *templateRenderer) boundDate(part templatePart) *boundDate {
+	if part.field == "variable" && len(part.properties) == 0 {
+		return r.variables[part.key].date
+	}
+	return nil
+}
+
 type calendarConfig struct {
 	locale       *datelocale.Locale
 	style, clock string
@@ -212,17 +224,22 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 		t = r.instant
 	} else {
 		var err error
-		if call.name != "parseDate" && call.input.calendar != nil && call.input.calendar.name != "dateFormat" {
+		var preserveZone bool
+		if date := r.boundDate(call.input); call.name != "parseDate" && date != nil {
+			t = date.instant
+			preserveZone = date.preserveZone
+		} else if call.name != "parseDate" && call.input.calendar != nil && call.input.calendar.name != "dateFormat" {
 			var inner calendarConfig
 			t, inner, err = r.calendarTime(call.input.calendar, scope)
-			if err == nil && call.name == "date" && c.zone == nil && inner.parser.PreservesZone(t) {
-				c.zone = t.Location()
-			}
+			preserveZone = err == nil && inner.parser.PreservesZone(t)
 		} else {
 			t, err = r.dateArgument(call.input, scope, c.parser)
 		}
 		if err != nil {
 			return time.Time{}, c, err
+		}
+		if call.name == "date" && c.zone == nil && preserveZone {
+			c.zone = t.Location()
 		}
 	}
 	if call.name != "truncateDate" && !c.parser.PreservesZone(t) {
@@ -239,6 +256,10 @@ func (r *templateRenderer) calendarValue(call *calendarTemplate, scope []loopIte
 	if err != nil {
 		return nil, err
 	}
+	return formatCalendar(call, t, c)
+}
+
+func formatCalendar(call *calendarTemplate, t time.Time, c calendarConfig) (any, error) {
 	if call.name == "truncateDate" {
 		return t.Format("Mon Jan 02 15:04:05 MST 2006"), nil
 	}

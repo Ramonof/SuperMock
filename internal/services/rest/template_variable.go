@@ -10,6 +10,7 @@ import (
 var templateVariableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
 
 type boundVariable struct {
+	date  *boundDate
 	value any
 	size  int
 	form  bool
@@ -49,18 +50,22 @@ func (p *templateParser) declareVariable(call *templateHelperCall, arg templateP
 }
 
 func (r *templateRenderer) bindVariable(name string, value any, form bool) error {
+	return r.storeVariable(name, boundVariable{value: value, form: form})
+}
+
+func (r *templateRenderer) storeVariable(name string, variable boundVariable) error {
 	if r.variables == nil {
 		r.variables = make(map[string]boundVariable)
 	}
 	used := r.variableBytes - r.variables[name].size
 	available := maxTemplateOutput - used
 	remaining := available
-	if !sampleFits(value, &remaining) {
+	if !sampleFits(variable.value, &remaining) {
 		return errors.New("template variables exceed size limit")
 	}
-	size := available - remaining
-	r.variables[name] = boundVariable{value: value, size: size, form: form}
-	r.variableBytes = used + size
+	variable.size = available - remaining
+	r.variables[name] = variable
+	r.variableBytes = used + variable.size
 	return nil
 }
 
@@ -72,9 +77,23 @@ func (r *templateRenderer) variableValue(p templatePart) any {
 	return jsonPropertyValue(v.value, p.properties)
 }
 
+// val preserves the underlying date as well as its printable representation.
+func (r *templateRenderer) valOperand(part templatePart, scope []loopItem) (any, *boundDate, error) {
+	if c := part.calendar; c != nil && (c.name == "parseDate" || c.name == "truncateDate") {
+		t, cfg, err := r.calendarTime(c, scope)
+		if err != nil {
+			return nil, nil, err
+		}
+		value, err := formatCalendar(c, t, cfg)
+		return value, &boundDate{instant: t, preserveZone: cfg.parser.PreservesZone(t)}, err
+	}
+	value, err := r.operandValue(part, scope)
+	return value, r.boundDate(part), err
+}
+
 func (r *templateRenderer) templateVal(call *templateHelperCall, scope []loopItem) (any, error) {
 	part := call.args[0]
-	value, err := r.operandValue(part, scope)
+	value, date, err := r.valOperand(part, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +104,7 @@ func (r *templateRenderer) templateVal(call *templateHelperCall, scope []loopIte
 		}
 		if ok {
 			part = fallback
-			value, err = r.operandValue(part, scope)
+			value, date, err = r.valOperand(part, scope)
 			if err != nil {
 				return nil, err
 			}
@@ -98,7 +117,7 @@ func (r *templateRenderer) templateVal(call *templateHelperCall, scope []loopIte
 		}
 	}
 	if call.assign != "" {
-		return nil, r.bindVariable(call.assign, value, false)
+		return nil, r.storeVariable(call.assign, boundVariable{value: value, date: date})
 	}
 	return value, nil
 }

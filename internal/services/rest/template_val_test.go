@@ -2,6 +2,7 @@ package rest
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -51,5 +52,27 @@ func TestValAbsentVariableFallback(t *testing.T) {
 		if ValidateMessageTemplate(source) == nil {
 			t.Errorf("accepted %s", source)
 		}
+	}
+}
+
+func TestValCalendarUsesSameZoneRulesAsNestedHelper(t *testing.T) {
+	const parsed = `(parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV')`
+	for _, tc := range []struct{ expression, want string }{
+		{`{{date BASE timezone='UTC' format='HH:mm:ss.SSS Z'}}`, "17:00:00.789 +0000"},
+		{`{{date BASE offset='1 day' format='yyyy-MM-dd HH:mm:ss.SSS Z'}}`, "2024-03-10 12:00:00.789 -0400"},
+		{`{{date (truncateDate BASE 'first hour of day') format='HH:mm Z'}}`, "05:00 +0000"},
+	} {
+		for _, source := range []string{strings.ReplaceAll(tc.expression, "BASE", parsed), `{{val ` + parsed + ` assign='stamp'}}` + strings.ReplaceAll(tc.expression, "BASE", "stamp")} {
+			r := templateRenderer{}
+			got, err := r.render(source, 256)
+			if err != nil || got != tc.want {
+				t.Errorf("%s = %q, %v, want %s", source, got, err, tc.want)
+			}
+		}
+	}
+	r := templateRenderer{}
+	got, err := r.render(`{{val `+parsed+` assign='stamp'}}{{val '2020-01-01' assign='stamp'}}{{date stamp format='yyyy'}}`, 256)
+	if err != nil || got != "2020" {
+		t.Fatal(got, err)
 	}
 }

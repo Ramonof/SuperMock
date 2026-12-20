@@ -13,6 +13,12 @@ import (
 
 // These templates are also executed by the optional WireMock reference test.
 var parseDateExamples = []struct{ source, want string }{
+	{`{{val (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') assign='base'}}{{base}}|{{date base format='epoch'}}`, "2024-03-09T12:00:00-05:00|1710003600789"},
+	{`{{val (truncateDate (parseDate '2021-06-14T00:00:00Z') 'last day of month') assign='eom'}}{{date eom format='yyyyMMdd'}}`, "20210630"},
+	{`{{val (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') assign='base'}}{{date base format='yyyy-MM-dd HH:mm:ss.SSS Z'}}`, "2024-03-09 12:00:00.789 -0500"},
+	{`{{val (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') assign='base'}}{{val base assign='copy'}}{{date copy format='HH:mm:ss.SSS z'}}`, "12:00:00.789 EST"},
+	{`{{val (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') assign='base'}}{{dateFormat base format='HH:mm:ss.SSS Z'}}`, "17:00:00.789 +0000"},
+	{`{{val null or=(parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') assign='base'}}{{date base format='HH:mm:ss.SSS Z'}}`, "12:00:00.789 -0500"},
 	{`{{parseDate '2024-07-15 10:15 Pacific Standard Time' format='yyyy-MM-dd HH:mm zzzz'}}`, "2024-07-15T10:15:00-07:00"},
 	{`{{parseDate '2024-07-15 10:15 Pacific Daylight Time' format='yyyy-MM-dd HH:mm zzzz'}}`, "2024-07-15T10:15:00-07:00"},
 	{`{{parseDate '2024-07-15 10:15 Pacific Time' format='yyyy-MM-dd HH:mm zzzz'}}`, "2024-07-15T10:15:00-07:00"},
