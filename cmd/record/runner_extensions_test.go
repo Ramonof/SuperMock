@@ -51,6 +51,11 @@ func TestRunnerExtensionsOptIn(t *testing.T) {
 
 func startExtensionFixture(t *testing.T, dir string, extra ...string) (context.Context, map[string]string) {
 	t.Helper()
+	return startExtensionFixtureWith(t, dir, nil, extra...)
+}
+
+func startExtensionFixtureWith(t *testing.T, dir string, plugins []string, extra ...string) (context.Context, map[string]string) {
+	t.Helper()
 	jar := os.Getenv("SUPERMOCK_TEST_WIREMOCK_JAR")
 	if jar == "" {
 		t.Skip("set SUPERMOCK_TEST_WIREMOCK_JAR and JAVA_HOME for the JVM integration test")
@@ -58,7 +63,7 @@ func startExtensionFixture(t *testing.T, dir string, extra ...string) (context.C
 	t.Setenv("WMC_API_TOKEN", "private-environment-value")
 	classes := filepath.Join(dir, "classes")
 	const service = "META-INF/services/com.github.tomakehurst.wiremock.extension."
-	writePlayback(t, classes, service+"Extension", "fixture.Fixture$Filter\n")
+	writePlayback(t, classes, service+"Extension", strings.Join(append([]string{"fixture.Fixture$Filter"}, plugins...), "\n")+"\n")
 	writePlayback(t, classes, service+"ExtensionFactory", "fixture.Fixture\n")
 	build := func(tool string, args ...string) {
 		t.Helper()
@@ -471,4 +476,34 @@ func TestRunnerExtensionsScenarioRollback(t *testing.T) {
 	if got := playbackRequest(t, "GET", orders+"/cart", "", 200); got != "ready" {
 		t.Fatal(got)
 	}
+}
+
+func TestRunnerExtensionsLoaderData(t *testing.T) {
+	dir := setupLocalCSV(t)
+	_, routes := startExtensionFixtureWith(t, dir, []string{"fixture.Fixture$DataLoader"})
+	base, other := routes["Serving shop"], routes["Serving other"]
+	reload := routes["Serving Runner admin"] + "/v1/serve/reload"
+	checkFirst := func(addr string) {
+		t.Helper()
+		if got := playbackRequest(t, "POST", addr+"/loaded-data", "box", 200); got != "box-12" {
+			t.Fatal(got)
+		}
+		playbackRequest(t, "POST", addr+"/loaded-data", "small", 404)
+		playbackRequest(t, "GET", addr+"/stock?sku=box", "", 200)
+		playbackRequest(t, "GET", addr+"/stock?sku=small", "", 404)
+	}
+	checkFirst(base)
+	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(csvPlaybackBundle("stock"), "qty > 2", "qty < 3", 1))
+	// The second loader run returns a malformed predicate. Neither the
+	// generated rules nor the new YAML query should replace live ones.
+	playbackRequest(t, "POST", reload, "", 500)
+	checkFirst(base)
+	playbackRequest(t, "POST", reload, "", 200)
+	playbackRequest(t, "GET", base+"/stock?sku=small", "", 200)
+	playbackRequest(t, "GET", base+"/stock?sku=box", "", 404)
+	if got := playbackRequest(t, "POST", base+"/loaded-data", "small", 200); got != "small-2" {
+		t.Fatal(got)
+	}
+	playbackRequest(t, "POST", base+"/loaded-data", "box", 404)
+	checkFirst(other)
 }

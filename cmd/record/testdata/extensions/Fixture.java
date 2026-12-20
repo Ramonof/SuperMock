@@ -86,6 +86,23 @@ public class Fixture implements ExtensionFactory {
         );
     }
 
+    public static class DataLoader implements MappingsLoaderExtension {
+        private int loads;
+        public String getName() { return "fixture-data-loader"; }
+        public void loadMappingsInto(StubMappings store) {
+            String query = switch (++loads) {
+                case 1 -> "sku = '{{request.body}}' AND qty > 2";
+                case 2 -> "qty >";
+                default -> "sku = '{{request.body}}' AND qty <= 2";
+            };
+            store.addMapping(StubMapping.buildFrom("""
+                {"name":"loaded CSV","request":{"method":"POST","url":"/loaded-data",
+                 "customMatcher":{"name":"data-exists","parameters":{"id":"cloudStock","query":"%s"}}},
+                 "response":{"body":"{{data.items.0.sku}}-{{data.items.0.qty}}","transformers":["response-template"]}}
+                """.formatted(query)));
+        }
+    }
+
     public static class Filter implements StubRequestFilterV2 {
         public String getName() { return "fixture-filter"; }
         public RequestFilterAction filter(Request req, ServeEvent event) {

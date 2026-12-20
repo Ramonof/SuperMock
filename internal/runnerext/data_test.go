@@ -1,6 +1,8 @@
 package runnerext
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -85,5 +87,42 @@ func TestRunnerExtensionsDataLoadValidation(t *testing.T) {
 	}
 	if err := bundle(`{"id":"missing"}`); !errors.Is(err, context.Canceled) || warning != "one/missing" {
 		t.Fatal(err, warning)
+	}
+}
+
+type loaderInput struct{ bytes.Buffer }
+
+func (*loaderInput) Close() error { return nil }
+
+func TestRunnerExtensionsLoaderQueryProtocol(t *testing.T) {
+	const original = `{"mappings":[{"request":{"customMatcher":{"name":"data-exists","parameters":{"id":"yaml"}}},"response":{}}]}`
+	const replies = `+[{"request":{"customMatcher":{"name":"data-exists","parameters":{"id":"extension"}}},"response":{}}]
+{"status":200}
++[{"request":{"customMatcher":{"name":"data-exists","parameters":{"id":"broken","query":"qty >"}}},"response":{}}]
+{"error":"IllegalArgumentException"}
+{"status":200}
+`
+	input := new(loaderInput)
+	e := &Engine{gate: make(chan struct{}, 1), input: input, output: bufio.NewScanner(strings.NewReader(replies))}
+	ctx := context.Background()
+	if err := e.Load(ctx, []byte(original)); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		if len(e.queries) != 2 || e.queries[-1] == nil || e.queries[-1].Source() != "extension" || e.queries[0] == nil || e.queries[0].Source() != "yaml" {
+			t.Fatal(e.queries)
+		}
+	}
+	check()
+	if err := e.Load(ctx, []byte(`{"mappings":[]}`)); err == nil || !strings.Contains(err.Error(), "extension mappings") {
+		t.Fatal(err)
+	}
+	check()
+	if err := e.Load(ctx, []byte(`{"mappings":[]}`)); err != nil || len(e.queries) != 0 {
+		t.Fatal(err, e.queries)
+	}
+	if !strings.Contains(input.String(), "\nok\nL[]\ninvalid\nL[]\n") {
+		t.Fatal(input.String())
 	}
 }

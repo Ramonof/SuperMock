@@ -58,13 +58,35 @@ class ExtensionHost implements Container {
         CSV(BufferedReader in, PrintStream out) { this.in = in; this.out = out; }
         public String getName() { return "data-exists"; }
 
-        void register(StubMapping[] mappings) {
-            indices.clear();
+        void register(StubMapping[] mappings, List<StubMapping> defaults) {
+            var next = new IdentityHashMap<Parameters,Integer>();
+            var inputs = new ArrayList<Map<String,Object>>();
+            // YAML indices are non-negative. Loader predicates have their
+            // own namespace, independent of WireMock's sorted mapping order.
+            for (var mapping : defaults) {
+                var matcher = mapping.getRequest().getCustomMatcher();
+                if (matcher == null || !getName().equals(matcher.getName())) continue;
+                next.put(matcher.getParameters(), -1 - inputs.size());
+                inputs.add(Map.of("name", Objects.toString(mapping.getName(), ""),
+                    "request", Map.of("customMatcher", matcher), "response", Map.of()));
+            }
+            if (!inputs.isEmpty()) {
+                String message = Json.write(inputs).replace("\n", "").replace("\r", "");
+                if (message.getBytes(StandardCharsets.UTF_8).length > (20 << 20))
+                    throw new IllegalArgumentException("loader inputs too large");
+                out.println("+" + message);
+                try {
+                    if (!"ok".equals(in.readLine()))
+                        throw new IllegalArgumentException("invalid loader inputs");
+                } catch (IOException ex) { throw new UncheckedIOException(ex); }
+            }
             for (int i = 0; i < mappings.length; i++) {
                 var matcher = mappings[i].getRequest().getCustomMatcher();
                 if (matcher != null && getName().equals(matcher.getName()))
-                    indices.put(matcher.getParameters(), i);
+                    next.put(matcher.getParameters(), i);
             }
+            indices.clear();
+            indices.putAll(next);
         }
 
         void begin() { owner = Thread.currentThread(); remaining = 16 << 20; }
@@ -213,7 +235,7 @@ class ExtensionHost implements Container {
             config.getDataTruncationSettings());
     }
 
-    private StubMapping[] current;
+    private boolean loaded;
 
     private void prepare(StubMapping mapping) {
         var response = mapping.getResponse();
@@ -260,8 +282,9 @@ class ExtensionHost implements Container {
         var previous = app.listAllStubMappings().getMappings().stream()
             .sorted(Comparator.comparingLong(StubMapping::getInsertionIndex)).toList();
         try {
-            if (current != null) app.resetToDefaultMappings();
-            for (var mapping : app.listAllStubMappings().getMappings()) prepare(mapping);
+            if (loaded) app.resetToDefaultMappings();
+            var defaults = app.listAllStubMappings().getMappings();
+            for (var mapping : defaults) prepare(mapping);
             // Avoid persisting YAML mappings to the worker's default file
             // source, which would load stale copies during the next reset.
             app.loadMappingsUsing(store -> {
@@ -271,10 +294,10 @@ class ExtensionHost implements Container {
                 }
             });
             app.resetScenarios();
-            csv.register(mappings);
-            current = mappings;
+            csv.register(mappings, defaults);
+            loaded = true;
         } catch (RuntimeException failure) {
-            if (current != null) {
+            if (loaded) {
                 app.resetMappings();
                 app.loadMappingsUsing(store -> previous.forEach(store::addMapping));
                 // Adding the old mappings reconstructs every scenario at
@@ -283,7 +306,6 @@ class ExtensionHost implements Container {
                     if (!Scenario.STARTED.equals(scenario.getState()))
                         app.setScenarioState(scenario.getId(), scenario.getState());
                 }
-                csv.register(current);
             }
             throw failure;
         }

@@ -177,6 +177,15 @@ func (e *Engine) Load(ctx context.Context, bundle []byte) error {
 	if json.Unmarshal(bundle, &data) != nil || len(data.Mappings) == 0 || data.Mappings[0] != '[' {
 		return errors.New("expected a mapping bundle")
 	}
+	queries, err := e.compileMappings(data.Mappings)
+	if err != nil {
+		return err
+	}
+	_, err = e.send(ctx, 'L', data.Mappings, queries)
+	return err
+}
+
+func (e *Engine) compileMappings(rawMappings json.RawMessage) (map[int]*rest.PlaybackDataQuery, error) {
 	// WireMock supplies defaults for missing objects. Preserve Runner's
 	// validation contract so a partially written file cannot replace live stubs.
 	var rules []struct {
@@ -187,17 +196,17 @@ func (e *Engine) Load(ctx context.Context, bundle []byte) error {
 			Transformers []string
 		}
 	}
-	if json.Unmarshal(data.Mappings, &rules) != nil {
-		return errors.New("invalid WireMock mapping objects")
+	if json.Unmarshal(rawMappings, &rules) != nil {
+		return nil, errors.New("invalid WireMock mapping objects")
 	}
 	queries := make(map[int]*rest.PlaybackDataQuery)
 	for i, rule := range rules {
 		if rule.Request == nil || rule.Response == nil {
-			return errors.New("expected request and response objects")
+			return nil, errors.New("expected request and response objects")
 		}
 		if base := rule.Response.ProxyBaseURL; base != nil {
 			if err := e.proxyOrigins.ValidateBase(*base, slices.Contains(rule.Response.Transformers, "response-template")); err != nil {
-				return fmt.Errorf("mapping %d: %w", i+1, err)
+				return nil, fmt.Errorf("mapping %d: %w", i+1, err)
 			}
 		}
 		var matcher struct{ Name string }
@@ -207,15 +216,14 @@ func (e *Engine) Load(ctx context.Context, bundle []byte) error {
 		}
 		query, err := rest.CompilePlaybackDataQuery(raw)
 		if err != nil {
-			return fmt.Errorf("mapping %d: %w", i+1, err)
+			return nil, fmt.Errorf("mapping %d: %w", i+1, err)
 		}
 		if e.sources[query.Source()] == nil && e.missing != nil {
 			e.missing(rule.Name, query.Source())
 		}
 		queries[i] = query
 	}
-	_, err := e.send(ctx, 'L', data.Mappings, queries)
-	return err
+	return queries, nil
 }
 
 // Serialize updates with requests so no call can see half-loaded mappings.
@@ -235,9 +243,26 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, queries map[
 	request.WriteByte('\n')
 	timer := time.AfterFunc(45*time.Second, func() { _ = e.cmd.Process.Kill() })
 	defer timer.Stop()
+	var loaderErr error
 	_, err := request.WriteTo(e.input)
 	for err == nil && e.output.Scan() {
 		line := e.output.Bytes()
+		if op == 'L' && bytes.HasPrefix(line, []byte("+")) {
+			// Compile extension-provided predicates during reload, never from
+			// HTTP request data. The worker rolls back on a negative reply.
+			var extra map[int]*rest.PlaybackDataQuery
+			extra, loaderErr = e.compileMappings(line[1:])
+			ack := "ok\n"
+			if loaderErr != nil {
+				ack = "invalid\n"
+			} else {
+				for i, q := range extra {
+					queries[-1-i] = q
+				}
+			}
+			_, err = io.WriteString(e.input, ack)
+			continue
+		}
 		if op == 'R' && bytes.HasPrefix(line, []byte("?")) {
 			rows, lookupErr := e.lookup(line[1:])
 			if lookupErr != nil {
@@ -254,6 +279,9 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, queries map[
 			}
 			err = json.NewEncoder(e.input).Encode(res)
 			continue
+		}
+		if loaderErr != nil {
+			return response{}, fmt.Errorf("extension mappings: %w", loaderErr)
 		}
 		reply, err := decodeReply(line)
 		if err == nil && op == 'L' {
