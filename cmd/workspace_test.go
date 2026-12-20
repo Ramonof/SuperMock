@@ -98,6 +98,9 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	checkMappingRemoval(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingClear(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingImport(t, call, admin, old, strconv.Itoa(original.ID))
+	t.Run("ImportJobs", func(t *testing.T) {
+		checkImportJobs(t, router, workspaceTestCall(t, router), admin, old, strconv.Itoa(original.ID))
+	})
 	checkTemporaryImport(t, call, admin, old, strconv.Itoa(original.ID))
 	checkTemporaryTransfer(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingReset(t, call, admin, old, strconv.Itoa(original.ID))
