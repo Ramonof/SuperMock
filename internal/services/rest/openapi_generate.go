@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"SuperStub/internal/openapimatch"
 	"SuperStub/internal/samplepattern"
 
-	"SuperStub/internal/openapimatch"
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
@@ -234,7 +234,7 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 		for _, required := range []bool{true, false} {
 			for _, name := range names {
 				prop := s.Properties[name].Value
-				if prop.WriteOnly || slices.Contains(s.Required, name) != required {
+				if prop.WriteOnly || slices.Contains(s.Required, name) != required || (!required && prop.Always != nil && !*prop.Always) {
 					continue
 				}
 				if !required && s.MaxProps != nil && uint64(len(obj)) >= *s.MaxProps {
@@ -267,10 +267,14 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 			if len(items) < len(s.PrefixItems) {
 				item = s.PrefixItems[len(items)]
 			}
-			var child openapi3.Schema
-			schema := &child
+			schema := &openapi3.Schema{}
 			if item != nil {
 				schema = item.Value
+				// A false prefix schema closes the tuple at this position.
+				// The final validation still enforces minItems.
+				if schema.Always != nil && !*schema.Always {
+					break
+				}
 			}
 			v, err := b.generate(schema, "")
 			if err != nil {
