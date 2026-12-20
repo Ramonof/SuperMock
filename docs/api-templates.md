@@ -159,3 +159,7 @@ services:
 ### Спор по тестовому платежу
 
 Подтвердите платёж с автоматическим списанием, передав `payment_method=pm_card_createDispute`. Платёж завершится успешно, в Charge появится `disputed=true`. Запрос `GET /v1/disputes` вернёт новый спор первым. Проверьте в `GET /v1/disputes/{id}` поля `payment_intent`, `charge`, сумму, валюту, причину `fraudulent` и статус `needs_response`. Отправка доказательств и разрешение спора в этом примере не моделируются.
+
+### Проверка Stripe Radar
+
+При подтверждении платежа с автоматическим списанием укажите `payment_method=pm_card_riskLevelElevated`. В PaymentIntent и Charge появится один и тот же идентификатор `review`, а поле `outcome.risk_level` у Charge получит значение `elevated`. Откройте `GET /v1/reviews/{id}` или список `GET /v1/reviews`. Проверка останется открытой с причиной `rule`. Это заранее заданный сценарий, реальная оценка риска не выполняется.

@@ -375,3 +375,40 @@ func TestBuiltinStripeDisputes(t *testing.T) {
 		}
 	}
 }
+
+func TestBuiltinStripeRadarReviews(t *testing.T) {
+	c := newStripeClient(t)
+	const method = "payment_method=pm_card_riskLevelElevated"
+	const form = "amount=1990&currency=usd"
+	c.call("GET", "reviews/prv_missing", "", 404)
+	c.call("POST", "payment_intents", form+"&capture_method=manual&confirm=true&"+method, 400)
+	if rows := c.call("GET", "reviews", "", 200)["data"].([]any); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	first := c.call("POST", "payment_intents", form+"&confirm=true&"+method, 200)
+	pending := c.call("POST", "payment_intents", form, 200)
+	path := "payment_intents/" + pending["id"].(string) + "/confirm"
+	second := c.call("POST", path, method, 200)
+	c.call("POST", path, method, 400)
+	rows := c.call("GET", "reviews", "", 200)["data"].([]any)
+	if len(rows) != 2 {
+		t.Fatal(rows)
+	}
+	for i, intent := range []map[string]any{second, first} {
+		id := rows[i].(map[string]any)["id"].(string)
+		if !strings.HasPrefix(id, "prv_") || intent["review"] != id || intent["status"] != "succeeded" || intent["payment_method"] != "pm_card_riskLevelElevated" {
+			t.Fatal(intent)
+		}
+		review := c.call("GET", "reviews/"+id, "", 200)
+		if review["charge"] != intent["latest_charge"] || review["payment_intent"] != intent["id"] || review["open"] != true || review["reason"] != "rule" || review["closed_reason"] != nil {
+			t.Fatal(review)
+		}
+		charge := c.call("GET", "charges/"+intent["latest_charge"].(string), "", 200)
+		if charge["review"] != id || charge["disputed"] != false || charge["outcome"].(map[string]any)["risk_level"] != "elevated" {
+			t.Fatal(charge)
+		}
+	}
+	if rows := c.call("GET", "disputes", "", 200)["data"].([]any); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+}

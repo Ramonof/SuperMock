@@ -172,6 +172,19 @@ paths:
       responses:
         '200': {description: Requested dispute}
         '404': {$ref: '#/components/responses/Missing'}
+  /v1/reviews:
+    get:
+      summary: List Radar reviews, newest first
+      responses:
+        '200': {description: List of Radar reviews}
+  /v1/reviews/{review}:
+    parameters:
+      - {name: review, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Retrieve a Radar review
+      responses:
+        '200': {description: Requested Radar review}
+        '404': {$ref: '#/components/responses/Missing'}
 components:
   requestBodies:
     CustomerFields:
@@ -875,4 +888,99 @@ x-supermock-mappings:
       body: >-
         {{#assign 'rows'}}[{{#each (listState 'stripe.disputes')}}{{{this}}}{{#unless @last}},{{/unless}}{{/each}}]{{/assign}}
         {"object":"list","url":"/v1/disputes","has_more":false,"data":[
+        {{#each (jsonSort rows '$[*].order' order='desc')}}{{{toJson this.data}}}{{#unless @last}},{{/unless}}{{/each}}]}
+
+  - name: Open a Radar review on immediate confirmation
+    priority: 1
+    request:
+      method: POST
+      urlPath: /v1/payment_intents
+      formParameters:
+        amount: *amount
+        currency: *currency
+        capture_method: *automaticOnly
+        confirm: {equalTo: 'true'}
+        payment_method: {equalTo: pm_card_riskLevelElevated}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *newIntent
+            - *createIntent
+            - *newCharge
+            - *confirmIntent
+            - &newReview {operation: REQUEST_VAR, key: reviewId, value: "prv_{{randomValue type='ALPHANUMERIC' length=24}}"}
+            - &markReviewIntent
+              operation: SET
+              context: stripe.intents
+              key: "{{intentId}}"
+              value: >-
+                {{#jsonMerge previousValue}}{"payment_method":"pm_card_riskLevelElevated", "review":{{reviewId}} }{{/jsonMerge}}
+            - *storeCharge
+            - &markReviewCharge
+              operation: SET
+              context: stripe.charges
+              key: "{{chargeId}}"
+              value: >-
+                {{#jsonMerge previousValue}}{"review":{{reviewId}},"outcome":{"risk_level":"elevated","type":"manual_review"} }{{/jsonMerge}}
+            - &countReview
+              operation: SET
+              context: stripe.sequence
+              key: reviews
+              value: "{{#if previousValue}}{{math previousValue '+' 1}}{{else}}1{{/if}}"
+            - &storeReview
+              operation: SET
+              context: stripe.reviews
+              key: "{{reviewId}}"
+              value: >-
+                {"order":{{state 'reviews' context='stripe.sequence'}},"data":{
+                "id":"{{reviewId}}","object":"review","charge":"{{chargeId}}","payment_intent":"{{intentId}}",
+                "created":{{now format='unix'}},"livemode":false,"open":true,"reason":"rule","opened_reason":"rule","closed_reason":null }}
+    response: *intentResult
+  - name: Open a Radar review on an existing payment
+    priority: 1
+    request:
+      method: POST
+      urlPathTemplate: /v1/payment_intents/{intent}/confirm
+      formParameters: {payment_method: {equalTo: pm_card_riskLevelElevated}}
+    metadata: *canConfirmAutomatic
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *existingId
+            - *newCharge
+            - *confirmIntent
+            - *newReview
+            - *markReviewIntent
+            - *storeCharge
+            - *markReviewCharge
+            - *countReview
+            - *storeReview
+    response: *intentResult
+  - name: Retrieve Radar review
+    priority: 1
+    request: &getReview {method: GET, urlPathTemplate: '/v1/reviews/{review}'}
+    metadata:
+      supermockStateMatchers:
+        - {key: "{{request.path.review}}", context: stripe.reviews, matcher: {matchesJsonPath: '$.data.id'}}
+    response:
+      headers: *json
+      transformers: [response-template]
+      body: "{{{toJson (jsonPath (state request.path.review context='stripe.reviews') '$.data')}}}"
+  - name: Unknown review
+    priority: 10
+    request: *getReview
+    response:
+      status: 404
+      headers: *json
+      jsonBody: {error: {type: invalid_request_error, code: resource_missing, param: id, message: No such review}}
+  - name: List Radar reviews
+    request: {method: GET, urlPath: /v1/reviews}
+    response:
+      headers: *json
+      transformers: [response-template]
+      body: >-
+        {{#assign 'rows'}}[{{#each (listState 'stripe.reviews')}}{{{this}}}{{#unless @last}},{{/unless}}{{/each}}]{{/assign}}
+        {"object":"list","url":"/v1/reviews","has_more":false,"data":[
         {{#each (jsonSort rows '$[*].order' order='desc')}}{{{toJson this.data}}}{{#unless @last}},{{/unless}}{{/each}}]}
