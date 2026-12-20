@@ -24,6 +24,7 @@ type Branch = {
   methods: Map<string, Route>
 }
 type RenderStub = (stub: RestStub) => ReactNode
+type OperationActions = (operation: ContractOperation) => ReactNode
 
 function branch(): Branch {
   return { count: 0, operations: 0, children: new Map(), methods: new Map() }
@@ -82,7 +83,7 @@ function group(stubs: RestStub[], operations: ContractOperation[], terms: string
   return root
 }
 
-function Branches({ node, renderStub }: { node: Branch, renderStub: RenderStub }) {
+function Branches({ node, renderStub, actions }: { node: Branch, renderStub: RenderStub, actions: OperationActions }) {
   return <>
     {Array.from(node.methods.keys()).sort().map(method => {
       const { operation, stubs } = node.methods.get(method)!
@@ -98,6 +99,7 @@ function Branches({ node, renderStub }: { node: Branch, renderStub: RenderStub }
               <small>OpenAPI{operation.responses.length > 0 && ' · ' + operation.responses.join(', ')}
                 {!stubs.length && ' · No stub for this method and path'}</small>
             </div>
+            <div className="operation-actions">{actions(operation)}</div>
           </div>}
           {stubs.map(renderStub)}
         </div>
@@ -108,16 +110,16 @@ function Branches({ node, renderStub }: { node: Branch, renderStub: RenderStub }
       return (
         <details key={label} open>
           <summary>{label} <span>{child.count}{child.operations > 0 && ' stubs · ' + child.operations + ' OpenAPI'}</span></summary>
-          <div className="stub-branches"><Branches node={child} renderStub={renderStub} /></div>
+          <div className="stub-branches"><Branches node={child} renderStub={renderStub} actions={actions} /></div>
         </details>
       )
     })}
   </>
 }
 
-type Props = { project: string, stubs: RestStub[], renderStub: RenderStub, empty?: ReactNode }
+type Props = { project: string, stubs: RestStub[], renderStub: RenderStub, empty?: ReactNode, editOperation?: (op: ContractOperation, revision: string) => void }
 
-export default function StubBrowser({ project, stubs, renderStub, empty }: Props) {
+export default function StubBrowser({ project, stubs, renderStub, empty, editOperation }: Props) {
   const [tree, setTree] = useState(false)
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
@@ -137,6 +139,12 @@ export default function StubBrowser({ project, stubs, renderStub, empty }: Props
   }, [stubs, query, terms, tree])
   const root = useMemo(() => tree ? group(stubs, index.data?.operations ?? [], terms) : null,
     [tree, stubs, index.data, terms])
+  function actions(operation: ContractOperation) {
+    if (!editOperation || !index.data) return null
+    const revision = index.data.revision
+    return <button type="button" aria-label={'Edit operation ' + operation.method + ' ' + operation.path}
+      onClick={() => editOperation(operation, revision)}>Edit operation</button>
+  }
   const hasResults = root ? root.children.size > 0 : visible.length > 0
 
   return <>
@@ -150,7 +158,7 @@ export default function StubBrowser({ project, stubs, renderStub, empty }: Props
     {tree && index.isError && <p role="alert">Could not load OpenAPI operations.{' '}
       <button type="button" onClick={() => void index.refetch()}>Retry operations</button></p>}
     {hasResults
-      ? root ? <div className="stub-tree" key={query}><Branches node={root} renderStub={renderStub} /></div> : visible.map(renderStub)
+      ? root ? <div className="stub-tree" key={query}><Branches node={root} renderStub={renderStub} actions={actions} /></div> : visible.map(renderStub)
       : tree && index.isLoading ? null : query
         ? <p role="status">No HTTP stubs{tree && ' or operations'} match your search.</p> : empty}
   </>

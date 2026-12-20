@@ -231,6 +231,9 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 .contract-operation { display: flex; align-items: baseline; gap: 10px; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; padding: 9px 12px; border-left: 3px solid var(--primary); background: var(--panel-muted); border-radius: 8px; }
 .contract-operation small { color: var(--muted); }
 .contract-operation code { font-weight: 650; }
+.operation-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+.operation-actions button, .operation-actions a { color: var(--primary); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 640px) { .contract-operation { flex-wrap: wrap; } .operation-actions { margin-left: 0; } }
 .stub-tree summary { padding: 7px 2px; font: 600 13px/1.5 ui-monospace, monospace; cursor: pointer; overflow-wrap: anywhere; }
 .stub-tree summary span { color: var(--muted); font-size: 11px; }
 .stub-branches { border-left: 1px solid var(--line); padding-left: clamp(5px, 1vw, 14px); margin-left: 5px; }

@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { operationSelection, type OperationTarget } from "./operationSelection";
 import { Box, Button, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
@@ -11,7 +12,10 @@ type ValidationMode = "none" | "hard" | "soft" | "hard-spec";
 type SavedContract = { enabled: boolean; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; portalSecurity?: "NONE" | "OIDC"; mode: "off" | ValidationMode; document: string; revision: string };
 type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; portalSecurity?: "NONE" | "OIDC"; document: string | File };
 
-export default function OpenAPIContractPanel({ project }: { project: string }) {
+export default function OpenAPIContractPanel({ project, target }: { project: string; target?: OperationTarget }) {
+    const editor = useRef<HTMLTextAreaElement>(null);
+    const handled = useRef<OperationTarget | undefined>(undefined);
+    const [navigationError, setNavigationError] = useState("");
     const documentId = useId();
     const [draft, setDraft] = useState<Draft>();
     const [editingText, setEditingText] = useState(false);
@@ -27,10 +31,41 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
         revision: saved.revision, mode: saved.mode === "off" ? "hard" : saved.mode,
         validateResponses: saved.validateResponses, generateStubs: saved.generateStubs, generateDocument: saved.generateDocument, generateDefaults: saved.generateDefaults, publicDocumentation: saved.publicDocumentation, portalSecurity: saved.portalSecurity, document: saved.document,
     });
+    useEffect(() => {
+        if (!target || target.project !== project || handled.current === target || contract.isFetching ||
+            contract.isError || !saved || !current) return;
+        function warn(message: string) {
+            handled.current = target;
+            setNavigationError(message);
+        }
+        if (current.document !== saved.document || current.revision !== saved.revision) {
+            warn("Your draft is unchanged. Save or discard it before jumping to a saved operation.");
+            return;
+        }
+        if (saved.revision !== target.revision) {
+            warn("The saved contract changed. Select the operation again in the refreshed tree.");
+            void queryClient.invalidateQueries({ queryKey: ["openapiContract", project, "operations"] });
+            return;
+        }
+        if (!editor.current) {
+            setDraft(current);
+            setEditingText(true);
+            return;
+        }
+        const field = editor.current;
+        const selection = operationSelection(field.value, target.operation);
+        handled.current = target;
+        setNavigationError(selection ? "" : "The method has no direct source location. Search the document for its declaration.");
+        field.focus();
+        if (selection) field.setSelectionRange(selection.start, selection.end);
+        field.scrollIntoView?.({block: "center"});
+    }, [target, project, contract.isFetching, contract.isError, saved, current, editingText, queryClient]);
+
     function edit(update: Partial<Draft>) {
         if (current) setDraft({...current, ...update});
     }
     function reset() {
+        setNavigationError("");
         setDraft(undefined);
         setInputKey(key => key + 1);
     }
@@ -55,6 +90,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
     const failure = isAxiosError(change.error) ? change.error.response : undefined;
     const conflict = failure?.status === 409 && failure.data?.code !== "generated_stub_conflict";
     return <Box className="request-log" aria-label="OpenAPI request validation">
+        {navigationError && <Text role="alert">{navigationError}</Text>}
         {contract.isLoading && <Text>Loading contract…</Text>}
         {contract.isError && <Text role="alert">Could not load the project contract.</Text>}
         {contract.isSuccess && <Text>{!contract.data.enabled ? "Request validation is off." : contract.data.mode === "none"
@@ -65,7 +101,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
         <fieldset disabled={!current || change.isPending}>
             {editingText ? <>
                 <label htmlFor={documentId}>OpenAPI document</label>
-                <textarea id={documentId} rows={14} spellCheck={false}
+                <textarea ref={editor} id={documentId} rows={14} spellCheck={false}
                     value={typeof current?.document === "string" ? current.document : ""}
                     onChange={e => edit({document: e.target.value})}/>
                 <Button onClick={() => {reset(); setEditingText(false); change.reset();}}>{draft ? 'Discard draft and close' : 'Close document editor'}</Button>

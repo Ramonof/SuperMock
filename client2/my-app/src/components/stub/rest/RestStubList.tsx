@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
 import StubBrowser from "./StubBrowser";
+import type { OperationTarget } from "./operationSelection";
 import ClearHttpStubs from "./ClearHttpStubs";
 import MatchedStub, { type StubMatch } from "./MatchedStub";
 import { useCSVSourceCatalog, type CSVSourceRef } from "./csvSourceCatalog";
@@ -90,6 +91,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allow
 	const [showSources, setShowSources] = useState(false);
 	const [showDatabaseSources, setShowDatabaseSources] = useState(false);
 	const [showContract, setShowContract] = useState(false);
+	const [operationTarget, setOperationTarget] = useState<OperationTarget>();
 	const [showGraphQL, setShowGraphQL] = useState(false);
 	const [generateParameters, setGenerateParameters] = useState(false);
 	const [matchFilter, setMatchFilter] = useState("");
@@ -252,7 +254,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allow
 					<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
 					<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
 					<Button aria-expanded={showDatabaseSources} onClick={() => setShowDatabaseSources(!showDatabaseSources)}>Database sources</Button>
-					<Button aria-expanded={showContract} onClick={() => setShowContract(!showContract)}>OpenAPI validation</Button>
+					<Button aria-expanded={showContract} onClick={() => { setOperationTarget(undefined); setShowContract(!showContract); }}>OpenAPI validation</Button>
 					<Button aria-expanded={showLimits} onClick={() => setShowLimits(!showLimits)}>Rate limits</Button>
 					<Button aria-expanded={showDelay} onClick={() => setShowDelay(!showDelay)}>Project delay</Button>
 					<Button aria-expanded={showChaos} onClick={() => setShowChaos(!showChaos)}>Project chaos</Button>
@@ -266,7 +268,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allow
 			{showChaos && <ChaosPanel key={ProjectId} project={ProjectId} />}
 			{showSources && <CSVSourcePanel key={ProjectId} project={ProjectId} />}
 			{showDatabaseSources && <DatabaseSourcesPanel key={ProjectId} project={ProjectId} />}
-			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} />}
+			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} target={operationTarget} />}
 			{showGraphQL && <GraphQLSchemaPanel key={ProjectId} project={ProjectId} />}
 			{showLogs && <Box id="request-log" role="region" aria-label="Request log" tabIndex={-1} ref={log} className="request-log">
 					<Button type="button" disabled={!validFilters || fetchingLog} onClick={() => void refreshLog()}>
@@ -361,7 +363,11 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allow
 					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>}
 			<div className="stub-list" tabIndex={-1} ref={list} role="region" aria-label="REST stubs">
-				<StubBrowser key={ProjectId} project={ProjectId} stubs={restStubs} renderStub={stub =>
+				<StubBrowser key={ProjectId} project={ProjectId} stubs={restStubs}
+					editOperation={(operation, revision) => {
+						setOperationTarget({ project: ProjectId, revision, operation });
+						setShowContract(true);
+					}} renderStub={stub =>
 					<RestStubItem key={stub.id} Project={stub} sourceWarning={sourceWarning(stub.request_conditions?.dataSource)} />
 				} empty={!isLoading && <div className="empty-state"><div className="empty-state__mark">↗</div><Text className="section-title">No request stubs yet</Text><Text className="section-copy">Add an endpoint to start shaping your mock API.</Text></div>} />
 			</div>
