@@ -157,7 +157,10 @@ func manageNamedRateLimit(w http.ResponseWriter, r *http.Request, store rateLimi
 	base := "/api/v1/projects/" + strconv.Itoa(project) + "/rate-limits"
 	self := base + "/" + url.PathEscape(limit.ID)
 	if strings.Contains(limit.ID, "/") || limit.ID == "." || limit.ID == ".." {
+		// Use the native query form when mux would clean or split the path.
 		self = base + "?id=" + url.QueryEscape(limit.ID)
+	} else if mux.Vars(r)["scope"] == "mock-apis" {
+		self = "/api/v1/mock-apis/" + strconv.Itoa(project) + "/settings/rateLimits/" + url.PathEscape(limit.ID)
 	}
 	if r.Method == http.MethodPost {
 		w.Header().Set("Location", self)

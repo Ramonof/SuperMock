@@ -103,3 +103,20 @@ func TestInvalidItemRequestsCannotReplaceCollection(t *testing.T) {
 		}
 	}
 }
+
+type createdLimitStore struct{ rateLimitStore }
+
+func (*createdLimitStore) CreateRateLimit(context.Context, int, models.NamedRateLimit) error {
+	return nil
+}
+
+func TestRateLimitCreatedLocation(t *testing.T) {
+	for _, tc := range []struct{ scope, want string }{{"mock-apis", "/api/v1/mock-apis/42/settings/rateLimits/a%20b"}, {"projects", "/api/v1/projects/42/rate-limits/a%20b"}} {
+		r := mux.SetURLVars(httptest.NewRequest("POST", "/", strings.NewReader(`{"rateLimit":{"id":"a b","rate":1,"unit":"seconds"}}`)), map[string]string{"scope": tc.scope})
+		w := httptest.NewRecorder()
+		manageNamedRateLimit(w, r, &createdLimitStore{}, 42, "")
+		if w.Code != 201 || w.Header().Get("Location") != tc.want || !strings.Contains(w.Body.String(), `"self":"`+tc.want+`"`) {
+			t.Fatal(w.Code, w.Header(), w.Body)
+		}
+	}
+}

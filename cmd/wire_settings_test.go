@@ -70,6 +70,7 @@ func checkWireSettings(t *testing.T, call mappingCall, owner, reader, id string)
 	checkWireDelay(t, call, owner, reader, base, id)
 	checkWireChaos(t, call, owner, reader, base, public, id)
 	checkWireLimits(t, call, owner, reader, base, public, id)
+	checkWireNamedLimit(t, call, owner, reader, base, id)
 	for _, key := range keys {
 		call("DELETE", base+"/mappings/"+key, owner, "", 200)
 	}
@@ -225,4 +226,40 @@ func checkWireLimits(t *testing.T, call mappingCall, owner, reader, base, public
 	if got := call("GET", local, reader, "", 200); strings.TrimSpace(got) != empty {
 		t.Fatal(got)
 	}
+}
+
+func checkWireNamedLimit(t *testing.T, call mappingCall, owner, reader, base, id string) {
+	t.Helper()
+	path := base + "/settings/rateLimits"
+	item := path + "/one%20two"
+	const create = `{"rateLimit":{"id":"one two","rate":1,"unit":"minutes"}}`
+	call("POST", path, reader, create, 403)
+	raw := call("POST", path, owner, create, 201)
+	var link struct{ Links struct{ Self string } }
+	if json.Unmarshal([]byte(raw), &link) != nil || link.Links.Self != item {
+		t.Fatal(raw)
+	}
+	if got := call("GET", item, reader, "", 200); got != raw {
+		t.Fatal(got)
+	}
+	call("POST", path, owner, create, 409)
+	call("PUT", item, reader, create, 403)
+	call("PUT", item, owner, `{"rateLimit":{"id":"other","rate":1,"unit":"days"}}`, 400)
+	call("PUT", item+"?id=other", owner, create, 400)
+	call("PUT", item, owner, `{"rateLimit":{"id":"one two","rate":3,"unit":"seconds"}}`, 200)
+	if got := call("GET", "/api/v1/projects/"+id+"/rate-limits/one%20two", reader, "", 200); !strings.Contains(got, `"rate":3`) {
+		t.Fatal(got)
+	}
+	call("DELETE", item, reader, "", 403)
+	call("DELETE", item, owner, "{}", 400)
+	call("DELETE", item, owner, "", 204)
+	call("DELETE", item, owner, "", 404)
+	call("GET", item, reader, "", 404)
+	call("PUT", item, owner, create, 404)
+	raw = call("POST", path, owner, `{"rateLimit":{"id":"a/b","rate":10,"unit":"seconds"}}`, 201)
+	if json.Unmarshal([]byte(raw), &link) != nil || link.Links.Self != "/api/v1/projects/"+id+"/rate-limits?id=a%2Fb" {
+		t.Fatal(raw)
+	}
+	call("GET", link.Links.Self, reader, "", 200)
+	call("DELETE", link.Links.Self, owner, "", 204)
 }
