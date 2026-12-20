@@ -167,3 +167,35 @@ func TestNumericNullIf(t *testing.T) {
 		}
 	}
 }
+
+func TestNumericAbsoluteValue(t *testing.T) {
+	checkNumericFunctions(t, []numericFilterCase{
+		{"abs(amount) = 5.75", "ab"},
+		{"ABS(amount - units) BETWEEN 3 AND 4", "a"},
+		{"ABS(amount) IS NULL", "d"},
+		{"amount < Abs(units - '{{request.query.divisor}}')", "bf"},
+		{"ABS(MOD(amount, units)) = 1.75", "ab"},
+		{"COALESCE(ABS(amount), 0) = 0", "d"},
+		{"ABS(amount / units) IS NULL", "cde"},
+		{"amount > ABS(NULL)", ""},
+	})
+}
+
+func TestNumericAbsoluteValueArguments(t *testing.T) {
+	for _, bad := range []string{"ABS()=0", "ABS(amount,units)>0", "ABS('text')=amount", "ABS(1)=1", "ABS(amount;)=0"} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: bad}); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	table, err := (models.CSVSourceData{Contents: "amount\n-9007199254740993.125\n-9007199254740993.126", ColumnTypes: models.CSVColumnTypes{"amount": {Type: "DECIMAL"}}}).Table()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: "ABS(amount)=9007199254740993.125"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.selectRows(table, requestMetadata{}).Rows; len(got) != 1 || got[0][0] != "-9007199254740993.125" {
+		t.Fatal(got)
+	}
+}
