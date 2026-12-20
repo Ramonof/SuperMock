@@ -113,3 +113,10 @@ func TestBuiltinTavily(t *testing.T) {
 		{"POST", "/map", 200, "/settings"},
 	})
 }
+
+func TestBuiltinPerplexity(t *testing.T) {
+	checkLibraryRoutes(t, "perplexity", []libraryRequest{
+		{"POST", "/chat/completions", 200, "chat.completion"},
+		{"POST", "/search", 200, "Offline mode"},
+	})
+}

@@ -1,0 +1,39 @@
+openapi: 3.0.3
+info:
+  title: "Perplexity"
+  version: '1.0'
+  description: "Try a non-streaming Sonar completion with citations and a ranked search result."
+  x-tags: ["sonar","chat","ai","search"]
+paths:
+  /chat/completions:
+    post:
+      summary: "Sonar chat completion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"model":"sonar","messages":[{"role":"user","content":"How do I enable offline mode?"}],"stream":false}
+      responses:
+        '200':
+          description: "Sonar chat completion"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"id":"9cf83322-7eae-41bd-b4ff-000000000101","model":"sonar","created":1767225600,"object":"chat.completion","citations":["https://guide.example.invalid/offline"],"search_results":[{"title":"Offline mode","url":"https://guide.example.invalid/offline"}],"choices":[{"index":0,"message":{"role":"assistant","content":"Enable offline mode in Settings, then download your workspace. [1]"},"finish_reason":"stop"}],"usage":{"prompt_tokens":14,"completion_tokens":16,"total_tokens":30}}
+  /search:
+    post:
+      summary: "Ranked web search"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"query":"How do I enable offline mode?","max_results":1}
+      responses:
+        '200':
+          description: "Ranked web search"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"id":"9cf83322-7eae-41bd-b4ff-000000000101","results":[{"title":"Offline mode","url":"https://guide.example.invalid/offline","snippet":"Enable offline mode in Settings, then download your workspace.","date":"2026-01-01","last_updated":"2026-01-02"}]}
