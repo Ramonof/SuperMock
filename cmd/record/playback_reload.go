@@ -45,7 +45,7 @@ func (s *playbackService) missingSource(stub, ref string) {
 
 func (s *playbackService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Reject loops before a nested request can wait on the same JVM.
-	if r.Header.Get(runnerproxy.Hop) != "" {
+	if len(s.proxyOrigins) > 0 && r.Header.Get(runnerproxy.Hop) != "" {
 		http.Error(w, "Runner proxy loop", http.StatusLoopDetected)
 		return
 	}
@@ -100,7 +100,7 @@ func (s *playbackService) reload() (bool, error) {
 	if s.catalog != nil {
 		sources = s.catalog.byID
 	}
-	handler, err := rest.NewPlaybackWithSources(data, sources, s.missingSource)
+	handler, err := rest.NewPlaybackWithProxy(data, sources, s.missingSource, s.proxyOrigins)
 	if err != nil {
 		return false, err
 	}

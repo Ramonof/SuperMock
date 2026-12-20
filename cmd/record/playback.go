@@ -39,10 +39,10 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	fs.StringVar(&cfg.tlsCertOut, "tls-cert-out", "", "write the generated public localhost certificate to a new PEM file")
 	fs.BoolVar(&cfg.watch, "watch", false, "reload changed mapping files while serving")
 	fs.BoolVar(&cfg.watch, "w", false, "short form of --watch")
+	fs.Func("allow-proxy-origin", "allow stub proxy requests to this HTTP(S) origin (repeatable)", cfg.proxyOrigins.Add)
 	defaultPort := 0
 	if serve {
 		defaultPort = -1
-		fs.Func("allow-proxy-origin", "allow stub proxy requests to this HTTP(S) origin (repeatable)", cfg.proxyOrigins.Add)
 		fs.Func("wiremock-jar", "use WireMock Standalone with trusted JARs from extensions/ for HTTP services", func(value string) error {
 			if strings.TrimSpace(value) == "" || cfg.coreJar != "" {
 				return errors.New("expected one WireMock Standalone JAR path")
@@ -65,9 +65,6 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 		if err := runnerDefaults(fs, "WMC_", "admin-port"); err != nil {
 			return cfg, err
 		}
-	}
-	if len(cfg.proxyOrigins) > 0 && cfg.coreJar == "" {
-		return cfg, errors.New("--allow-proxy-origin requires --wiremock-jar")
 	}
 	if cfg.adminPort < -1 || cfg.adminPort > 65535 {
 		return cfg, errors.New("invalid admin port")

@@ -8,15 +8,18 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"sync"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/runnerproxy"
 )
 
 // A local instance owns an immutable snapshot. Synthetic IDs have meaning
 // only inside this snapshot, so two services may use the same scenario name.
 type playbackStore struct {
+	proxies map[int]*playbackProxy
 	stubs   []models.RestStub
 	sources PlaybackSources
 	mu      sync.Mutex
@@ -32,17 +35,37 @@ func NewPlayback(data []byte) (http.Handler, error) {
 }
 
 func NewPlaybackWithSources(data []byte, sources PlaybackSources, missing func(stub, ref string)) (http.Handler, error) {
-	var bundle wireBundle
+	return NewPlaybackWithProxy(data, sources, missing, nil)
+}
+
+func NewPlaybackWithProxy(data []byte, sources PlaybackSources, missing func(stub, ref string), origins runnerproxy.Origins) (http.Handler, error) {
+	var bundle struct {
+		Mappings []playbackMapping `json:"mappings"`
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if !json.Valid(data) || decoder.Decode(&bundle) != nil || bundle.Mappings == nil {
 		return nil, errors.New("expected a WireMock mappings bundle")
 	}
-	stubs, _, err := compileWireMappings(1, bundle.Mappings)
+	origins = maps.Clone(origins)
+	proxies := map[int]*playbackProxy{}
+	mappings := make([]wireMapping, len(bundle.Mappings))
+	for i := range bundle.Mappings {
+		m := &bundle.Mappings[i]
+		proxy, err := m.prepare(origins)
+		if err != nil {
+			return nil, fmt.Errorf("mapping %d: %w", i+1, err)
+		}
+		if proxy != nil {
+			proxies[i+1] = proxy
+		}
+		mappings[i] = m.wireMapping
+	}
+	stubs, _, err := compileWireMappings(1, mappings)
 	if err != nil {
 		return nil, err
 	}
-	store := &playbackStore{sources: sources, stubs: stubs, states: make(map[string]string)}
+	store := &playbackStore{proxies: proxies, sources: sources, stubs: stubs, states: make(map[string]string)}
 	for i := range stubs {
 		stub := &stubs[i]
 		stub.ID = i + 1

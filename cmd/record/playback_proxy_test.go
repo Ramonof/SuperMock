@@ -14,7 +14,7 @@ const proxyBundle = `mappings:
   - request: {method: GET, url: /local}
     priority: 1
     response: {body: local}
-  - request: {method: POST, urlPath: /buy/a%2Fb}
+  - request: {method: POST, urlPathPattern: /buy/a%2Fb}
     response:
       proxyBaseUrl: 'UPSTREAM/orders'
       additionalProxyRequestHeaders: {X-Item: '{{request.query.item}}'}
@@ -33,6 +33,13 @@ const proxyBundle = `mappings:
     priority: 10
     response: {proxyBaseUrl: UPSTREAM}
 `
+
+func TestPlaybackProxyNative(t *testing.T) {
+	checkProxyPlayback(t, func(dir, origin string) (string, string) {
+		routes := startPlayback(t, 3, "--wiremock-dir", dir, "--admin-port=-1", "--allow-proxy-origin", origin)
+		return routes["shop"], routes["Runner admin"]
+	})
+}
 
 func TestRunnerExtensionsProxy(t *testing.T) {
 	checkProxyPlayback(t, func(dir, origin string) (string, string) {

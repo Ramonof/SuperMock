@@ -514,6 +514,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if found {
+		if local, ok := service.stubProvider.(*playbackStore); ok && local.proxies[stub.ID] != nil {
+			local.proxies[stub.ID].serve(w, r, stub, path, target, dataRows[stub.ID])
+			return
+		}
 		response := &responseStatusWriter{ResponseWriter: w, validation: validation}
 		abortStream := false
 		var callbacks webhookBatch
