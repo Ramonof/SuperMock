@@ -283,6 +283,37 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 		}
 		send("Basic", 404, "")
 	})
+	t.Run("CaptureAllHeaders", func(t *testing.T) {
+		for _, bad := range []string{`"captureAllHeaders":true,"captureHeaders":{}`, `"excludeHeaders":["X-Plan"]`, `"captureAllHeaders":true,"excludeHeaders":["X-Plan","x-plan"]`, `"captureAllHeaders":true,"excludeHeaders":["bad name"]`} {
+			call("POST", start, peer, body+","+bad+"}", 400)
+			call("POST", snap, peer, "{"+bad+"}", 400)
+		}
+		call("POST", start, peer, body+`,"persist":false,"captureAllHeaders":true,"excludeHeaders":["X-Private","Host"]}`, 200)
+		req := httptest.NewRequest("GET", target, nil)
+		req.Header.Set("X-Plan", "premium")
+		req.Header.Add("X-Tag", "red")
+		req.Header.Add("X-Tag", "green")
+		for _, key := range []string{"X-Private", "Authorization", "Cookie", "X-API-Key", "X-Access-Token"} {
+			req.Header.Set(key, "hidden-header-value")
+		}
+		rec := httptest.NewRecorder()
+		newWorkspaceHTTP(mux.NewRouter(), store, 0).ServeHTTP(rec, req)
+		if rec.Code != 202 || rec.Header().Get("X-SuperMock-Recording") != "staged" {
+			t.Fatal(rec.Code, rec.Body.String())
+		}
+		got := call("POST", snap, peer, `{"persist":false,"captureAllHeaders":true,"excludeHeaders":["x-pLaN"]}`, 200)
+		if strings.Contains(got, "premium") || strings.Contains(got, "hidden-header-value") || !strings.Contains(got, "hasExactly") {
+			t.Fatal(got)
+		}
+		selected := call("POST", snap, peer, `{"persist":false,"captureHeaders":{"X-Plan":{}}}`, 200)
+		if !strings.Contains(selected, "premium") || strings.Contains(selected, "X-Tag") {
+			t.Fatal(selected)
+		}
+		result := call("POST", stop, peer, "", 200)
+		if !strings.Contains(result, "premium") || strings.Contains(result, "hidden-header-value") || !strings.Contains(result, "green") {
+			t.Fatal(result)
+		}
+	})
 	t.Run("JournalResponses", func(t *testing.T) {
 		settings := "/api/v1/projects/" + strconv.Itoa(p.ID) + "/journal-settings"
 		grant("read")

@@ -15,13 +15,31 @@ type captureHeaderOptions struct {
 }
 
 type captureSpec struct {
-	body    models.RecordingBodyPattern
-	filter  *models.RestStub
-	headers map[string]captureHeaderOptions
+	allHeaders bool
+	excluded   map[string]bool
+	body       models.RecordingBodyPattern
+	filter     *models.RestStub
+	headers    map[string]captureHeaderOptions
 }
 
 func (opts wireRecordingOptions) compile() (captureSpec, error) {
-	spec := captureSpec{headers: map[string]captureHeaderOptions{}}
+	spec := captureSpec{allHeaders: opts.AllHeaders}
+	if opts.AllHeaders && opts.Headers != nil || !opts.AllHeaders && opts.ExcludeHeaders != nil {
+		return spec, errors.New("captureAllHeaders conflicts with captureHeaders and is required by excludeHeaders")
+	}
+	if opts.Headers != nil {
+		spec.headers = make(map[string]captureHeaderOptions)
+	}
+	if opts.AllHeaders {
+		spec.excluded = make(map[string]bool)
+		for _, name := range opts.ExcludeHeaders {
+			key := http.CanonicalHeaderKey(name)
+			if len(name) > 255 || !httpguts.ValidHeaderFieldName(name) || spec.excluded[key] {
+				return spec, errors.New("invalid excluded header")
+			}
+			spec.excluded[key] = true
+		}
+	}
 	if opts.Body != nil {
 		if !opts.Body.Valid() {
 			return spec, errors.New("invalid request body matcher")
@@ -39,8 +57,7 @@ func (opts wireRecordingOptions) compile() (captureSpec, error) {
 		key := http.CanonicalHeaderKey(name)
 		_, seen := spec.headers[key]
 		// Never restore credentials or hop-by-hop fields removed by the proxy.
-		if seen || len(name) > 255 || !httpguts.ValidHeaderFieldName(name) || len(recordingRequestHeaders(http.Header{key: {"test"}})) == 0 ||
-			key == "Host" || key == "X-Api-Key" || key == "Set-Cookie" || strings.EqualFold(key, recorderHop) {
+		if seen || !recordableHeader(key) {
 			return spec, errors.New("invalid recording header")
 		}
 		spec.headers[key] = options
@@ -56,8 +73,25 @@ func (spec captureSpec) capture(m *wireMapping, req *http.Request, target reques
 	if len(body) > 0 {
 		m.Request.BodyPatterns = []models.BodyMatcher{spec.body.Capture(body, req.Header.Get("Content-Type"))}
 	}
-	for key, option := range spec.headers {
-		values := req.Header.Values(key)
+	headers := spec.headers
+	source := req.Header
+	if spec.allHeaders {
+		headers = make(map[string]captureHeaderOptions)
+		source = recordingRequestHeaders(req.Header)
+		for name := range source {
+			key := http.CanonicalHeaderKey(name)
+			if !spec.excluded[key] && recordableHeader(key) && !sensitiveCaptureHeader(key) {
+				headers[key] = captureHeaderOptions{}
+			}
+		}
+	}
+	// An explicit selection replaces the matchers from the active session.
+	// Without an override a snapshot retains its staged request criteria.
+	if headers != nil {
+		m.Request.Headers = nil
+	}
+	for key, option := range headers {
+		values := source.Values(key)
 		if len(values) == 0 {
 			continue
 		}
@@ -85,4 +119,22 @@ func (spec captureSpec) capture(m *wireMapping, req *http.Request, target reques
 	}
 	m.Name = recordedStubName(stub, target.full)
 	return nil
+}
+
+func recordableHeader(key string) bool {
+	return len(key) <= 255 && httpguts.ValidHeaderFieldName(key) && key != "Host" && key != "X-Api-Key" && key != "Set-Cookie" && !strings.EqualFold(key, recorderHop) && len(recordingRequestHeaders(http.Header{key: {"test"}})) != 0
+}
+
+// Automatic selection must also avoid common application credential fields.
+// Explicit selections still use the proxy's mandatory exclusions.
+var captureNameCleaner = strings.NewReplacer("-", "", "_", "")
+
+func sensitiveCaptureHeader(name string) bool {
+	normalized := captureNameCleaner.Replace(strings.ToLower(name))
+	for _, part := range []string{"authorization", "cookie", "apikey", "token", "secret", "password", "signature", "credential", "sessionid", "csrf", "xsrf", "jwt", "authkey", "authuser"} {
+		if strings.Contains(normalized, part) {
+			return true
+		}
+	}
+	return false
 }

@@ -51,12 +51,14 @@ type wireRecorder interface {
 }
 
 type wireRecordingOptions struct {
-	OutputFormat string                          `json:"outputFormat,omitempty"`
-	Body         *models.RecordingBodyPattern    `json:"requestBodyPattern,omitempty"`
-	Filters      *wireRequest                    `json:"filters,omitempty"`
-	Headers      map[string]captureHeaderOptions `json:"captureHeaders,omitempty"`
-	Persist      *bool                           `json:"persist,omitempty"`
-	Repeats      *bool                           `json:"repeatsAsScenarios,omitempty"`
+	AllHeaders     bool                            `json:"captureAllHeaders,omitempty"`
+	ExcludeHeaders []string                        `json:"excludeHeaders,omitempty"`
+	OutputFormat   string                          `json:"outputFormat,omitempty"`
+	Body           *models.RecordingBodyPattern    `json:"requestBodyPattern,omitempty"`
+	Filters        *wireRequest                    `json:"filters,omitempty"`
+	Headers        map[string]captureHeaderOptions `json:"captureHeaders,omitempty"`
+	Persist        *bool                           `json:"persist,omitempty"`
+	Repeats        *bool                           `json:"repeatsAsScenarios,omitempty"`
 }
 
 func recordingInput(w http.ResponseWriter, r *http.Request, input any) bool {

@@ -66,3 +66,42 @@ func TestWireRecordingRejectsPrivateHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestWireRecordingCaptureAllHeaders(t *testing.T) {
+	spec, err := (wireRecordingOptions{AllHeaders: true, ExcludeHeaders: []string{"x-trAce"}}).compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/products", nil)
+	for _, key := range []string{"Host", "Cookie", "Set-Cookie", "Proxy-Authorization", "Authorization", "X-Api-Key", "X-ApiKey", "X-Auth-Token", "X-Secret", "X-Trace", "X-Connection", "X-Forwarded-For", "X-Real-IP", "Content-Length", recorderHop} {
+		req.Header.Set(key, "private")
+	}
+	req.Header.Set("Connection", "X-Connection")
+	req.Header.Add("X-Color", "red")
+	req.Header.Add("X-Color", "blue")
+	req.Header.Set("Accept", "text/plain")
+	target := requestTarget{path: "/products", full: "/products"}
+	stub, err := proxyRecordedStub(1, target.full, req.Method, nil, 200, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mapping, err := mappingFromStub(stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = spec.capture(&mapping, req, target, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(mapping)
+	if strings.Contains(string(raw), "private") || len(mapping.Request.Headers) != 2 || len(mapping.Request.Headers["X-Color"].HasExactly) != 2 || req.Header.Get("X-Trace") != "private" {
+		t.Fatal(string(raw))
+	}
+	replay, err := mapping.stub(1)
+	if err != nil || !replay.RequestConditions.MatchesRequestFields(req) {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Color", "blue")
+	if replay.RequestConditions.MatchesRequestFields(req) {
+		t.Fatal("missed removed value")
+	}
+}
