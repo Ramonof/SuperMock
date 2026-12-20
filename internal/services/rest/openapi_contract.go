@@ -117,6 +117,24 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			known = -1
 		}
 		contract, err = store.OpenAPIContract(ctx, project, known)
+		if params.Get("view") == "operations" {
+			w.Header().Set("Cache-Control", "no-store")
+			if errors.Is(err, sql.ErrNoRows) {
+				writeJSON(w, contractOperations{Revision: "0", Operations: []contractOperation{}})
+				return
+			}
+			if err != nil {
+				http.Error(w, "contract storage unavailable", http.StatusInternalServerError)
+				return
+			}
+			index, err := indexContractOperations(ctx, contract)
+			if err != nil {
+				http.Error(w, "could not index OpenAPI operations", http.StatusUnprocessableEntity)
+				return
+			}
+			writeJSON(w, index)
+			return
+		}
 		editor := params.Get("view") == "editor"
 		if (settings || editor) && (err == nil || errors.Is(err, sql.ErrNoRows)) {
 			mode := contract.Mode
