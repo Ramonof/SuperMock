@@ -11,6 +11,7 @@ import ClearHttpStubs from "./ClearHttpStubs";
 import MatchedStub, { type StubMatch } from "./MatchedStub";
 import { useCSVSourceCatalog, type CSVSourceRef } from "./csvSourceCatalog";
 import ScenarioPanel from "./ScenarioPanel";
+import JournalSnapshot from "./JournalSnapshot";
 import ProxyRecordingPanel from "./ProxyRecordingPanel";
 import RateLimitsPanel from "./RateLimitsPanel";
 import ProjectDelayPanel from "./ProjectDelayPanel";
@@ -328,7 +329,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					{logError && <Text role="alert">{isAxiosError(logError) && logError.response?.status === 400 && typeof logError.response.data === "string"
 						? logError.response.data.trim() : "Could not load the request log."}</Text>}
 					{loadingLog && <Spinner aria-label="Loading request log" />}
-					{requestLogs?.map((entry) => <Box key={entry.request_id}>
+					<JournalSnapshot key={ProjectId + ":" + filters.toString()} project={ProjectId} entries={validFilters && !logError ? requestLogs : undefined}>
+					{selector => requestLogs?.map((entry) => <Box key={entry.request_id}>
 						<Text data-request-id={entry.request_id}>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.grpc_code !== undefined ? `gRPC ${entry.grpc_code} ${entry.grpc_reason ?? ""}` : entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>
 						<MatchedStub project={ProjectId} entry={entry} names={stubNames} />
 						 {!!entry.webhook_events?.length && <details>
@@ -340,6 +342,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 							</li>)}</ol>
 						</details>}
 						{(entry.has_request_body || entry.has_request_fields) && <RecordedRequestData project={ProjectId} id={entry.request_id} hasFields={entry.has_request_fields} />}
+						{selector(entry)}
 						{entry.response_uuid && <RecordedResponse project={ProjectId} uuid={entry.response_uuid} />}
 						{entry.can_convert && <Button size="xs" disabled={convert.isPending}
 							onClick={() => convert.mutate({project:ProjectId,id:entry.request_id})}>Convert to stub</Button>}
@@ -368,6 +371,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 						{deleteEntry.isError && deleteEntry.variables?.project === ProjectId && deleteEntry.variables.id === entry.request_id &&
 							<Text role="alert">Could not delete this request.</Text>}
 					</Box>)}
+					</JournalSnapshot>
 					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>}
 			<div className="stub-list" tabIndex={-1} ref={list} role="region" aria-label="REST stubs">

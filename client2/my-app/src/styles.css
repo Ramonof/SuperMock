@@ -269,6 +269,14 @@ details.recording-options textarea { font-family: monospace; resize: vertical; }
 .oidc-link form, .oidc-link label { display: grid; gap: 6px; }
 .oidc-link input { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-solid); padding: 8px; color: var(--ink); }
 .request-log { max-height: 240px; overflow: auto; margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel-solid); }
+.journal-snapshot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.journal-snapshot button { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); color: var(--primary); font-size: 12px; font-weight: 600; }
+.journal-snapshot button:enabled:hover { background: var(--primary-soft); }
+.journal-snapshot button:disabled { color: var(--muted); opacity: .65; cursor: default; }
+.journal-snapshot legend { padding: 0 5px; font-weight: 600; }
+.journal-snapshot label, .snapshot-row { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+.journal-snapshot input[type="checkbox"], .snapshot-row input[type="checkbox"] { width: 16px; min-height: 16px; margin: 0; padding: 0; }
+.journal-snapshot p { flex-basis: 100%; }
 .request-log p a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
 .request-log p { margin: 3px 0; color: var(--muted); font: 11px/1.6 ui-monospace, monospace; }
 
