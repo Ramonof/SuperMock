@@ -4,6 +4,7 @@ import { Flex, Spinner, Text, Button, HStack, Box } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
+import ClearHttpStubs from "./ClearHttpStubs";
 import MatchedStub, { type StubMatch } from "./MatchedStub";
 import { useCSVSourceCatalog, type CSVSourceRef } from "./csvSourceCatalog";
 import ScenarioPanel from "./ScenarioPanel";
@@ -61,7 +62,7 @@ type ValidationIssue = { httpMessage: "request" | "response"; within: string; ru
 type WebhookEvent = {hasMessages?: boolean; result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
 type RequestLog = StubMatch & { webhook_events?: WebhookEvent[]; grpc_reason?: string; request_id: string; method: string; path: string; status: number; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean };
 
-const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget}: { initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
+const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allowClear }: { allowClear?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const { sourceWarning } = useCSVSourceCatalog(ProjectId, !!restStubs?.some(stub => stub.request_conditions?.dataSource));
 	const stubNames = useMemo(() => new Map(restStubs
 		.filter(stub => String(stub.project_id) === ProjectId)
@@ -209,11 +210,11 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget}: { in
 	};
 	const { isLoading } = useQuery<RestStub[]>({
 		queryKey: ["getRestStubs", ProjectId],
-		queryFn: async () => {
+		queryFn: async ({signal}) => {
 			try {
 				const res = await apiClient({
-					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
-					method: 'get'
+					url: BASE_URL + `/projects/` + ProjectId + `/stub`,
+					signal, method: 'get'
 				});
 				const data = res.data ?? []
 
@@ -243,6 +244,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget}: { in
 					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
 					<Button as="label">Import Mountebank<input hidden type="file" accept=".json" onChange={importArchive("mountebank")} /></Button>
 					<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
+					{allowClear && <ClearHttpStubs key={"clear-" + ProjectId} project={ProjectId} count={stubNames.size} />}
 					<StatefulSet key={"set-" + ProjectId} project={ProjectId} refresh={refreshImported} />
                     <Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>

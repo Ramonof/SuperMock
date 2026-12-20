@@ -17,7 +17,7 @@ function RestStubs() {
       <section className="page-wrap" style={{ paddingTop: 8 }}>
         <StubsInfo ProjectId={projectId} />
         <div className="workspace-panel">
-          <RestStubList initialTarget={openLog ? 'log' : undefined} ProjectId={projectId} restStubs={restStubs} setRestStubs={setRestStubs} />
+          <RestStubList allowClear initialTarget={openLog ? 'log' : undefined} ProjectId={projectId} restStubs={restStubs} setRestStubs={setRestStubs} />
         </div>
       </section>
     </>

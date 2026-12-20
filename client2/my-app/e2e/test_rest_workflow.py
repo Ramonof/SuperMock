@@ -2982,6 +2982,52 @@ class RestWorkflow(unittest.TestCase):
                         proc.terminate()
                     proc.wait(timeout=10)
 
+    def test_clear_http_stubs(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                name = "clear-" + uuid.uuid4().hex[:8]
+                page.get_by_label("Project name").fill(name)
+                page.get_by_label("Create project").click()
+                page.get_by_role("link").filter(has_text=name).click()
+                project = re.search(r"/project/(\d+)", page.url).group(1)
+                auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+                registry = f"{api}/api/v1/projects/{project}/stub"
+                for key in ["alpha", "beta"]:
+                    saved = page.request.post(registry, headers=auth, data={
+                        "name": key, "method": "GET", "path": "/items/" + key, "type": "text",
+                        "response_body": key, "response_status": 200,
+                    })
+                    self.assertTrue(saved.ok, saved.text())
+                target = f"{api}/projects/{project}/items/alpha"
+                self.assertEqual(page.request.get(target).text(), "alpha")
+                page.get_by_role("link").filter(has_text="REST API").click()
+                listing = page.get_by_role("region", name="REST stubs")
+                expect(listing.get_by_role("link")).to_have_count(2)
+                clear = page.get_by_role("button", name="Delete all HTTP stubs")
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                clear.click()
+                self.assertEqual(len(page.request.get(registry, headers=auth).json()), 2)
+                page.get_by_role("button", name="Show request log").click()
+                log = page.get_by_role("region", name="Request log")
+                expect(log.get_by_role("link", name=re.compile("^Open stub #"))).to_have_count(1)
+                page.once("dialog", lambda dialog: dialog.accept())
+                clear.click()
+                expect(listing.get_by_text("No request stubs yet")).to_be_visible()
+                expect(clear).to_be_disabled()
+                expect(log).to_contain_text("GET /items/alpha")
+                expect(log).to_contain_text("Matched stub unavailable")
+                self.assertEqual(page.request.get(target).status, 404)
+            finally:
+                browser.close()
+
     def test_project_directory(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
