@@ -1,0 +1,401 @@
+openapi: 3.0.3
+info:
+  title: Google Gemini
+  version: '1.0'
+  description: 'Gemini v1beta models, content generation, JSON or SSE streams, fixed token counts and embeddings.
+    Send X-SuperMock-Status: 429 for quota errors.'
+  x-tags:
+    - ai
+    - llm
+    - gemini
+    - sse
+    - embeddings
+paths:
+  /v1beta/models:
+    get:
+      summary: List models
+      responses:
+        '200':
+          description: List models
+  /v1beta/models/{model}:
+    parameters:
+      - name: model
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get model
+      responses:
+        '200':
+          description: Get model
+  /v1beta/models/{model}:generateContent:
+    parameters:
+      - name: model
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Generate content
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - contents
+              properties:
+                contents: {}
+      responses:
+        '200':
+          description: Generate content
+        '400':
+          description: Error response
+        '429':
+          description: Error response
+  /v1beta/models/{model}:streamGenerateContent:
+    parameters:
+      - name: model
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Stream content
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - contents
+              properties:
+                contents: {}
+      responses:
+        '200':
+          description: Stream content
+        '400':
+          description: Error response
+        '429':
+          description: Error response
+  /v1beta/models/{model}:countTokens:
+    parameters:
+      - name: model
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Count tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - contents
+              properties:
+                contents: {}
+      responses:
+        '200':
+          description: Count tokens
+        '400':
+          description: Error response
+        '429':
+          description: Error response
+  /v1beta/models/{model}:embedContent:
+    parameters:
+      - name: model
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Embed content
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - content
+              properties:
+                content: {}
+      responses:
+        '200':
+          description: Embed content
+        '400':
+          description: Error response
+        '429':
+          description: Error response
+x-supermock-mappings:
+  - name: List Gemini models
+    request:
+      method: GET
+      urlPath: /v1beta/models
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        models:
+          - name: models/gemini-2.5-flash
+            displayName: Gemini Flash
+            version: '001'
+            inputTokenLimit: 1048576
+            outputTokenLimit: 65536
+            supportedGenerationMethods:
+              - generateContent
+              - countTokens
+          - name: models/gemini-embedding-001
+            displayName: Gemini Embedding
+            version: '001'
+            supportedGenerationMethods:
+              - embedContent
+  - name: Get model
+    request:
+      method: GET
+      urlPathTemplate: /v1beta/models/{model}
+      pathParameters:
+        model:
+          matches: |-
+            [A-Za-z0-9_.-]+
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {"name":"models/{{request.path.model}}","displayName":"Gemini Flash","version":"001","inputTokenLimit":1048576,"outputTokenLimit":65536,"supportedGenerationMethods":["generateContent","countTokens"]}
+      transformers:
+        - response-template
+  - name: Generate content rate limit
+    priority: 1
+    request:
+      method: POST
+      headers:
+        X-SuperMock-Status:
+          equalTo: '429'
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:generateContent
+    response:
+      status: 429
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          code: 429
+          message: Simulated rate limit
+          status: RESOURCE_EXHAUSTED
+  - name: Generate content
+    priority: 3
+    request:
+      method: POST
+      bodyPatterns:
+        - matchesJsonPath: $.contents
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:generateContent
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        candidates:
+          - content:
+              parts:
+                - text: Hello from SuperMock!
+              role: model
+            index: 0
+            finishReason: STOP
+        usageMetadata:
+          promptTokenCount: 5
+          candidatesTokenCount: 4
+          totalTokenCount: 9
+  - name: Generate content invalid request
+    priority: 10
+    request:
+      method: POST
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:generateContent
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          code: 400
+          message: Missing contents
+          status: INVALID_ARGUMENT
+  - name: Stream content rate limit
+    priority: 1
+    request:
+      method: POST
+      headers:
+        X-SuperMock-Status:
+          equalTo: '429'
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:streamGenerateContent
+    response:
+      status: 429
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          code: 429
+          message: Simulated rate limit
+          status: RESOURCE_EXHAUSTED
+  - name: Stream content as SSE
+    priority: 2
+    request:
+      method: POST
+      queryParameters:
+        alt:
+          equalTo: sse
+      bodyPatterns:
+        - matchesJsonPath: $.contents
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:streamGenerateContent
+    response:
+      status: 200
+      headers:
+        Content-Type: text/event-stream
+        Cache-Control: no-cache
+      body: |+
+        data: {"candidates":[{"content":{"parts":[{"text":"Hello "}],"role":"model"},"index":0}]}
+
+        data: {"candidates":[{"content":{"parts":[{"text":"from SuperMock!"}],"role":"model"},"index":0,"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":4,"totalTokenCount":9}}
+
+  - name: Stream content
+    priority: 3
+    request:
+      method: POST
+      bodyPatterns:
+        - matchesJsonPath: $.contents
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:streamGenerateContent
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        - candidates:
+            - content:
+                parts:
+                  - text: 'Hello '
+                role: model
+              index: 0
+        - candidates:
+            - content:
+                parts:
+                  - text: from SuperMock!
+                role: model
+              index: 0
+              finishReason: STOP
+          usageMetadata:
+            promptTokenCount: 5
+            candidatesTokenCount: 4
+            totalTokenCount: 9
+  - name: Stream content invalid request
+    priority: 10
+    request:
+      method: POST
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:streamGenerateContent
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          code: 400
+          message: Missing contents
+          status: INVALID_ARGUMENT
+  - name: Count tokens rate limit
+    priority: 1
+    request:
+      method: POST
+      headers:
+        X-SuperMock-Status:
+          equalTo: '429'
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:countTokens
+    response:
+      status: 429
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          code: 429
+          message: Simulated rate limit
+          status: RESOURCE_EXHAUSTED
+  - name: Count tokens
+    priority: 3
+    request:
+      method: POST
+      bodyPatterns:
+        - matchesJsonPath: $.contents
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:countTokens
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        totalTokens: 5
+  - name: Count tokens invalid request
+    priority: 10
+    request:
+      method: POST
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:countTokens
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          code: 400
+          message: Missing contents
+          status: INVALID_ARGUMENT
+  - name: Embed content rate limit
+    priority: 1
+    request:
+      method: POST
+      headers:
+        X-SuperMock-Status:
+          equalTo: '429'
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:embedContent
+    response:
+      status: 429
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          code: 429
+          message: Simulated rate limit
+          status: RESOURCE_EXHAUSTED
+  - name: Embed content
+    priority: 3
+    request:
+      method: POST
+      bodyPatterns:
+        - matchesJsonPath: $.content
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:embedContent
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        embedding:
+          values:
+            - 0.6
+            - 0
+            - 0.8
+  - name: Embed content invalid request
+    priority: 10
+    request:
+      method: POST
+      urlPathPattern: /v1beta/models/[A-Za-z0-9_.-]+:embedContent
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          code: 400
+          message: Missing content
+          status: INVALID_ARGUMENT
