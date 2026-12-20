@@ -51,6 +51,7 @@ type wireRecorder interface {
 }
 
 type wireRecordingOptions struct {
+	Body    *models.RecordingBodyPattern    `json:"requestBodyPattern,omitempty"`
 	Filters *wireRequest                    `json:"filters,omitempty"`
 	Headers map[string]captureHeaderOptions `json:"captureHeaders,omitempty"`
 	Persist *bool                           `json:"persist,omitempty"`

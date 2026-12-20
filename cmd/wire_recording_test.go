@@ -162,6 +162,19 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	if calls.Load() != 4 {
 		t.Fatal(calls.Load())
 	}
+	t.Run("BodyPattern", func(t *testing.T) {
+		call("POST", start, peer, body+`,"requestBodyPattern":{"matcher":"equalToXml","ignoreExtraElements":true}}`, 400)
+		call("POST", start, peer, body+`,"requestBodyPattern":{"matcher":"equalToJson","ignoreArrayOrder":false,"ignoreExtraElements":true}}`, 200)
+		reply := call("PUT", target, "", `{"lines":[1,2]}`, 202)
+		raw := call("POST", stop, peer, "", 200)
+		if !strings.Contains(raw, `"ignoreExtraElements":true`) || !strings.Contains(raw, `"equalToJson"`) {
+			t.Fatal(raw)
+		}
+		if got := call("PUT", target, "", `{"extra":1,"lines":[1,2]}`, 202); got != reply {
+			t.Fatal(got)
+		}
+		call("PUT", target, "", `{"lines":[2,1]}`, 404)
+	})
 	t.Run("Filters", func(t *testing.T) {
 		for _, bad := range []string{`"filters":{"urlPattern":"("}`, `"filters":{"customMatcher":{"name":"x"}}`, `"captureHeaders":{"Authorization":{}}`, `"captureHeaders":{"X-A":{},"x-a":{}}`, `"captureHeaders":{"X-A":{"typo":true}}`} {
 			call("POST", start, peer, body+","+bad+"}", 400)
