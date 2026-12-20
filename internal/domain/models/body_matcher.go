@@ -11,14 +11,15 @@ import (
 )
 
 type BodyMatcher struct {
-	operator string
-	children []BodyMatcher
-	xmlPath  *xmlPathPattern
-	xmlBody  *xmlBodyPattern
-	text     StringMatcher
-	binary   []byte
-	jsonBody *jsonBodyPattern
-	jsonPath *jsonPathPattern
+	operator   string
+	children   []BodyMatcher
+	xmlPath    *xmlPathPattern
+	xmlBody    *xmlBodyPattern
+	text       StringMatcher
+	binary     []byte
+	jsonBody   *jsonBodyPattern
+	jsonPath   *jsonPathPattern
+	jsonSchema *jsonSchemaPattern
 }
 
 func (m *BodyMatcher) UnmarshalJSON(data []byte) error {
@@ -70,6 +71,14 @@ func (m *BodyMatcher) decode(data []byte, depth int, remaining *int) error {
 			return err
 		}
 		*m = BodyMatcher{xmlBody: p}
+		return nil
+	}
+	if _, ok := fields["matchesJsonSchema"]; ok {
+		pattern, err := newJSONSchemaPattern(fields)
+		if err != nil {
+			return err
+		}
+		*m = BodyMatcher{jsonSchema: pattern}
 		return nil
 	}
 	if raw, ok := fields["matchesJsonPath"]; ok {
@@ -143,6 +152,9 @@ func (m BodyMatcher) MarshalJSON() ([]byte, error) {
 	if m.xmlBody != nil {
 		return json.Marshal(m.xmlBody.options)
 	}
+	if m.jsonSchema != nil {
+		return json.Marshal(m.jsonSchema)
+	}
 	if m.jsonPath != nil {
 		return json.Marshal(map[string]json.RawMessage{"matchesJsonPath": m.jsonPath.source})
 	}
@@ -171,6 +183,7 @@ type bodyMatchInput struct {
 	xmlBodies              map[xmlNormalization]xmlValue
 	exactPathValue         any
 	exactPathParsed        bool
+	exactPathErr           error
 }
 
 func (c *RequestConditions) MatchesBody(body []byte) bool {
@@ -230,6 +243,9 @@ func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
 			input.xmlBodies[mode] = value
 		}
 		return m.xmlBody.matches(value)
+	case m.jsonSchema != nil:
+		doc, ok := input.exactDocument()
+		return ok && m.jsonSchema.compiled.Validate(doc) == nil
 	case m.jsonPath != nil:
 		if !input.pathParsed {
 			input.pathValue, input.pathErr = parsePathDocument(input.body)
@@ -239,16 +255,8 @@ func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
 			return false
 		}
 		if m.jsonPath.numeric {
-			if !input.exactPathParsed {
-				decoder := json.NewDecoder(bytes.NewReader(input.body))
-				decoder.UseNumber()
-				// parsePathDocument already validated the same JSON bytes.
-				if err := decoder.Decode(&input.exactPathValue); err != nil {
-					return false
-				}
-				input.exactPathParsed = true
-			}
-			return m.jsonPath.matchesNumbers(input.pathValue, input.exactPathValue)
+			doc, ok := input.exactDocument()
+			return ok && m.jsonPath.matchesNumbers(input.pathValue, doc)
 		}
 		return m.jsonPath.matches(input.pathValue)
 	case m.jsonBody != nil:
