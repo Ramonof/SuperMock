@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -96,6 +97,33 @@ func serializeHeaderParameter(p *importParameter, raw json.RawMessage) (string, 
 		return "", errors.New("invalid HTTP header value")
 	}
 	return result, nil
+}
+
+func serializeCookieParameter(p *importParameter, raw json.RawMessage) (string, error) {
+	if p.Style != "" && p.Style != "form" {
+		return "", fmt.Errorf("unsupported cookie style %q", p.Style)
+	}
+	value, err := readParameterValue(raw)
+	if err != nil {
+		return "", err
+	}
+	if value.kind != 's' {
+		// Match the contract validator's single-cookie decoding. Exploded
+		// collections have no portable representation in a Cookie header.
+		if p.Explode == nil || *p.Explode {
+			return "", errors.New("cookie collections require explode: false")
+		}
+		for _, item := range value.items {
+			if strings.Contains(item, ",") {
+				return "", errors.New("ambiguous comma in cookie collection")
+			}
+		}
+	}
+	cookie := http.Cookie{Name: p.Name, Value: strings.Join(value.items, ",")}
+	if err := cookie.Valid(); err != nil {
+		return "", err
+	}
+	return cookie.Value, nil
 }
 
 type exampleQuery struct {
