@@ -29,6 +29,7 @@ func (s *Rest) RegisterMappings(api *mux.Router, auth utils.ProjectAuthorizer) {
 	api.Handle(mappingsPath, read).Methods("GET", "OPTIONS")
 	api.Handle(mappingsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.CreateMapping))).Methods("POST")
 	api.Handle(mappingPath, read).Methods("GET", "OPTIONS")
+	api.Handle(mappingPath, utils.ProjectAccess(auth, http.HandlerFunc(s.UpdateMapping))).Methods("PUT")
 }
 
 // Reject duplicate matcher fields, including nested keys. A second condition

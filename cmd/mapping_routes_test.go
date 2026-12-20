@@ -109,3 +109,42 @@ func checkMappingCreate(t *testing.T, call mappingCall, owner, reader, project s
 		t.Fatal(cleanup)
 	}
 }
+
+func checkMappingUpdate(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	base := "/api/v1/mock-apis/" + project + "/mappings"
+	local := "/api/v1/projects/" + project + "/mappings"
+	id := uuid.NewString()
+	input := `{"id":"` + id + `","name":"original","metadata":{"test":"edit"},"request":{"method":"GET","urlPath":"/before"},"response":{"body":"original"}}`
+	call("POST", base, owner, input, 201)
+	call("POST", base, owner, `{"name":"taken","metadata":{"test":"edit"},"request":{"method":"GET","urlPath":"/taken"},"response":{"body":"taken"}}`, 201)
+	path := base + "/" + id
+	var original testMapping
+	if err := json.Unmarshal([]byte(call("GET", local+"/"+id, reader, "", 200)), &original); err != nil || original.ID == "" {
+		t.Fatal(original, err)
+	}
+	next := `{"name":"revised","metadata":{"test":"edit","updated":true},"request":{"method":"GET","urlPath":"/after"},"response":{"body":"updated","status":203}}`
+	call("PUT", path, reader, next, 403)
+	call("PUT", base+"/"+uuid.NewString(), owner, next, 404)
+	call("PUT", path, owner, `{"id":"`+uuid.NewString()+`",`+next[1:], 400)
+	call("PUT", path, owner, `{"id":"`+id+`","uuid":"`+uuid.NewString()+`",`+next[1:], 400)
+	call("PUT", path, owner, strings.Replace(next, "/after", "/taken", 1), 409)
+	call("PUT", path, owner, next+"{}", 400)
+	if old := call("GET", "/projects/"+project+"/before", "", "", 200); old != "original" {
+		t.Fatal(old)
+	}
+	written := call("PUT", path, owner, next, 200)
+	var got testMapping
+	if err := json.Unmarshal([]byte(written), &got); err != nil || got.ID != id || got.UUID != id || got.Name != "revised" || !strings.Contains(string(got.Metadata), "updated") {
+		t.Fatal(written, err)
+	}
+	if body := call("GET", "/projects/"+project+"/after", "", "", 203); body != "updated" {
+		t.Fatal(body)
+	}
+	call("GET", "/projects/"+project+"/before", "", "", 404)
+	call("PUT", local+"/"+original.ID, owner, written, 200)
+	if now := call("GET", path, reader, "", 200); now != written {
+		t.Fatal(written, now)
+	}
+	call("POST", base+"/remove-by-metadata", owner, `{"matchesJsonPath":{"expression":"$.test","equalTo":"edit"}}`, 200)
+}

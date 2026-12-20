@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
@@ -121,4 +122,36 @@ func (s *Rest) saveMapping(w http.ResponseWriter, r *http.Request, m wireMapping
 		w.WriteHeader(http.StatusCreated)
 	}
 	writeJSON(w, result)
+}
+
+func (s *Rest) UpdateMapping(w http.ResponseWriter, r *http.Request) {
+	project, key, ok := mappingTarget(w, r)
+	if !ok {
+		return
+	}
+	m, ok := readMapping(w, r)
+	if !ok {
+		return
+	}
+	store, ok := s.stubProvider.(mappingReader)
+	if !ok {
+		http.Error(w, "mapping storage unavailable", 500)
+		return
+	}
+	target, err := store.MappingByKey(r.Context(), project, key)
+	if err != nil {
+		mappingReadError(w, r, err)
+		return
+	}
+	for _, raw := range []string{m.ID, m.UUID} {
+		if raw == "" {
+			continue
+		}
+		id, valid := mappingKey(raw)
+		if !valid || id != target.MappingUUID && id != strconv.Itoa(target.ID) {
+			http.Error(w, "mapping ID differs from the requested stub", 400)
+			return
+		}
+	}
+	s.saveMapping(w, r, m, target)
 }

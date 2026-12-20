@@ -68,7 +68,11 @@ func (storage *Storage) WriteRestStubWithContract(ctx context.Context, stub mode
 	}
 	if update {
 		statement = updateRestStub + `, response_sequence_index=0
-        WHERE id=:id AND project_id=:project_id RETURNING *`
+        WHERE id=:id AND project_id=:project_id`
+		if stub.MappingUUID != "" {
+			statement += " AND mapping_uuid=:mapping_uuid"
+		}
+		statement += " RETURNING *"
 	}
 	query, args, err := storage.db.BindNamed(statement, stub)
 	if err != nil {
