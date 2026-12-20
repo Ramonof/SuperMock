@@ -182,3 +182,29 @@ func TestMountebankCopyJSONPathMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestMountebankCopyXPath(t *testing.T) {
+	doc := `{"protocol":"http","stubs":[{"responses":[{"is":{"headers":{"X-Book":"BOOK[1]"},"body":"BOOK[0] / BOOK / REF / COUNT / NONE"},
+ "behaviors":[
+ {"copy":{"from":"body","into":"BOOK","using":{"method":"xpath","selector":"//b:Title","ns":{"b":"urn:Book"}}}},
+ {"copy":{"from":"body","into":"REF","using":{"method":"xpath","selector":"//b:Title/@id","ns":{"b":"urn:Book"}}}},
+ {"copy":{"from":"body","into":"COUNT","using":{"method":"xpath","selector":"count(//b:Title)","ns":{"b":"urn:Book"}}}},
+ {"copy":{"from":"body","into":"NONE","using":{"method":"xpath","selector":"//b:title","ns":{"b":"urn:Book"}}}}
+ ]}]}]}`
+	out := serveMBCopy(t, doc, "/books", `<books xmlns:x="urn:Book"><x:Title id="42">A &amp; B</x:Title><x:Title id="43"><![CDATA[C]]></x:Title></books>`, nil)
+	if out.Code != 200 || out.Header().Get("X-Book") != "C" || out.Body.String() != "A & B / A & B / 42 / 2 / NONE" {
+		t.Fatal(out.Code, out.Header(), out.Body.String())
+	}
+	for _, bad := range []string{`<unclosed>`, `<!DOCTYPE x [<!ENTITY t "wrong">]><x>&t;</x>`} {
+		out = serveMBCopy(t, doc, "/books", bad, nil)
+		if out.Code != 200 || out.Body.String() != "BOOK[0] / BOOK / REF / COUNT / NONE" {
+			t.Errorf("invalid XML: %d %s", out.Code, out.Body.String())
+		}
+	}
+	for _, bad := range []string{`"//oops["`, `"//b:Title","options":{}`, `"//b:Title","other":1`} {
+		store := &testStore{}
+		if out := importMB(store, strings.Replace(doc, `"//b:Title"`, bad, 1), ""); out.Code != 400 || store.batchCalls != 0 {
+			t.Error(bad, out.Code)
+		}
+	}
+}

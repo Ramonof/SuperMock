@@ -18,8 +18,9 @@ type Copy struct {
 	From  json.RawMessage `json:"from"`
 	Into  string          `json:"into"`
 	Using struct {
-		Method   string `json:"method"`
-		Selector string `json:"selector"`
+		Method   string            `json:"method"`
+		Selector string            `json:"selector"`
+		NS       map[string]string `json:"ns,omitempty"`
 		Options  *struct {
 			IgnoreCase bool `json:"ignoreCase,omitempty"`
 			Multiline  bool `json:"multiline,omitempty"`
@@ -80,13 +81,26 @@ func (c Copy) compile() (copyRule, error) {
 			return rule, errors.New("unsupported named copy source")
 		}
 	}
+	if c.Using.Method != "xpath" && c.Using.NS != nil {
+		return rule, errors.New("copy namespaces require xpath")
+	}
 	switch c.Using.Method {
-	case "jsonpath":
+	case "jsonpath", "xpath":
 		if c.Using.Options != nil {
-			return rule, errors.New("regex options are not valid for jsonpath")
+			return rule, errors.New("copy options require regex")
 		}
-		cfg, _ := json.Marshal(map[string]string{"selector": c.Using.Selector})
-		selectValues, err := (options{sensitive: true}).jsonSelector(cfg)
+		config := map[string]any{"selector": c.Using.Selector}
+		if c.Using.NS != nil {
+			config["ns"] = c.Using.NS
+		}
+		cfg, _ := json.Marshal(config)
+		var selectValues selector
+		var err error
+		if c.Using.Method == "xpath" {
+			selectValues, err = xpathSelector(cfg, true)
+		} else {
+			selectValues, err = (options{sensitive: true}).jsonSelector(cfg)
+		}
 		if err != nil {
 			return rule, err
 		}
