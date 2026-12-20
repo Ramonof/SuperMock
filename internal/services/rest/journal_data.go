@@ -11,8 +11,11 @@ import (
 	"strings"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/utils"
 	"github.com/gorilla/mux"
 )
+
+var errJournalDatabaseAccess = errors.New("database journal filters require administrator access")
 
 type journalCSV struct {
 	table    models.CSVTable
@@ -20,7 +23,7 @@ type journalCSV struct {
 	template *models.PathTemplate
 }
 
-// Resolve one local CSV snapshot before opening a journal cursor. In particular,
+// Resolve one project-scoped snapshot before opening a journal cursor. In particular,
 // a missing source must never silently turn a filtered removal into a reset.
 func (s *Rest) journalDataExists(r *http.Request, binding *models.CSVBinding, rules *models.RequestConditions) (*journalCSV, error) {
 	project, err := strconv.Atoi(mux.Vars(r)["project_id"])
@@ -31,16 +34,38 @@ func (s *Rest) journalDataExists(r *http.Request, binding *models.CSVBinding, ru
 	if err != nil {
 		return nil, err
 	}
-	data, err := s.readBoundCSV(r.Context(), project, project, binding.Name)
-	if err != nil {
-		return nil, errors.New("local CSV source unavailable")
-	}
-	table, err := data.Table()
-	if err != nil {
-		return nil, errors.New("invalid CSV source")
+	var table models.CSVTable
+	if binding.Kind == "database" {
+		// Use the same permission as a project database source preview.
+		if principal, ok := utils.PrincipalFromContext(r.Context()); !ok || principal.Role != "admin" {
+			return nil, errJournalDatabaseAccess
+		}
+		store, ok := s.stubProvider.(databaseTableReader)
+		if !ok {
+			return nil, errors.New("database source storage unavailable")
+		}
+		// Fetch the entire bounded selection once. The request predicate is
+		// evaluated locally and cannot turn into one database query per entry.
+		table, err = store.SelectDatabaseRows(r.Context(), project, project, binding.Name, exportSelection)
+		if err != nil {
+			return nil, errors.New("local database source unavailable or exceeds snapshot limits")
+		}
+		table, err = table.ForLocalFilter()
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		data, err := s.readBoundCSV(r.Context(), project, project, binding.Name)
+		if err != nil {
+			return nil, errors.New("local CSV source unavailable")
+		}
+		table, err = data.Table()
+		if err != nil {
+			return nil, errors.New("invalid CSV source")
+		}
 	}
 	for _, key := range filter.order {
-		if !slices.Contains(table.Columns, key.column) {
+		if len(table.Columns) != 0 && !slices.Contains(table.Columns, key.column) {
 			return nil, errors.New("unknown order column in data-exists")
 		}
 	}

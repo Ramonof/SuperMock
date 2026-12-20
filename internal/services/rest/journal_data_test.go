@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/utils"
 	"github.com/gorilla/mux"
 )
 
@@ -73,6 +75,39 @@ func TestRecordedOriginRequiresCapture(t *testing.T) {
 		}
 		if value, ok := recordedOriginOrURL(&models.JournalFields{Scheme: "https", Host: "::1", Port: 8443, URL: "/my%20path?x=a+b"}, field); !ok || value != want {
 			t.Fatal(field, value)
+		}
+	}
+}
+
+type journalUser struct{ models.User }
+
+func (u journalUser) AuthenticateUser(context.Context, string, string) (models.User, error) {
+	return u.User, nil
+}
+func (u journalUser) UserByID(context.Context, int) (models.User, error) { return u.User, nil }
+
+func TestJournalDatabaseRequiresAdministratorBeforeReadingSource(t *testing.T) {
+	utils.ConfigureIdentityAuth("test-secret-with-at-least-32-bytes", journalUser{models.User{ID: 2, Username: "reader", Role: "user"}})
+	t.Cleanup(func() { utils.ConfigureAuth("", "", "") })
+	login := httptest.NewRecorder()
+	utils.Authenticate(login, httptest.NewRequest("POST", "/", strings.NewReader(`{"user":"reader","pwd":"fixture"}`)))
+	var auth utils.AuthResponse
+	if json.Unmarshal(login.Body.Bytes(), &auth) != nil || auth.AccessToken == "" {
+		t.Fatal(login.Code)
+	}
+	store := &previewStore{testStore: &testStore{}}
+	service := New(nil, store, store, store, store)
+	for _, tc := range []struct {
+		handler http.HandlerFunc
+		path    string
+	}{{service.GetRestRequestLogs, "/"}, {service.GetRestRequestLogs, "/?view=count"}, {service.DeleteFilteredRestRequests, "/remove"}} {
+		req := mux.SetURLVars(httptest.NewRequest("POST", tc.path, strings.NewReader(`{"customMatcher":{"name":"data-exists","parameters":{"id":"database:stock"}}}`)), map[string]string{"project_id": "7"})
+		req.Header.Set("Role", "admin")
+		req.Header.Set("Authorization", "Bearer "+auth.AccessToken)
+		out := httptest.NewRecorder()
+		utils.AuthMiddleware(tc.handler).ServeHTTP(out, req)
+		if out.Code != 403 || store.name != "" {
+			t.Fatal(out.Code, out.Body.String(), store.name)
 		}
 	}
 }

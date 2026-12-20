@@ -17,8 +17,8 @@ import (
 	"SuperStub/internal/domain/models"
 )
 
-func TestExternalDatabaseSourceReadsLiveView(t *testing.T) {
-	s := auditTestStorage(t, 75)
+func externalPostgresFixture(t *testing.T, s *Storage) (dbsource.Connection, string) {
+	t.Helper()
 	u, err := url.Parse(os.Getenv("SUPERMOCK_TEST_DATABASE_URL"))
 	if err != nil || u.User == nil || u.Hostname() == "" {
 		t.Skip("requires TCP test database URL")
@@ -42,7 +42,14 @@ func TestExternalDatabaseSourceReadsLiveView(t *testing.T) {
 	if err = s.db.Get(&schema, "SELECT current_schema()"); err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.db.Exec(`CREATE TABLE stock(id bigint,price numeric,note text,doc jsonb);
+	return c, schema
+}
+
+func TestExternalDatabaseSourceReadsLiveView(t *testing.T) {
+	s := auditTestStorage(t, 75)
+	ctx := context.Background()
+	c, schema := externalPostgresFixture(t, s)
+	_, err := s.db.Exec(`CREATE TABLE stock(id bigint,price numeric,note text,doc jsonb);
         INSERT INTO stock VALUES(1,9007199254740993.05,NULL,'{"ok":true}'),(2,3.25,'','[]');
         CREATE VIEW "Live Stock" AS SELECT * FROM stock`)
 	if err != nil {

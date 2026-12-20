@@ -93,6 +93,9 @@ func (v CSVValue) Compare(other CSVValue) int {
 }
 
 func (t CSVTable) Cell(col int, raw string) CSVValue {
+	if c := t.typed[col]; c != nil {
+		return c.values[raw]
+	}
 	if t.jsonRows {
 		if raw == "null" {
 			return CSVValue{null: true}
@@ -103,9 +106,6 @@ func (t CSVTable) Cell(col int, raw string) CSVValue {
 			return CSVValue{text: value}
 		}
 		return CSVValue{kind: "JSON", text: raw}
-	}
-	if c := t.typed[col]; c != nil {
-		return c.values[raw]
 	}
 	return CSVValue{text: raw}
 }
@@ -319,4 +319,51 @@ func (t *CSVTable) AppendJSONRow(data []byte) error {
 	}
 	t.Rows = append(t.Rows, row)
 	return nil
+}
+
+// ForLocalFilter prepares a read-only database snapshot for CSV predicates.
+// Keep JSON strings (including empty strings) distinct from null, and compare
+// numbers as exact decimals. The original table remains usable for export.
+func (t CSVTable) ForLocalFilter() (CSVTable, error) {
+	if !t.jsonRows {
+		return t, nil
+	}
+	t.typed = make(map[int]*csvTypedColumn)
+	for i := range t.Columns {
+		var kind string
+		for _, row := range t.Rows {
+			raw := row[i]
+			if raw == "null" {
+				continue
+			}
+			next := "DECIMAL"
+			switch raw[0] {
+			case 't', 'f':
+				next = "BOOLEAN"
+			case '"', '[', '{':
+				next = "JSON"
+			}
+			if kind != "" && kind != next {
+				return CSVTable{}, errors.New("inconsistent database column types")
+			}
+			kind = next
+		}
+		if kind == "" || kind == "JSON" {
+			continue
+		}
+		c := &csvTypedColumn{CSVColumnType: CSVColumnType{Type: kind}, values: map[string]CSVValue{"null": {null: true}}}
+		for _, row := range t.Rows {
+			raw := row[i]
+			if _, ok := c.values[raw]; ok {
+				continue
+			}
+			v, err := c.parse(raw)
+			if err != nil {
+				return CSVTable{}, errors.New("unsupported database column value")
+			}
+			c.values[raw] = v
+		}
+		t.typed[i] = c
+	}
+	return t, nil
 }
