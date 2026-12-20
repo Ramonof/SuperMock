@@ -4,6 +4,8 @@
 
 Для маршрута `/users/{id}` шаблон `{{request.method}} user={{request.path.[1]}} view={{request.query.view}}` при вызове `GET /projects/7/users/42?view=short` вернёт `GET user=42 view=short`.
 
+Для тестового ответа облачного API используйте `{{random 'Aws.albARN'}}`, `{{random 'Azure.resourceGroup'}}` или `{{random 'Azure.tenantId'}}`. Как в Datafaker, `Aws.accountId` выдаёт десять цифр с начальным нулём. Идентификаторы синтетические, каждый вызов выбирает значения независимо.
+
 Для примера ответа автомобильного каталога можно использовать ключи [Faker](https://docs.wiremock.io/response-templating/random-faker). VIN содержит 17 знаков и контрольный символ. Его префикс не связан с выбранной моделью. Список опций вставляется без кавычек.
 
 ```handlebars
