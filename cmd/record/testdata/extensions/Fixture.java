@@ -86,6 +86,18 @@ public class Fixture implements ExtensionFactory {
         );
     }
 
+    public static class ProxyLoader implements MappingsLoaderExtension {
+        private int loads;
+        public String getName() { return "fixture-proxy-loader"; }
+        public void loadMappingsInto(StubMappings store) {
+            String target = ++loads == 2 ? "http://unapproved.invalid" : "http://{{request.query.peer}}";
+            store.addMapping(StubMapping.buildFrom("""
+                {"request":{"method":"GET","urlPath":"/loaded-proxy"},
+                 "response":{"proxyBaseUrl":"%s/v%d","transformers":["response-template"]}}
+                """.formatted(target, loads)));
+        }
+    }
+
     public static class DataLoader implements MappingsLoaderExtension {
         private int loads;
         public String getName() { return "fixture-data-loader"; }

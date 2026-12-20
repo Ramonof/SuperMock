@@ -65,10 +65,19 @@ class ExtensionHost implements Container {
             // own namespace, independent of WireMock's sorted mapping order.
             for (var mapping : defaults) {
                 var matcher = mapping.getRequest().getCustomMatcher();
-                if (matcher == null || !getName().equals(matcher.getName())) continue;
-                next.put(matcher.getParameters(), -1 - inputs.size());
+                var response = mapping.getResponse();
+                boolean data = matcher != null && getName().equals(matcher.getName());
+                if (!data && !response.isProxyResponse()) continue;
+                if (data) next.put(matcher.getParameters(), -1 - inputs.size());
+                var proxy = new HashMap<String,Object>();
+                if (response.isProxyResponse()) {
+                    if (response.getProxyBaseUrl() == null)
+                        throw new IllegalArgumentException("expected a proxy origin");
+                    proxy.put("proxyBaseUrl", response.getProxyBaseUrl());
+                    proxy.put("transformers", response.getTransformers());
+                }
                 inputs.add(Map.of("name", Objects.toString(mapping.getName(), ""),
-                    "request", Map.of("customMatcher", matcher), "response", Map.of()));
+                    "request", data ? Map.of("customMatcher", matcher) : Map.of(), "response", proxy));
             }
             if (!inputs.isEmpty()) {
                 String message = Json.write(inputs).replace("\n", "").replace("\r", "");

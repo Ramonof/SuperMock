@@ -166,3 +166,35 @@ func TestPlaybackProxyPermissionIsLocal(t *testing.T) {
 		t.Fatal(cfg, err)
 	}
 }
+
+func TestRunnerExtensionsLoaderProxyOrigins(t *testing.T) {
+	dir := setupLocalCSV(t)
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		io.WriteString(w, r.URL.Path)
+	}))
+	defer upstream.Close()
+	_, routes := startExtensionFixtureWith(t, dir, []string{"fixture.Fixture$ProxyLoader"}, "--allow-proxy-origin", upstream.URL)
+	base := routes["Serving shop"]
+	reload := routes["Serving Runner admin"] + "/v1/serve/reload"
+	route := base + "/loaded-proxy?peer=" + strings.TrimPrefix(upstream.URL, "http://")
+	if got := playbackRequest(t, "GET", route, "", 200); got != "/v1/loaded-proxy" {
+		t.Fatal(got)
+	}
+	playbackRequest(t, "GET", base+"/loaded-proxy?peer=unapproved.invalid", "", 403)
+	writePlayback(t, dir, "shop/stub-mappings.yaml", "mappings: []\n")
+	playbackRequest(t, "POST", reload, "", 500)
+	if got := playbackRequest(t, "GET", route, "", 200); got != "/v1/loaded-proxy" {
+		t.Fatal(got)
+	}
+	playbackRequest(t, "GET", base+"/ping", "", 200)
+	playbackRequest(t, "POST", reload, "", 200)
+	if got := playbackRequest(t, "GET", route, "", 200); got != "/v3/loaded-proxy" {
+		t.Fatal(got)
+	}
+	playbackRequest(t, "GET", base+"/ping", "", 404)
+	if hits.Load() != 3 {
+		t.Fatal(hits.Load())
+	}
+}
