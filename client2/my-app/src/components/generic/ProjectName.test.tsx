@@ -10,8 +10,8 @@ vi.mock('@/components/project/HttpRequester', () => ({ default: () => null }))
 afterEach(() => { cleanup(); request.mockReset(); vi.restoreAllMocks() })
 
 const api = { id: '42', name: 'Orders', description: 'Customer orders', host: 'orders.mock.test', hostname: 'orders', role: 'admin' }
-function mount(role = 'admin') {
-  request.mockResolvedValueOnce({ data: { mockApi: { ...api, role } } })
+function mount(role = 'admin', overrides = {}) {
+  request.mockResolvedValueOnce({ data: { mockApi: { ...api, role, ...overrides } } })
   const client = new QueryClient()
   client.setQueryData(['projects', 'self'], [])
   render(<QueryClientProvider client={client}><ProjectName ProjectId="42" /></QueryClientProvider>)
@@ -76,4 +76,20 @@ it('discards edits on cancel and counts Unicode characters', async () => {
   await edit()
   expect(screen.getByDisplayValue('Customer orders')).toBeTruthy()
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('uses the public scheme and port instead of the internal management URL', async () => {
+  mount('read', { baseUrl: 'https://orders.mock.test:9443' })
+  await screen.findByText('https://orders.mock.test:9443')
+  expect(screen.queryByText('http://orders.mock.test:8080')).toBeNull()
+})
+
+it('shows a configured path for projects without a subdomain', async () => {
+  mount('write', { host: undefined, hostname: undefined, baseUrl: 'https://api.example.org/projects/42' })
+  await screen.findByText('https://api.example.org/projects/42')
+})
+
+it('derives the address from the management port for older servers', async () => {
+  mount('read')
+  await screen.findByText('http://orders.mock.test:8080')
 })

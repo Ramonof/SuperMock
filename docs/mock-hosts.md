@@ -4,7 +4,7 @@
 
 ## Создание в браузере
 
-На странице **Projects** введите имя проекта, включите **Use a custom subdomain** и укажите метку, например `orders`. После создания откройте проект. Строка **HTTP mock URL** показывает базовый адрес с протоколом и портом API. Если обратный прокси обслуживает поддомены на другом порту, используйте его внешний порт.
+На странице **Projects** введите имя проекта, включите **Use a custom subdomain** и укажите метку, например `orders`. После создания откройте проект. Строка **HTTP mock URL** показывает публичный адрес из `baseUrl`. При отсутствии [настройки внешнего адреса](#адреса-и-ссылки-в-ответах) интерфейс берёт протокол и порт API и подставляет поддомен проекта.
 
 ## Редактирование в браузере
 
@@ -21,7 +21,34 @@
 Сервер возвращает HTTP 201. Пример ответа для проекта 42 приведён ниже.
 
 ```json
-{"mockApi":{"role":"admin","createdDate":"2026-12-20T12:00:00Z","id":"42","name":"Orders","hostname":"orders","host":"orders.mock.localhost","adminSecurityEnabled":true,"links":{"self":"/api/v1/mock-apis/42","mappings":"/api/v1/mock-apis/42/mappings","requests":"/api/v1/mock-apis/42/requests","scenarios":"/api/v1/mock-apis/42/scenarios","imports":"/api/v1/mock-apis/42/imports"},"domains":["orders.mock.localhost"],"domainNames":[{"domainName":"orders.mock.localhost","editableSubdomainPart":"orders","urls":[]}]}}
+{
+  "mockApi": {
+    "role": "admin",
+    "createdDate": "2026-12-20T12:00:00Z",
+    "id": "42",
+    "name": "Orders",
+    "hostname": "orders",
+    "host": "orders.mock.localhost",
+    "adminSecurityEnabled": true,
+    "links": {
+      "self": "/api/v1/mock-apis/42",
+      "mappings": "/api/v1/mock-apis/42/mappings",
+      "requests": "/api/v1/mock-apis/42/requests",
+      "scenarios": "/api/v1/mock-apis/42/scenarios",
+      "imports": "/api/v1/mock-apis/42/imports"
+    },
+    "domains": [
+      "orders.mock.localhost"
+    ],
+    "domainNames": [
+      {
+        "domainName": "orders.mock.localhost",
+        "editableSubdomainPart": "orders",
+        "urls": []
+      }
+    ]
+  }
+}
 ```
 
 - Поле `hostname` необязательно. Укажите одну метку DNS длиной до 63 символов из латинских букв, цифр и внутренних дефисов. Регистр не учитывается. Полный домен, URL, порт и путь в этом поле недопустимы.

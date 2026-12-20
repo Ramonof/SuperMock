@@ -23,8 +23,8 @@ export default function ProjectName({ ProjectId }: { ProjectId: string }) {
 		},
 	})
 
-	let base: string | undefined
-	if (project?.host) {
+	let base = project?.baseUrl
+	if (!base && project?.host) {
 		const url = new URL(BASE_URL)
 		url.hostname = project.host
 		base = url.origin

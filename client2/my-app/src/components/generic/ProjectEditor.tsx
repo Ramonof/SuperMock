@@ -10,6 +10,7 @@ export type ProjectSummary = {
   description?: string
   hostname?: string
   host?: string
+  baseUrl?: string
   role?: 'admin' | 'read' | 'write'
 }
 
