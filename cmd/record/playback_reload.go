@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"SuperStub/internal/httpdelivery"
 	"SuperStub/internal/runnerext"
 	"SuperStub/internal/runnerproxy"
 	"SuperStub/internal/services/rest"
@@ -29,6 +31,7 @@ type playbackSnapshot struct {
 }
 
 type playbackService struct {
+	disableGzip             bool
 	graphQL                 bool
 	validationMode          string
 	webhooks                *rest.PlaybackWebhooks
@@ -64,7 +67,11 @@ func (s *playbackService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
-	snapshot.handler.ServeHTTP(w, request)
+	if s.disableGzip || r.URL.Path == "/__admin" || strings.HasPrefix(r.URL.Path, "/__admin/") {
+		snapshot.handler.ServeHTTP(w, request)
+		return
+	}
+	httpdelivery.ServeGzip(w, request, snapshot.handler)
 }
 
 // Called at startup, then under the group's reload lock. Recheck directory
