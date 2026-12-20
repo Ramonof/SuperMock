@@ -421,6 +421,8 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "completion":
+			return completionCommand(args[1:], os.Stdin, stdout, stderr)
 		case "login":
 			return loginCommand(ctx, args[1:], os.Stdin, stdout, stderr)
 		case "whoami":
