@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-type Settings = { recordBodies: boolean; recordWebhookTraffic?: boolean; recordExpressionOutput?: boolean; includeBinaryBodies?: boolean; recordUrl?: boolean; recordOrigin?: boolean; recordClientIp?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
+type Settings = { recordBodies: boolean; recordResponses?: boolean; recordWebhookTraffic?: boolean; recordExpressionOutput?: boolean; includeBinaryBodies?: boolean; recordUrl?: boolean; recordOrigin?: boolean; recordClientIp?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
 
 export function JournalCaptureSettings({project}: {project: string}) {
     const client = useQueryClient();
@@ -32,6 +32,13 @@ export function JournalCaptureSettings({project}: {project: string}) {
                 save.mutate({recordBodies: e.target.checked});
             }} />
             Record text request bodies (up to 1 MiB)</label>
+        <label><input type="checkbox" checked={pending?.recordResponses ?? settings.data?.recordResponses ?? false}
+            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
+                const update = {recordResponses: e.target.checked};
+                setPending(update);
+                save.mutate(update);
+            }} />Record HTTP responses (up to 1 MiB)</label>
+        <small>Response bodies may contain sensitive data. Anyone who can read this journal can view them. Turning this off keeps previously recorded responses until the entries are deleted.</small>
         <label><input type="checkbox" checked={pending?.recordExpressionOutput ?? settings.data?.recordExpressionOutput ?? false}
             disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
                 setPending({recordExpressionOutput: e.target.checked});
@@ -43,10 +50,10 @@ export function JournalCaptureSettings({project}: {project: string}) {
                 save.mutate({recordWebhookTraffic: e.target.checked});
             }} />Record webhook requests and responses (up to 64 KiB per body)</label>
         <label><input type="checkbox" checked={pending?.includeBinaryBodies ?? settings.data?.includeBinaryBodies ?? false}
-            disabled={!(settings.data?.recordBodies || settings.data?.recordWebhookTraffic) || save.isPending || pending !== undefined} onChange={e => {
+            disabled={!(settings.data?.recordBodies || settings.data?.recordResponses || settings.data?.recordWebhookTraffic) || save.isPending || pending !== undefined} onChange={e => {
                 setPending({includeBinaryBodies: e.target.checked});
                 save.mutate({includeBinaryBodies: e.target.checked});
-            }} />Include binary request bodies</label>
+            }} />Include binary request and response bodies</label>
         <label><input type="checkbox" checked={pending?.recordUrl ?? settings.data?.recordUrl ?? false}
             disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
                 setPending({recordUrl: e.target.checked});

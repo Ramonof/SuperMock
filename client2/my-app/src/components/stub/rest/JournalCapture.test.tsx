@@ -59,3 +59,27 @@ it.each([undefined, "2001:db8::2"])("loads the recorded IP %s only on demand", a
     if (clientIp) expect(screen.getByText(clientIp).tagName).toBe("CODE");
     expect(screen.getByText(/example\.org/).textContent).not.toContain("clientIp");
 });
+
+it("allows recording responses without recording request bodies", async () => {
+    const initial = {recordBodies: false};
+    request.mockResolvedValueOnce({data: initial})
+        .mockResolvedValueOnce({data: {...initial, recordResponses: true}})
+        .mockResolvedValueOnce({data: initial});
+    setup();
+    const toggle = screen.getByLabelText(/Record HTTP responses/) as HTMLInputElement;
+    const binary = screen.getByLabelText(/Include binary request and response bodies/) as HTMLInputElement;
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    expect(toggle.checked).toBe(false);
+    expect(binary.disabled).toBe(true);
+    expect(screen.getByText(/sensitive data/)).toBeTruthy();
+    for (const recordResponses of [true, false]) {
+        fireEvent.click(toggle);
+        await waitFor(() => expect(request).toHaveBeenLastCalledWith({
+            url: "/api/v1/projects/42/journal-settings", method: "PUT", data: {recordResponses},
+        }));
+        await waitFor(() => expect(toggle.disabled).toBe(false));
+        expect(toggle.checked).toBe(recordResponses);
+        expect(binary.disabled).toBe(!recordResponses);
+        expect((screen.getByLabelText(/Record text request bodies/) as HTMLInputElement).checked).toBe(false);
+    }
+});

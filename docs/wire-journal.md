@@ -2,6 +2,12 @@
 
 Базовый путь `/api/v1/mock-apis/{project_id}/requests`. Доступен также через `/api/v1/projects/{project_id}/requests`. Нужна авторизация SuperMock и право чтения проекта. Журнал gRPC доступен отдельно через `stub-requests`.
 
+## Ответы HTTP
+
+После миграции 116 откройте **Show request log** и включите **Record HTTP responses (up to 1 MiB)**. Отдельный переключатель **Include binary request and response bodies** разрешает сохранять также двоичные и сжатые данные. Эти параметры применяются к новым событиям. Ответы видны всем читателям журнала и могут содержать чувствительные данные.
+
+В `GET /api/v1/mock-apis/{project_id}/requests/{uuid}` поле `responseDefinition` содержит `body` или `base64Body` и разрешённые заголовки, если они записаны. Для не записанного тела оба поля отсутствуют. Подробнее о [лимитах и снимках журнала](wire-recordings.md).
+
 ## IP-адрес клиента
 
 После миграции 111 откройте **Show request log** и включите **Record client IP addresses**. Нажмите **Recorded request data** у нового события, чтобы увидеть адрес. Через API в настройках проекта `/projects/{project_id}/journal-settings` можно включить `{"recordClientIp":true}`. По умолчанию адрес не записывается, даже если включён `recordOrigin`. Новые HTTP-события получают `request.clientIp`, а в деталях `stub-requests` адрес доступен в `request_fields.clientIp`. При работе за прокси это адрес прокси. Значения `Forwarded` и `X-Forwarded-For` не используются. Отключение записи не удаляет уже сохранённые адреса. Если адрес не записан, ключ отсутствует.
