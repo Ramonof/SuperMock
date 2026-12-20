@@ -18,12 +18,16 @@ import (
 	"github.com/gorilla/mux"
 )
 
-const mappingMetadataPath = "/{scope:projects|mock-apis}/{project_id}/mappings/"
+const mappingsPath = "/{scope:projects|mock-apis}/{project_id}/mappings"
+const mappingPath = mappingsPath + "/{mapping_id}"
 
-func (s *Rest) RegisterMappingMetadata(api *mux.Router, auth utils.ProjectAuthorizer) {
+func (s *Rest) RegisterMappings(api *mux.Router, auth utils.ProjectAuthorizer) {
 	api.Handle("/{scope:projects|mock-apis}/{project_id}/requests/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveRequestsByMetadata))).Methods("POST", "OPTIONS")
-	api.Handle(mappingMetadataPath+"remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveMappingsByMetadata))).Methods("POST", "OPTIONS")
-	api.Handle(mappingMetadataPath+"find-by-metadata", utils.ProjectReadAccess(auth, http.HandlerFunc(s.FindMappingsByMetadata))).Methods("POST", "OPTIONS")
+	api.Handle(mappingsPath+"/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveMappingsByMetadata))).Methods("POST", "OPTIONS")
+	api.Handle(mappingsPath+"/find-by-metadata", utils.ProjectReadAccess(auth, http.HandlerFunc(s.FindMappingsByMetadata))).Methods("POST", "OPTIONS")
+	read := utils.ProjectAccess(auth, http.HandlerFunc(s.ReadMappings))
+	api.Handle(mappingsPath, read).Methods("GET", "OPTIONS")
+	api.Handle(mappingPath, read).Methods("GET", "OPTIONS")
 }
 
 // Reject duplicate matcher fields, including nested keys. A second condition
@@ -119,12 +123,11 @@ func (s *Rest) FindMappingsByMetadata(w http.ResponseWriter, r *http.Request) {
 		if !matched {
 			continue
 		}
-		m, err := mappingFromStub(stub)
+		m, err := identifiedMapping(r, stub)
 		if err != nil {
 			http.Error(w, "matching stub cannot be exported as a WireMock mapping: "+err.Error(), 422)
 			return
 		}
-		m.ID = strconv.Itoa(stub.ID)
 		mappings = append(mappings, m)
 	}
 	w.Header().Set("Cache-Control", "no-store")
