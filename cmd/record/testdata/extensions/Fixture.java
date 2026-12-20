@@ -86,6 +86,15 @@ public class Fixture implements ExtensionFactory {
         );
     }
 
+    public static class TransformProxy implements ResponseDefinitionTransformerV2 {
+        public String getName() { return "fixture-forward"; }
+        public boolean applyGlobally() { return false; }
+        public ResponseDefinition transform(ServeEvent event) {
+            return new com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder()
+                .proxiedFrom(event.getRequest().getHeader("X-Fixture-Upstream")).build();
+        }
+    }
+
     public static class ProxyLoader implements MappingsLoaderExtension {
         private int loads;
         public String getName() { return "fixture-proxy-loader"; }

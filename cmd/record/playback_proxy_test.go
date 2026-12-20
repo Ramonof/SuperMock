@@ -198,3 +198,54 @@ func TestRunnerExtensionsLoaderProxyOrigins(t *testing.T) {
 		t.Fatal(hits.Load())
 	}
 }
+
+func TestRunnerExtensionsTransformedProxy(t *testing.T) {
+	var hits atomic.Int32
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		io.WriteString(w, r.URL.Path)
+	})
+	up := httptest.NewServer(handler)
+	defer up.Close()
+	other := httptest.NewServer(handler)
+	defer other.Close()
+	for _, tc := range []struct {
+		name   string
+		flags  []string
+		status int
+	}{
+		{"disabled", nil, 403},
+		{"restricted", []string{"--allow-proxy-origin", up.URL}, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+			for _, service := range []string{"shop", "other"} {
+				writePlayback(t, dir, service+"/stub-mappings.yaml", "mappings:\n  - request: {method: GET, url: /generated}\n    response: {status: 200, transformers: [fixture-forward]}\n")
+			}
+			_, routes := startExtensionFixtureWith(t, dir, []string{"fixture.Fixture$TransformProxy"}, tc.flags...)
+			check := func(target string, want int) {
+				t.Helper()
+				req, err := http.NewRequest("GET", routes["Serving shop"]+"/generated", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("X-Fixture-Upstream", target)
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				body, err := io.ReadAll(resp.Body)
+				if err != nil || resp.StatusCode != want || (want == 200 && string(body) != "/generated") {
+					t.Fatalf("got %d %q, want %d, err %v", resp.StatusCode, body, want, err)
+				}
+			}
+			check(other.URL, 403)
+			check(up.URL, tc.status)
+		})
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("upstream received %d requests, want 1", hits.Load())
+	}
+}

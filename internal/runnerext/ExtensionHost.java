@@ -208,7 +208,8 @@ class ExtensionHost implements Container {
         var config = WireMockConfiguration.options().usingFilesUnderDirectory("files")
             .extensionScanningEnabled(false).stubRequestLoggingDisabled(true)
             .disableRequestJournal().withPermittedSystemKeys("(?!)");
-        if (proxyEnabled) config.httpClientFactory((options, trust, hosts, reverse) -> proxy);
+        // A transformer can turn a static response into a proxy after mapping validation.
+        config.httpClientFactory((options, trust, hosts, reverse) -> proxy);
         int count = 0;
         for (var extension : ServiceLoader.load(Extension.class, loader)) {
             config.extensions(extension);
@@ -398,7 +399,10 @@ class ExtensionHost implements Container {
             for (String line; (line = in.readLine()) != null;) {
                 try {
                     String message = line.substring(1);
-                    if (line.charAt(0) == 'R') { csv.begin(); proxy.owner = Thread.currentThread(); }
+                    if (line.charAt(0) == 'R') {
+                        csv.begin();
+                        if (proxyEnabled) proxy.owner = Thread.currentThread();
+                    }
                     switch (line.charAt(0)) {
                         case 'L' -> { reload(message); out.println("{\"status\":200}"); }
                         case 'A', 'R' -> out.println(Json.write(handle(message, line.charAt(0) == 'A'))
