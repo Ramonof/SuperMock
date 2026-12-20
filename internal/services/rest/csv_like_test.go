@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"SuperStub/internal/dbsource"
 	"SuperStub/internal/domain/models"
 )
 
@@ -72,5 +73,100 @@ func TestLikeRejectsMalformedOrUnboundedPatterns(t *testing.T) {
 		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: q}); err == nil {
 			t.Errorf("accepted %.60s", q)
 		}
+	}
+}
+
+var combinedLikeCases = []struct{ where, want string }{
+	{"name LIKE '%{{request.query.q}}%'", "ab"},
+	{"name LIKE '%{{request.query.[br}}aces]}}%'", "ab"},
+	{`name LIKE '%{{jsonPath request.body "$[''br}}aces'']"}}%'`, "ab"},
+	{"name NOT LIKE '%{{request.query.q}}%'", "cde"},
+	{"name LIKE '{{request.headers.X-Start}}-{{request.query.q}}%'", "a"},
+	{"name LIKE 'O''{{request.query.surname}}%'", "c"},
+	{"name LIKE 'x!{{request.query.percent}}%' ESCAPE '!'", "d"},
+	{"name LIKE '%{{request.query.missing}}%'", ""},
+	{"name NOT LIKE 'x{{request.query.missing}}%'", ""},
+	{"name LIKE 'x{{request.query.attack}}%'", ""},
+	{`name LIKE '{{request.headers.X-Start}}-{{jsonPath request.body "$.title"}}%'`, "a"},
+	{`name LIKE '%{{jsonPath request.body ''$.title''}}'`, "b"},
+}
+
+func combinedLikeRequest(t *testing.T) requestMetadata {
+	t.Helper()
+	req := httptest.NewRequest("GET", "/?q=tea&br%7D%7Daces=tea&surname=Ne&percent=%25&attack=%27%20OR%201%3D1%20--", nil)
+	req.Header.Set("X-Start", "hot")
+	m := newRequestMetadata(req, "/")
+	var doc templateJSONDocument
+	if err := doc.parse(`{"title":"tea","br}}aces":"tea"}`); err != nil {
+		t.Fatal(err)
+	}
+	m.dataJSON = &doc
+	return m
+}
+
+func TestCSVCombinedLike(t *testing.T) {
+	table, err := models.ParseCSVTable("id,name\na,hot-teapot\nb,iced-tea\nc,O'Neil\nd,x%1\ne,x21\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := combinedLikeRequest(t)
+	for _, tc := range combinedLikeCases {
+		f, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: tc.where})
+		if err != nil {
+			t.Fatal(tc.where, err)
+		}
+		if f.predicate.needsJSONBody() != strings.Contains(tc.where, "jsonPath") {
+			t.Error("body detection", tc.where)
+		}
+		var got string
+		for _, row := range f.selectRows(table, meta).Rows {
+			got += row[0]
+		}
+		if got != tc.want {
+			t.Errorf("%s: got %s, want %s", tc.where, got, tc.want)
+		}
+	}
+}
+
+func TestCombinedLikeLimitsAndParameters(t *testing.T) {
+	for _, s := range []string{"%{{request.query.q}", "%{{request.body}}%", "%{{unknown}}%", "{{request.query.q}}{{}}", strings.Repeat("{{request.query.q}}", 256)} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: "name LIKE '" + s + "'"}); err == nil {
+			t.Errorf("accepted %.55s", s)
+		}
+	}
+	f, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: "name NOT LIKE '%{{request.query.attack}}%'"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel := f.databaseSelection(combinedLikeRequest(t), "postgresql", "stock")
+	if len(sel.Args) != 1 || sel.Args[0] != "%' OR 1=1 --%" || strings.Contains(sel.Clause, "1=1") {
+		t.Fatal(sel)
+	}
+	for _, n := range []int{4094, 4095} {
+		m := newRequestMetadata(httptest.NewRequest("GET", "/?attack="+strings.Repeat("a", n), nil), "/")
+		if _, ok := f.predicate.left.likePattern(m, ""); ok != (n == 4094) {
+			t.Error(n)
+		}
+	}
+}
+
+func TestDatabaseCombinedLike(t *testing.T) {
+	meta := combinedLikeRequest(t)
+	for _, driver := range []string{"postgresql", "mysql", "sqlserver", "oracle"} {
+		t.Run(driver, func(t *testing.T) {
+			db := testFilterDB(t, driver)
+			from := ""
+			if driver == "oracle" {
+				from = " FROM dual"
+			}
+			data := "(SELECT 'a' AS " + dbsource.QuoteIdentifier(driver, "id") + ",'hot-teapot' AS " + dbsource.QuoteIdentifier(driver, "name") + from
+			for _, row := range []string{"'b','iced-tea'", "'c','O''Neil'", "'d','x%1'", "'e','x21'"} {
+				data += " UNION ALL SELECT " + row + from
+			}
+			data += ") t"
+			for _, tc := range combinedLikeCases {
+				checkFilterRows(t, db, driver, data, meta, tc.where+" ORDER BY id", tc.want)
+			}
+		})
 	}
 }
