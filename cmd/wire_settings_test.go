@@ -69,6 +69,7 @@ func checkWireSettings(t *testing.T, call mappingCall, owner, reader, id string)
 	checkWireStateSettings(t, call, owner, reader, base, id)
 	checkWireDelay(t, call, owner, reader, base, id)
 	checkWireChaos(t, call, owner, reader, base, public, id)
+	checkWireLimits(t, call, owner, reader, base, public, id)
 	for _, key := range keys {
 		call("DELETE", base+"/mappings/"+key, owner, "", 200)
 	}
@@ -189,4 +190,39 @@ func checkWireChaos(t *testing.T, call mappingCall, owner, reader, base, public,
 		t.Fatal(got)
 	}
 	call("GET", public+"/__chaos", "", "", 404)
+}
+
+func checkWireLimits(t *testing.T, call mappingCall, owner, reader, base, public, id string) {
+	t.Helper()
+	path := base + "/settings/rateLimits"
+	local := "/api/v1/projects/" + id + "/rate-limits"
+	const config = `{"rateLimits":{"main":{"rate":1,"unit":"minutes"},"other":{"rate":10,"unit":"seconds","burst":5}}}`
+	const empty = `{"rateLimits":{}}`
+	call("PUT", path, reader, config, 403)
+	if got := call("PUT", path, owner, config, 200); strings.TrimSpace(got) != config {
+		t.Fatal(got)
+	}
+	for _, bad := range []string{`{"rateLimits":null}`, `{"rateLimits":{"main":{"rate":0,"unit":"minutes"}}}`, `{"rateLimits":{"main":{"rate":1,"unit":"minutes"},"main":{"rate":3,"unit":"seconds"}}}`} {
+		call("PUT", path, owner, bad, 400)
+	}
+	for _, url := range []string{path, local} {
+		if got := call("GET", url, reader, "", 200); strings.TrimSpace(got) != config {
+			t.Fatal(got)
+		}
+	}
+	raw := call("POST", base+"/mappings", owner, `{"request":{"method":"GET","urlPath":"/limited"},"response":{"status":204,"transformers":["rate-limit"],"transformerParameters":{"rateLimitName":"main"}}}`, 201)
+	var row testMapping
+	if json.Unmarshal([]byte(raw), &row) != nil || row.ID == "" {
+		t.Fatal(raw)
+	}
+	defer call("DELETE", base+"/mappings/"+row.ID, owner, "", 200)
+	call("GET", public+"/limited", "", "", 204)
+	call("GET", public+"/limited", "", "", 429)
+	call("PUT", path, owner, config, 200)
+	call("GET", public+"/limited", "", "", 429)
+	call("PUT", path, owner, empty, 200)
+	call("GET", public+"/limited", "", "", 204)
+	if got := call("GET", local, reader, "", 200); strings.TrimSpace(got) != empty {
+		t.Fatal(got)
+	}
 }

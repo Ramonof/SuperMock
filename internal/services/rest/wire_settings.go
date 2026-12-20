@@ -29,6 +29,7 @@ func (s *Rest) RegisterWireSettings(api *mux.Router, auth utils.ProjectAuthorize
 		api.Handle(wireAPIPath+suffix, utils.ProjectAccess(auth, s.wireProject(handler))).Methods(append(methods, "OPTIONS")...)
 	}
 	route("/scenarios", s.wireScenarios, "GET")
+	route("/settings/rateLimits", wireSettingsRequest(1<<20, s.ManageRateLimits), "GET", "PUT")
 	route("/settings/chaos", wireSettingsRequest(16<<10, s.wireChaosSettings), "GET", "PUT")
 	route("/settings/delayDistribution", wireSettingsRequest(16<<10, s.ManageProjectDelay), "GET", "PUT")
 	route("/settings/state", wireSettingsRequest(64<<10, s.wireStateSettings), "GET", "PUT")

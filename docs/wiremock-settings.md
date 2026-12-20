@@ -23,3 +23,9 @@
 `GET` и [PUT /settings/chaos](https://docs.wiremock.io/api-reference/settings/update-chaos-settings) управляют настройкой `/projects/{project_id}/chaos`. Например, `{"chaos":{"enabled":true,"percentageFailures":5,"httpErrors":[{"status":503}]}}` возвращает HTTP 503 в среднем для 5 % запросов. Остальные режимы включаются через `enabled` внутри `socketClose`, `socketReset`, `invalidHttp` и `longDelay`. Для включённого `longDelay` задайте `durationMillis` от 1 до 60000.
 
 PUT заменяет настройку целиком. Непустой `httpErrors` включает режим HTTP-ошибок. Если он отключён в SuperMock, GET возвращает пустой массив. При повторной записи через Cloud ранее сохранённые неактивные коды удаляются.
+
+## Ограничение частоты запросов
+
+`GET` и [PUT /settings/rateLimits](https://docs.wiremock.io/api-reference/settings/replace-all-rate-limits) читают и заменяют все лимиты проекта. Например, `{"rateLimits":{"main":{"rate":1,"unit":"minutes"}}}` разрешает один запрос в минуту для правил с трансформером `rate-limit` и параметром `rateLimitName`, равным `main`. Следующий запрос получает HTTP 429. Повторное сохранение тех же параметров не восполняет запас запросов.
+
+Настройки общие с `/projects/{project_id}/rate-limits`. При удалении лимита привязка к нему снимается со всех правил. Пустой объект `{"rateLimits":{}}` удаляет все лимиты проекта.
