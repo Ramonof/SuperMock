@@ -388,6 +388,9 @@ func main() {
 }
 
 func runCommand(args []string, stdout, stderr io.Writer) error {
+	if handled, err := commandHelp(args, stdout); handled {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if len(args) == 0 {

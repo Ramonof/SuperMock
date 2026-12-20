@@ -194,7 +194,7 @@ func promptCLIValue(in io.Reader, errOut io.Writer, prompt string, secret bool) 
 
 func configCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 	const usage = "usage: config get|unset api_token|api_endpoint, config set api_token|api_endpoint [VALUE], or config clear"
-	if len(args) > 0 && (args[len(args)-1] == "--help" || args[len(args)-1] == "-h") {
+	if len(args) > 0 && len(args) <= 2 && (args[len(args)-1] == "--help" || args[len(args)-1] == "-h") {
 		fmt.Fprintln(out, usage)
 		return flag.ErrHelp
 	}

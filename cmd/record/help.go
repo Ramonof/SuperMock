@@ -1,0 +1,73 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+type cliCommand struct {
+	name, actions, description string
+}
+
+var cliCommands = []cliCommand{
+	{"login", "", "Sign in through the browser or terminal"},
+	{"whoami", "", "Show the authenticated account"},
+	{"logout", "", "Remove saved credentials"},
+	{"config", "get set unset clear", "Manage the API endpoint and token"},
+	{"mock-apis", "list create delete pull push", "Manage projects and sync local mock APIs"},
+	{"record", "", "Record or forward requests to one service"},
+	{"record-many", "", "Record multiple services from a manifest"},
+	{"import", "", "Import stubs, recordings or API definitions"},
+	{"open-api", "pull push", "Sync an OpenAPI document"},
+	{"graphql", "pull push", "Sync a GraphQL schema"},
+	{"run", "", "Run local mock APIs"},
+	{"serve", "", "Serve mock APIs with Runner"},
+	{"environments", "create", "Create an environment"},
+	{"templates", "sync", "Sync API templates"},
+	{"data-sources", "list pull push", "List and sync CSV data sources"},
+	{"mcp", "", "Start the MCP server on standard input and output"},
+}
+
+// Match only the command prefix. Option values, filenames and credentials
+// that look like global flags must stay with their own parser.
+func cliPath(args []string) (cliCommand, int) {
+	if len(args) > 0 {
+		for _, cmd := range cliCommands {
+			if args[0] != cmd.name {
+				continue
+			}
+			if len(args) > 1 {
+				for _, action := range strings.Fields(cmd.actions) {
+					if args[1] == action {
+						return cmd, 2
+					}
+				}
+			}
+			return cmd, 1
+		}
+	}
+	return cliCommand{}, 0
+}
+
+func commandHelp(args []string, out io.Writer) (bool, error) {
+	cmd, n := cliPath(args)
+	if len(args) != n+1 || args[n] != "--help" && args[n] != "-h" {
+		return false, nil
+	}
+	if n == 0 {
+		var b strings.Builder
+		b.WriteString("SuperMock CLI\n\nUsage: supermock COMMAND [OPTIONS]\n\nCommands:\n")
+		for _, entry := range cliCommands {
+			fmt.Fprintf(&b, "  %-16s %s\n", entry.name, entry.description)
+		}
+		b.WriteString("\nUse supermock COMMAND --help for options or subcommands.\n")
+		_, err := io.WriteString(out, b.String())
+		return true, err
+	}
+	if n == 1 && cmd.actions != "" {
+		_, err := fmt.Fprintf(out, "%s\n\nUsage: supermock %s <%s> [OPTIONS]\n\nUse supermock %s COMMAND --help for options.\n", cmd.description, cmd.name, strings.ReplaceAll(cmd.actions, " ", "|"), cmd.name)
+		return true, err
+	}
+	return false, nil
+}
