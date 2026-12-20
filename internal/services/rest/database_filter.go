@@ -93,8 +93,14 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 		case term.op == "NULL":
 			// A typed NULL also works as the first operand of SQL Server NULLIF.
 			sql.WriteString("CAST(NULL AS DECIMAL(1,0))")
-		case term.op == "ABS" || term.op == "COALESCE" || term.op == "NULLIF":
-			sql.WriteString(term.op)
+		case len(term.args) > 0:
+			// Function names are canonicalized by numberFunction, never
+			// copied from a request or the original query.
+			name := term.op
+			if name == "CEILING" && driver == "oracle" {
+				name = "CEIL"
+			}
+			sql.WriteString(name)
 			sql.WriteByte('(')
 			for i, arg := range term.args {
 				if i > 0 {

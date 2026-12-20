@@ -17,7 +17,7 @@ type csvArithmetic struct {
 	args                []*csvArithmetic
 }
 
-var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|MOD|COALESCE|NULLIF)\s*\(`)
+var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|CEILING|CEIL|FLOOR|MOD|COALESCE|NULLIF)\s*\(`)
 var csvNumericAtom = regexp.MustCompile(`(?i)^(?:` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?)`)
 
 func (expr *csvArithmetic) hasColumn() bool {
@@ -135,8 +135,11 @@ func (p *csvPredicateParser) numberFunction(name string, depth int, rhs bool) *c
 		return nil
 	}
 	p.advance(1)
+	if name == "CEIL" {
+		name = "CEILING"
+	}
 	switch name {
-	case "ABS":
+	case "ABS", "CEILING", "FLOOR":
 		if len(args) == 1 {
 			return &csvArithmetic{op: name, args: args}
 		}
@@ -267,14 +270,23 @@ func (term *csvArithmetic) bind(table models.CSVTable, meta requestMetadata) fun
 	if term.op == "NULL" {
 		return func([]string) *big.Rat { return nil }
 	}
-	if term.op == "ABS" {
+	if len(term.args) == 1 {
 		arg := term.args[0].bind(table, meta)
 		return func(row []string) *big.Rat {
 			value := arg(row)
 			if value == nil {
 				return nil
 			}
-			return new(big.Rat).Abs(value)
+			if term.op == "ABS" {
+				return new(big.Rat).Abs(value)
+			}
+			// The denominator is positive. Euclidean division rounds down
+			// for negative numerators too, unlike truncation toward zero.
+			whole := new(big.Int).Div(value.Num(), value.Denom())
+			if term.op == "CEILING" && !value.IsInt() {
+				whole.Add(whole, big.NewInt(1))
+			}
+			return new(big.Rat).SetInt(whole)
 		}
 	}
 	if term.op == "NULLIF" {

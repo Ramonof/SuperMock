@@ -199,3 +199,39 @@ func TestNumericAbsoluteValueArguments(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestNumericIntegerBounds(t *testing.T) {
+	checkNumericFunctions(t, []numericFilterCase{
+		{"FLOOR(amount) = -6", "b"},
+		{"CEILING(amount) = -5", "b"},
+		{"ceil(amount) = 6", "ac"},
+		{"FLOOR(amount) = CEIL(amount)", "c"},
+		{"FLOOR(amount / units) = -3", "b"},
+		{"CEILING(amount / units) IS NULL", "cde"},
+		{"amount BETWEEN floor(amount) AND CEIL(amount)", "abcef"},
+		{"ABS(FLOOR(amount)) = 6", "bc"},
+		{"amount > CEIL(units / '{{request.query.divisor}}')", "ac"},
+		{"FLOOR(ABS(amount)) = 0", "f"},
+	})
+}
+
+func TestNumericIntegerBoundPrecision(t *testing.T) {
+	for _, bad := range []string{"FLOOR()=0", "CEIL(amount,units)>0", "CEILING(amount,)=0", "CEIL(0)=0", "CEIL(SELECT amount)=0"} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: bad}); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	table, err := (models.CSVSourceData{Contents: "amount\n-1.000000000000000001\n1.000000000000000001\n1\n-1", ColumnTypes: models.CSVColumnTypes{"amount": {Type: "DECIMAL"}}}).Table()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]string{"FLOOR(amount)=-2": "-1.000000000000000001", "CEIL(amount)=2": "1.000000000000000001"} {
+		f, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.selectRows(table, requestMetadata{}).Rows; len(got) != 1 || got[0][0] != want {
+			t.Fatal(q, got)
+		}
+	}
+}
