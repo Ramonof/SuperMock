@@ -60,6 +60,7 @@ func (s *Rest) requestJournalOptions(w http.ResponseWriter, r *http.Request, fil
 	seen := map[string]bool{}
 	var credentials *models.BasicAuthCredentials
 	var binding *models.CSVBinding
+	var state []models.StateMatcher
 	var route journalRoute
 	for dec.More() {
 		token, err = dec.Token()
@@ -88,7 +89,11 @@ func (s *Rest) requestJournalOptions(w http.ResponseWriter, r *http.Request, fil
 				route.path = compiled
 			}
 		case "customMatcher":
-			binding, err = decodeWireDataExists(raw, nil)
+			if isWireState(raw) {
+				state, err = decodeWireState(raw)
+			} else {
+				binding, err = decodeWireDataExists(raw, nil)
+			}
 			if err != nil {
 				return journalOptions{}, err
 			}
@@ -126,6 +131,9 @@ func (s *Rest) requestJournalOptions(w http.ResponseWriter, r *http.Request, fil
 			options.filter.Rules = &models.RequestConditions{}
 		}
 		options.filter.Rules.BasicAuthCredentials = credentials
+	}
+	if err == nil && len(state) > 0 {
+		options.filter.Custom, err = s.journalStateFilter(r, state, options.filter.Rules)
 	}
 	if err == nil && binding != nil {
 		if binding.AllowEmpty {

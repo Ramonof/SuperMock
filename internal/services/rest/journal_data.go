@@ -85,24 +85,12 @@ func (m *journalCSV) MatchRecord(ctx context.Context, entry models.RestRequestLo
 	if m.filter.predicate == nil {
 		return true, nil
 	}
-	fields := entry.RequestFields
-	if fields == nil {
-		fields = &models.JournalFields{}
-	}
-	meta := requestMetadata{
-		recorded: fields, request: &http.Request{Method: entry.Method, Header: http.Header(fields.Headers)},
-		path: entry.Path, segments: strings.Split(strings.TrimPrefix(entry.Path, "/"), "/"),
-		query: fields.Query, cookies: fields.Cookies,
-	}
+	meta := journalMetadata(entry, m.template)
 	if m.NeedsRequestBody() && entry.RequestBody != nil {
 		meta.dataJSON = new(templateJSONDocument)
 		if err := meta.dataJSON.parse(*entry.RequestBody); err != nil {
 			return false, err
 		}
-	}
-	if m.template != nil {
-		path, _, _ := strings.Cut(fields.URL, "?")
-		meta.pathParameters = m.template.Values(path)
 	}
 	// Ordering cannot change existence after OFFSET. Stop at the first
 	// qualifying row rather than sorting or copying all the matching rows.
@@ -149,4 +137,24 @@ func recordedOriginOrURL(f *models.JournalFields, field string) (string, bool) {
 		return (&url.URL{Scheme: f.Scheme, Host: host}).String(), true
 	}
 	return "", false
+}
+
+func journalMetadata(entry models.RestRequestLog, template *models.PathTemplate) requestMetadata {
+	fields := entry.RequestFields
+	if fields == nil {
+		fields = &models.JournalFields{}
+	}
+	meta := requestMetadata{
+		recorded: fields, request: &http.Request{Method: entry.Method, Header: http.Header(fields.Headers)},
+		path: entry.Path, segments: strings.Split(strings.TrimPrefix(entry.Path, "/"), "/"),
+		query: fields.Query, cookies: fields.Cookies,
+	}
+	if template != nil {
+		path, _, _ := strings.Cut(fields.URL, "?")
+		if path == "" {
+			path = entry.Path
+		}
+		meta.pathParameters = template.Values(path)
+	}
+	return meta
 }

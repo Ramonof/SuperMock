@@ -42,7 +42,31 @@ func checkWireState(t *testing.T, call mappingCall, owner, reader, id string) {
 			t.Fatal(body)
 		}
 	}
+	journal := "/api/v1/mock-apis/" + id + "/requests"
+	const criteria = `{"urlPathTemplate":"/state/{session}","method":"POST","customMatcher":{"name":"require-state","parameters":{"requirements":[{"key":"status","context":"{{request.path.session}}","equalTo":"ready"}]}}}`
+	count := func(want string) {
+		t.Helper()
+		if got := call("POST", journal+"/count", reader, criteria, 200); strings.TrimSpace(got) != want {
+			t.Fatal(got)
+		}
+	}
+	count(`{"count":2}`)
 	call("DELETE", public+"A", "", "", 204)
+	count(`{"count":1}`)
+	found := call("POST", journal+"/find", reader, criteria, 200)
+	if !strings.Contains(found, "/state/B") || strings.Contains(found, "/state/A") {
+		t.Fatal(found)
+	}
+	call("POST", journal+"/remove", reader, criteria, 403)
+	call("POST", journal+"/remove", owner, strings.ReplaceAll(criteria, "status", "{{request.body}}"), 400)
+	count(`{"count":1}`)
+	if removed := call("POST", journal+"/remove", owner, criteria, 200); removed != found {
+		t.Fatal(removed)
+	}
+	count(`{"count":0}`)
+	if got := call("POST", journal+"/find", reader, `{"method":"POST","urlPath":"/state/A"}`, 200); !strings.Contains(got, "/state/A") {
+		t.Fatal(got)
+	}
 	call("GET", public+"A", "", "", 404)
 	if body := call("GET", public+"B", "", "", 200); body != "B!" {
 		t.Fatal(body)

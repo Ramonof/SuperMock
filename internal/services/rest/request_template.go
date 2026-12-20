@@ -172,6 +172,7 @@ func withRequestIdentity(r *http.Request) *http.Request {
 type requestMetadata struct {
 	dataJSON       *templateJSONDocument
 	recorded       *models.JournalFields
+	missingCapture *bool
 	id             string
 	request        *http.Request
 	path           string
@@ -234,7 +235,15 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 	if m.recorded != nil {
 		switch part.field {
 		case "scheme", "host", "port", "baseUrl", "url":
-			return recordedOriginOrURL(m.recorded, part.field)
+			value, ok := recordedOriginOrURL(m.recorded, part.field)
+			if !ok && m.missingCapture != nil {
+				*m.missingCapture = true
+			}
+			return value, ok
+		case "id":
+			if m.missingCapture != nil && m.id == "" {
+				*m.missingCapture = true
+			}
 		}
 	}
 	switch part.field {
@@ -275,6 +284,20 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 }
 
 func (m requestMetadata) values(part templatePart) []string {
+	if m.missingCapture != nil && m.recorded != nil {
+		observed := true
+		switch part.field {
+		case "headers":
+			_, observed = m.recorded.Headers[http.CanonicalHeaderKey(part.key)]
+		case "query":
+			_, observed = m.recorded.Query[part.key]
+		case "cookies":
+			_, observed = m.recorded.Cookies[part.key]
+		}
+		if !observed {
+			*m.missingCapture = true
+		}
+	}
 	switch part.field {
 	case "segment":
 		return m.segments
