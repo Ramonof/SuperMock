@@ -70,6 +70,18 @@ func checkJournalList(t *testing.T, call mappingCall, root, alias, reader string
 	if uuid.Validate(row.ID) != nil || row.Request.URL != "/journal-two" || row.Request.Method != "POST" || row.Request.LoggedDate == 0 || row.ResponseDefinition.Status != 404 || row.ResponseDefinition.FromConfiguredStub {
 		t.Fatal(row)
 	}
+	detail := call("GET", alias+"/"+row.ID, reader, "", 200)
+	var event struct {
+		ID                 string
+		Request            struct{ URL string }
+		ResponseDefinition struct{ Status int }
+	}
+	if json.Unmarshal([]byte(detail), &event) != nil || event.ID != row.ID || event.Request.URL != row.Request.URL || event.ResponseDefinition.Status != 404 || strings.Contains(detail, "private") {
+		t.Fatal(detail)
+	}
+	call("GET", root+"/1", reader, "", 400)
+	call("GET", root+"/"+uuid.NewString(), reader, "", 404)
+	call("GET", root+"/"+row.ID, "", "", 401)
 	if all := read(alias); all.Meta.Total != len(all.Requests) || all.Requests[0].ID != row.ID {
 		t.Fatal(all)
 	}

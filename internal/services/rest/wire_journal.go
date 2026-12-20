@@ -14,6 +14,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/utils"
+	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 )
 
@@ -22,6 +23,7 @@ const requestsPath = "/{scope:projects|mock-apis}/{project_id}/requests"
 func (s *Rest) registerWireJournal(api *mux.Router, auth utils.ProjectAuthorizer) {
 	api.Handle(requestsPath+"/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveRequestsByMetadata))).Methods("POST", "OPTIONS")
 	api.Handle(requestsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.listWireRequests))).Methods("GET", "OPTIONS")
+	api.Handle(requestsPath+"/{request_id}", utils.ProjectAccess(auth, http.HandlerFunc(s.getWireRequest))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath+"/count", utils.ProjectReadAccess(auth, http.HandlerFunc(s.countWireRequests))).Methods("POST", "OPTIONS")
 }
 
@@ -145,4 +147,45 @@ func (s *Rest) listWireRequests(w http.ResponseWriter, r *http.Request) {
 		})
 		return err
 	})
+}
+
+type wireJournalReader interface {
+	GetWireRequest(context.Context, string, string) (*models.WireJournalEntry, error)
+}
+
+func wireRequestID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if r.Method == "OPTIONS" {
+		w.WriteHeader(204)
+		return "", false
+	}
+	raw := mux.Vars(r)["request_id"]
+	id, err := uuid.Parse(raw)
+	if err != nil || len(raw) != 36 || r.URL.RawQuery != "" {
+		http.Error(w, "expected a request UUID without query parameters", 400)
+		return "", false
+	}
+	return id.String(), true
+}
+
+func (s *Rest) getWireRequest(w http.ResponseWriter, r *http.Request) {
+	id, ok := wireRequestID(w, r)
+	if !ok {
+		return
+	}
+	store, ok := s.stubProvider.(wireJournalReader)
+	if !ok {
+		http.Error(w, "request logging unavailable", 500)
+		return
+	}
+	row, err := store.GetWireRequest(r.Context(), mux.Vars(r)["project_id"], id)
+	if err != nil {
+		http.Error(w, "could not read request", 500)
+		return
+	}
+	if row == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, wireEvent(*row))
 }

@@ -1,10 +1,13 @@
 package postgresql
 
 import (
-	"SuperStub/internal/domain/models"
 	"context"
-	"github.com/Masterminds/squirrel"
+	"database/sql"
+	"errors"
 	"time"
+
+	"SuperStub/internal/domain/models"
+	"github.com/Masterminds/squirrel"
 )
 
 const wireColumns = "j.id,j.request_uuid,j.method,j.path,j.status,j.matched,j.request_fields,j.request_body,j.binary_body,j.created_at AS logged_at"
@@ -42,4 +45,16 @@ func (s *Storage) ListWireRequests(ctx context.Context, project string, since *t
 		total = row.Total
 	}
 	return total, rows.Err()
+}
+
+func (s *Storage) GetWireRequest(ctx context.Context, project, id string) (*models.WireJournalEntry, error) {
+	var row models.WireJournalEntry
+	err := s.db.GetContext(ctx, &row, "SELECT "+wireColumns+" FROM rest_request_logs j WHERE project_id=$1 AND request_uuid=$2 AND grpc_code IS NULL", project, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
 }
