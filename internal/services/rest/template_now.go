@@ -242,13 +242,21 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 			c.zone = t.Location()
 		}
 	}
-	if call.name != "truncateDate" && !c.parser.PreservesZone(t) {
+	if call.name == "truncateDate" {
+		return c.offset.Apply(t), c, nil
+	}
+	// WireMock applies offsets on the UTC timeline, including month-end
+	// adjustments. The output zone only affects the displayed wall clock.
+	if c.offset.ExpectedOffset != nil {
+		t = c.offset.Apply(t.UTC())
+	}
+	if !c.parser.PreservesZone(t) {
 		if c.zone == nil {
 			c.zone = time.UTC
 		}
 		t = t.In(c.zone)
 	}
-	return c.offset.Apply(t), c, nil
+	return t, c, nil
 }
 
 func (r *templateRenderer) calendarValue(call *calendarTemplate, scope []loopItem) (any, error) {

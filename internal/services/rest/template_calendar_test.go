@@ -80,7 +80,7 @@ func TestDateWithOffsetsAcrossDaylightSavingTime(t *testing.T) {
 		Day, Hours string
 		Ms         int
 	}
-	if err != nil || json.Unmarshal(body, &result) != nil || result.Day != "2024-03-10 12:00 -0400" || result.Hours != "13:00 -0400" || result.Ms != -1 {
+	if err != nil || json.Unmarshal(body, &result) != nil || result.Day != "2024-03-10 13:00 -0400" || result.Hours != "13:00 -0400" || result.Ms != -1 {
 		t.Fatal(string(body), err)
 	}
 }

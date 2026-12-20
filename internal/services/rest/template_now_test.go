@@ -14,7 +14,7 @@ func TestNowCalendarMathAndTypedOutput(t *testing.T) {
 	req := httptest.NewRequest("GET", "/items?zone=America%2FNew_York", nil)
 	r := templateRenderer{instant: time.Date(2024, 3, 9, 17, 0, 0, 123000000, time.UTC), request: newRequestMetadata(req, "/items")}
 	got, err := r.render(`{{now}};{{now timezone=request.query.zone.first offset='1 day' format='yyyy-MM-dd HH:mm:ss Z'}};{{now timezone=request.query.zone.first offset='24 hours' format='HH:mm Z'}};{{eq (now format='unix') 1710003600}}`, 1024)
-	if err != nil || got != "2024-03-09T17:00:00.123Z;2024-03-10 12:00:00 -0400;13:00 -0400;true" {
+	if err != nil || got != "2024-03-09T17:00:00.123Z;2024-03-10 13:00:00 -0400;13:00 -0400;true" {
 		t.Fatal(got, err)
 	}
 	r.instant = time.Date(2024, 1, 31, 0, 1, 2, 0, time.UTC)

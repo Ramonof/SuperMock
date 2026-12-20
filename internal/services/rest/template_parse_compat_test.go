@@ -13,6 +13,17 @@ import (
 
 // These templates are also executed by the optional WireMock reference test.
 var parseDateExamples = []struct{ source, want string }{
+	{`{{date (parseDate '2024-03-09 12:00 America/New_York' format='yyyy-MM-dd HH:mm VV') offset='1 days' format='yyyy-MM-dd HH:mm Z'}}`, "2024-03-10 13:00 -0400"},
+	{`{{date (parseDate '2024-03-09 12:00 America/New_York' format='yyyy-MM-dd HH:mm VV') offset='24 hours' format='yyyy-MM-dd HH:mm Z'}}`, "2024-03-10 13:00 -0400"},
+	{`{{date (parseDate '2024-03-09 12:00 America/New_York' format='yyyy-MM-dd HH:mm VV') offset='1 months' format='yyyy-MM-dd HH:mm Z'}}`, "2024-04-09 13:00 -0400"},
+	{`{{date (parseDate '2024-03-09 12:00 America/New_York' format='yyyy-MM-dd HH:mm VV') offset='1 years' format='yyyy-MM-dd HH:mm Z'}}`, "2025-03-09 13:00 -0400"},
+	{`{{date (parseDate '2024-11-02 12:00 America/New_York' format='yyyy-MM-dd HH:mm VV') offset='1 days' format='yyyy-MM-dd HH:mm Z'}}`, "2024-11-03 11:00 -0500"},
+	{`{{date (parseDate '2024-10-05 12:00 Australia/Lord_Howe' format='yyyy-MM-dd HH:mm VV') offset='1 days' format='yyyy-MM-dd HH:mm Z'}}`, "2024-10-06 12:30 +1100"},
+	{`{{date (parseDate '2024-01-31 23:30 America/New_York' format='yyyy-MM-dd HH:mm VV') offset='1 months' format='yyyy-MM-dd HH:mm Z'}}`, "2024-02-29 23:30 -0500"},
+	{`{{date (parseDate '2024-03-10 13:00 America/New_York' format='yyyy-MM-dd HH:mm VV') offset='-1 days' format='yyyy-MM-dd HH:mm Z'}}`, "2024-03-09 12:00 -0500"},
+	{`{{date (parseDate '2024-10-27 02:30 Europe/Paris' format='yyyy-MM-dd HH:mm VV') offset='1 hours' format='yyyy-MM-dd HH:mm Z'}}`, "2024-10-27 02:30 +0100"},
+	{`{{date (parseDate '2024-01-31 00:30 Asia/Tokyo' format='yyyy-MM-dd HH:mm VV') offset='1 months' format='epoch'}}`, "1709220600000"},
+	{`{{date (parseDate '2024-01-31 00:30 Asia/Tokyo' format='yyyy-MM-dd HH:mm VV') offset='1 months' format='yyyy-MM-dd HH:mm Z'}}`, "2024-03-01 00:30 +0900"},
 	{`{{val (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') assign='base'}}{{base}}|{{date base format='epoch'}}`, "2024-03-09T12:00:00-05:00|1710003600789"},
 	{`{{val (truncateDate (parseDate '2021-06-14T00:00:00Z') 'last day of month') assign='eom'}}{{date eom format='yyyyMMdd'}}`, "20210630"},
 	{`{{val (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') assign='base'}}{{date base format='yyyy-MM-dd HH:mm:ss.SSS Z'}}`, "2024-03-09 12:00:00.789 -0500"},
