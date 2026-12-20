@@ -265,6 +265,14 @@ func checkStripePayments(t *testing.T, router http.Handler, base string) {
 		}
 		return result
 	}
+	challenge := call("POST", "payment_intents", "amount=555&currency=gbp&confirm=true&payment_method=pm_card_threeDSecure2Required", 200)
+	if challenge["status"] != "requires_action" || challenge["latest_charge"] != nil {
+		t.Fatal(challenge)
+	}
+	canceled := call("POST", "payment_intents/"+challenge["id"].(string)+"/cancel", "", 200)
+	if canceled["next_action"] != nil || canceled["status"] != "canceled" {
+		t.Fatal(canceled)
+	}
 	declined := call("POST", "payment_intents", "amount=1000&currency=usd&payment_method=pm_card_chargeDeclinedInsufficientFunds&confirm=true", 402)
 	issue := declined["error"].(map[string]any)
 	if issue["decline_code"] != "insufficient_funds" {

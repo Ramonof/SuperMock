@@ -145,3 +145,7 @@ services:
 ### Отказ тестовой карты
 
 Передайте `confirm=true&payment_method=pm_card_chargeDeclinedInsufficientFunds` при создании или укажите этот метод при подтверждении. В ответе HTTP 402 поле `error.decline_code` содержит `insufficient_funds`. Поддерживаются также `pm_card_chargeDeclined`, `pm_card_chargeDeclinedLostCard` и `pm_card_chargeDeclinedStolenCard`. Повторите подтверждение по `error.payment_intent.id` с `pm_card_visa`. Статус сменится на `succeeded`, а `last_payment_error` очистится.
+
+### Ожидание 3D Secure
+
+Метод `pm_card_threeDSecure2Required` при подтверждении переводит платёж в `requires_action`. В `next_action.type` возвращается `use_stripe_sdk`, списание не выполняется. Как в [описании сценария WireMock](https://www.wiremock.io/sandboxes/stripe), пример останавливается на запросе дополнительной аутентификации. Он не открывает банковскую страницу и не реализует взаимодействие с SDK. Платёж можно отменить.

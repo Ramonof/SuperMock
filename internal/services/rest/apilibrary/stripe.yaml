@@ -499,7 +499,7 @@ x-supermock-mappings:
               value: >-
                 {{formData request.body 'cancel' nested=true urlDecode=true}}
                 {{#jsonMerge previousValue}}
-                {"status":"canceled","amount_capturable":0,"canceled_at":{{now format='unix'}},
+                {"status":"canceled","next_action":null,"amount_capturable":0,"canceled_at":{{now format='unix'}},
                 "cancellation_reason":{{cancel.cancellation_reason.first}}}
                 {{/jsonMerge}}
     response: *intentResult
@@ -586,3 +586,45 @@ x-supermock-mappings:
             - *existingId
             - *decline
     response: *declined
+
+  - name: Create a payment requiring authentication
+    priority: 1
+    request:
+      method: POST
+      urlPath: /v1/payment_intents
+      formParameters:
+        amount: *amount
+        currency: *currency
+        capture_method: *captureMethod
+        confirm: {equalTo: 'true'}
+        payment_method: {equalTo: pm_card_threeDSecure2Required}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *newIntent
+            - *createIntent
+            - &requireAction
+              operation: SET
+              context: stripe.intents
+              key: "{{intentId}}"
+              value: >-
+                {{#jsonMerge previousValue}}
+                {"status":"requires_action","payment_method":"pm_card_threeDSecure2Required","last_payment_error":null,
+                "next_action":{"type":"use_stripe_sdk","use_stripe_sdk":{"type":"stripe_3ds2_fingerprint"}}}
+                {{/jsonMerge}}
+    response: *intentResult
+  - name: Require authentication on confirmation
+    priority: 1
+    request:
+      method: POST
+      urlPathTemplate: /v1/payment_intents/{intent}/confirm
+      formParameters: {payment_method: {equalTo: pm_card_threeDSecure2Required}}
+    metadata: *canConfirm
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *existingId
+            - *requireAction
+    response: *intentResult

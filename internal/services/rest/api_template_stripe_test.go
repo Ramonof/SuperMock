@@ -230,3 +230,29 @@ func TestBuiltinStripeDeclineAndRetry(t *testing.T) {
 		c.call("POST", path+"/confirm", method, 400)
 	}
 }
+
+func TestBuiltinStripeRequiresAction(t *testing.T) {
+	c := newStripeClient(t)
+	const method = "payment_method=pm_card_threeDSecure2Required"
+	for _, immediate := range []bool{true, false} {
+		body := "amount=100&currency=usd"
+		if immediate {
+			body += "&confirm=true&" + method
+		}
+		intent := c.call("POST", "payment_intents", body, 200)
+		path := "payment_intents/" + intent["id"].(string)
+		if !immediate {
+			intent = c.call("POST", path+"/confirm", method, 200)
+		}
+		for _, got := range []map[string]any{intent, c.call("GET", path, "", 200)} {
+			if got["status"] != "requires_action" || got["next_action"].(map[string]any)["type"] != "use_stripe_sdk" || got["amount_received"] != 0.0 || got["latest_charge"] != nil {
+				t.Fatal(got)
+			}
+		}
+		c.call("POST", path+"/capture", "", 400)
+		canceled := c.call("POST", path+"/cancel", "", 200)
+		if canceled["status"] != "canceled" || canceled["next_action"] != nil {
+			t.Fatal(canceled)
+		}
+	}
+}
