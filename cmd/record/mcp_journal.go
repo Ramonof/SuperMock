@@ -9,18 +9,19 @@ import (
 
 type journalSearch struct {
 	apiTarget
-	Method      string `json:"method,omitempty" jsonschema:"Regular expression for the HTTP method"`
-	URL         string `json:"url,omitempty" jsonschema:"Regular expression for the request path without the query"`
-	HeaderName  string `json:"headerName,omitempty" jsonschema:"Name of a captured request header"`
-	HeaderValue string `json:"headerValuePattern,omitempty" jsonschema:"Regular expression for the named header value"`
-	Body        string `json:"bodyPattern,omitempty" jsonschema:"Regular expression for the captured raw request body"`
-	JSONPath    string `json:"bodyJsonPath,omitempty" jsonschema:"JSONPath to match in the captured request body"`
-	JSONValue   string `json:"bodyJsonPathValuePattern,omitempty" jsonschema:"Regular expression for the JSONPath result"`
-	Limit       *int   `json:"limit,omitempty" jsonschema:"Maximum matching rows (1 to 500, default 100)"`
+	Method          string `json:"method,omitempty" jsonschema:"Regular expression for the HTTP method"`
+	URL             string `json:"url,omitempty" jsonschema:"Regular expression for the request path without the query"`
+	ClientIPPattern string `json:"clientIpPattern,omitempty" jsonschema:"Regular expression for the recorded direct connection IP address"`
+	HeaderName      string `json:"headerName,omitempty" jsonschema:"Name of a captured request header"`
+	HeaderValue     string `json:"headerValuePattern,omitempty" jsonschema:"Regular expression for the named header value"`
+	Body            string `json:"bodyPattern,omitempty" jsonschema:"Regular expression for the captured raw request body"`
+	JSONPath        string `json:"bodyJsonPath,omitempty" jsonschema:"JSONPath to match in the captured request body"`
+	JSONValue       string `json:"bodyJsonPathValuePattern,omitempty" jsonschema:"Regular expression for the JSONPath result"`
+	Limit           *int   `json:"limit,omitempty" jsonschema:"Maximum matching rows (1 to 500, default 100)"`
 }
 
 func (t *mcpTools) journal() {
-	registerTool(t, "search_request_journal", "Search HTTP request summaries, newest first. Header and body filters require capture to have been enabled when the request was served.", readTool, t.searchJournal)
+	registerTool(t, "search_request_journal", "Search HTTP request summaries, newest first. Client IP, header and body filters require capture to have been enabled when the request was served.", readTool, t.searchJournal)
 	registerTool(t, "reset_request_journal", "Delete all HTTP and gRPC request history in this project.", changeTool, func(ctx context.Context, in apiTarget) (any, error) {
 		base, err := in.path()
 		if err != nil {
@@ -67,6 +68,9 @@ func (t *mcpTools) searchJournal(ctx context.Context, in journalSearch) (any, er
 	query := map[string]any{"methodPattern": in.Method}
 	if in.URL != "" {
 		query["pathPattern"] = in.URL
+	}
+	if in.ClientIPPattern != "" {
+		query["clientIp"] = map[string]string{"matches": in.ClientIPPattern}
 	}
 	if in.HeaderName != "" {
 		query["headers"] = map[string]any{in.HeaderName: map[string]string{"matches": in.HeaderValue}}
