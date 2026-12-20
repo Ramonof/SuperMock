@@ -9,11 +9,12 @@ import (
 )
 
 type Config struct {
-	Env  string     `yaml:"env" env:"ENV" env-default:"local"`
-	DB   DBConfig   `yaml:"db"`
-	GRPC GRPCConfig `yaml:"grpc" env-prefix:"GRPC_"`
-	Auth AuthConfig `yaml:"auth" env-prefix:"AUTH_"`
-	CORS CORSConfig `yaml:"cors" env-prefix:"CORS_"`
+	LogRetentionDays int        `yaml:"log_retention_days" env:"LOG_RETENTION_DAYS"`
+	Env              string     `yaml:"env" env:"ENV" env-default:"local"`
+	DB               DBConfig   `yaml:"db"`
+	GRPC             GRPCConfig `yaml:"grpc" env-prefix:"GRPC_"`
+	Auth             AuthConfig `yaml:"auth" env-prefix:"AUTH_"`
+	CORS             CORSConfig `yaml:"cors" env-prefix:"CORS_"`
 }
 
 type CORSConfig struct {

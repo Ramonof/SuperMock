@@ -13,3 +13,10 @@ func TestCORSAllowedOriginsReadFromEnvironment(t *testing.T) {
 		t.Fatalf("allowed origins = %#v", cfg.CORS.AllowedOrigins)
 	}
 }
+
+func TestLogRetentionDaysReadFromEnvironment(t *testing.T) {
+	t.Setenv("LOG_RETENTION_DAYS", "45")
+	if cfg := readEnv(); cfg.LogRetentionDays != 45 {
+		t.Fatalf("LogRetentionDays=%d, want 45", cfg.LogRetentionDays)
+	}
+}

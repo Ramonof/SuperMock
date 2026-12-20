@@ -47,6 +47,9 @@ func App() {
 		panic("AUTH_USER, AUTH_PASSWORD (12 to 72 bytes), and AUTH_JWT_SECRET (at least 32 characters) must be configured")
 	}
 
+	if cfg.LogRetentionDays < 0 || cfg.LogRetentionDays > 3650 {
+		panic("LOG_RETENTION_DAYS must be between 0 and 3650")
+	}
 	logger := setupLogger(cfg.Env)
 
 	storage := setupStorage(cfg)
@@ -54,12 +57,14 @@ func App() {
 		panic(err)
 	}
 
+	stopRetention := startRequestLogRetention(storage, cfg.LogRetentionDays, logger)
 	srvRest := startRestServer(storage, logger, cfg.GRPC.Port, cfg.CORS.AllowedOrigins)
 	srvGrpc := startGrpcServer(storage, logger, cfg.GRPC)
 
 	signals, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	<-signals.Done()
 	stop()
+	stopRetention()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := shutdownServices(ctx, srvRest, srvGrpc, storage); err != nil {
