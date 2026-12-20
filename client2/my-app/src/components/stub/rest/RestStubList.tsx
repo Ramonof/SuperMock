@@ -320,7 +320,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allow
 						? logError.response.data.trim() : "Could not load the request log."}</Text>}
 					{loadingLog && <Spinner aria-label="Loading request log" />}
 					{requestLogs?.map((entry) => <Box key={entry.request_id}>
-						<Text>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.grpc_code !== undefined ? `gRPC ${entry.grpc_code} ${entry.grpc_reason ?? ""}` : entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>
+						<Text data-request-id={entry.request_id}>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.grpc_code !== undefined ? `gRPC ${entry.grpc_code} ${entry.grpc_reason ?? ""}` : entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>
 						<MatchedStub project={ProjectId} entry={entry} names={stubNames} />
 						 {!!entry.webhook_events?.length && <details>
 							<summary>Webhook deliveries</summary>
