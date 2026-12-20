@@ -233,6 +233,9 @@ func (p *templateParser) parseLoop(kind, args string, part *templatePart) error 
 	if part.field == "" {
 		// Whole request collections are valid in each without becoming scalar expressions.
 		root, key, _ := strings.Cut(options, ".")
+		if key == "pathSegments" {
+			key = "path"
+		}
 		if (root == "request" || root == "originalRequest") && (key == "query" || key == "cookies" || key == "headers" || key == "path") {
 			part.field, part.key, part.collection = "requestCollection", key, true
 		} else if options == "errors" && p.contract {

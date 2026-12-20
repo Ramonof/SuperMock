@@ -158,7 +158,7 @@ func journalMetadata(entry models.RestRequestLog, template *models.PathTemplate)
 	}
 	meta := requestMetadata{
 		recorded: fields, request: &http.Request{Method: entry.Method, Header: http.Header(fields.Headers)},
-		path: entry.Path, segments: strings.Split(strings.TrimPrefix(entry.Path, "/"), "/"),
+		path: entry.Path, segments: requestPathSegments(entry.Path),
 		query: fields.Query, cookies: fields.Cookies,
 	}
 	if template != nil {

@@ -21,7 +21,7 @@ import (
 const maxTemplateOutput = 4 << 20
 
 // Values are substituted once, so request data cannot introduce another expression.
-var requestExpression = regexp.MustCompile(`^request\.(?:(id|method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path)\.(?:\[([[:alnum:]_.-]+)\]|([[:alnum:]_-]+))|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[(-?[0-9]+)\]|(-?[0-9]+|first|last)))?)$`)
+var requestExpression = regexp.MustCompile(`^request\.(?:(id|method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path|pathSegments)\.(?:\[([[:alnum:]_.-]+)\]|([[:alnum:]_-]+))|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[(-?[0-9]+)\]|(-?[0-9]+|first|last)))?)$`)
 
 type templatePart struct {
 	calendar   *calendarTemplate
@@ -86,6 +86,10 @@ var csvItemField = regexp.MustCompile(`^data\.items\.([0-9]+)\.(?:\[([^\[\]]+)\]
 
 func (part *templatePart) parseTemplateField(expr string) error {
 	expr = strings.TrimSpace(expr)
+	if expr == "request.pathSegments" {
+		part.field = "pathSegments"
+		return nil
+	}
 	if expr == "request.multipart" {
 		part.field = "multipart"
 		return nil
@@ -183,6 +187,11 @@ type requestMetadata struct {
 	cookies        map[string][]string
 }
 
+// WireMock splits the decoded path and discards empty components.
+func requestPathSegments(path string) []string {
+	return strings.FieldsFunc(path, func(c rune) bool { return c == '/' })
+}
+
 func newRequestMetadata(r *http.Request, path string) requestMetadata {
 	cookies := map[string][]string{}
 	for _, c := range r.Cookies() {
@@ -192,7 +201,7 @@ func newRequestMetadata(r *http.Request, path string) requestMetadata {
 	if !ok {
 		id = gofakeit.UUID()
 	}
-	return requestMetadata{id: id, request: r, path: path, segments: strings.Split(strings.TrimPrefix(path, "/"), "/"), query: r.URL.Query(), cookies: cookies}
+	return requestMetadata{id: id, request: r, path: path, segments: requestPathSegments(path), query: r.URL.Query(), cookies: cookies}
 }
 
 func (m requestMetadata) withStubPath(stub models.RestStub, escapedPath string) requestMetadata {
@@ -283,7 +292,7 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 			return m.path + "?" + m.request.URL.RawQuery, true
 		}
 		return m.path, true
-	case "path":
+	case "path", "pathSegments":
 		return m.path, true
 	case "pathParameter":
 		v, ok := m.pathParameters[part.key]

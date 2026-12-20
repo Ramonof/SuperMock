@@ -108,4 +108,58 @@ func TestRequestCollectionIterationLimits(t *testing.T) {
 	if _, err := r.render("{{#each request.query}}{{this}}{{/each}}", 100); err == nil {
 		t.Fatal("unbounded grouped values")
 	}
+	r.request = newRequestMetadata(req, strings.Repeat("/part", 4097))
+	if _, err := r.render("{{size request.pathSegments}}", 100); err == nil {
+		t.Fatal("unbounded path segment collection")
+	}
+}
+
+func TestRequestPathSegments(t *testing.T) {
+	req := httptest.NewRequest("GET", "/users//a%2Fb/%2B/+/u%20x/?ignored=yes", nil)
+	r := templateRenderer{request: newRequestMetadata(req, req.URL.Path)}
+	for source, want := range map[string]string{
+		`{{request.pathSegments}}`: "/users//a/b/+/+/u x/",
+		`{{request.pathSegments.0}}|{{request.pathSegments.[1]}}|{{originalRequest.pathSegments.2}}|{{request.pathSegments.9}}`: "users|a|b|",
+		`{{size request.pathSegments}}`:                                    "6",
+		`{{join originalRequest.pathSegments ':'}}`:                        "users:a:b:+:+:u x",
+		`{{#each request.pathSegments as |seg i|}}{{i}}={{seg}};{{/each}}`: "0=users;1=a;2=b;3=+;4=+;5=u x;",
+		`{{request.path.1}}/{{request.path.[2]}}`:                          "a/b",
+	} {
+		got, err := r.render(source, 256)
+		if err != nil || got != want {
+			t.Errorf("%s=%q, %v, want %q", source, got, err, want)
+		}
+	}
+	got, err := RenderMessageTemplate(`{"segments":{{request.pathSegments}},"raw":"{{request.pathSegments}}"}`, req, nil)
+	if err != nil || string(got) != `{"segments":["users","a","b","+","+","u x"],"raw":"/users//a/b/+/+/u x/"}` {
+		t.Fatal(string(got), err)
+	}
+	root := httptest.NewRequest("GET", "/", nil)
+	got, err = RenderMessageTemplate(`[{{request.pathSegments}},{{size request.pathSegments}},{{#if request.pathSegments}}true{{else}}false{{/if}}]`, root, nil)
+	if err != nil || string(got) != `[[],0,false]` {
+		t.Fatal(string(got), err)
+	}
+}
+
+func TestRequestPathSegmentsImportedAndRecorded(t *testing.T) {
+	var m wireMapping
+	if err := json.Unmarshal([]byte(`{"request":{"method":"GET","urlPath":"/users/42/"},"response":{"transformers":["response-template"],"body":"{{request.pathSegments.[1]}}/{{size request.pathSegments}}"}}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := m.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, httptest.NewRequest("GET", "/projects/1/users/42/", nil))
+	if w.Code != 200 || w.Body.String() != "42/2" {
+		t.Fatal(w.Code, w.Body)
+	}
+	field, err := csvReference("request.pathSegments.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := journalMetadata(models.RestRequestLog{Path: "/users//42/"}, nil).lookup(*field); !ok || got != "42" {
+		t.Fatal(got, ok)
+	}
 }

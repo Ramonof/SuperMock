@@ -264,6 +264,17 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 	case "port":
 		value, _ := r.request.lookup(p)
 		return json.Number(value), nil
+	case "pathSegments":
+		segments := r.request.segments
+		if len(segments) > 4096 || len(segments) > 65536-r.steps {
+			return nil, errors.New("too many request path segments")
+		}
+		r.steps += len(segments)
+		items := make([]any, len(segments))
+		for i, v := range segments {
+			items[i] = v
+		}
+		return items, nil
 	case "query", "headers", "cookies", "segment", "pathParameter":
 		if p.collection {
 			values := r.request.values(p)

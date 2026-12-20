@@ -140,6 +140,8 @@ func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error)
 		return r.evaluatePredicate(p, scope)
 	}
 	switch p.field {
+	case "pathSegments":
+		return len(r.request.segments) > 0, nil
 	case "constant":
 		return jsonTruthy(p.constant), nil
 	case "loopKey":
