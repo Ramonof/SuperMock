@@ -174,7 +174,7 @@ func csvCompare(cmp int, op string) bool {
 	return false
 }
 
-func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string, candidates []models.RestStub) ([]models.RestStub, map[int]models.CSVTable, map[int]string, error) {
+func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string, candidates []models.RestStub, guards *stateGuards) ([]models.RestStub, map[int]models.CSVTable, map[int]string, error) {
 	type sourceKey struct {
 		project int
 		name    string
@@ -188,7 +188,7 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 	for _, stub := range candidates {
 		if len(stub.StateMatchers()) > 0 {
 			if matchState == nil {
-				matchState = s.stateCandidateMatcher(w, r, project, path, escapedPath)
+				matchState = s.stateCandidateMatcher(w, r, project, path, escapedPath, guards)
 			}
 			accepted, err := matchState(stub)
 			if err != nil {

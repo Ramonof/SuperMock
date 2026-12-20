@@ -20,7 +20,7 @@ type expressionState struct {
 	err         error
 }
 
-func (s *expressionState) bind(r *templateRenderer) {
+func (s *expressionState) bind(r *templateRenderer, guards *stateGuards, stub models.RestStub) {
 	r.setDefaultContext(func() (string, error) {
 		source, err := s.readDefault()
 		if err != nil {
@@ -30,6 +30,31 @@ func (s *expressionState) bind(r *templateRenderer) {
 	})
 	r.stateLookup = s.lookup
 	r.stateList = s.list
+	if len(stub.StateOperations()) == 0 {
+		return
+	}
+	r.stateLookup = func(name, key string) (*string, error) {
+		v, err := s.lookup(name, key)
+		if err == nil {
+			g := guards.forStub(stub.ID)
+			if g.lookups == nil {
+				g.lookups = map[models.StateAddress]*string{}
+			}
+			g.lookups[models.StateAddress{Context: name, Key: key}] = v
+		}
+		return v, err
+	}
+	r.stateList = func(name string, limit int) ([]string, error) {
+		v, err := s.list(name, limit)
+		if err == nil {
+			g := guards.forStub(stub.ID)
+			if g.lists == nil {
+				g.lists = map[string][]string{}
+			}
+			g.lists[name] = v
+		}
+		return v, err
+	}
 }
 
 func (s *expressionState) available() error {

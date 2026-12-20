@@ -33,7 +33,7 @@ func validateStateMatchers(rules []models.StateMatcher) error {
 	return nil
 }
 
-func (s *Rest) stateCandidateMatcher(w http.ResponseWriter, req *http.Request, project int, path, escapedPath string) func(models.RestStub) (bool, error) {
+func (s *Rest) stateCandidateMatcher(w http.ResponseWriter, req *http.Request, project int, path, escapedPath string, guards *stateGuards) func(models.RestStub) (bool, error) {
 	readDefault := s.defaultContextSource(req.Context(), project)
 	meta := newRequestMetadata(req, path)
 	body := sync.OnceValues(func() ([]byte, error) {
@@ -87,6 +87,9 @@ func (s *Rest) stateCandidateMatcher(w http.ResponseWriter, req *http.Request, p
 			if !rule.Matches(value, present) {
 				return false, nil
 			}
+		}
+		if len(stub.StateOperations()) > 0 {
+			guards.forStub(stub.ID).addresses = addresses
 		}
 		return true, nil
 	}

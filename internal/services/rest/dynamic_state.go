@@ -188,7 +188,7 @@ func (r *templateRenderer) applyState(tx models.DynamicState, ops []models.State
 	return nil
 }
 
-func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, project int, stub *models.RestStub, path, escapedPath string, rows models.CSVTable, batch *webhookBatch, proxy *proxyResponse) error {
+func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, project int, stub *models.RestStub, path, escapedPath string, rows models.CSVTable, batch *webhookBatch, proxy *proxyResponse, guard *stateGuard) error {
 	ops := stub.StateOperations()
 	hooks := stub.Webhooks()
 	if req.Header.Get(webhookHop) == "1" {
@@ -288,6 +288,9 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		r.readBody = readBody
 	}
 	err = store.WithDynamicState(req.Context(), project, func(tx models.DynamicState) error {
+		if err := guard.check(tx, stub.StateMatchers()); err != nil {
+			return err
+		}
 		r.bindMockKeys(req.Context(), project, tx)
 		r.bindSigner(req.Context(), project, tx)
 		r.stateList = tx.List

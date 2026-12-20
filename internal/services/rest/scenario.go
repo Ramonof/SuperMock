@@ -45,7 +45,7 @@ func (s *Rest) chooseCandidate(ctx context.Context, project int, candidates []mo
 	return first, true, nil
 }
 
-func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string, candidates []models.RestStub) (models.RestStub, bool, map[int]string, error) {
+func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string, candidates []models.RestStub, guards *stateGuards) (models.RestStub, bool, map[int]string, error) {
 	selected, found, err := s.chooseCandidate(r.Context(), project, candidates, false)
 	if err != nil || !found || !selected.HasBodyPatterns() {
 		return selected, found, nil, err
@@ -116,7 +116,7 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 				}
 			}
 			if state != nil {
-				state.bind(&renderer)
+				state.bind(&renderer, guards, stub)
 			}
 			output, err := renderer.render(*conditions.Expression, maxTemplateOutput)
 			if state != nil && state.err != nil {

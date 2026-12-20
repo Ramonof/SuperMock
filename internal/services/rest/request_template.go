@@ -351,6 +351,10 @@ func renderTemplateResponse(stub *models.RestStub, renderer *templateRenderer) e
 }
 
 func writeTemplateError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errStaleState) {
+		http.Error(w, errStaleState.Error(), http.StatusConflict)
+		return
+	}
 	if errors.Is(err, errInvalidRenderedHeader) {
 		http.Error(w, err.Error(), 400)
 		return

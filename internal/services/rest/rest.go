@@ -468,7 +468,8 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		return matching[i].ID < matching[j].ID
 	})
-	matching, dataRows, stateMisses, err := service.filterDataStubs(w, r, projectNumber, path, target.path, matching)
+	var guards stateGuards
+	matching, dataRows, stateMisses, err := service.filterDataStubs(w, r, projectNumber, path, target.path, matching, &guards)
 	if err != nil {
 		status := http.StatusInternalServerError
 		var tooLarge *http.MaxBytesError
@@ -489,7 +490,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		projectDelay = &d
 	}
-	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, path, target.path, matching)
+	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, path, target.path, matching, &guards)
 	r = withJournalStubMetadata(r, stub)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -521,7 +522,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		proxy, err := service.resolveProxy(projectNumber, stub)
 		if err != nil {
 			http.Error(response, "proxy target unavailable for this project", http.StatusForbidden)
-		} else if err := service.prepareStubResponse(response, r, projectNumber, &stub, path, target.path, dataRows[stub.ID], &callbacks, proxy); err != nil {
+		} else if err := service.prepareStubResponse(response, r, projectNumber, &stub, path, target.path, dataRows[stub.ID], &callbacks, proxy, guards[stub.ID]); err != nil {
 			callbacks = webhookBatch{}
 			writeTemplateError(response, err)
 		} else if proxy != nil {
