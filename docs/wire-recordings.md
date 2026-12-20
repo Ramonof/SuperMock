@@ -24,6 +24,8 @@
 
 Ранее созданные через `/projects/{id}/recording` сеансы сохраняют заглушки сразу и останавливаются через прежний API. Удаление активного сеанса по `DELETE /api/v1/projects/{id}/recording?id={sessionId}&discard=true` отменяет запись и очищает буфер без сохранения.
 
+Поля `transformers` и `transformerParameters` в запросах запуска и создания снимка пока не поддерживаются. Если их передать, сервер вернёт 400. Параметры шаблонизации ответов в готовых заглушках обрабатываются отдельно.
+
 ## Запись в браузере
 
 В панели **Traffic recording** включите **Collect mappings until stopped**. Флажок **Save mappings to project** управляет сохранением в проект, а **Replay repeated requests in order** включает последовательное воспроизведение одинаковых запросов.
@@ -76,7 +78,7 @@
 
 ### Файлы ответов
 
-В запросах запуска и снимка можно независимо задать порог для текста и для двоичных данных.
+В запросах [запуска](https://docs.wiremock.io/api-reference/recordings/start-recording) и [снимка](https://docs.wiremock.io/api-reference/recordings/take-a-snapshot-recording) можно независимо задать [порог для текста и для двоичных данных](https://wiremock.org/docs/record-playback/#body-files-extraction-size-criteria).
 
 ```json
 {"extractBodyCriteria":{"textSizeThreshold":"2 kb","binarySizeThreshold":"1.5 MB"}}
