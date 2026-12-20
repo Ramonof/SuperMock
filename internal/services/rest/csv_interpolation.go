@@ -118,3 +118,38 @@ func (p csvPredicate) operandValue(meta requestMetadata) (string, bool) {
 	out.WriteString(p.operand)
 	return out.String(), true
 }
+
+// Only a single field is legal outside quotes. Bind it just as we bind a
+// quoted field, without treating the resulting text as part of the query.
+func (p *csvPredicateParser) takeReference() (*templatePart, error) {
+	expr, ok := strings.CutPrefix(p.rest, "{{")
+	if !ok {
+		return nil, errors.New("expected a request field")
+	}
+	tail, err := csvFieldTail(expr)
+	if err != nil {
+		return nil, err
+	}
+	ref, err := csvReference(expr[:len(expr)-len(tail)-2])
+	if err != nil {
+		return nil, err
+	}
+	p.advance(len(p.rest) - len(tail))
+	return ref, nil
+}
+
+func (p *csvPredicateParser) simpleOperand(column, op string) (*csvPredicate, error) {
+	if strings.HasPrefix(p.rest, "{{") {
+		ref, err := p.takeReference()
+		if err != nil {
+			return nil, err
+		}
+		return &csvPredicate{op: op, column: column, ref: ref}, nil
+	}
+	m := csvScalar.FindStringSubmatch(p.rest)
+	if m == nil {
+		return nil, nil
+	}
+	p.advance(len(m[0]))
+	return p.scalarOperand(column, op, m[1], m[2])
+}

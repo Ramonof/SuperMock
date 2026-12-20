@@ -64,16 +64,11 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool
 			return nil
 		}
 		p.advance(1)
-	} else if strings.HasPrefix(p.rest, "'") {
-		m := csvScalar.FindStringSubmatch(p.rest)
-		if m == nil {
+	} else if strings.HasPrefix(p.rest, "'") || strings.HasPrefix(p.rest, "{{") {
+		value, err := p.simpleOperand("", "")
+		if err != nil || value == nil || value.ref == nil {
 			return nil
 		}
-		value, err := p.scalarOperand("", "", m[1], "")
-		if err != nil || value.ref == nil {
-			return nil
-		}
-		p.advance(len(m[0]))
 		left = &csvArithmetic{ref: value.ref}
 	} else {
 		atom := csvNumericAtom.FindString(p.rest)

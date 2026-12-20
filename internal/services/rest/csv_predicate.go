@@ -15,7 +15,6 @@ var csvComparison = regexp.MustCompile(`(?i)^(==|=|<>|!=|<=|>=|<|>|(?:NOT\s+)?BE
 var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*`)
 var csvScalar = regexp.MustCompile(`(?i)^` + csvOperand)
 var csvInStart = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+(NOT\s+)?IN\s*\(`)
-var csvInItem = regexp.MustCompile(`(?i)^(?:` + csvOperand + `|(NULL\b))`)
 var csvNullCheck = regexp.MustCompile(`(?i)^IS\s+(NOT\s+)?NULL\b`)
 var csvDistinct = regexp.MustCompile(`(?i)^IS\s+(NOT\s+)?DISTINCT\s+FROM\b\s*`)
 var csvNullLiteral = regexp.MustCompile(`(?i)^NULL\b`)
@@ -200,21 +199,19 @@ func (p *csvPredicateParser) comparison(term *csvArithmetic, op string, depth in
 }
 
 func (p *csvPredicateParser) compareTo(lhs *csvArithmetic, op string, depth int) (*csvPredicate, error) {
-	// Keep a single literal on the existing typed path, including signed
-	// numbers, exponents, booleans and quoted request substitutions.
-	if m := csvScalar.FindStringSubmatch(p.rest); m != nil {
-		tail := strings.TrimLeft(p.rest[len(m[0]):], " \t\r\n")
-		if tail == "" || !strings.ContainsAny(tail[:1], "+-*/%") {
-			p.advance(len(m[0]))
-			node, err := p.scalarOperand(lhs.column, op, m[1], m[2])
-			if err != nil {
-				return nil, err
-			}
-			if lhs.op != "" {
-				node.arithmetic = lhs
-			}
-			return node, nil
+	// A standalone value uses the column type. An arithmetic operator
+	// following it requires the complete numeric expression instead.
+	probe := *p
+	value, err := probe.simpleOperand(lhs.column, op)
+	if err != nil {
+		return nil, err
+	}
+	if value != nil && (probe.rest == "" || !strings.ContainsAny(probe.rest[:1], "+-*/%")) {
+		*p = probe
+		if lhs.op != "" {
+			value.arithmetic = lhs
 		}
+		return value, nil
 	}
 	rhs := p.numberExpression(1, depth, true)
 	if rhs == nil {
@@ -234,18 +231,17 @@ func (p *csvPredicateParser) inList(column string, negate bool) (*csvPredicate, 
 		if p.nodes > 256 {
 			return nil, errors.New("CSV filter exceeds expression complexity limit")
 		}
-		m := csvInItem.FindStringSubmatch(p.rest)
-		if m == nil {
-			return nil, errors.New("IN requires a comma-separated list of CSV operands")
-		}
-		p.advance(len(m[0]))
 		var value csvPredicate
-		if m[3] != "" {
+		if literal := csvNullLiteral.FindString(p.rest); literal != "" {
+			p.advance(len(literal))
 			value.op = "NULL"
 		} else {
-			operand, err := p.scalarOperand(column, "=", m[1], m[2])
+			operand, err := p.simpleOperand(column, "=")
 			if err != nil {
 				return nil, err
+			}
+			if operand == nil {
+				return nil, errors.New("IN requires a comma-separated list of CSV operands")
 			}
 			value = *operand
 		}

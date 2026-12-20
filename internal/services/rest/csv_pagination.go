@@ -4,7 +4,6 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
-	"strings"
 )
 
 // A column called "limit" or "offset" can still start a comparison.
@@ -24,20 +23,8 @@ func (p *csvPredicateParser) pageBound(keyword string, fallback int) (int, *temp
 		p.advance(len(digits))
 		return n, nil, nil
 	}
-	expr, ok := strings.CutPrefix(p.rest, "{{")
-	if !ok {
-		return 0, nil, errors.New("expected a non-negative integer or request field after " + keyword)
-	}
-	tail, err := csvFieldTail(expr)
-	if err != nil {
-		return 0, nil, err
-	}
-	ref, err := csvReference(expr[:len(expr)-len(tail)-2])
-	if err != nil {
-		return 0, nil, err
-	}
-	p.advance(len(p.rest) - len(tail))
-	return fallback, ref, nil
+	ref, err := p.takeReference()
+	return fallback, ref, err
 }
 
 func (f csvFilter) bodyFields() csvBodyFields {
