@@ -57,12 +57,24 @@ func checkWireJournal(t *testing.T, call mappingCall, owner, reader, id string) 
 	key := "/" + latest.Requests[0].ID
 	call("DELETE", root+key, reader, "", 403)
 	call("DELETE", root+key+"?other=1", owner, "", 400)
+	call("DELETE", root+key, owner, "{}", 400)
 	call("GET", alias+key, reader, "", 200)
 	call("DELETE", alias+key, owner, "", 200)
 	call("DELETE", root+key, owner, "", 404)
 	call("GET", root+key, reader, "", 404)
 	checkJournalRemoval(t, call, root, alias, owner, reader)
 	checkJournalUnmatched(t, call, root, alias, public, owner, reader)
+	call("DELETE", root, reader, "", 403)
+	call("DELETE", root+"?since=2020-01-01", owner, "", 400)
+	call("DELETE", root, owner, `{"method":"GET"}`, 400)
+	if left := call("GET", root, reader, "", 200); !strings.Contains(left, "/real-miss") {
+		t.Fatal(left)
+	}
+	call("DELETE", alias, owner, "", 200)
+	call("DELETE", root, owner, "", 200)
+	if left := call("POST", root+"/count", reader, "{}", 200); strings.TrimSpace(left) != `{"count":0}` {
+		t.Fatal(left)
+	}
 }
 
 type journalPage struct {

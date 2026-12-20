@@ -17,7 +17,7 @@ type mappingDeleter interface {
 	DeleteMapping(context.Context, int, string) error
 }
 
-func emptyMappingRequest(w http.ResponseWriter, r *http.Request) bool {
+func emptyWireRequest(w http.ResponseWriter, r *http.Request) bool {
 	// A body or query might express a filter. Never silently ignore it.
 	if r.URL.RawQuery == "" {
 		if n, err := io.CopyN(io.Discard, r.Body, 1); n == 0 && err == io.EOF {
@@ -41,7 +41,7 @@ func mappingDeletionResult(w http.ResponseWriter, r *http.Request, err error) {
 
 func (s *Rest) DeleteMapping(w http.ResponseWriter, r *http.Request) {
 	project, key, ok := mappingTarget(w, r)
-	if !ok || !emptyMappingRequest(w, r) {
+	if !ok || !emptyWireRequest(w, r) {
 		return
 	}
 	store, ok := s.stubDeleter.(mappingDeleter)
@@ -114,7 +114,7 @@ type mappingClearer interface {
 
 func (s *Rest) DeleteAllMappings(w http.ResponseWriter, r *http.Request) {
 	project, _, ok := mappingTarget(w, r)
-	if !ok || !emptyMappingRequest(w, r) {
+	if !ok || !emptyWireRequest(w, r) {
 		return
 	}
 	store, ok := s.stubDeleter.(mappingClearer)

@@ -146,3 +146,15 @@ func TestWireJournalAtomicRemoval(t *testing.T) {
 	}
 	check(2)
 }
+
+func TestWireJournalClear(t *testing.T) {
+	s, _, rpc := seedWireJournal(t)
+	n, err := s.DeleteFilteredRestRequests(context.Background(), "1", models.RequestLogFilter{Protocol: "http"})
+	if err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	var kept int
+	if err = s.db.Get(&kept, "SELECT count(*) FROM rest_request_logs WHERE project_id=2 OR request_uuid=$1", rpc); err != nil || kept != 2 {
+		t.Fatal(kept, err)
+	}
+}

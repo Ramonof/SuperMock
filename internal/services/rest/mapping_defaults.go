@@ -30,7 +30,7 @@ func mappingSetResult(w http.ResponseWriter, r *http.Request, err error) {
 
 func (s *Rest) ResetMappings(w http.ResponseWriter, r *http.Request) {
 	project, _, ok := mappingTarget(w, r)
-	if !ok || !emptyMappingRequest(w, r) {
+	if !ok || !emptyWireRequest(w, r) {
 		return
 	}
 	store, ok := s.stubUpdater.(mappingResetter)
@@ -47,7 +47,7 @@ type mappingPersister interface {
 
 func (s *Rest) SaveMappings(w http.ResponseWriter, r *http.Request) {
 	project, _, ok := mappingTarget(w, r)
-	if !ok || !emptyMappingRequest(w, r) {
+	if !ok || !emptyWireRequest(w, r) {
 		return
 	}
 	store, ok := s.stubUpdater.(mappingPersister)
