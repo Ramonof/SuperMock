@@ -102,7 +102,14 @@ public class Fixture implements ExtensionFactory {
                                 "prefix", row.getResponse().getBody().length > 1024 ? "" : row.getResponse().getBodyAsBase64(),
                                 "body", row.getResponse().getBody().length > 1024 ? "large" : row.getResponse().getBodyAsString())).toList();
                         return ResponseDefinition.okForJson(Map.of("disabled", history.isRequestJournalDisabled(),
-                            "stored", services.getStores().getRequestJournalStore().getAllKeys().count(), "rows", rows));
+                            "stored", services.getStores().getRequestJournalStore().getAllKeys().count(),
+                            "count", admin.countRequestsMatching(RequestPatternBuilder.allRequests().build()).getCount(),
+                            "rows", rows));
+                    });
+                    router.add(RequestMethod.DELETE, "/fixture-latest", (admin, event, params) -> {
+                        var newest = admin.getServeEvents().getServeEvents().get(0);
+                        admin.removeServeEvent(newest.getId());
+                        return ResponseDefinition.okForJson(Map.of("removed", newest.getRequest().getUrl()));
                     });
                     router.add(RequestMethod.DELETE, "/fixture-journal", (admin, event, params) -> {
                         admin.resetRequests();
