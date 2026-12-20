@@ -16,8 +16,21 @@ import (
 	"strconv"
 	"sync"
 
+	"SuperStub/internal/runnerotel"
 	"SuperStub/internal/services/rest"
 )
+
+// Serving notices and the three console exporters may write concurrently.
+type runnerOutput struct {
+	mu  sync.Mutex
+	dst io.Writer
+}
+
+func (o *runnerOutput) Write(data []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.dst.Write(data)
+}
 
 type runnerPlan struct {
 	services []options
@@ -26,8 +39,28 @@ type runnerPlan struct {
 }
 
 func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recordingAdmin, ready func()) error {
+	services := p.services
 	if p.group != nil {
 		defer p.group.webhooks.Close()
+		out = &runnerOutput{dst: out}
+		telemetry, err := runnerotel.New(ctx, out)
+		if err != nil {
+			return err
+		}
+		if telemetry != nil {
+			defer func() {
+				if telemetry.Shutdown() != nil {
+					fmt.Fprintln(log, "Runner could not flush all OpenTelemetry signals")
+				}
+			}()
+			// A failed mode switch can start this same plan again.
+			services = append([]options(nil), p.services...)
+			for i := range services {
+				if _, ok := services[i].playback.(*playbackService); ok {
+					services[i].telemetry = telemetry
+				}
+			}
+		}
 	}
 	if p.group != nil && p.group.extensions != nil {
 		for _, service := range p.group.services {
@@ -56,7 +89,7 @@ func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recor
 		go func() { defer close(done); p.group.watch(watchCtx) }()
 		defer func() { cancel(); <-done }()
 	}
-	return runBound(ctx, p.services, out, log, control, ready)
+	return runBound(ctx, services, out, log, control, ready)
 }
 
 type modeRequest struct {
@@ -268,6 +301,7 @@ func runManaged(ctx context.Context, mode string, out, log io.Writer) error {
 	defer listener.Close()
 	group, cancel := context.WithCancel(ctx)
 	defer cancel()
+	out = &runnerOutput{dst: out}
 	c := &runnerController{ctx: group, out: out, log: log, failure: make(chan error, 1)}
 	if err := c.start(plan); err != nil {
 		return err

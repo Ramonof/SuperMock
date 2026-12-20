@@ -22,12 +22,14 @@ import (
 	"time"
 	"unicode"
 
+	"SuperStub/internal/runnerotel"
 	"SuperStub/internal/services/rest"
 	"SuperStub/internal/storage"
 	"github.com/google/uuid"
 )
 
 type options struct {
+	telemetry    *runnerotel.Provider
 	requestLog   requestLog
 	grpcPlayback *localGRPC
 	adminPort    int

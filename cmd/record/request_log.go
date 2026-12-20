@@ -237,13 +237,21 @@ func (w *loggedResponse) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 
 func (o options) loggedHTTP(next http.Handler) http.Handler {
 	l := o.requestLog
-	if !l.enabled() {
+	if !l.enabled() && o.telemetry == nil {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		out := &loggedResponse{ResponseWriter: w, full: l.level == "full"}
-		entry := map[string]any{"service": o.name, "protocol": "http", "method": r.Method, "path": r.URL.EscapedPath()}
+		if o.telemetry != nil {
+			observed, span := o.telemetry.HTTP(r, o.name)
+			r = observed
+			defer func() { span.EndHTTP(out.status, out.body.size) }()
+		}
+		var entry map[string]any
+		if l.enabled() {
+			entry = map[string]any{"service": o.name, "protocol": "http", "method": r.Method, "path": r.URL.EscapedPath()}
+		}
 		var input loggedInput
 		if out.full {
 			entry["query"] = logValues(r.URL.Query(), false)
@@ -257,6 +265,9 @@ func (o options) loggedHTTP(next http.Handler) http.Handler {
 		next.ServeHTTP(out, r)
 		if out.status == 0 && !out.hijacked {
 			out.status = http.StatusOK
+		}
+		if !l.enabled() {
+			return
 		}
 		entry["status"] = out.status
 		entry["response_bytes"] = out.body.size

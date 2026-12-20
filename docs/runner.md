@@ -361,6 +361,25 @@ curl.exe --cacert .\local-public.pem https://127.0.0.1:8443/orders/42
 
 В `record` флаг `-p` задаёт порт локального прокси, как `--reverse-proxy-port` и `--port`. Значения `random`, `0` и `-1` выбирают свободный порт. Формат вызова без слова `record` по-прежнему поддерживается. В `record-many` флаг `-p` задаёт профиль и имеет приоритет над `WMC_RECORD_MANY_PROFILE`.
 
+## OpenTelemetry
+
+В `run` и `serve` можно включить [экспорт OpenTelemetry](https://docs.wiremock.io/runner/serve#telemetry). По умолчанию все три сигнала отключены. Задайте переменные окружения при запуске Runner. Например, для локального коллектора в PowerShell выполните
+
+```powershell
+$env:OTEL_SERVICE_NAME = "orders-runner"
+$env:OTEL_TRACES_EXPORTER = "otlp"
+$env:OTEL_METRICS_EXPORTER = "otlp"
+$env:OTEL_LOGS_EXPORTER = "console"
+$env:OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:4318"
+.\supermock.exe serve --wiremock-dir .wiremock
+```
+
+Для каждого сигнала доступны `none`, `console` (JSON в stdout), `otlp` и `console,otlp`. Для полного отключения установите `OTEL_SDK_DISABLED=true`. Отдельный журнал `--request-log-level` пишет в stderr и на экспорт не влияет. Параметры телеметрии читаются только из окружения процесса. Смена режима через `/v1/mode` завершает экспорт предыдущей сессии. В режиме записи телеметрия не включается.
+
+Для [OTLP](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) по умолчанию используется `http/protobuf` с адресом `http://localhost:4318`. SDK добавляет к общему адресу `/v1/traces`, `/v1/metrics` или `/v1/logs`. У отдельного сигнала можно задать полный адрес, например `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://localhost:4318/v1/logs`. Для транспорта gRPC укажите `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` (порт по умолчанию 4317). Отдельный `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` имеет приоритет для трассировок. Адрес должен начинаться с `http://` или `https://`. Данные доступа к коллектору передавайте через `OTEL_EXPORTER_OTLP_HEADERS`, без пароля в URL.
+
+Для HTTP Runner создаёт серверный интервал трассировки, запись о завершении и гистограмму `http.server.request.duration` в секундах. В них есть имя сервиса из манифеста (`supermock.service`), метод, схема и статус. Запросы с `traceparent` наследуют контекст трассировки. Путь, параметры запроса, содержимое заголовков и тела в атрибуты не включаются. Административный порт Runner исключён. При остановке на отправку оставшихся данных отводится до пяти секунд.
+
 ## Журнал HTTP и gRPC
 
 Команды `record`, `record-many`, `run` и `serve` принимают `--request-log-level=off|summary|full`. Короткие варианты `-q` и `-v` выбирают `off` и `full`. Интерактивная запись с выводом в терминал использует `summary`. При перенаправлении вывода, в Runner и при воспроизведении журнал по умолчанию отключён. Для контейнера задайте `WMC_RECORD_MANY_REQUEST_LOG_LEVEL` или `WMC_RUN_REQUEST_LOG_LEVEL`. Явный флаг имеет приоритет.
