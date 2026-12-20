@@ -98,6 +98,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	checkMappingDelete(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingRemoval(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingClear(t, call, admin, old, strconv.Itoa(original.ID))
+	checkMappingImport(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMetadataRead(t, call, admin, old, strconv.Itoa(original.ID))
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "write"))
 	checkCatalogue(t, call, admin, old, "shared-template")

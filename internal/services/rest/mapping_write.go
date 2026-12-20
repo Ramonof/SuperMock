@@ -22,8 +22,7 @@ type mappingInput struct {
 	Persistent *bool `json:"persistent"`
 }
 
-func readMapping(w http.ResponseWriter, r *http.Request) (wireMapping, bool) {
-	var input mappingInput
+func decodeMappingBody(w http.ResponseWriter, r *http.Request, input any) bool {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, wireProjectLimit))
 	if err != nil {
 		var limit *http.MaxBytesError
@@ -32,14 +31,22 @@ func readMapping(w http.ResponseWriter, r *http.Request) (wireMapping, bool) {
 		} else {
 			http.Error(w, "cannot read mapping", 400)
 		}
-		return wireMapping{}, false
+		return false
 	}
 	keys := json.NewDecoder(bytes.NewReader(raw))
 	keys.UseNumber()
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if !utf8.Valid(raw) || !json.Valid(raw) || !uniquePattern(keys, 0) || dec.Decode(&input) != nil {
-		http.Error(w, "expected one WireMock mapping with unique fields", 400)
+	if !utf8.Valid(raw) || !json.Valid(raw) || !uniquePattern(keys, 0) || dec.Decode(input) != nil {
+		http.Error(w, "expected WireMock JSON with unique fields", 400)
+		return false
+	}
+	return true
+}
+
+func readMapping(w http.ResponseWriter, r *http.Request) (wireMapping, bool) {
+	var input mappingInput
+	if !decodeMappingBody(w, r, &input) {
 		return wireMapping{}, false
 	}
 	if input.Persistent != nil && !*input.Persistent {
@@ -62,6 +69,15 @@ func (s *Rest) CreateMapping(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	id, ok := mappingUUID(m)
+	if !ok {
+		http.Error(w, "id and uuid must refer to the same UUID", 400)
+		return
+	}
+	s.saveMapping(w, r, m, models.RestStub{ProjectId: project, MappingUUID: id})
+}
+
+func mappingUUID(m wireMapping) (string, bool) {
 	var id string
 	for _, key := range []string{m.ID, m.UUID} {
 		if key == "" {
@@ -69,15 +85,14 @@ func (s *Rest) CreateMapping(w http.ResponseWriter, r *http.Request) {
 		}
 		parsed, err := uuid.Parse(key)
 		if len(key) != 36 || err != nil || (id != "" && parsed.String() != id) {
-			http.Error(w, "id and uuid must refer to the same UUID", 400)
-			return
+			return "", false
 		}
 		id = parsed.String()
 	}
 	if id == "" {
 		id = uuid.NewString()
 	}
-	s.saveMapping(w, r, m, models.RestStub{ProjectId: project, MappingUUID: id})
+	return id, true
 }
 
 func (s *Rest) saveMapping(w http.ResponseWriter, r *http.Request, m wireMapping, target models.RestStub) {

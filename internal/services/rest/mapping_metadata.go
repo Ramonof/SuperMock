@@ -28,6 +28,7 @@ func (s *Rest) RegisterMappings(api *mux.Router, auth utils.ProjectAuthorizer) {
 	api.Handle(mappingPath, utils.ProjectAccess(auth, http.HandlerFunc(s.DeleteMapping))).Methods("DELETE")
 	api.Handle(mappingsPath+"/remove", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveMappings))).Methods("POST")
 	api.Handle(mappingsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.DeleteAllMappings))).Methods("DELETE")
+	api.Handle(mappingsPath+"/import", utils.ProjectAccess(auth, http.HandlerFunc(s.ImportMappings))).Methods("POST")
 	read := utils.ProjectAccess(auth, http.HandlerFunc(s.ReadMappings))
 	api.Handle(mappingsPath, read).Methods("GET", "OPTIONS")
 	api.Handle(mappingsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.CreateMapping))).Methods("POST")

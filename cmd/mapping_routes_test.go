@@ -225,3 +225,59 @@ func checkMappingClear(t *testing.T, call mappingCall, owner, reader, project st
 	}
 	call("DELETE", local, owner, "", 200)
 }
+
+func checkMappingImport(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	base := "/api/v1/mock-apis/" + project + "/mappings"
+	local := "/api/v1/projects/" + project + "/mappings"
+	path := base + "/import"
+	a, b, c := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	item := func(id, name, body string) string {
+		return `{"id":"` + id + `","name":"` + name + `","request":{"urlPath":"/` + name + `"},"response":{"body":"` + body + `"}}`
+	}
+	bundle := func(items ...string) string { return `{"mappings":[` + strings.Join(items, ",") + `]}` }
+	options := func(data, opts string) string { return `{"importOptions":{` + opts + `},` + data[1:] }
+	original := bundle(item(a, "alpha", "one"), item(b, "beta", "two"))
+	call("POST", path, reader, original, 403)
+	call("POST", path, owner, original, 200)
+	page := call("GET", base, reader, "", 200)
+	call("POST", path, owner, page, 200)
+	native := call("GET", local, reader, "", 200)
+	call("POST", local+"/import", owner, native, 200)
+	if after := call("GET", local, reader, "", 200); after != native {
+		t.Fatal("local identities changed", native, after)
+	}
+	const clear = `"deleteAllNotInImport":true`
+	for _, bad := range []string{
+		options(`{}`, clear), options(`{"mappings":null}`, clear),
+		options(`{"mappings":[],"Mappings":[]}`, clear),
+		options(original, `"deleteAllNotInImport":false,"DELETEALLNOTINIMPORT":true`),
+		options(original, `"duplicatePolicy":"yes"`),
+		options(call("GET", base+"?limit=1", reader, "", 200), clear),
+		bundle(item(a, "beta", "partial"), `{"request":{"urlPath":"/bad"},"response":{"proxyBaseUrl":"https://example.invalid"}}`),
+		bundle(item(a, "beta", "partial"), `{"name":"bad"}`),
+	} {
+		call("POST", path, owner, bad, 400)
+	}
+	call("POST", path, owner, bundle(item(a, "alpha", "partial"), item(a, "gamma", "again")), 409)
+	call("POST", path, owner, bundle(item(a, "alpha", "partial"), item(c, "beta", "conflict")), 409)
+	if unchanged := call("GET", base, reader, "", 200); unchanged != page {
+		t.Fatal("partial import", unchanged, page)
+	}
+	swap := bundle(item(a, "beta", "new A"), item(b, "alpha", "new B"))
+	call("POST", path, owner, swap, 200)
+	if body := call("GET", "/projects/"+project+"/beta", "", "", 200); body != "new A" {
+		t.Fatal(body)
+	}
+	next := bundle(item(a, "changed", "ignored"), item(c, "third", "new C"))
+	call("POST", path, owner, options(next, `"duplicatePolicy":"IGNORE",`+clear), 200)
+	if got := call("GET", base+"/"+a, reader, "", 200); !strings.Contains(got, "new A") {
+		t.Fatal(got)
+	}
+	call("GET", base+"/"+b, reader, "", 404)
+	call("GET", base+"/"+c, reader, "", 200)
+	call("POST", path, owner, options(bundle(), clear), 200)
+	if got := call("GET", base, reader, "", 200); !strings.Contains(got, `"total":0`) {
+		t.Fatal(got)
+	}
+}

@@ -21,6 +21,10 @@ func lockProjectForWireChange(ctx context.Context, tx *sqlx.Tx, project int) err
 }
 
 func lockWireProject(ctx context.Context, tx *sqlx.Tx, project int) ([]models.RestStub, error) {
+	return lockWireRows(ctx, tx, project, false)
+}
+
+func lockWireRows(ctx context.Context, tx *sqlx.Tx, project int, identityOnly bool) ([]models.RestStub, error) {
 	if err := lockProjectForWireChange(ctx, tx, project); err != nil {
 		return nil, err
 	}
@@ -33,7 +37,11 @@ func lockWireProject(ctx context.Context, tx *sqlx.Tx, project int) ([]models.Re
 		return nil, storage.ErrConflict
 	}
 	var current []models.RestStub
-	if err := tx.SelectContext(ctx, &current, "SELECT * FROM reststubs WHERE project_id=$1 ORDER BY id FOR UPDATE", project); err != nil {
+	columns := "*"
+	if identityOnly {
+		columns = "id,mapping_uuid,openapi_source_key"
+	}
+	if err := tx.SelectContext(ctx, &current, "SELECT "+columns+" FROM reststubs WHERE project_id=$1 ORDER BY id FOR UPDATE", project); err != nil {
 		return nil, err
 	}
 	for _, stub := range current {
