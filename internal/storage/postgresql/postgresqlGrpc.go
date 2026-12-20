@@ -35,7 +35,7 @@ func (storage *Storage) GrpcStub(ctx context.Context, projectId string, stubId s
 	const op = "storage.postgres.Stub"
 
 	var newStub models.GrpcStub
-	err := storage.db.QueryRow(
+	err := storage.db.QueryRowxContext(ctx,
 		"SELECT id, name, created_at, path, response_body, status_code, status_reason, request_matcher, response_template FROM grpc_stubs WHERE id = $1 AND project_id = $2",
 		stubId, projectId,
 	).Scan(&newStub.ID, &newStub.Name, &newStub.CreatedAt, &newStub.Path, &newStub.ResponseBody, &newStub.StatusCode, &newStub.StatusReason, &newStub.RequestMatcher, &newStub.ResponseTemplate)
@@ -49,7 +49,7 @@ func (storage *Storage) GrpcStubs(ctx context.Context, projectId string) ([]mode
 	const op = "storage.postgres.GrpcStubs"
 	var stubs []models.GrpcStub
 
-	err := storage.db.Select(&stubs, "SELECT * FROM grpc_stubs WHERE project_id = $1", projectId)
+	err := storage.db.SelectContext(ctx, &stubs, "SELECT * FROM grpc_stubs WHERE project_id = $1", projectId)
 
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", op, err)

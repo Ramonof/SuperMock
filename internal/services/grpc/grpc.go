@@ -81,20 +81,20 @@ func (service *Grpc) GetAllGrpcStubs(w http.ResponseWriter, r *http.Request) {
 	var stubs []models.GrpcStub
 	params := mux.Vars(r)
 	projectId := params["project_id"]
-	stubs, err := service.stubProvider.GrpcStubs(context.TODO(), projectId)
+	stubs, err := service.stubProvider.GrpcStubs(r.Context(), projectId)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	json.NewEncoder(w).Encode(stubs)
+	writeJSON(w, stubs)
 }
 
 func (service *Grpc) GetGrpcStubById(w http.ResponseWriter, r *http.Request) {
 	params := mux.Vars(r)
 	id := params["id"]
 	projectId := params["project_id"]
-	stub, err := service.stubProvider.GrpcStub(context.TODO(), projectId, id)
+	stub, err := service.stubProvider.GrpcStub(r.Context(), projectId, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
@@ -103,7 +103,7 @@ func (service *Grpc) GetGrpcStubById(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	json.NewEncoder(w).Encode(stub)
+	writeJSON(w, stub)
 }
 
 func (service *Grpc) CreateGrpcStub(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +134,7 @@ func (service *Grpc) CreateGrpcStub(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(stub)
+	writeJSON(w, stub)
 }
 
 func (service *Grpc) UpdateGrpcStub(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +179,7 @@ func (service *Grpc) UpdateGrpcStub(w http.ResponseWriter, r *http.Request) {
 	if saved, readErr := service.stubProvider.GrpcStub(r.Context(), projectId, id); readErr == nil {
 		stub.CreatedAt = saved.CreatedAt
 	}
-	_ = json.NewEncoder(w).Encode(stub)
+	writeJSON(w, stub)
 }
 
 func (service *Grpc) DeleteGrpcStub(w http.ResponseWriter, r *http.Request) {
@@ -275,26 +275,3 @@ func createFileFromRequest(r *http.Request) (string, error) {
 	keepFile = true
 	return fileName, nil
 }
-
-//func (service *Grpc) ServeStub(w http.ResponseWriter, r *http.Request) {
-//	var stubs []models.GrpcStub
-//	params := mux.Vars(r)
-//	projectId := params["project_id"]
-//	path := params["path"]
-//	stubs, err := service.stubProvider.Stubs(context.TODO(), projectId)
-//	if err != nil {
-//		http.Error(w, err.Error(), http.StatusInternalServerError)
-//		return
-//	}
-//
-//	for _, stub := range stubs {
-//		if stub.Path == path {
-//			var jsonMap map[string]interface{}
-//			json.Unmarshal([]byte(stub.ResponseBody), &jsonMap)
-//			json.NewEncoder(w).Encode(jsonMap)
-//			return
-//		}
-//	}
-//
-//	http.Error(w, "No such stub", http.StatusBadRequest)
-//}

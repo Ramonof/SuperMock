@@ -26,13 +26,6 @@ func New(psqlInfo string) (*Storage, error) {
 		return nil, fmt.Errorf("%s: %w", op, err)
 	}
 
-	err = db.Ping()
-	if err != nil {
-		panic(err)
-	}
-
-	fmt.Println("Successfully connected to database!")
-
 	return &Storage{db: db}, nil
 }
 
@@ -125,7 +118,7 @@ func (storage *Storage) Stub(ctx context.Context, projectId string, stubId strin
 	const op = "storage.postgres.Stub"
 
 	var newStub models.RestStub
-	err := storage.db.Get(
+	err := storage.db.GetContext(ctx,
 		&newStub,
 		"SELECT * FROM reststubs WHERE id = $1 AND project_id = $2",
 		stubId, projectId)
@@ -139,7 +132,7 @@ func (storage *Storage) Stubs(ctx context.Context, projectId string) ([]models.R
 	const op = "storage.postgres.Stubs"
 	var stubs []models.RestStub
 
-	err := storage.db.Select(&stubs, `SELECT r.*, COALESCE(r.rate_limit_name, d.name, '') AS effective_rate_limit
+	err := storage.db.SelectContext(ctx, &stubs, `SELECT r.*, COALESCE(r.rate_limit_name, d.name, '') AS effective_rate_limit
 		FROM reststubs r LEFT JOIN rest_rate_limits d ON d.project_id=r.project_id AND d.is_default WHERE r.project_id=$1`, projectId)
 
 	if err != nil {

@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 type RestStub struct {
 	MappingTemporary      bool               `json:"-" db:"mapping_temporary"`
 	MappingUUID           string             `json:"-" db:"mapping_uuid"`
@@ -16,7 +18,7 @@ type RestStub struct {
 	ID                    int                `json:"id" db:"id"`
 	Name                  string             `json:"name" db:"name"`
 	ProjectId             int                `json:"project_id" db:"project_id"`
-	CreatedAt             string             `json:"created_at" db:"created_at"`
+	CreatedAt             time.Time          `json:"created_at" db:"created_at"`
 	Path                  string             `json:"path" db:"path"`
 	Method                string             `json:"method" db:"method"`
 	Type                  string             `json:"type" db:"type"`

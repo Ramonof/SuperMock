@@ -90,7 +90,7 @@ func (service *Rest) GetAllRestStubs(w http.ResponseWriter, r *http.Request) {
 	var stubs []models.RestStub
 	params := mux.Vars(r)
 	projectId := params["project_id"]
-	stubs, err := service.stubProvider.Stubs(context.TODO(), projectId)
+	stubs, err := service.stubProvider.Stubs(r.Context(), projectId)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -99,14 +99,14 @@ func (service *Rest) GetAllRestStubs(w http.ResponseWriter, r *http.Request) {
 	if stubs == nil {
 		stubs = []models.RestStub{}
 	}
-	json.NewEncoder(w).Encode(stubs)
+	writeJSON(w, stubs)
 }
 
 func (service *Rest) GetRestStubById(w http.ResponseWriter, r *http.Request) {
 	params := mux.Vars(r)
 	id := params["id"]
 	projectId := params["project_id"]
-	stub, err := service.stubProvider.Stub(context.TODO(), projectId, id)
+	stub, err := service.stubProvider.Stub(r.Context(), projectId, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
@@ -115,7 +115,7 @@ func (service *Rest) GetRestStubById(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	json.NewEncoder(w).Encode(stub)
+	writeJSON(w, stub)
 }
 
 func (service *Rest) CreateRestStub(w http.ResponseWriter, r *http.Request) {
@@ -449,7 +449,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stubs, err := service.stubProvider.Stubs(context.TODO(), projectId)
+	stubs, err := service.stubProvider.Stubs(r.Context(), projectId)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		service.logUnservedContractIssues(r, projectNumber, path, http.StatusInternalServerError, validation.issues)
