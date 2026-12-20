@@ -13,6 +13,7 @@ import (
 	"SuperStub/internal/graphql"
 	"SuperStub/internal/mountebank"
 	"SuperStub/internal/openapimatch"
+	"SuperStub/internal/wireregex"
 
 	"golang.org/x/net/http/httpguts"
 )
@@ -46,7 +47,7 @@ type StringMatcher struct {
 }
 
 func compileFullValuePattern(expression string) (*regexp.Regexp, error) {
-	pattern, err := regexp.Compile(expression)
+	pattern, err := wireregex.Compile(expression)
 	if err != nil {
 		return nil, err
 	}

@@ -3,6 +3,8 @@ package rest
 import (
 	"errors"
 	"regexp"
+
+	"SuperStub/internal/wireregex"
 )
 
 func (call *templateHelperCall) compileRegex(pattern string) (*regexp.Regexp, error) {
@@ -12,7 +14,7 @@ func (call *templateHelperCall) compileRegex(pattern string) (*regexp.Regexp, er
 	if call.name == "matches" {
 		pattern = `\A(?:` + pattern + `)\z`
 	}
-	return regexp.Compile(pattern)
+	return wireregex.Compile(pattern)
 }
 
 func (p *templateParser) prepareRegexHelper(call *templateHelperCall) error {
