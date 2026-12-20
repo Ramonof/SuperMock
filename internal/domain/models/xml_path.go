@@ -56,7 +56,9 @@ func newXMLPathPattern(fields map[string]json.RawMessage) (*xmlPathPattern, erro
 				if err != nil {
 					return nil, err
 				}
-				if err = json.Unmarshal(b, &p.text); err != nil {
+				remaining := 256
+				p.text = &StringMatcher{}
+				if err = p.text.decode(b, 0, &remaining, xmlPathValue); err != nil {
 					return nil, err
 				}
 			}

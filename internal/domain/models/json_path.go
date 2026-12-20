@@ -44,7 +44,7 @@ func newJSONPathPattern(raw json.RawMessage) (*jsonPathPattern, error) {
 				}
 			} else {
 				remaining := 256
-				if err := matcher.text.decode(condition, 0, &remaining, false); err != nil {
+				if err := matcher.text.decode(condition, 0, &remaining, jsonPathValue); err != nil {
 					return nil, err
 				}
 			}

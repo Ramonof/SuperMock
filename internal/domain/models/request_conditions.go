@@ -19,6 +19,8 @@ import (
 
 type StringMatcher struct {
 	MatchesJSONPath json.RawMessage `json:"matchesJsonPath,omitempty"`
+	MatchesXPath    json.RawMessage `json:"matchesXPath,omitempty"`
+	XPathNamespaces json.RawMessage `json:"xPathNamespaces,omitempty"`
 	pathMatcher     *BodyMatcher
 	NumberConditions
 	DateAdjustment
@@ -58,12 +60,22 @@ func matchesFullValue(pattern *regexp.Regexp, value string) bool {
 	return span != nil && span[0] == 0 && span[1] == len(value)
 }
 
+// Nested text predicates may contain logical operators. Track their
+// input across the entire tree so no branch can recursively re-enter XPath.
+type stringMatcherSource uint8
+
+const (
+	requestFieldValue stringMatcherSource = iota
+	jsonPathValue
+	xmlPathValue
+)
+
 func (m *StringMatcher) UnmarshalJSON(data []byte) error {
 	remaining := 256
-	return m.decode(data, 0, &remaining, true)
+	return m.decode(data, 0, &remaining, requestFieldValue)
 }
 
-func (m *StringMatcher) decode(data []byte, depth int, remaining *int, allowPath bool) error {
+func (m *StringMatcher) decode(data []byte, depth int, remaining *int, source stringMatcherSource) error {
 	if depth > 16 || *remaining == 0 {
 		return errors.New("string matcher exceeds nesting or size limit")
 	}
@@ -93,7 +105,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int, allowPath
 		count++
 	}
 	if parsed.MatchesJSONPath != nil {
-		if !allowPath {
+		if source == jsonPathValue {
 			return errors.New("nested JSONPath matchers are not supported")
 		}
 		path, err := newJSONPathPattern(parsed.MatchesJSONPath)
@@ -102,6 +114,23 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int, allowPath
 		}
 		parsed.pathMatcher = &BodyMatcher{jsonPath: path}
 		count++
+	}
+	if parsed.MatchesXPath != nil {
+		if source != requestFieldValue {
+			return errors.New("nested XPath matchers are not supported")
+		}
+		options := map[string]json.RawMessage{"matchesXPath": parsed.MatchesXPath}
+		if parsed.XPathNamespaces != nil {
+			options["xPathNamespaces"] = parsed.XPathNamespaces
+		}
+		path, err := newXMLPathPattern(options)
+		if err != nil {
+			return err
+		}
+		parsed.pathMatcher = &BodyMatcher{xmlPath: path}
+		count++
+	} else if parsed.XPathNamespaces != nil {
+		return errors.New("xPathNamespaces requires matchesXPath")
 	}
 	count += parsed.NumberConditions.count()
 	for _, field := range []bool{parsed.EqualTo != nil, parsed.Contains != nil, parsed.DoesNotContain != nil, parsed.Matches != nil, parsed.DoesNotMatch != nil, parsed.Absent != nil, wire.And != nil, wire.Or != nil, wire.Not != nil, wire.HasExactly != nil, wire.Includes != nil} {
@@ -120,7 +149,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int, allowPath
 	}
 	if wire.Not != nil {
 		parsed.Not = &StringMatcher{}
-		if err := parsed.Not.decode(wire.Not, depth+1, remaining, allowPath); err != nil {
+		if err := parsed.Not.decode(wire.Not, depth+1, remaining, source); err != nil {
 			return err
 		}
 	}
@@ -145,7 +174,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int, allowPath
 		}
 		*dest = make([]StringMatcher, len(parts))
 		for i := range parts {
-			if err := (*dest)[i].decode(parts[i], depth+1, remaining, allowPath); err != nil {
+			if err := (*dest)[i].decode(parts[i], depth+1, remaining, source); err != nil {
 				return err
 			}
 		}
