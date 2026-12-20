@@ -1,3 +1,4 @@
+import { stubMethods, type operationDraft } from "./openapiOperations";
 import StubSectionHeading from "./StubSectionHeading";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ExpressionMatcherField from "./ExpressionMatcherField";
@@ -14,16 +15,16 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { IoMdAdd } from "react-icons/io";
 
-const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
+const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: ReturnType<typeof operationDraft> }) => {
 	const [urlMode, setUrlMode] = useState<UrlMode>("path");
 	const [conditions, setConditions] = useState("{}");
 	const [priority, setPriority] = useState(5);
-	const [newRestStubName, setNewRestStubName] = useState("");
-	const [newRestStubPath, setNewRestStubPath] = useState("");
+	const [newRestStubName, setNewRestStubName] = useState(initial?.name ?? "");
+	const [newRestStubPath, setNewRestStubPath] = useState(initial?.path ?? "");
 	const [newRestStubResponseBody, setNewRestStubResponseBody] = useState("");
 	const [responseType, setResponseType] = useState("json");
-	const [method, setMethod] = useState("GET");
-	const [status, setStatus] = useState(200);
+	const [method, setMethod] = useState(initial?.method ?? "GET");
+	const [status, setStatus] = useState(initial?.status ?? 200);
 	const [headers, setHeaders] = useState("{}");
 	const [delayMs, setDelayMs] = useState(0);
 	const [distribution, setDistribution] = useState<DelayDistribution>();
@@ -90,7 +91,7 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				</Text>
 				<UrlMatchMode mode={urlMode} onChange={setUrlMode} />
 				<Select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="HTTP method">
-					{["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"].map((value) => <option key={value} value={value}>{value}</option>)}
+					{stubMethods.map((value) => <option key={value} value={value}>{value}</option>)}
 				</Select>
 				<Input
 					type='text'

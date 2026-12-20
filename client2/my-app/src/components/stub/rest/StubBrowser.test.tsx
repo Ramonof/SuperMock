@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest'
 import type { RestStub } from './RestStubList'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import StubBrowser, { type ContractOperation } from './StubBrowser'
+import StubBrowser from './StubBrowser'
+import type { ContractOperation } from './openapiOperations'
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock('@/main', () => ({ BASE_URL: '/api/v1' }))

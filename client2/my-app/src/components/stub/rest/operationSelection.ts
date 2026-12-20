@@ -1,4 +1,4 @@
-import type { ContractOperation } from './StubBrowser'
+import type { ContractOperation } from './openapiOperations'
 
 export type OperationTarget = { project: string, revision: string, operation: ContractOperation }
 

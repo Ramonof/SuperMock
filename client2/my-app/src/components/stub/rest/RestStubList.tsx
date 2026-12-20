@@ -64,7 +64,7 @@ type ValidationIssue = { httpMessage: "request" | "response"; within: string; ru
 type WebhookEvent = {hasMessages?: boolean; result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
 type RequestLog = StubMatch & { webhook_events?: WebhookEvent[]; grpc_reason?: string; request_id: string; method: string; path: string; status: number; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean };
 
-const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allowClear }: { allowClear?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
+const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone }: { standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const { sourceWarning } = useCSVSourceCatalog(ProjectId, !!restStubs?.some(stub => stub.request_conditions?.dataSource));
 	const stubNames = useMemo(() => new Map(restStubs
 		.filter(stub => String(stub.project_id) === ProjectId)
@@ -247,7 +247,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allow
 					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
 					<Button as="label">Import Mountebank<input hidden type="file" accept=".json" onChange={importArchive("mountebank")} /></Button>
 					<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
-					{allowClear && <ClearHttpStubs key={"clear-" + ProjectId} project={ProjectId} count={stubNames.size} />}
+					{standalone && <ClearHttpStubs key={"clear-" + ProjectId} project={ProjectId} count={stubNames.size} />}
 					<StatefulSet key={"set-" + ProjectId} project={ProjectId} refresh={refreshImported} />
                     <Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
@@ -363,7 +363,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, allow
 					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>}
 			<div className="stub-list" tabIndex={-1} ref={list} role="region" aria-label="REST stubs">
-				<StubBrowser key={ProjectId} project={ProjectId} stubs={restStubs}
+				<StubBrowser allowCreate={standalone} key={ProjectId} project={ProjectId} stubs={restStubs}
 					editOperation={(operation, revision) => {
 						setOperationTarget({ project: ProjectId, revision, operation });
 						setShowContract(true);

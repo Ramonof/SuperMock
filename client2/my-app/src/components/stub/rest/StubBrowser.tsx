@@ -1,21 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { BASE_URL } from '@/main'
-import apiClient from '@/utils/request'
+import { Link } from '@tanstack/react-router'
+import { fetchOperations, operationKey, stubMethods, type ContractOperation } from './openapiOperations'
 import type { RestStub } from './RestStubList'
 import { readUrlMatch } from './UrlMatchMode'
 
-export type ContractOperation = {
-  path: string
-  method: string
-  operationId?: string
-  summary?: string
-  deprecated?: boolean
-  responses: string[]
-  line?: number
-  column?: number
-}
-type ContractIndex = { revision: string, operations: ContractOperation[] }
 type Route = { operation?: ContractOperation, stubs: RestStub[] }
 type Branch = {
   count: number
@@ -64,7 +53,7 @@ function group(stubs: RestStub[], operations: ContractOperation[], terms: string
 
   const byRoute = new Map<string, ContractOperation>()
   for (const op of operations) {
-    byRoute.set(op.method + ' ' + op.path, op)
+    byRoute.set(operationKey(op), op)
     if (matches(terms, op.method, op.path, op.operationId, op.summary)) {
       route(segments(op.path), op.method, 'operations').operation = op
     }
@@ -117,20 +106,17 @@ function Branches({ node, renderStub, actions }: { node: Branch, renderStub: Ren
   </>
 }
 
-type Props = { project: string, stubs: RestStub[], renderStub: RenderStub, empty?: ReactNode, editOperation?: (op: ContractOperation, revision: string) => void }
+type Props = { project: string, stubs: RestStub[], renderStub: RenderStub, empty?: ReactNode, allowCreate?: boolean, editOperation?: (op: ContractOperation, revision: string) => void }
 
-export default function StubBrowser({ project, stubs, renderStub, empty, editOperation }: Props) {
+export default function StubBrowser({ project, stubs, renderStub, empty, allowCreate, editOperation }: Props) {
   const [tree, setTree] = useState(false)
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
-  const index = useQuery<ContractIndex>({
+  const index = useQuery({
     queryKey: ['openapiContract', project, 'operations'],
     enabled: tree,
     retry: false,
-    queryFn: async ({ signal }) => (await apiClient({
-      url: BASE_URL + '/projects/' + project + '/openapi-contract',
-      params: { view: 'operations' }, signal,
-    })).data,
+    queryFn: ({ signal }) => fetchOperations(project, signal),
   })
   const terms = useMemo(() => query ? query.split(/\s+/) : [], [query])
   const visible = useMemo(() => {
@@ -140,10 +126,15 @@ export default function StubBrowser({ project, stubs, renderStub, empty, editOpe
   const root = useMemo(() => tree ? group(stubs, index.data?.operations ?? [], terms) : null,
     [tree, stubs, index.data, terms])
   function actions(operation: ContractOperation) {
-    if (!editOperation || !index.data) return null
+    if (!index.data) return null
     const revision = index.data.revision
-    return <button type="button" aria-label={'Edit operation ' + operation.method + ' ' + operation.path}
-      onClick={() => editOperation(operation, revision)}>Edit operation</button>
+    const key = operationKey(operation)
+    return <>
+      {editOperation && <button type="button" aria-label={'Edit operation ' + key}
+        onClick={() => editOperation(operation, revision)}>Edit operation</button>}
+      {allowCreate && stubMethods.includes(operation.method) && <Link to="/project/$projectId/rest/stubs/create"
+        params={{ projectId: project }} search={{ operation: key }} aria-label={'Add stub for ' + key}>Add stub</Link>}
+    </>
   }
   const hasResults = root ? root.children.size > 0 : visible.length > 0
 
