@@ -50,7 +50,8 @@ var builtinTemplates = sync.OnceValues(func() (templateLibrary, error) {
 func templateFromSpec(slug, spec string) (models.APITemplate, error) {
 	var item models.APITemplate
 	var doc struct {
-		Info struct {
+		Mappings json.RawMessage `json:"x-supermock-mappings"`
+		Info     struct {
 			Title, Description string
 			Tags               []string `json:"x-tags"`
 		}
@@ -64,6 +65,23 @@ func templateFromSpec(slug, spec string) (models.APITemplate, error) {
 	}
 	item.TemplateMetadata = models.TemplateMetadata{Slug: slug, Name: doc.Info.Title, Description: doc.Info.Description, Tags: doc.Info.Tags, Type: "REST"}
 	item.OpenAPI = spec
+	// Only bundled definitions can opt into explicit mappings. User-supplied
+	// OpenAPI files still go through the regular operation/example importer.
+	if doc.Mappings != nil {
+		if err := json.Unmarshal(doc.Mappings, &item.Mappings); err != nil || len(item.Mappings) == 0 {
+			return item, fmt.Errorf("expected non-empty x-supermock-mappings")
+		}
+		stubs, err := compileAPITemplate(context.Background(), &item)
+		if err != nil {
+			return item, err
+		}
+		for _, stub := range stubs {
+			if len(stub.Webhooks()) > 0 || stub.Type == "proxy" {
+				return item, fmt.Errorf("built-in mappings must run locally")
+			}
+		}
+		return item, nil
+	}
 	// Generate only from fixed examples. Random parameters would change
 	// the digest between replicas and prevent version-pinned creation.
 	stubs, err := openAPIStubs(raw, 0, false)

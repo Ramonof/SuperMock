@@ -3,6 +3,7 @@ package rest
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -38,12 +39,15 @@ func TestBuiltinTemplateLibrary(t *testing.T) {
 				t.Fatal("sync allowed a reserved identifier")
 			}
 			preview, err := previewAPITemplate(item, summary)
-			if err != nil || len(preview.Routes) != len(stubs) {
+			if err != nil || len(preview.Routes) != min(8, len(stubs)) {
 				t.Fatal(err)
 			}
 			for _, s := range stubs {
-				if s.Type != "json" || !json.Valid([]byte(s.ResponseBody)) || s.ResponseBody == "{}" || len(s.Webhooks()) > 0 {
-					t.Fatalf("expected a local JSON example for %s", s.Name)
+				if s.Type == "proxy" || len(s.Webhooks()) > 0 {
+					t.Fatalf("non-local mapping %s", s.Name)
+				}
+				if s.Type == "json" && (!json.Valid([]byte(s.ResponseBody)) || s.ResponseBody == "{}") {
+					t.Fatalf("expected JSON for %s", s.Name)
 				}
 			}
 		})
@@ -153,4 +157,66 @@ func TestBuiltinWhatsappBusiness(t *testing.T) {
 		{"GET", "/v23.0/101010000001234/whatsapp_business_profile?fields=about", 200, "Order updates"},
 		{"POST", "/v23.0/101010000001234/messages", 200, "wamid."},
 	})
+}
+
+func libraryPlayback(t *testing.T, item models.APITemplate) http.Handler {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"mappings": item.Mappings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewPlayback(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service
+}
+
+func TestLibraryExplicitStateMappings(t *testing.T) {
+	const spec = `openapi: 3.0.3
+info: {title: Notes, version: '1'}
+paths:
+  /note:
+    post:
+      responses:
+        '200': {description: Saved}
+    get:
+      responses:
+        '200': {description: Current value}
+x-supermock-mappings:
+  - name: Save
+    request: {method: POST, urlPath: /note}
+    response: {body: saved}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - {operation: SET, context: notes, key: current, value: "{{request.body}}"}
+  - name: Read
+    request: {method: GET, urlPath: /note}
+    response:
+      body: "{{{state 'current' context='notes'}}}"
+      transformers: [response-template]
+`
+	item, err := templateFromSpec("builtin.notes", spec)
+	if err != nil || len(item.Mappings) != 2 {
+		t.Fatal(err)
+	}
+	a, b := libraryPlayback(t, item), libraryPlayback(t, item)
+	for _, tc := range []struct {
+		handler      http.Handler
+		method, want string
+	}{{a, "POST", "saved"}, {a, "GET", "<value>"}, {b, "GET", ""}} {
+		w := httptest.NewRecorder()
+		tc.handler.ServeHTTP(w, httptest.NewRequest(tc.method, "/note", strings.NewReader("<value>")))
+		if w.Code != 200 || w.Body.String() != tc.want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	for _, bad := range []string{"null", "{}", "[]", "[{}]", `[{"request":{"urlPath":"/note"},"response":{"proxyBaseUrl":"https://example.org"}}]`} {
+		prefix, _, _ := strings.Cut(spec, "x-supermock-mappings:")
+		if _, err := templateFromSpec("builtin.notes", prefix+"x-supermock-mappings: "+bad); err == nil {
+			t.Error(bad)
+		}
+	}
 }
