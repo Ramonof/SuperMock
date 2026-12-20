@@ -79,22 +79,12 @@ func (in *input) values(field, name string, sensitive bool) []string {
 	case "query":
 		params = in.query
 	case "body", "form":
-		if !in.loaded {
-			data, err := in.readBody()
-			in.loaded, in.err, in.body = true, err, string(data)
-		}
+		in.loadBody(field == "form")
 		if in.err != nil {
 			return nil
 		}
 		if field == "body" {
 			return []string{in.body}
-		}
-		if in.form == nil {
-			media, _, _ := mime.ParseMediaType(in.request.Header.Get("Content-Type"))
-			if media != "application/x-www-form-urlencoded" {
-				return nil
-			}
-			in.form, in.err = url.ParseQuery(in.body)
 		}
 		params = in.form
 	}
@@ -108,6 +98,19 @@ func (in *input) values(field, name string, sensitive bool) []string {
 		}
 	}
 	return found
+}
+
+func (in *input) loadBody(form bool) {
+	if !in.loaded {
+		data, err := in.readBody()
+		in.loaded, in.err, in.body = true, err, string(data)
+	}
+	if form && in.err == nil && in.form == nil {
+		media, _, _ := mime.ParseMediaType(in.request.Header.Get("Content-Type"))
+		if media == "application/x-www-form-urlencoded" {
+			in.form, in.err = url.ParseQuery(in.body)
+		}
+	}
 }
 
 type compiler struct{ remaining int }
@@ -176,6 +179,8 @@ func (c *compiler) node(raw json.RawMessage, depth int) (check, error) {
 				return nil, errors.New("expected logical predicate array")
 			}
 			return c.group(list, op == "or", depth+1)
+		case "deepEquals":
+			return c.deepEquals(v, sensitive)
 		case "equals", "contains", "startsWith", "endsWith", "matches", "exists":
 			return c.fields(op, v, sensitive)
 		default:

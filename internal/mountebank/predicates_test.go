@@ -64,3 +64,20 @@ func TestPredicateLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestDeepEqualsCompleteHeaders(t *testing.T) {
+	var p Predicates
+	if err := json.Unmarshal([]byte(`[{"deepEquals":{"headers":{"host":"example.com","X-Tag":["one","two"]}}}]`), &p); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Add("X-Tag", "two")
+	r.Header.Add("X-Tag", "ONE")
+	if ok, err := p.Matches(r, "/", nil); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	r.Header.Set("X-Extra", "1")
+	if ok, _ := p.Matches(r, "/", nil); ok {
+		t.Fatal("ignored an extra field")
+	}
+}
