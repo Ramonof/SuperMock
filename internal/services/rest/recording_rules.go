@@ -88,6 +88,9 @@ func applyRecordingPatch(dst *wireRequest, patch wireRequest) {
 	if patch.MultipartPatterns != nil {
 		dst.MultipartPatterns = patch.MultipartPatterns
 	}
+	if patch.ClientIP != nil {
+		dst.ClientIP = patch.ClientIP
+	}
 	if patch.BasicAuthCredentials != nil {
 		dst.BasicAuthCredentials = patch.BasicAuthCredentials
 	}

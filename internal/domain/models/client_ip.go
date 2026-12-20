@@ -1,6 +1,8 @@
 package models
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/netip"
 )
@@ -20,4 +22,16 @@ func ClientIP(r *http.Request) string {
 		addr = peer.Addr()
 	}
 	return addr.WithZone("").Unmap().String()
+}
+
+// Decode an explicitly supplied null as an invalid rule, never a catch-all.
+func ParseClientIPMatcher(raw json.RawMessage) (*StringMatcher, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var matcher StringMatcher
+	if err := json.Unmarshal(raw, &matcher); err != nil {
+		return nil, fmt.Errorf("clientIp: %w", err)
+	}
+	return &matcher, nil
 }

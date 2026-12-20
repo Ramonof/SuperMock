@@ -27,6 +27,7 @@ func (u *wireURL) UnmarshalJSON(data []byte) error {
 }
 
 type wireRequest struct {
+	ClientIP             json.RawMessage                 `json:"clientIp,omitempty"`
 	CustomMatcher        json.RawMessage                 `json:"customMatcher,omitempty"`
 	BasicAuthCredentials json.RawMessage                 `json:"basicAuthCredentials,omitempty"`
 	BodyPatterns         []models.BodyMatcher            `json:"bodyPatterns,omitempty"`
@@ -217,6 +218,12 @@ func wireRequestFromStub(s models.RestStub) (wireRequest, error) {
 		}
 		if len(s.RequestConditions.FoldedQueryParameters)+len(s.RequestConditions.FoldedFormParameters) > 0 {
 			return wireRequest{}, errors.New("WireMock mappings require case-sensitive query and form field names")
+		}
+		if ip := s.RequestConditions.ClientIP; ip != nil {
+			req.ClientIP, err = json.Marshal(ip)
+			if err != nil {
+				return wireRequest{}, err
+			}
 		}
 		if credentials := s.RequestConditions.BasicAuthCredentials; credentials != nil {
 			req.BasicAuthCredentials, err = json.Marshal(credentials)
@@ -444,8 +451,12 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	if len(m.Actions) > 0 {
 		m.Listeners = append(m.Listeners, m.Actions...)
 	}
-	if userMetadata != nil || req.CustomMatcher != nil || rawBodyRule != nil || rawMedia != nil || rawError != nil || expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
+	if userMetadata != nil || req.CustomMatcher != nil || rawBodyRule != nil || rawMedia != nil || rawError != nil || expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || req.ClientIP != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
+		if err != nil {
+			return s, err
+		}
+		conditions.ClientIP, err = models.ParseClientIPMatcher(req.ClientIP)
 		if err != nil {
 			return s, err
 		}

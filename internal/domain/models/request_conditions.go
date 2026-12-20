@@ -264,6 +264,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 }
 
 type RequestConditions struct {
+	ClientIP              *StringMatcher           `json:"clientIp,omitempty"`
 	Metadata              StubMetadata             `json:"metadata,omitempty"`
 	PreferredMedia        *PreferredMedia          `json:"preferredMedia,omitempty"`
 	OpenAPIValidBody      *openapimatch.Rule       `json:"openAPIValidBody,omitempty"`
@@ -293,6 +294,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	var parsed struct {
 		fields
 		Credentials json.RawMessage `json:"basicAuthCredentials"`
+		Peer        json.RawMessage `json:"clientIp"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -304,6 +306,10 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if err := parsed.Scenario.Validate(); err != nil {
+		return err
+	}
+	normalized.ClientIP, err = ParseClientIPMatcher(parsed.Peer)
+	if err != nil {
 		return err
 	}
 	normalized.BasicAuthCredentials, err = ParseBasicAuthCredentials(parsed.Credentials)
@@ -392,6 +398,9 @@ func (c *RequestConditions) Count() int {
 	if c.Expression != nil {
 		count++
 	}
+	if c.ClientIP != nil {
+		count++
+	}
 	if c.BasicAuthCredentials != nil {
 		count++
 	}
@@ -434,6 +443,15 @@ func (c *RequestConditions) checkRequestFields(r *http.Request, differences *[]s
 			return false
 		}
 		*differences = append(*differences, "header Accept")
+	}
+	if c.ClientIP != nil {
+		ip := ClientIP(r)
+		if !c.ClientIP.acceptsValue(ip, ip != "", false) {
+			if differences == nil {
+				return false
+			}
+			*differences = append(*differences, "clientIp")
+		}
 	}
 	if c.BasicAuthCredentials != nil && !c.BasicAuthCredentials.MatchesRequest(r) {
 		if differences == nil {
