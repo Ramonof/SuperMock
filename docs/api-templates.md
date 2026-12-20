@@ -12,6 +12,7 @@
 
 | Сервис | Идентификатор | Примеры |
 | --- | --- | --- |
+| [Stripe](https://www.wiremock.io/sandboxes/stripe) | `builtin.stripe` | Клиенты с сохранением данных и метаданных между запросами |
 | [Jira Cloud Platform](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/) | `builtin.jira-cloud` | Профиль пользователя, создание и чтение задачи |
 | [Resend](https://resend.com/docs/api-reference/emails/send-email) | `builtin.resend` | Отправка, статус доставки и список писем |
 | [ElevenLabs](https://elevenlabs.io/docs/api-reference/voices/search) | `builtin.elevenlabs` | Голоса, карточка голоса и модели синтеза речи |
@@ -113,3 +114,14 @@ services:
 Задать один исходный каталог и режим предварительного просмотра можно через `templates.sync.wiremock_dir` и `templates.sync.dry_run` в файле значений или через `WMC_TEMPLATES_SYNC_WIREMOCK_DIR` и `WMC_TEMPLATES_SYNC_DRY_RUN`.
 
 Для просмотра перед созданием используйте `GET /api/v1/api-templates/{slug}/preview`. Ответ содержит метаданные, логотип, общее количество заглушек и до восьми маршрутов без тел ответов. Вместо заголовка `If-Match` браузер может передать `{"digest":"…"}` с контрольной суммой из предварительного просмотра в теле запроса создания проекта.
+
+## Клиенты Stripe
+
+Создайте проект из `builtin.stripe` и подставьте его адрес вместо `BASE`. Все операции выполняются локально. Используйте вымышленные данные, поскольку тело запроса может попасть в журнал.
+
+1. Отправьте `POST BASE/v1/customers` с типом `application/x-www-form-urlencoded` и телом `name=Alex&metadata[order]=A1`. Сохраните поле `id` из ответа.
+2. Отправьте `POST BASE/v1/customers/{id}` с телом `metadata[status]=ready`. При чтении через `GET` вернутся оба поля метаданных. Поддерживаются также `email`, `name`, `phone` и `description`.
+3. Запрос `GET BASE/v1/customers` возвращает активных клиентов от новых к старым. Постраничный вывод не применяется.
+4. После `DELETE BASE/v1/customers/{id}` клиент исчезнет из списка. По его адресу останется признак `deleted`. Неизвестный идентификатор возвращает HTTP 404 с кодом `resource_missing`.
+
+Данные хранятся в динамическом состоянии текущего проекта. Шаблон воспроизводит отдельные сценарии [Stripe в WireMock Cloud](https://www.wiremock.io/sandboxes/stripe). Проверка ключей и полный набор параметров Stripe в него не входят.

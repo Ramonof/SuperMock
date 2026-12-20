@@ -1,0 +1,181 @@
+openapi: 3.0.3
+info:
+  title: Stripe
+  version: '1.0'
+  description: Create, list, update and delete local customers. Supports form fields and metadata, with a separate store for each project.
+  x-tags: [payments, customers, billing, stateful]
+paths:
+  /v1/customers:
+    post:
+      summary: Create a customer
+      requestBody: {$ref: '#/components/requestBodies/CustomerFields'}
+      responses:
+        '200': {$ref: '#/components/responses/Customer'}
+    get:
+      summary: List customers, newest first
+      responses:
+        '200':
+          description: Active customers
+          content:
+            application/json:
+              schema: {type: object}
+              example: {object: list, data: [], has_more: false, url: /v1/customers}
+  /v1/customers/{customer}:
+    parameters:
+      - {name: customer, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Retrieve a customer
+      responses:
+        '200': {$ref: '#/components/responses/Customer'}
+        '404': {$ref: '#/components/responses/Missing'}
+    post:
+      summary: Update a customer
+      requestBody: {$ref: '#/components/requestBodies/CustomerFields'}
+      responses:
+        '200': {$ref: '#/components/responses/Customer'}
+        '404': {$ref: '#/components/responses/Missing'}
+    delete:
+      summary: Delete a customer
+      responses:
+        '200':
+          description: Deleted customer
+          content:
+            application/json:
+              schema: {type: object}
+              example: {object: customer, id: cus_demo, deleted: true}
+        '404': {$ref: '#/components/responses/Missing'}
+components:
+  requestBodies:
+    CustomerFields:
+      content:
+        application/x-www-form-urlencoded:
+          schema:
+            type: object
+            properties:
+              name: {type: string}
+              email: {type: string}
+              description: {type: string}
+              phone: {type: string}
+              metadata: {type: object, additionalProperties: {type: string}}
+          encoding:
+            metadata: {style: deepObject, explode: true}
+  responses:
+    Customer:
+      description: Customer record
+      content:
+        application/json:
+          schema: {type: object}
+          example: {object: customer, id: cus_demo, name: Alex, metadata: {}, livemode: false}
+    Missing:
+      description: No such customer
+      content:
+        application/json:
+          schema: {type: object}
+          example: {error: {type: invalid_request_error, code: resource_missing, param: id, message: No such customer}}
+x-supermock-mappings:
+  - name: Create customer
+    request: {method: POST, urlPath: /v1/customers}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - {operation: REQUEST_VAR, key: customerId, value: "cus_{{randomValue type='ALPHANUMERIC' length=14}}"}
+            - operation: SET
+              context: stripe.sequence
+              key: customers
+              value: "{{#if previousValue}}{{math previousValue '+' 1}}{{else}}1{{/if}}"
+            - operation: SET
+              context: stripe.customers
+              key: "{{customerId}}"
+              value: >-
+                {{formData request.body 'fields' nested=true urlDecode=true}}
+                {"order":{{state 'customers' context='stripe.sequence'}},"data":{
+                "id":"{{customerId}}","object":"customer","created":{{now format='unix'}},"livemode":false,
+                "balance":0,"delinquent":false,
+                "name":{{#if fields.name}}{{{toJson fields.name}}}{{else}}null{{/if}},
+                "email":{{#if fields.email}}{{{toJson fields.email}}}{{else}}null{{/if}},
+                "phone":{{#if fields.phone}}{{{toJson fields.phone}}}{{else}}null{{/if}},
+                "description":{{#if fields.description}}{{{toJson fields.description}}}{{else}}null{{/if}},
+                "metadata":{{#if fields.metadata}}{{{toJson fields.metadata}}}{{else}}{}{{/if}} }}
+    response:
+      headers: &json {Content-Type: application/json}
+      transformers: [response-template]
+      body: "{{{toJson (jsonPath (state customerId context='stripe.customers') '$.data')}}}"
+  - name: List customers
+    request: {method: GET, urlPath: /v1/customers}
+    response:
+      headers: *json
+      transformers: [response-template]
+      body: >-
+        {{#assign 'rows'}}[{{#each (listState 'stripe.customers')}}{{{this}}}{{#unless @last}},{{/unless}}{{/each}}]{{/assign}}
+        {"object":"list","url":"/v1/customers","has_more":false,"data":[
+        {{#each (jsonSort rows '$[*].order' order='desc')}}{{{toJson this.data}}}{{#unless @last}},{{/unless}}{{/each}}]}
+  - name: Retrieve customer
+    priority: 1
+    request: &get {method: GET, urlPathTemplate: '/v1/customers/{customer}'}
+    metadata: &active
+      supermockStateMatchers:
+        - {key: "{{request.path.customer}}", context: stripe.customers, matcher: {matchesJsonPath: '$.data.id'}}
+    response: &read
+      headers: *json
+      transformers: [response-template]
+      body: "{{{toJson (jsonPath (state request.path.customer context='stripe.customers') '$.data')}}}"
+  - name: Update customer
+    priority: 1
+    request: &update {method: POST, urlPathTemplate: '/v1/customers/{customer}'}
+    metadata: *active
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - operation: SET
+              context: stripe.customers
+              key: "{{request.path.customer}}"
+              value: >-
+                {{formData request.body 'fields' nested=true urlDecode=true}}
+                {{#jsonMerge previousValue}}
+                {"data":{"object":"customer"
+                {{#if fields.name}},"name":{{fields.name}}{{/if}}
+                {{#if fields.email}},"email":{{fields.email}}{{/if}}
+                {{#if fields.description}},"description":{{fields.description}}{{/if}}
+                {{#if fields.phone}},"phone":{{fields.phone}}{{/if}}
+                {{#if fields.metadata}},"metadata":{{fields.metadata}}{{/if}}
+                }}
+                {{/jsonMerge}}
+    response: *read
+  - name: Delete customer
+    priority: 1
+    request: &delete {method: DELETE, urlPathTemplate: '/v1/customers/{customer}'}
+    metadata: *active
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - {operation: DELETE, context: stripe.customers, key: "{{request.path.customer}}"}
+            - {operation: SET, context: stripe.deletedCustomers, key: "{{request.path.customer}}", value: deleted}
+    response: &deleted
+      headers: *json
+      transformers: [response-template]
+      body: '{"id":{{{toJson request.path.customer}}},"object":"customer","deleted":true}'
+  - name: Retrieve deleted customer
+    priority: 2
+    request: *get
+    metadata:
+      supermockStateMatchers:
+        - {key: "{{request.path.customer}}", context: stripe.deletedCustomers, matcher: {equalTo: deleted}}
+    response: *deleted
+  - name: Unknown customer
+    priority: 10
+    request: *get
+    response: &missing
+      status: 404
+      headers: *json
+      jsonBody: {error: {type: invalid_request_error, code: resource_missing, param: id, message: No such customer}}
+  - name: Cannot update unknown customer
+    priority: 10
+    request: *update
+    response: *missing
+  - name: Cannot delete unknown customer
+    priority: 10
+    request: *delete
+    response: *missing

@@ -112,6 +112,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	checkMetadataRead(t, call, admin, old, strconv.Itoa(original.ID))
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "write"))
 	checkCatalogue(t, call, admin, old, "shared-template")
+	checkStripeProjects(t, call, old, router)
 	checkTemplateProject(t, call, admin, old)
 	checkTemplateVersion(t, router, old)
 	const base = "/api/v1"
@@ -133,6 +134,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	call("GET", shared, oldKey, "", 401)
 	fresh := login("peer")
 	checkCatalogue(t, call, fresh, fresh, "private-template")
+	checkStripeProjects(t, call, fresh, router)
 	call("GET", catalogueAPI+"/shared-template", fresh, "", 404)
 	call("GET", catalogueAPI+"/private-template", admin, "", 404)
 	call("GET", shared, fresh, "", 403)

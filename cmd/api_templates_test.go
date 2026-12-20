@@ -190,3 +190,60 @@ func checkTemplateVersion(t *testing.T, router http.Handler, token string) {
 		}
 	}
 }
+
+func checkStripeProjects(t *testing.T, call workspaceCall, reader string, router http.Handler) {
+	postForm := func(path, body string) string {
+		t.Helper()
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("POST %s: %d %s", path, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	t.Helper()
+	const source = catalogueAPI + "/builtin.stripe"
+	var summary models.TemplateSummary
+	if err := json.Unmarshal([]byte(call("GET", source+"/preview", reader, "", 200)), &summary); err != nil || summary.Count < 9 {
+		t.Fatal(summary, err)
+	}
+	create := func(name string) string {
+		t.Helper()
+		raw := call("POST", source+"/projects?name="+name, reader, `{"digest":"`+summary.Digest+`"}`, 201)
+		var project struct{ ID, Imported int }
+		if json.Unmarshal([]byte(raw), &project) != nil || project.Imported != summary.Count || project.ID < 1 {
+			t.Fatal(raw)
+		}
+		return strconv.Itoa(project.ID)
+	}
+	first, second := create("billing-one"), create("billing-two")
+	path := "/projects/" + first + "/v1/customers"
+	raw := postForm(path, "name=Alice&metadata[order]=A1")
+	var customer struct{ ID string }
+	if json.Unmarshal([]byte(raw), &customer) != nil || !strings.HasPrefix(customer.ID, "cus_") {
+		t.Fatal(raw)
+	}
+	full := path + "/" + customer.ID
+	call("GET", "/projects/"+second+"/v1/customers/"+customer.ID, "", "", 404)
+	postForm(full, "metadata%5Bstatus%5D=approved")
+	var stored struct {
+		Name     string
+		Metadata map[string]string
+	}
+	if err := json.Unmarshal([]byte(call("GET", full, "", "", 200)), &stored); err != nil || stored.Name != "Alice" || stored.Metadata["order"] != "A1" || stored.Metadata["status"] != "approved" {
+		t.Fatal(stored, err)
+	}
+	if got := call("GET", path, "", "", 200); !strings.Contains(got, customer.ID) {
+		t.Fatal(got)
+	}
+	call("DELETE", full, "", "", 200)
+	var deleted struct{ Deleted bool }
+	if json.Unmarshal([]byte(call("GET", full, "", "", 200)), &deleted) != nil || !deleted.Deleted {
+		t.Fatal("missing deletion marker")
+	}
+	for _, id := range []string{first, second} {
+		call("DELETE", "/api/v1/mock-apis/"+id, reader, "", 204)
+	}
+}
