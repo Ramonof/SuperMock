@@ -1,0 +1,564 @@
+openapi: 3.0.3
+info:
+  title: Okta
+  version: '1.0'
+  description: Offline user directory with profile updates, suspension, two-step deletion and Everyone group membership.
+    No passwords are stored in user records.
+  x-tags:
+    - identity
+    - users
+    - groups
+    - stateful
+paths:
+  /api/v1/users:
+    get:
+      summary: List users
+      responses:
+        '200':
+          description: List users
+    post:
+      summary: Create user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - profile
+              properties:
+                profile: {}
+      responses:
+        '200':
+          description: Create user
+        '400':
+          description: Error response
+  /api/v1/groups:
+    get:
+      summary: List groups
+      responses:
+        '200':
+          description: List groups
+  /api/v1/users/{user}:
+    parameters:
+      - name: user
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get user by ID
+      responses:
+        '200':
+          description: Get user by ID
+        '404':
+          description: Error response
+    post:
+      summary: Update profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - profile
+              properties:
+                profile: {}
+      responses:
+        '200':
+          description: Update profile
+        '400':
+          description: Error response
+        '404':
+          description: Error response
+    delete:
+      summary: Deactivate or delete user
+      responses:
+        '204':
+          description: Deactivate or delete user
+        '404':
+          description: Error response
+  /api/v1/users/{user}/groups:
+    parameters:
+      - name: user
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: List memberships
+      responses:
+        '200':
+          description: List memberships
+        '404':
+          description: Error response
+  /api/v1/users/{user}/lifecycle/suspend:
+    parameters:
+      - name: user
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: suspend user
+      responses:
+        '200':
+          description: suspend user
+        '400':
+          description: Error response
+        '404':
+          description: Error response
+  /api/v1/users/{user}/lifecycle/unsuspend:
+    parameters:
+      - name: user
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: unsuspend user
+      responses:
+        '200':
+          description: unsuspend user
+        '400':
+          description: Error response
+        '404':
+          description: Error response
+x-supermock-mappings:
+  - name: List users
+    request:
+      method: GET
+      urlPath: /api/v1/users
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        [{{#each (listState 'okta.users')}}{{{this}}}{{#unless @last}},{{/unless}}{{/each}}]
+      transformers:
+        - response-template
+  - name: List groups
+    request:
+      method: GET
+      urlPath: /api/v1/groups
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        - id: 00g_demo
+          type: BUILT_IN
+          profile:
+            name: Everyone
+            description: All local users
+  - name: Create staged user
+    priority: 1
+    request:
+      method: POST
+      urlPath: /api/v1/users
+      queryParameters:
+        activate:
+          equalTo: 'false'
+      bodyPatterns:
+        - matchesJsonPath: $.profile.login
+        - matchesJsonPath: $.profile.email
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {{{state newId context='okta.users'}}}
+      transformers:
+        - response-template
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - operation: REQUEST_VAR
+              key: newId
+              value: 00u{{randomValue type='ALPHANUMERIC' length=17}}
+            - operation: SET
+              context: okta.users
+              key: |-
+                {{newId}}
+              value: |-
+                {{parseJson request.body 'fields'}}
+                {"id":"{{newId}}","status":"STAGED","profile":{
+                "login":{{{toJson fields.profile.login}}},"email":{{{toJson fields.profile.email}}},
+                "firstName":{{#if fields.profile.firstName}}{{{toJson fields.profile.firstName}}}{{else}}null{{/if}},
+                "lastName":{{#if fields.profile.lastName}}{{{toJson fields.profile.lastName}}}{{else}}null{{/if}} } }
+  - name: Create active user
+    priority: 2
+    request:
+      method: POST
+      urlPath: /api/v1/users
+      bodyPatterns:
+        - matchesJsonPath: $.profile.login
+        - matchesJsonPath: $.profile.email
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {{{state newId context='okta.users'}}}
+      transformers:
+        - response-template
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - operation: REQUEST_VAR
+              key: newId
+              value: 00u{{randomValue type='ALPHANUMERIC' length=17}}
+            - operation: SET
+              context: okta.users
+              key: |-
+                {{newId}}
+              value: |-
+                {{parseJson request.body 'fields'}}
+                {"id":"{{newId}}","status":"ACTIVE","profile":{
+                "login":{{{toJson fields.profile.login}}},"email":{{{toJson fields.profile.email}}},
+                "firstName":{{#if fields.profile.firstName}}{{{toJson fields.profile.firstName}}}{{else}}null{{/if}},
+                "lastName":{{#if fields.profile.lastName}}{{{toJson fields.profile.lastName}}}{{else}}null{{/if}} } }
+  - name: Invalid profile
+    priority: 10
+    request:
+      method: POST
+      urlPath: /api/v1/users
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        errorCode: E0000001
+        errorSummary: 'Api validation failed: profile'
+        errorLink: E0000001
+        errorCauses: []
+  - name: Get user
+    priority: 2
+    request:
+      method: GET
+      urlPathTemplate: /api/v1/users/{user}
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {{{state request.path.user context='okta.users'}}}
+      transformers:
+        - response-template
+    metadata:
+      supermockStateMatchers:
+        - context: okta.users
+          key: |-
+            {{request.path.user}}
+          matcher:
+            matchesJsonPath: $.id
+  - name: Get user memberships
+    priority: 2
+    request:
+      method: GET
+      urlPathTemplate: /api/v1/users/{user}/groups
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        - id: 00g_demo
+          type: BUILT_IN
+          profile:
+            name: Everyone
+            description: All local users
+    metadata:
+      supermockStateMatchers:
+        - context: okta.users
+          key: |-
+            {{request.path.user}}
+          matcher:
+            matchesJsonPath: $.id
+  - name: Update user profile
+    priority: 1
+    request:
+      method: POST
+      urlPathTemplate: /api/v1/users/{user}
+      bodyPatterns:
+        - matchesJsonPath: $.profile
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {{{state request.path.user context='okta.users'}}}
+      transformers:
+        - response-template
+    metadata:
+      supermockStateMatchers:
+        - context: okta.users
+          key: |-
+            {{request.path.user}}
+          matcher:
+            matchesJsonPath: $.id
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - operation: SET
+              context: okta.users
+              key: |-
+                {{request.path.user}}
+              value: |-
+                {{parseJson request.body 'fields'}}
+                {{#jsonMerge previousValue}}
+                {"profile":{
+                "login":{{jsonPath previousValue '$.profile.login'}}
+                {{#if fields.profile.email}},"email":{{fields.profile.email}}{{/if}}
+                {{#if fields.profile.firstName}},"firstName":{{fields.profile.firstName}}{{/if}}
+                {{#if fields.profile.lastName}},"lastName":{{fields.profile.lastName}}{{/if}}
+                } }
+                {{/jsonMerge}}
+  - name: Missing profile
+    priority: 2
+    request:
+      method: POST
+      urlPathTemplate: /api/v1/users/{user}
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        errorCode: E0000001
+        errorSummary: 'Api validation failed: profile'
+        errorLink: E0000001
+        errorCauses: []
+    metadata:
+      supermockStateMatchers:
+        - context: okta.users
+          key: |-
+            {{request.path.user}}
+          matcher:
+            matchesJsonPath: $.id
+  - name: Delete deactivated user
+    priority: 1
+    request:
+      method: DELETE
+      urlPathTemplate: /api/v1/users/{user}
+    response:
+      status: 204
+    metadata:
+      supermockStateMatchers:
+        - context: okta.users
+          key: |-
+            {{request.path.user}}
+          matcher:
+            matchesJsonPath:
+              expression: $.status
+              equalTo: DEPROVISIONED
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - operation: DELETE
+              context: okta.users
+              key: |-
+                {{request.path.user}}
+  - name: Deactivate before deletion
+    priority: 2
+    request:
+      method: DELETE
+      urlPathTemplate: /api/v1/users/{user}
+    response:
+      status: 204
+    metadata:
+      supermockStateMatchers:
+        - context: okta.users
+          key: |-
+            {{request.path.user}}
+          matcher:
+            matchesJsonPath: $.id
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - operation: SET
+              context: okta.users
+              key: |-
+                {{request.path.user}}
+              value: |-
+                {{#jsonMerge previousValue}}{"status":"DEPROVISIONED"}{{/jsonMerge}}
+  - name: suspend user
+    priority: 1
+    request:
+      method: POST
+      urlPathTemplate: /api/v1/users/{user}/lifecycle/suspend
+    response:
+      status: 200
+    metadata:
+      supermockStateMatchers:
+        - context: okta.users
+          key: |-
+            {{request.path.user}}
+          matcher:
+            matchesJsonPath:
+              expression: $.status
+              equalTo: ACTIVE
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - operation: SET
+              context: okta.users
+              key: |-
+                {{request.path.user}}
+              value: |-
+                {{#jsonMerge previousValue}}{"status":"SUSPENDED"}{{/jsonMerge}}
+  - name: Cannot suspend user
+    priority: 2
+    request:
+      method: POST
+      urlPathTemplate: /api/v1/users/{user}/lifecycle/suspend
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        errorCode: E0000001
+        errorSummary: Invalid lifecycle state
+        errorCauses: []
+    metadata:
+      supermockStateMatchers:
+        - context: okta.users
+          key: |-
+            {{request.path.user}}
+          matcher:
+            matchesJsonPath: $.id
+  - name: unsuspend user
+    priority: 1
+    request:
+      method: POST
+      urlPathTemplate: /api/v1/users/{user}/lifecycle/unsuspend
+    response:
+      status: 200
+    metadata:
+      supermockStateMatchers:
+        - context: okta.users
+          key: |-
+            {{request.path.user}}
+          matcher:
+            matchesJsonPath:
+              expression: $.status
+              equalTo: SUSPENDED
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - operation: SET
+              context: okta.users
+              key: |-
+                {{request.path.user}}
+              value: |-
+                {{#jsonMerge previousValue}}{"status":"ACTIVE"}{{/jsonMerge}}
+  - name: Cannot unsuspend user
+    priority: 2
+    request:
+      method: POST
+      urlPathTemplate: /api/v1/users/{user}/lifecycle/unsuspend
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        errorCode: E0000001
+        errorSummary: Invalid lifecycle state
+        errorCauses: []
+    metadata:
+      supermockStateMatchers:
+        - context: okta.users
+          key: |-
+            {{request.path.user}}
+          matcher:
+            matchesJsonPath: $.id
+  - name: User not found GET {user}
+    priority: 10
+    request:
+      method: GET
+      urlPathTemplate: /api/v1/users/{user}
+    response:
+      status: 404
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        errorCode: E0000007
+        errorSummary: 'Not found: Resource not found: User'
+        errorLink: E0000007
+        errorCauses: []
+  - name: User not found POST {user}
+    priority: 10
+    request:
+      method: POST
+      urlPathTemplate: /api/v1/users/{user}
+    response:
+      status: 404
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        errorCode: E0000007
+        errorSummary: 'Not found: Resource not found: User'
+        errorLink: E0000007
+        errorCauses: []
+  - name: User not found GET groups
+    priority: 10
+    request:
+      method: GET
+      urlPathTemplate: /api/v1/users/{user}/groups
+    response:
+      status: 404
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        errorCode: E0000007
+        errorSummary: 'Not found: Resource not found: User'
+        errorLink: E0000007
+        errorCauses: []
+  - name: User not found DELETE {user}
+    priority: 10
+    request:
+      method: DELETE
+      urlPathTemplate: /api/v1/users/{user}
+    response:
+      status: 404
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        errorCode: E0000007
+        errorSummary: 'Not found: Resource not found: User'
+        errorLink: E0000007
+        errorCauses: []
+  - name: User not found POST suspend
+    priority: 10
+    request:
+      method: POST
+      urlPathTemplate: /api/v1/users/{user}/lifecycle/suspend
+    response:
+      status: 404
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        errorCode: E0000007
+        errorSummary: 'Not found: Resource not found: User'
+        errorLink: E0000007
+        errorCauses: []
+  - name: User not found POST unsuspend
+    priority: 10
+    request:
+      method: POST
+      urlPathTemplate: /api/v1/users/{user}/lifecycle/unsuspend
+    response:
+      status: 404
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        errorCode: E0000007
+        errorSummary: 'Not found: Resource not found: User'
+        errorLink: E0000007
+        errorCauses: []
