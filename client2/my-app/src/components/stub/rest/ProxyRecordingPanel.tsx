@@ -14,6 +14,22 @@ const policies = {
 type Policy = keyof typeof policies;
 type Session = { deferred?: {persist: boolean; repeatsAsScenarios: boolean}; id?: string; target?: string; duplicatePolicy?: Policy; ruleCount?: number };
 
+type HeaderMode = "none" | "selected" | "all";
+
+function headerOptions(mode: HeaderMode, raw: string, ignoreCase: boolean) {
+    if (mode === "none") return {};
+    const names = raw.trim() ? raw.split(",").map(name => name.trim()) : [];
+    if (names.some(name => !/^[a-zA-Z0-9!#$%&'*+.^_`|~-]{1,255}$/.test(name))) {
+        return {error: "Enter valid header names separated by commas."};
+    }
+    if (new Set(names.map(name => name.toLowerCase())).size !== names.length) {
+        return {error: "List each header only once, regardless of case."};
+    }
+    if (mode === "all") return {value: {captureAllHeaders: true, ...(names.length > 0 && {excludeHeaders: names})}};
+    if (!names.length) return {error: "Enter at least one header to match."};
+    return {value: {captureHeaders: Object.fromEntries(names.map(name => [name, ignoreCase ? {caseInsensitive: true} : {}]))}};
+}
+
 const example = '[{"template":{"request":{"headers":{"X-Plan":{"equalTo":"{{ recordedValue }}"}}}}}]';
 
 function parseRules(raw: string): { value?: unknown[]; error?: string } {
@@ -39,6 +55,11 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const [deferred, setDeferred] = useState(false);
     const [persist, setPersist] = useState(true);
     const [repeats, setRepeats] = useState(true);
+    const [headerMode, setHeaderMode] = useState<HeaderMode>("none");
+    const [selectedHeaders, setSelectedHeaders] = useState("");
+    const [excludedHeaders, setExcludedHeaders] = useState("");
+    const [ignoreCase, setIgnoreCase] = useState(false);
+    const headers = headerOptions(headerMode, headerMode === "all" ? excludedHeaders : selectedHeaders, ignoreCase);
     const [result, setResult] = useState<{id: string; count: number; href: string; ids: boolean}>();
     useEffect(() => () => { if (result) URL.revokeObjectURL(result.href); }, [result]);
     const [target, setTarget] = useState("");
@@ -60,7 +81,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
             }
             if (!session.id && deferred) {
                 await apiClient({url: recordingURL + "/start", method: "POST",
-                    data: {targetBaseUrl: target.trim(), persist, repeatsAsScenarios: repeats}});
+                    data: {targetBaseUrl: target.trim(), persist, repeatsAsScenarios: repeats, ...headers.value}});
                 return (await apiClient({url})).data;
             }
             return (await apiClient(session.id
@@ -106,6 +127,30 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
                         onChange={e => setPersist(e.target.checked)} /> Save mappings to project</label>
                     <label><input type="checkbox" checked={repeats} disabled={change.isPending}
                         onChange={e => setRepeats(e.target.checked)} /> Replay repeated requests in order</label>
+                    <label>Request headers
+                        <select value={headerMode} disabled={change.isPending}
+                            onChange={e => { setHeaderMode(e.target.value as HeaderMode); change.reset(); }}>
+                            <option value="none">Ignore headers</option>
+                            <option value="selected">Match selected headers</option>
+                            <option value="all">Match all eligible headers</option>
+                        </select>
+                    </label>
+                    {headerMode === "selected" && <>
+                        <label>Headers to match
+                            <input value={selectedHeaders} disabled={change.isPending} placeholder="X-Plan, Accept" aria-invalid={!!headers.error}
+                                onChange={e => { setSelectedHeaders(e.target.value); change.reset(); }} />
+                        </label>
+                        <label><input type="checkbox" checked={ignoreCase} disabled={change.isPending}
+                            onChange={e => setIgnoreCase(e.target.checked)} /> Ignore case in header values</label>
+                    </>}
+                    {headerMode === "all" && <>
+                        <label>Headers to exclude
+                            <input value={excludedHeaders} disabled={change.isPending} placeholder="User-Agent, X-Trace-Id" aria-invalid={!!headers.error}
+                                onChange={e => { setExcludedHeaders(e.target.value); change.reset(); }} />
+                        </label>
+                        <p>Custom headers can contain secrets. Exclude sensitive fields or match only selected headers.</p>
+                    </>}
+                    {headers.error && <p role="alert">{headers.error}</p>}
                 </> : <label>Duplicate requests
                     <select value={policy} onChange={e => setPolicy(e.target.value as Policy)} disabled={change.isPending}>
                         {Object.entries(policies).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -127,7 +172,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
             {policy === "overwrite" && <p>Matching static responses will be replaced, including manually created ones.</p>}
             {policy === "create_scenarios" && <p>Each request pattern gets its own sequence. The last response repeats.</p>}</>}
         </>}
-        <button type="button" disabled={!current.data || change.isPending || (!current.data.id && (!target.trim() || (!deferred && !!rules.error)))}
+        <button type="button" disabled={!current.data || change.isPending || (!current.data.id && (!target.trim() || (deferred ? !!headers.error : !!rules.error)))}
             onClick={() => current.data && change.mutate(current.data)}>{current.data?.deferred ? (current.data.deferred.persist ? "Stop and save" : "Stop and prepare download") :
                 current.data?.id ? "Stop recording" : "Start recording"}</button>
         {current.isError && <p role="alert">Could not load recording session.</p>}

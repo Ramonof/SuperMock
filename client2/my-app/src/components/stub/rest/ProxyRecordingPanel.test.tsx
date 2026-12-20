@@ -119,3 +119,32 @@ it("downloads ID-only results for a session created through the API", async () =
     fireEvent.click(screen.getByText("Stop and save"));
     await screen.findByText("Download recording (2 IDs)");
 });
+
+it.each(["all", "selected"])("validates %s header matching and submits only the active selection", async mode => {
+    panel();
+    request.mockResolvedValueOnce({data: ""}).mockResolvedValueOnce({data: {id, target, deferred: {persist: true, repeatsAsScenarios: true}}});
+    fireEvent.change(screen.getByLabelText("Target API base URL"), {target: {value: target}});
+    fireEvent.click(screen.getByLabelText("Collect mappings until stopped"));
+    const select = screen.getByLabelText("Request headers");
+    const start = screen.getByText("Start recording") as HTMLButtonElement;
+    fireEvent.change(select, {target: {value: "selected"}});
+    expect(start.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Headers to match"), {target: {value: "X-Plan, Accept"}});
+    fireEvent.click(screen.getByLabelText("Ignore case in header values"));
+    fireEvent.change(select, {target: {value: "all"}});
+    const exclude = screen.getByLabelText("Headers to exclude");
+    for (const value of ["X-Plan, x-PLAN", "bad header", "x,", "x".repeat(256)]) {
+        fireEvent.change(exclude, {target: {value}});
+        expect(start.disabled).toBe(true);
+        expect(screen.getByRole("alert")).toBeTruthy();
+    }
+    expect(request).not.toHaveBeenCalled();
+    fireEvent.change(exclude, {target: {value: " User-Agent, X-Trace-Id "}});
+    fireEvent.change(select, {target: {value: mode}});
+    fireEvent.click(start);
+    await screen.findByText("Stop and save");
+    const option = mode === "all" ? {captureAllHeaders: true, excludeHeaders: ["User-Agent", "X-Trace-Id"]} :
+        {captureHeaders: {"X-Plan": {caseInsensitive: true}, Accept: {caseInsensitive: true}}};
+    expect(request).toHaveBeenCalledWith({url: "/api/v1/mock-apis/7/recordings/start", method: "POST",
+        data: {targetBaseUrl: target, persist: true, repeatsAsScenarios: true, ...option}});
+});
