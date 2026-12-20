@@ -18,8 +18,8 @@ const restVersionFields = `name,created_at,path,method,type,response_body,respon
 // initialize a recreated sequence, and existing rows retain their request-log links.
 const restoreRestSnapshot = `WITH snapshot AS (
 	SELECT * FROM jsonb_populate_record(NULL::reststubs, $2::jsonb)
-) INSERT INTO reststubs (project_id,id,` + restVersionFields + `)
-	SELECT $1,id,` + restVersionFields + ` FROM snapshot
+) INSERT INTO reststubs (project_id,id,mapping_uuid,` + restVersionFields + `)
+	SELECT $1,id,COALESCE(mapping_uuid,gen_random_uuid()),` + restVersionFields + ` FROM snapshot
 	ON CONFLICT (id) DO UPDATE SET (` + restVersionFields + `) =
 		(SELECT ` + restVersionFields + ` FROM snapshot),
 	response_sequence_index = CASE WHEN reststubs.response_sequence IS DISTINCT FROM EXCLUDED.response_sequence

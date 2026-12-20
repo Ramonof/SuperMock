@@ -1,6 +1,7 @@
 package models
 
 type RestStub struct {
+	MappingUUID           string             `json:"-" db:"mapping_uuid"`
 	OpenAPIGroupKey       *string            `json:"-" db:"openapi_group_key"`
 	OpenAPISourceHash     *string            `json:"-" db:"openapi_source_hash"`
 	OpenAPISourceKey      *string            `json:"-" db:"openapi_source_key"`
