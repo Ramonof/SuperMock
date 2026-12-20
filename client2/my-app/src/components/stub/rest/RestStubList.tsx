@@ -21,6 +21,7 @@ import CSVSourcePanel from "./CSVSourcePanel";
 import DatabaseSourcesPanel from "./DatabaseSourcesPanel";
 import OpenAPIContractPanel from "./OpenAPIContractPanel";
 import GraphQLSchemaPanel from "./GraphQLSchemaPanel";
+import MountebankImport from "./MountebankImport";
 import WireMockImport from "./WireMockImport";
 import StatefulSet from "./StatefulSet";
 import apiClient from "@/utils/request";
@@ -191,22 +192,13 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 		setRestStubs((await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub`, method: "GET" })).data || []);
 		await queryClient.invalidateQueries({ queryKey: ["restScenarios", ProjectId] });
 	};
-	const importArchive = (format: "openapi" | "har" | "postman" | "mountebank") => async (event: React.ChangeEvent<HTMLInputElement>) => {
+	const importArchive = (format: "openapi" | "har" | "postman") => async (event: React.ChangeEvent<HTMLInputElement>) => {
 		const file = event.target.files?.[0]; if (!file) return;
 		event.target.value = "";
 		try {
 			const contents = await file.text();
 			let params: Record<string, string | boolean> | undefined;
 			if (format === "openapi" && generateParameters) params = { generateParameters: true };
-			if (format === "mountebank") {
-				const items = JSON.parse(contents)?.imposters;
-				if (Array.isArray(items) && items.length > 1) {
-					const choices = items.map((item, i) => `${i + 1}. ${item?.name || item?.protocol || "Imposter"} ${item?.port || ""}`);
-					const selected = window.prompt("Select the imposter number to import into this project.\n" + choices.join("\n"), "1");
-					if (selected === null) return;
-					params = { imposter: selected.trim() };
-				}
-			}
 			await apiClient({ url: BASE_URL + `/projects/${ProjectId}/${format}`, method: "POST",
 				params,
 				headers: { "Content-Type": format === "openapi" ? "application/yaml" : "application/json" }, data: contents });
@@ -250,7 +242,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					<Button onClick={() => setShowRecording(!showRecording)} aria-expanded={showRecording}>Record traffic</Button>
 					<Button as="label">Import HAR<input hidden type="file" accept=".har" onChange={importArchive("har")} /></Button>
 					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
-					<Button as="label">Import Mountebank<input hidden type="file" accept=".json" onChange={importArchive("mountebank")} /></Button>
+					<MountebankImport key={"mb-" + ProjectId} project={ProjectId} />
 					<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
 					{standalone && <ClearHttpStubs key={"clear-" + ProjectId} project={ProjectId} count={stubNames.size} />}
 					<StatefulSet key={"set-" + ProjectId} project={ProjectId} refresh={refreshImported} />

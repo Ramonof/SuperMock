@@ -222,6 +222,10 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 .stub-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
 .stub-toolbar__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .stub-toolbar .chakra-button { min-height: 38px; border: 1px solid var(--line); border-radius: 11px; color: var(--ink); background: var(--panel); font-size: 12px; font-weight: 700; box-shadow: none; }
+.mb-import { flex: 1 1 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 11px; }
+.mb-import label { display: grid; flex: 1 1 280px; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; }
+.mb-import select { min-width: 0; width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel-solid); }
+.mb-import span { flex: 1 1 220px; color: var(--muted); font-size: 12px; }
 .stub-toolbar .chakra-button:hover { border-color: var(--primary); background: var(--primary-soft); }
 .stub-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
 .stub-navigation { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
