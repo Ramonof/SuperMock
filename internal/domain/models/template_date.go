@@ -178,8 +178,42 @@ func NewLocalizedDateParser(format string, locale *datelocale.Locale) (TemplateD
 	if format == "" {
 		return TemplateDateParser{}, nil
 	}
-	pattern, err := compileLocalePattern(format, true, locale)
+	pattern, err := compileLocalePattern(format, !useDateTimeFormatter(format), locale)
 	return TemplateDateParser{pattern: pattern}, err
+}
+
+// Distinguish a proleptic year in parseDate from the padded weekday
+// accepted by older templates. Quoted text never selects a parser.
+func useDateTimeFormatter(format string) bool {
+	var quoted, year, proleptic bool
+	for i := 0; i < len(format); {
+		c := format[i]
+		i++
+		if c == '\'' {
+			quoted = !quoted
+			continue
+		}
+		if quoted {
+			continue
+		}
+		start := i - 1
+		for i < len(format) && format[i] == c {
+			i++
+		}
+		switch c {
+		case 'y', 'Y':
+			year = true
+		case 'u':
+			proleptic = proleptic || i-start == 4
+		}
+	}
+	return proleptic && !year
+}
+
+// UsesDateTimeFormatter distinguishes explicit modern input patterns from
+// the legacy template syntax and from the default ISO parser.
+func (p TemplateDateParser) UsesDateTimeFormatter() bool {
+	return p.pattern != nil && !p.pattern.template
 }
 
 func (p TemplateDateParser) Parse(input string) (time.Time, error) {

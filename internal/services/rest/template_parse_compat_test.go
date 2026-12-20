@@ -1,0 +1,116 @@
+package rest
+
+import (
+	"context"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// These templates are also executed by the optional WireMock reference test.
+var parseDateExamples = []struct{ source, want string }{
+	{`{{parseDate '10/11/2021' format="dd/MM/yyyy"}}`, "2021-11-10T00:00:00Z"},
+	{`{{parseDate '1577964091000' format="epoch"}}`, "2020-01-02T11:21:31Z"},
+	{`{{dateFormat (parseDate '2020-01-01T11:11:11Z') 'full'}}`, "Wednesday, January 1, 2020"},
+	{`{{parseDate '2024-02-29' format='uuuu-MM-dd'}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '20240229' format='uuuuMMdd'}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-060' format='uuuu-DDD'}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-02-29 12:12:12+05:30' format='uuuu-MM-dd HH:mm:ssXXX'}}`, "2024-02-29T12:12:12+05:30"},
+	{`{{date (parseDate '2024-02-29 12:12:12.123456' format='uuuu-MM-dd HH:mm:ss.SSSSSS') format='SSS'}}`, "123"},
+}
+
+func TestParseDateReferenceCases(t *testing.T) {
+	r := templateRenderer{}
+	for _, tc := range parseDateExamples {
+		if got, err := r.render(tc.source, 256); err != nil || got != tc.want {
+			t.Errorf("%s: got %q (%v), want %q", tc.source, got, err, tc.want)
+		}
+	}
+}
+
+// Cloud documents this Java Date representation. Standalone 3.13.1 emits ISO instead.
+func TestCloudTruncateDateRepresentation(t *testing.T) {
+	r := templateRenderer{}
+	got, err := r.render(`{{truncateDate (parseDate '2021-06-14T00:00:00Z') 'last day of month'}}`, 256)
+	if err != nil || got != "Wed Jun 30 00:00:00 UTC 2021" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestParseDateYearAndWeekday(t *testing.T) {
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Stamp", "29/02/2024")
+	req.Header.Set("Pattern", "dd/MM/uuuu")
+	r := templateRenderer{request: newRequestMetadata(req, "/")}
+	for query, want := range map[string]string{
+		`{{parseDate request.headers.Stamp format=request.headers.Pattern.first}}`: "2024-02-29T00:00:00Z",
+		`{{parseDate '2024-02-29 0004' format='yyyy-MM-dd uuuu'}}`:                 "2024-02-29T00:00:00Z",
+		`{{parseDate '2024 09 4' format='YYYY ww u'}}`:                             "2024-02-29T00:00:00Z",
+		`{{parseDate 'uuuu 2024-02-29 4' format="'uuuu' yyyy-MM-dd u"}}`:           "2024-02-29T00:00:00Z",
+		`{{parseDate '2024-02-29 00:00:00.7' format='yyyy-MM-dd HH:mm:ss.S'}}`:     "2024-02-29T00:00:00.007Z",
+		`{{dateFormat (parseDate '2024-02-29' format='uuuu-MM-dd') 'uuuu'}}`:       "0004",
+	} {
+		if got, err := r.render(query, 256); err != nil || got != want {
+			t.Errorf("%s: got %q (%v), want %q", query, got, err, want)
+		}
+	}
+	for _, input := range []string{"2023-02-29", "2024-02-29x", "2024-13-01"} {
+		if _, err := r.render("{{parseDate '"+input+"' format='uuuu-MM-dd'}}", 256); err == nil {
+			t.Errorf("accepted %s", input)
+		}
+	}
+}
+
+func TestWireMockParseDateReference(t *testing.T) {
+	jar := os.Getenv("SUPERMOCK_TEST_WIREMOCK_JAR")
+	home := os.Getenv("JAVA_HOME")
+	if jar == "" || home == "" {
+		t.Skip("requires local WireMock standalone and JDK 17")
+	}
+	source := filepath.Join(t.TempDir(), "DateReference.java")
+	const program = `import java.util.Map;
+import com.github.tomakehurst.wiremock.extension.responsetemplating.TemplateEngine;
+class DateReference {
+  public static void main(String[] args) {
+    var engine = TemplateEngine.defaultTemplateEngine();
+    for (String template : args) {
+      System.out.println("RESULT:" + engine.getUncachedTemplate(template).apply(Map.of()));
+    }
+  }
+}`
+	if err := os.WriteFile(source, []byte(program), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-Duser.language=en", "-Duser.country=US", "-Duser.timezone=UTC", "-cp", jar, source}
+	for _, tc := range parseDateExamples {
+		args = append(args, tc.source)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, filepath.Join(home, "bin", "java"), args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	index := 0
+	for _, line := range strings.Split(strings.ReplaceAll(string(output), "\r\n", "\n"), "\n") {
+		got, ok := strings.CutPrefix(line, "RESULT:")
+		if !ok {
+			continue
+		}
+		if index >= len(parseDateExamples) {
+			t.Fatal("unexpected extra result", got)
+		}
+		tc := parseDateExamples[index]
+		if got != tc.want {
+			t.Errorf("WireMock %s: got %q, want %q", tc.source, got, tc.want)
+		}
+		index++
+	}
+	if index != len(parseDateExamples) {
+		t.Fatalf("received %d reference results: %s", index, output)
+	}
+}

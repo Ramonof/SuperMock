@@ -101,7 +101,7 @@ func calendarStart(source string) (string, string) {
 }
 
 func (p *templateParser) parseCalendar(name, args, close string, depth int) (*calendarTemplate, string, error) {
-	call := &calendarTemplate{name: name, base: calendarConfig{zone: time.UTC}}
+	call := &calendarTemplate{name: name}
 	if name == "dateFormat" {
 		call.base.style = "medium"
 	}
@@ -213,7 +213,11 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 	} else {
 		var err error
 		if call.name != "parseDate" && call.input.calendar != nil && call.input.calendar.name != "dateFormat" {
-			t, _, err = r.calendarTime(call.input.calendar, scope)
+			var inner calendarConfig
+			t, inner, err = r.calendarTime(call.input.calendar, scope)
+			if err == nil && call.name == "date" && c.zone == nil && inner.parser.UsesDateTimeFormatter() {
+				c.zone = t.Location()
+			}
 		} else {
 			t, err = r.dateArgument(call.input, scope, c.parser)
 		}
@@ -221,7 +225,10 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 			return time.Time{}, c, err
 		}
 	}
-	if call.name != "truncateDate" {
+	if call.name != "truncateDate" && !c.parser.UsesDateTimeFormatter() {
+		if c.zone == nil {
+			c.zone = time.UTC
+		}
 		t = t.In(c.zone)
 	}
 	return c.offset.Apply(t), c, nil
@@ -240,6 +247,13 @@ func (r *templateRenderer) calendarValue(call *calendarTemplate, scope []loopIte
 	}
 	switch c.format {
 	case "":
+		if c.parser.UsesDateTimeFormatter() {
+			// WireMock prints whole seconds here. Nested helpers retain precision.
+			if _, offset := t.Zone(); offset%60 != 0 {
+				t = t.UTC()
+			}
+			return t.Format(time.RFC3339), nil
+		}
 		return t.Truncate(time.Millisecond).Format(time.RFC3339Nano), nil
 	case "epoch":
 		return json.Number(strconv.FormatInt(t.UnixMilli(), 10)), nil
