@@ -53,3 +53,37 @@ func TestGraphQLSchemaRevisionGuards(t *testing.T) {
 	}
 	conflict(s.DeleteGraphQLSchemaAtRevision(ctx, 1, &saved.Revision))
 }
+
+func TestGraphQLGenerationRevisionGuards(t *testing.T) {
+	ctx := context.Background()
+	s := auditTestStorage(t, 79)
+	if err := s.PutGraphQLSchema(ctx, 1, "type Query{value:Int}", false); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := s.GraphQLRuntime(ctx, 1, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutGraphQLGenerationAtRevision(ctx, 1, `{"listSize":4}`, &initial.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutGraphQLGenerationAtRevision(ctx, 1, `{}`, &initial.Revision); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+	current, err := s.GraphQLRuntime(ctx, 1, -1)
+	if err != nil || current.Revision == initial.Revision || current.Generation != `{"listSize":4}` {
+		t.Fatal(current, err)
+	}
+	if err := s.PutGraphQLRecording(ctx, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutGraphQLGenerationAtRevision(ctx, 1, `{}`, &current.Revision); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+	if err := s.DeleteGraphQLSchema(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutGraphQLGenerationAtRevision(ctx, 1, `{}`, &current.Revision); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+}

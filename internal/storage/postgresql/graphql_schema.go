@@ -63,7 +63,15 @@ func (s *Storage) PutGraphQLValidation(ctx context.Context, project int, mode st
 }
 
 func (s *Storage) PutGraphQLGeneration(ctx context.Context, project int, settings string) error {
-	return s.updateGraphQLSetting(ctx, "UPDATE project_graphql_schemas SET generation=$2::json, revision=DEFAULT WHERE project_id=$1", project, settings)
+	return s.PutGraphQLGenerationAtRevision(ctx, project, settings, nil)
+}
+
+func (s *Storage) PutGraphQLGenerationAtRevision(ctx context.Context, project int, settings string, revision *int64) error {
+	const query = "UPDATE project_graphql_schemas SET generation=$2::json, revision=DEFAULT WHERE project_id=$1"
+	if revision != nil {
+		return s.writeSchemaRevision(ctx, query+" AND revision=$3", project, settings, *revision)
+	}
+	return s.updateGraphQLSetting(ctx, query, project, settings)
 }
 
 func (s *Storage) updateGraphQLSetting(ctx context.Context, query string, project int, value any) error {

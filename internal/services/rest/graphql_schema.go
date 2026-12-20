@@ -19,7 +19,7 @@ type graphqlSchemaStore interface {
 	GraphQLRuntime(context.Context, int, int64) (models.GraphQLRuntime, error)
 	PutGraphQLRecording(context.Context, int, bool) error
 	PutGraphQLValidation(context.Context, int, string) error
-	PutGraphQLGeneration(context.Context, int, string) error
+	PutGraphQLGenerationAtRevision(context.Context, int, string, *int64) error
 	GraphQLSchema(context.Context, int) (models.GraphQLRuntime, error)
 	PutGraphQLSchemaAtRevision(context.Context, int, string, bool, *int64) error
 	DeleteGraphQLSchemaAtRevision(context.Context, int, *int64) error
@@ -41,24 +41,27 @@ func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	view := r.URL.Query().Get("view")
 	var revision *int64
 	if values, ok := r.URL.Query()["revision"]; ok {
 		value, parseErr := strconv.ParseInt(values[0], 10, 64)
-		if len(values) != 1 || parseErr != nil || value < 0 || (value == 0 && r.Method == http.MethodDelete) || (r.Method != http.MethodPut && r.Method != http.MethodDelete) || r.URL.Query().Get("view") != "" {
+		schemaWrite := view == "" && (r.Method == http.MethodPut || r.Method == http.MethodDelete && value > 0)
+		generationWrite := view == "generation" && r.Method == http.MethodPut && value > 0
+		if len(values) != 1 || parseErr != nil || value < 0 || !(schemaWrite || generationWrite) {
 			http.Error(w, "invalid schema revision", 400)
 			return
 		}
 		revision = &value
 	}
-	switch r.URL.Query().Get("view") {
+	switch view {
 	case "":
 	case "configuration":
 		if r.Method != http.MethodGet {
 			http.Error(w, "use GET for the schema configuration", 405)
 			return
 		}
-	case "generation":
-		manageGraphQLGeneration(w, r, store, project)
+	case "generation", "generation-configuration":
+		manageGraphQLGeneration(w, r, store, project, revision, view == "generation-configuration")
 		return
 	case "recording":
 		manageGraphQLRecording(w, r, store, project)
@@ -125,13 +128,22 @@ func (s *Rest) ManageGraphQLSchema(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func manageGraphQLGeneration(w http.ResponseWriter, r *http.Request, store graphqlSchemaStore, project int) {
+func manageGraphQLGeneration(w http.ResponseWriter, r *http.Request, store graphqlSchemaStore, project int, revision *int64, configuration bool) {
+	if configuration && r.Method != http.MethodGet {
+		http.Error(w, "use GET for the generation configuration", 405)
+		return
+	}
 	var err error
 	switch r.Method {
 	case http.MethodGet:
 		var state models.GraphQLRuntime
 		state, err = store.GraphQLRuntime(r.Context(), project, -1)
 		if err == nil {
+			if configuration {
+				w.Header().Set("Cache-Control", "no-store")
+				writeJSON(w, map[string]any{"settings": json.RawMessage(state.Generation), "revision": strconv.FormatInt(state.Revision, 10)})
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, state.Generation)
 			return
@@ -146,7 +158,11 @@ func manageGraphQLGeneration(w http.ResponseWriter, r *http.Request, store graph
 			http.Error(w, bad.Error(), 400)
 			return
 		}
-		err = store.PutGraphQLGeneration(r.Context(), project, string(data))
+		err = store.PutGraphQLGenerationAtRevision(r.Context(), project, string(data), revision)
+		if errors.Is(err, storage.ErrConflict) {
+			http.Error(w, "generation settings changed; reload before saving", http.StatusConflict)
+			return
+		}
 	default:
 		http.Error(w, "use GET or PUT for generation settings", 405)
 		return
