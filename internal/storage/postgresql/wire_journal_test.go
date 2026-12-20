@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"SuperStub/internal/domain/models"
@@ -64,5 +65,36 @@ func TestWireJournalDelete(t *testing.T) {
 	var n int
 	if err := s.db.Get(&n, "SELECT count(*) FROM rest_request_logs"); err != nil || n != 3 {
 		t.Fatal(n, err)
+	}
+}
+
+func TestWireJournalFind(t *testing.T) {
+	s, id, _ := seedWireJournal(t)
+	ctx := context.Background()
+	for matcher, want := range map[string]int{
+		`{"headers":{"X-Trace":{"equalTo":"one"}},"bodyPatterns":[{"contains":"apt"}]}`: 1,
+		`{"bodyPatterns":[{"doesNotContain":"other"}]}`:                                 1,
+		`{"headers":{"X-Trace":{"equalTo":"other"}}}`:                                   0,
+		`{"url":{"equalTo":"/hit?x=42"}}`:                                               1,
+	} {
+		var rules models.RequestConditions
+		if err := json.Unmarshal([]byte(matcher), &rules); err != nil {
+			t.Fatal(matcher, err)
+		}
+		filter := models.RequestLogFilter{Rules: &rules, Protocol: "http"}
+		n := 0
+		err := s.FindWireRequests(ctx, "1", filter, func(row models.WireJournalEntry) error {
+			if row.UUID != id || row.RequestBody == nil || *row.RequestBody != "captured" {
+				t.Fatal(matcher, row)
+			}
+			n++
+			return nil
+		})
+		if err != nil || n != want {
+			t.Fatal(matcher, n, err)
+		}
+		if count, err := s.CountRestRequests(ctx, "1", filter); err != nil || count != int64(n) {
+			t.Fatal(matcher, count, err)
+		}
 	}
 }

@@ -11,21 +11,17 @@ import (
 )
 
 func recordedFieldsQuery(selection squirrel.SelectBuilder, filter models.RequestLogFilter) (string, []any, error) {
-	rules := filter.Rules
-	if rules == nil {
-		rules = &models.RequestConditions{}
-	}
+	needsBody, needsFields := requiredCapture(filter.Rules)
 	if filter.Custom != nil {
 		selection = selection.Where("grpc_code IS NULL")
 	}
-	needsContentType := len(rules.FormParameters)+len(rules.MultipartPatterns) > 0
-	if needsContentType || len(rules.BodyPatterns) > 0 {
+	if needsBody {
 		selection = selection.Columns("request_body", "binary_body").Where("(request_body IS NOT NULL OR binary_body IS NOT NULL)")
 	} else if reader, ok := filter.Custom.(interface{ NeedsRequestBody() bool }); ok && reader.NeedsRequestBody() {
 		// Keep rows without captured bodies for other branches of an OR filter.
 		selection = selection.Column("request_body")
 	}
-	if needsContentType || rules.BasicAuthCredentials != nil || rules.URL != nil || len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0 {
+	if needsFields {
 		selection = selection.Column("request_fields").Where("request_fields IS NOT NULL")
 	} else if filter.Custom != nil {
 		selection = selection.Column("request_fields")
@@ -50,7 +46,6 @@ func (s *Storage) readMatchingRecords(ctx context.Context, selection squirrel.Se
 // of the returned summaries and are released as each row is processed.
 func visitMatchingRecords(ctx context.Context, rows *sqlx.Rows, filter models.RequestLogFilter, visit func(models.RestRequestLog) bool) (int, error) {
 	defer rows.Close()
-	rules := filter.Rules
 	scanned := 0
 	for rows.Next() {
 		if err := ctx.Err(); err != nil {
@@ -61,32 +56,12 @@ func visitMatchingRecords(ctx context.Context, rows *sqlx.Rows, filter models.Re
 			return scanned, err
 		}
 		scanned++
-		if rules != nil && entry.RequestFields != nil && !entry.RequestFields.Matches(rules) {
+		matched, err := matchesJournalEntry(ctx, filter, entry)
+		if err != nil {
+			return scanned, err
+		}
+		if !matched {
 			continue
-		}
-		var body []byte
-		if entry.BinaryBody != nil {
-			body = *entry.BinaryBody
-		} else if entry.RequestBody != nil {
-			body = []byte(*entry.RequestBody)
-		}
-		if body != nil && rules != nil {
-			var contentType string
-			if entry.RequestFields != nil {
-				contentType = http.Header(entry.RequestFields.Headers).Get("Content-Type")
-			}
-			if !models.NewRequestBody(body, contentType).Matches(rules) {
-				continue
-			}
-		}
-		if filter.Custom != nil {
-			matched, err := filter.Custom.MatchRecord(ctx, entry)
-			if err != nil {
-				return scanned, err
-			}
-			if !matched {
-				continue
-			}
 		}
 		entry.RequestBody, entry.BinaryBody, entry.RequestFields = nil, nil, nil
 		if !visit(entry) {
@@ -144,4 +119,43 @@ func (s *Storage) deleteMatchingRecords(ctx context.Context, projectID string, f
 		return 0, err
 	}
 	return deleted, nil
+}
+
+func requiredCapture(rules *models.RequestConditions) (body, fields bool) {
+	if rules == nil {
+		return false, false
+	}
+	contentType := len(rules.FormParameters)+len(rules.MultipartPatterns) > 0
+	return contentType || len(rules.BodyPatterns) > 0, contentType || rules.BasicAuthCredentials != nil || rules.URL != nil || len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0
+}
+
+func matchesJournalEntry(ctx context.Context, filter models.RequestLogFilter, entry models.RestRequestLog) (bool, error) {
+	rules := filter.Rules
+	needsBody, needsFields := requiredCapture(rules)
+	if (needsBody && entry.RequestBody == nil && entry.BinaryBody == nil) || (needsFields && entry.RequestFields == nil) {
+		return false, nil
+	}
+	if rules != nil && entry.RequestFields != nil && !entry.RequestFields.Matches(rules) {
+		return false, nil
+	}
+	var body []byte
+	if entry.BinaryBody != nil {
+		body = *entry.BinaryBody
+	} else if entry.RequestBody != nil {
+		body = []byte(*entry.RequestBody)
+	}
+	if body != nil && rules != nil {
+		var contentType string
+		if entry.RequestFields != nil {
+			contentType = http.Header(entry.RequestFields.Headers).Get("Content-Type")
+		}
+		if !models.NewRequestBody(body, contentType).Matches(rules) {
+			return false, nil
+		}
+	}
+
+	if filter.Custom != nil {
+		return filter.Custom.MatchRecord(ctx, entry)
+	}
+	return true, nil
 }

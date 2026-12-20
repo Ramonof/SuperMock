@@ -8,6 +8,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"github.com/Masterminds/squirrel"
+	"github.com/jmoiron/sqlx"
 )
 
 const wireColumns = "j.id,j.request_uuid,j.method,j.path,j.status,j.matched,j.request_fields,j.request_body,j.binary_body,j.created_at AS logged_at"
@@ -66,4 +67,44 @@ func (s *Storage) DeleteWireRequest(ctx context.Context, project, id string) (bo
 	}
 	n, err := result.RowsAffected()
 	return n == 1, err
+}
+
+func wireCandidates(project string, filter models.RequestLogFilter) squirrel.SelectBuilder {
+	filter.Protocol = "http"
+	return queryBuilder.Select(wireColumns).From("rest_request_logs j").Where(journalConditions(project, filter)).OrderBy("j.created_at DESC", "j.id DESC")
+}
+
+func (s *Storage) FindWireRequests(ctx context.Context, project string, filter models.RequestLogFilter, visit func(models.WireJournalEntry) error) error {
+	query, args, err := wireCandidates(project, filter).ToSql()
+	if err != nil {
+		return err
+	}
+	rows, err := s.db.QueryxContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	return visitWireMatches(ctx, rows, filter, visit)
+}
+
+func visitWireMatches(ctx context.Context, rows *sqlx.Rows, filter models.RequestLogFilter, visit func(models.WireJournalEntry) error) error {
+	defer rows.Close()
+	for rows.Next() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var row models.WireJournalEntry
+		if err := rows.StructScan(&row); err != nil {
+			return err
+		}
+		ok, err := matchesJournalEntry(ctx, filter, row.RestRequestLog)
+		if err != nil {
+			return err
+		}
+		if ok {
+			if err := visit(row); err != nil {
+				return err
+			}
+		}
+	}
+	return rows.Err()
 }

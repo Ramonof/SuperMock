@@ -17,3 +17,7 @@
 [GET /requests/{requestId}](https://docs.wiremock.io/api-reference/requests/get-request-by-id) принимает UUID из списка и возвращает то же событие. Неизвестный UUID, запись другого проекта или gRPC дают 404.
 
 [DELETE /requests/{requestId}](https://docs.wiremock.io/api-reference/requests/delete-request-by-id) удаляет одно событие по UUID с правом записи. Успех возвращает 200, повторное удаление даёт 404.
+
+## Поиск
+
+[POST /find](https://docs.wiremock.io/api-reference/requests/find-requests-by-criteria) использует те же критерии и права, что и `/count`. Возвращает `requests` с данными запросов от новых к старым. Каждый элемент содержит UUID в `id`. Без совпадений массив пуст.

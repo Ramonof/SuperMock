@@ -33,6 +33,21 @@ func checkWireJournal(t *testing.T, call mappingCall, owner, reader, id string) 
 	call("POST", root+"/count?method=GET", reader, "{}", 400)
 	call("POST", root+"/count", reader, strings.Repeat(" ", 1<<20)+"{}", 413)
 	checkJournalList(t, call, root, alias, reader)
+	rawFind := call("POST", alias+"/find", reader, `{"urlPathPattern":"/journal-.+"}`, 200)
+	var found struct {
+		Requests []struct {
+			ID, URL, Method string
+			LoggedDate      int64
+		}
+	}
+	if json.Unmarshal([]byte(rawFind), &found) != nil || len(found.Requests) != 2 || found.Requests[0].URL != "/journal-two" || found.Requests[0].LoggedDate == 0 || found.Requests[1].Method != "GET" || strings.Contains(rawFind, "private") || strings.Contains(rawFind, "hidden=1") {
+		t.Fatal(rawFind)
+	}
+	call("GET", root+"/"+found.Requests[0].ID, reader, "", 200)
+	call("POST", root+"/find", reader, `{"unknown":1}`, 400)
+	if empty := call("POST", root+"/find", owner, `{"urlPath":"/journal-empty"}`, 200); strings.TrimSpace(empty) != `{"requests":[]}` {
+		t.Fatal(empty)
+	}
 	call("GET", public+"/journal-delete", "", "", 404)
 	var latest journalPage
 	raw := call("GET", root+"?limit=1", reader, "", 200)

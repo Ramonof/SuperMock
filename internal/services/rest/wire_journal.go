@@ -25,6 +25,7 @@ func (s *Rest) registerWireJournal(api *mux.Router, auth utils.ProjectAuthorizer
 	api.Handle(requestsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.listWireRequests))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath+"/{request_id}", utils.ProjectAccess(auth, http.HandlerFunc(s.getWireRequest))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath+"/{request_id}", utils.ProjectAccess(auth, http.HandlerFunc(s.deleteWireRequest))).Methods("DELETE")
+	api.Handle(requestsPath+"/find", utils.ProjectReadAccess(auth, http.HandlerFunc(s.findWireRequests))).Methods("POST", "OPTIONS")
 	api.Handle(requestsPath+"/count", utils.ProjectReadAccess(auth, http.HandlerFunc(s.countWireRequests))).Methods("POST", "OPTIONS")
 }
 
@@ -215,4 +216,31 @@ func (s *Rest) deleteWireRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(200)
+}
+
+type wireJournalFinder interface {
+	FindWireRequests(context.Context, string, models.RequestLogFilter, func(models.WireJournalEntry) error) error
+}
+
+func (s *Rest) findWireRequests(w http.ResponseWriter, r *http.Request) {
+	filter, ok := s.wireCriteria(w, r)
+	if !ok {
+		return
+	}
+	s.matchingWireRequests(w, r, filter)
+}
+
+func (s *Rest) matchingWireRequests(w http.ResponseWriter, r *http.Request, filter models.RequestLogFilter) {
+	store, ok := s.stubProvider.(wireJournalFinder)
+	if !ok {
+		http.Error(w, "request logging unavailable", 500)
+		return
+	}
+	writeJournalArray(w, nil, func(emit func(any) error) error {
+		return store.FindWireRequests(r.Context(), mux.Vars(r)["project_id"], filter, func(row models.WireJournalEntry) error {
+			request := loggedRequest(row.RestRequestLog, row.LoggedAt)
+			request["id"] = row.UUID
+			return emit(request)
+		})
+	})
 }
