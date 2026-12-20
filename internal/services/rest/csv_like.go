@@ -9,16 +9,16 @@ import (
 	"SuperStub/internal/domain/models"
 )
 
-var csvLikeStart = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+(NOT\s+)?LIKE\s+'((?:''|[^'])*)'(?:\s+ESCAPE\s+'((?:''|[^'])+)')?`)
+var csvLikeStart = regexp.MustCompile(`(?i)^(NOT\s+)?LIKE\s+'((?:''|[^'])*)'(?:\s+ESCAPE\s+'((?:''|[^'])+)')?`)
 
-func (p *csvPredicateParser) like(m []string) (*csvPredicate, error) {
+func (p *csvPredicateParser) like(column string, m []string) (*csvPredicate, error) {
 	p.advance(len(m[0]))
-	node, err := p.scalarOperand(csvColumn(m[1]), "LIKE", m[3], "")
+	node, err := p.scalarOperand(column, "LIKE", m[2], "")
 	if err != nil {
 		return nil, err
 	}
-	if m[4] != "" {
-		escape := strings.ReplaceAll(m[4], "''", "'")
+	if m[3] != "" {
+		escape := strings.ReplaceAll(m[3], "''", "'")
 		if utf8.RuneCountInString(escape) != 1 || escape == "\x00" {
 			return nil, errors.New("LIKE ESCAPE requires a single character")
 		}
@@ -29,7 +29,7 @@ func (p *csvPredicateParser) like(m []string) (*csvPredicate, error) {
 			return nil, errors.New("invalid or oversized LIKE pattern")
 		}
 	}
-	if m[2] != "" {
+	if m[1] != "" {
 		return &csvPredicate{op: "NOT", left: node}, nil
 	}
 	return node, nil
@@ -94,7 +94,7 @@ func (p csvPredicate) bindLike(table models.CSVTable, column int, meta requestMe
 		return func([]string) csvTruth { return csvUnknown }
 	}
 	return func(row []string) csvTruth {
-		cell := table.Cell(column, row[column])
+		cell := p.columnOps.cell(table, column, row)
 		if cell.Null() {
 			return csvUnknown
 		}

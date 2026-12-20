@@ -210,20 +210,22 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			sql.WriteByte(')')
 			return
 		}
-		writeLeft := func() {
+		rawLeft := func() {
 			if p.arithmetic != nil {
 				writeNumber(p.arithmetic)
 			} else {
 				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column))
 			}
 		}
-		writeRight := func() {
+		rawRight := func() {
 			if p.rhs != nil {
 				writeNumber(p.rhs)
 			} else {
 				operand(*p)
 			}
 		}
+		writeLeft := func() { p.columnOps.write(&sql, rawLeft) }
+		writeRight := func() { p.valueOps.write(&sql, rawRight) }
 		if p.op == csvSame && driver == "oracle" {
 			// DECODE treats two NULLs as equal. Its first search value
 			// determines conversion, so use the typed column in that slot.
@@ -254,7 +256,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 				if i > 0 {
 					sql.WriteByte(',')
 				}
-				operand(item)
+				item.valueOps.write(&sql, func() { operand(item) })
 			}
 			sql.WriteByte(')')
 		default:

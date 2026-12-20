@@ -14,7 +14,7 @@ const csvOperand = `(?:'((?:''|[^'])*)'|(true\b|false\b|[+-]?(?:[0-9]+(?:\.[0-9]
 var csvComparison = regexp.MustCompile(`(?i)^(==|=|<>|!=|<=|>=|<|>|(?:NOT\s+)?BETWEEN\b)\s*`)
 var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*`)
 var csvScalar = regexp.MustCompile(`(?i)^` + csvOperand)
-var csvInStart = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+(NOT\s+)?IN\s*\(`)
+var csvInStart = regexp.MustCompile(`(?i)^(NOT\s+)?IN\s*\(`)
 var csvNullCheck = regexp.MustCompile(`(?i)^IS\s+(NOT\s+)?NULL\b`)
 var csvDistinct = regexp.MustCompile(`(?i)^IS\s+(NOT\s+)?DISTINCT\s+FROM\b\s*`)
 var csvNullLiteral = regexp.MustCompile(`(?i)^NULL\b`)
@@ -23,6 +23,7 @@ const csvSame = "IS NOT DISTINCT FROM"
 
 type csvPredicate struct {
 	op, column, operand string
+	columnOps, valueOps csvTextOps
 	source              bool // EXISTS scans the bound source instead of testing just the current row
 	arithmetic, rhs     *csvArithmetic
 	escape              rune
@@ -85,32 +86,37 @@ func (p *csvPredicateParser) atom(depth int) (*csvPredicate, error) {
 	// A parenthesis can open a numeric expression or a boolean group.
 	// Commit the numeric parse only if a comparison follows it.
 	probe := *p
-	if lhs := probe.numberExpression(1, depth, false); lhs != nil && lhs.hasColumn() {
-		if m := csvNullCheck.FindStringSubmatch(probe.rest); m != nil {
-			*p = probe
-			p.advance(len(m[0]))
-			return csvNullPredicate(lhs, m[1] != ""), nil
+	ops, err := probe.textCalls(depth)
+	if err != nil {
+		return nil, err
+	}
+	var lhs *csvArithmetic
+	if len(ops) > 0 {
+		col := csvTextColumn.FindString(probe.rest)
+		if col == "" {
+			return nil, errors.New("expected a column inside a text function")
 		}
-		if m := csvDistinct.FindStringSubmatch(probe.rest); m != nil {
+		probe.advance(len(col))
+		if err = probe.closeCalls(ops); err != nil {
+			return nil, err
+		}
+		lhs = &csvArithmetic{column: csvColumn(col)}
+	} else {
+		lhs = probe.numberExpression(1, depth, false)
+	}
+	if lhs != nil && lhs.hasColumn() {
+		node, err := probe.afterColumn(lhs, depth)
+		if err != nil {
+			return nil, err
+		}
+		if node != nil {
 			*p = probe
-			p.advance(len(m[0]))
-			if lit := csvNullLiteral.FindString(p.rest); lit != "" {
-				p.advance(len(lit))
-				return csvNullPredicate(lhs, m[1] == ""), nil
-			}
-			node, err := p.compareTo(lhs, csvSame, depth)
-			if err != nil {
-				return nil, err
-			}
-			if m[1] == "" {
-				node = &csvPredicate{op: "NOT", left: node}
+			if len(ops) > 0 {
+				if err := node.setColumnOps(ops); err != nil {
+					return nil, err
+				}
 			}
 			return node, nil
-		}
-		if m := csvComparison.FindStringSubmatch(probe.rest); m != nil {
-			*p = probe
-			p.advance(len(m[0]))
-			return p.comparison(lhs, strings.ToUpper(m[1]), depth)
 		}
 	}
 	if prefix := csvExistsStart.FindString(p.rest); prefix != "" {
@@ -129,13 +135,6 @@ func (p *csvPredicateParser) atom(depth int) (*csvPredicate, error) {
 		p.advance(1)
 		return node, nil
 	}
-	if like := csvLikeStart.FindStringSubmatch(p.rest); like != nil {
-		return p.like(like)
-	}
-	if start := csvInStart.FindStringSubmatch(p.rest); start != nil {
-		p.advance(len(start[0]))
-		return p.inList(csvColumn(start[1]), start[2] != "")
-	}
 	if col := csvBooleanColumn.FindStringSubmatch(p.rest); col != nil && csvTruthSuffix.MatchString(p.rest[len(col[0]):]) {
 		p.advance(len(col[0]))
 		return &csvPredicate{op: "BOOLEAN", column: csvColumn(col[1])}, nil
@@ -149,6 +148,42 @@ func (p *csvPredicateParser) atom(depth int) (*csvPredicate, error) {
 		return nil, err
 	}
 	return &csvPredicate{op: "NOT", left: child}, nil
+}
+
+func (p *csvPredicateParser) afterColumn(lhs *csvArithmetic, depth int) (*csvPredicate, error) {
+	if m := csvNullCheck.FindStringSubmatch(p.rest); m != nil {
+		p.advance(len(m[0]))
+		return csvNullPredicate(lhs, m[1] != ""), nil
+	}
+	if m := csvDistinct.FindStringSubmatch(p.rest); m != nil {
+		p.advance(len(m[0]))
+		if lit := csvNullLiteral.FindString(p.rest); lit != "" {
+			p.advance(len(lit))
+			return csvNullPredicate(lhs, m[1] == ""), nil
+		}
+		node, err := p.compareTo(lhs, csvSame, depth)
+		if err != nil {
+			return nil, err
+		}
+		if m[1] == "" {
+			node = &csvPredicate{op: "NOT", left: node}
+		}
+		return node, nil
+	}
+	if m := csvComparison.FindStringSubmatch(p.rest); m != nil {
+		p.advance(len(m[0]))
+		return p.comparison(lhs, strings.ToUpper(m[1]), depth)
+	}
+	if lhs.column != "" {
+		if m := csvLikeStart.FindStringSubmatch(p.rest); m != nil {
+			return p.like(lhs.column, m)
+		}
+		if m := csvInStart.FindStringSubmatch(p.rest); m != nil {
+			p.advance(len(m[0]))
+			return p.inList(lhs.column, m[1] != "", depth)
+		}
+	}
+	return nil, nil
 }
 
 func csvNullPredicate(lhs *csvArithmetic, negate bool) *csvPredicate {
@@ -199,6 +234,12 @@ func (p *csvPredicateParser) comparison(term *csvArithmetic, op string, depth in
 }
 
 func (p *csvPredicateParser) compareTo(lhs *csvArithmetic, op string, depth int) (*csvPredicate, error) {
+	if csvTextCall.MatchString(p.rest) {
+		if lhs.column == "" {
+			return nil, errors.New("cannot compare a numeric expression with a text function")
+		}
+		return p.textValue(lhs.column, op, true, depth)
+	}
 	// A standalone value uses the column type. An arithmetic operator
 	// following it requires the complete numeric expression instead.
 	probe := *p
@@ -224,7 +265,7 @@ func (p *csvPredicateParser) compareTo(lhs *csvArithmetic, op string, depth int)
 	return node, nil
 }
 
-func (p *csvPredicateParser) inList(column string, negate bool) (*csvPredicate, error) {
+func (p *csvPredicateParser) inList(column string, negate bool, depth int) (*csvPredicate, error) {
 	node := &csvPredicate{op: "IN", column: column}
 	for {
 		p.nodes++
@@ -236,12 +277,9 @@ func (p *csvPredicateParser) inList(column string, negate bool) (*csvPredicate, 
 			p.advance(len(literal))
 			value.op = "NULL"
 		} else {
-			operand, err := p.simpleOperand(column, "=")
+			operand, err := p.textValue(column, "=", false, depth)
 			if err != nil {
 				return nil, err
-			}
-			if operand == nil {
-				return nil, errors.New("IN requires a comma-separated list of CSV operands")
 			}
 			value = *operand
 		}
@@ -305,13 +343,13 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 		return p.bindArithmetic(table, meta)
 	}
 	column := slices.Index(table.Columns, p.column)
-	if column < 0 {
+	if column < 0 || p.usesText() && !table.TextColumn(column) {
 		return func([]string) csvTruth { return csvUnknown }
 	}
 	if p.op == "IS NULL" || p.op == "IS NOT NULL" {
 		wantNull := p.op == "IS NULL"
 		return func(row []string) csvTruth {
-			if table.Cell(column, row[column]).Null() == wantNull {
+			if p.columnOps.cell(table, column, row).Null() == wantNull {
 				return csvTrue
 			}
 			return csvFalse
@@ -325,11 +363,11 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 	}
 	if p.rhs != nil {
 		other := slices.Index(table.Columns, p.rhs.column)
-		if other < 0 {
+		if other < 0 || p.usesText() && !table.TextColumn(other) {
 			return func([]string) csvTruth { return csvUnknown }
 		}
 		return func(row []string) csvTruth {
-			a, b := table.Cell(column, row[column]), table.Cell(other, row[other])
+			a, b := p.columnOps.cell(table, column, row), p.valueOps.cell(table, other, row)
 			if a.Null() || b.Null() {
 				return p.compareNulls(a.Null(), b.Null())
 			}
@@ -347,13 +385,13 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 	if !valid {
 		if p.op == csvSame && p.dynamicOperand() {
 			if _, ok := p.operandValue(meta); !ok {
-				return func(row []string) csvTruth { return p.compareNulls(table.Cell(column, row[column]).Null(), true) }
+				return func(row []string) csvTruth { return p.compareNulls(p.columnOps.cell(table, column, row).Null(), true) }
 			}
 		}
 		return func([]string) csvTruth { return csvUnknown }
 	}
 	return func(row []string) csvTruth {
-		cell := table.Cell(column, row[column])
+		cell := p.columnOps.cell(table, column, row)
 		if cell.Null() {
 			return p.compareNulls(true, false)
 		}
@@ -369,7 +407,7 @@ func (p csvPredicate) boundValue(table models.CSVTable, column int, meta request
 	if !present || p.op == "NULL" {
 		return models.CSVValue{}, false
 	}
-	v, err := table.Operand(column, operand)
+	v, err := table.Operand(column, p.valueOps.apply(operand))
 	return v, err == nil && !v.Null()
 }
 
@@ -386,7 +424,7 @@ func (p csvPredicate) bindList(table models.CSVTable, column int, meta requestMe
 	}
 	slices.SortFunc(values, models.CSVValue.Compare)
 	return func(row []string) csvTruth {
-		cell := table.Cell(column, row[column])
+		cell := p.columnOps.cell(table, column, row)
 		if cell.Null() {
 			return csvUnknown
 		}

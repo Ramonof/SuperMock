@@ -110,6 +110,12 @@ func (t CSVTable) Cell(col int, raw string) CSVValue {
 	return CSVValue{text: raw}
 }
 
+// TextColumn reports whether a local filter may apply string functions
+// without converting a typed number, boolean or temporal value.
+func (t CSVTable) TextColumn(col int) bool {
+	return col >= 0 && col < len(t.Columns) && t.typed[col] == nil
+}
+
 func (t CSVTable) Operand(col int, raw string) (CSVValue, error) {
 	if c := t.typed[col]; c != nil {
 		return c.parse(raw)
