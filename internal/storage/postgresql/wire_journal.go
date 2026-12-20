@@ -12,7 +12,8 @@ import (
 	"github.com/lib/pq"
 )
 
-const wireColumns = "j.id,j.request_uuid,j.method,j.path,j.status,j.matched,j.request_fields,j.request_body,j.binary_body,j.recorded_response,j.created_at AS logged_at"
+const wireRequestColumns = "j.id,j.request_uuid,j.method,j.path,j.status,j.matched,j.request_fields,j.request_body,j.binary_body,j.created_at AS logged_at"
+const wireColumns = wireRequestColumns + ",j.recorded_response"
 
 func (s *Storage) ListWireRequests(ctx context.Context, project string, since *time.Time, limit int, visit func(models.WireJournalEntry) error) (int64, error) {
 	// Count only lightweight rows in the window, fetching captured bodies after LIMIT.
@@ -72,7 +73,9 @@ func (s *Storage) DeleteWireRequest(ctx context.Context, project, id string) (bo
 
 func wireCandidates(project string, filter models.RequestLogFilter) squirrel.SelectBuilder {
 	filter.Protocol = "http"
-	return queryBuilder.Select(wireColumns).From("rest_request_logs j").Where(journalConditions(project, filter))
+	// Find and remove return only requests. Avoid fetching or decoding
+	// potentially large response bodies for every candidate in the journal.
+	return queryBuilder.Select(wireRequestColumns).From("rest_request_logs j").Where(journalConditions(project, filter))
 }
 
 func (s *Storage) FindWireRequests(ctx context.Context, project string, filter models.RequestLogFilter, visit func(models.WireJournalEntry) error) error {

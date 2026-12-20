@@ -158,3 +158,31 @@ func TestWireJournalClear(t *testing.T) {
 		t.Fatal(kept, err)
 	}
 }
+
+func TestWireJournalOnlyLoadsRepliesForFullEvents(t *testing.T) {
+	s, id, _ := seedWireJournal(t)
+	ctx := context.Background()
+	if _, err := s.db.Exec(`UPDATE rest_request_logs SET recorded_response='{"body":"cmVwbHk="}' WHERE request_uuid=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.GetWireRequest(ctx, "1", id)
+	if err != nil || row == nil || row.Response == nil || string(row.Response.Body) != "reply" {
+		t.Fatal(row, err)
+	}
+	for _, run := range []func(context.Context, string, models.RequestLogFilter, func(models.WireJournalEntry) error) error{s.FindWireRequests, s.RemoveWireRequests} {
+		count := 0
+		err := run(ctx, "1", models.RequestLogFilter{Path: "/hit"}, func(entry models.WireJournalEntry) error {
+			if entry.UUID != id || entry.Response != nil {
+				t.Fatal(entry)
+			}
+			count++
+			return nil
+		})
+		if err != nil || count != 1 {
+			t.Fatal(err, count)
+		}
+	}
+	if row, err := s.GetWireRequest(ctx, "1", id); err != nil || row != nil {
+		t.Fatal(row, err)
+	}
+}
