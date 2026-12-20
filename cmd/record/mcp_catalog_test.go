@@ -10,7 +10,7 @@ import (
 // Inventory from https://docs.wiremock.io/ai-mcp/mcp-tools. Keep access
 // classifications independent of the server registration code.
 func TestMCPToolInventory(t *testing.T) {
-	read := strings.Fields(`who_am_i search_my_mock_apis search_stub_mappings search_request_journal
+	read := strings.Fields(`who_am_i search_api_templates search_my_mock_apis search_stub_mappings search_request_journal
  get_recording_status list_data_sources get_data_source get_data_source_data
  get_mock_api_settings look_up_documentation`)
 	add := strings.Fields(`create_mock_api import_stubs_to_mock_api create_data_source pull`)

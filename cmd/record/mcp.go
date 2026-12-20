@@ -78,6 +78,7 @@ func newMCPServer(args []string, stderr io.Writer) (*mcpTools, error) {
 		return nil, err
 	}
 	tools.projects()
+	tools.templates()
 	tools.stubs()
 	tools.journal()
 	tools.sources()
