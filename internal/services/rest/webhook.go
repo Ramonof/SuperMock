@@ -81,7 +81,7 @@ func validateWebhooks(hooks []models.Webhook, variables map[string]boundVariable
 		return errors.New("at most 16 webhooks per stub")
 	}
 	for _, hook := range hooks {
-		if !strings.Contains(hook.Method, "{{") && !validWebhookMethod(hook.Method) {
+		if !strings.Contains(hook.Method, "{{") && !validHTTPMethod(hook.Method) {
 			return errors.New("invalid webhook method")
 		}
 		if hook.URL == "" || len(hook.URL) > 8192 {
@@ -121,7 +121,7 @@ func validateWebhooks(hooks []models.Webhook, variables map[string]boundVariable
 	return nil
 }
 
-func validWebhookMethod(method string) bool {
+func validHTTPMethod(method string) bool {
 	switch method {
 	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
 		return true
@@ -144,7 +144,7 @@ func (d *webhookDispatcher) prepare(hook models.Webhook, source *templateRendere
 		return delivery, errors.New("could not render webhook body")
 	}
 	method, err := r.render(hook.Method, 16)
-	if err != nil || !validWebhookMethod(method) {
+	if err != nil || !validHTTPMethod(method) {
 		return delivery, errors.New("invalid rendered webhook method")
 	}
 	req, err := http.NewRequest(method, u.String(), strings.NewReader(body))

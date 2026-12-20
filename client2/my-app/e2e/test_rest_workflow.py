@@ -2898,6 +2898,41 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 browser.close()
 
+    @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_MULTI_USER"), "requires database-backed authentication")
+    def test_http_requester_permissions(self):
+        root = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
+        with sync_playwright() as playwright:
+            client = playwright.request.new_context()
+            try:
+                def login(user, password):
+                    response = client.post(root + "/login", data={"user": user, "pwd": password})
+                    self.assertTrue(response.ok)
+                    return {"Authorization": "Bearer " + response.json()["accessToken"]}
+
+                admin = login(os.environ["SUPERMOCK_E2E_USER"], os.environ["SUPERMOCK_E2E_PASSWORD"])
+                user, password = "tester-" + uuid.uuid4().hex, uuid.uuid4().hex
+                created = client.post(root + "/users", headers=admin, data={"username": user, "password": password})
+                self.assertEqual(created.status, 201)
+                member = login(user, password)
+                project = client.post(root + "/projects", headers=admin, data={"name": user}).json()["id"]
+                target = f"{root}/mock-apis/{project}/request"
+                grant = f"{root}/projects/{project}/roles/user/{created.json()['id']}"
+                journal = f"{root}/projects/{project}/stub-requests"
+                request = {"method": "GET", "path": "/unmatched"}
+                self.assertEqual(client.post(target, data=request).status, 401)
+                self.assertEqual(client.post(target, headers=member, data=request).status, 403)
+                self.assertEqual(client.put(grant, headers=admin, data={"role": "read"}).status, 204)
+                self.assertEqual(client.post(target, headers=member, data=request).status, 403)
+                self.assertFalse(client.get(journal, headers=admin).json())
+                self.assertEqual(client.put(grant, headers=admin, data={"role": "write"}).status, 204)
+                result = client.post(target, headers=member, data=request)
+                self.assertEqual(result.status, 200)
+                self.assertEqual(result.json()["status"], 404)
+                entry, = client.get(journal, headers=admin).json()
+                self.assertEqual(entry["path"], "/unmatched")
+            finally:
+                client.dispose()
+
     def test_workspace_shortcuts(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         with sync_playwright() as playwright:
