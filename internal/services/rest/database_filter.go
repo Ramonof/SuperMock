@@ -93,6 +93,22 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 		case term.op == "NULL":
 			// A typed NULL also works as the first operand of SQL Server NULLIF.
 			sql.WriteString("CAST(NULL AS DECIMAL(1,0))")
+		case term.op == "ROUND":
+			sql.WriteString("ROUND(")
+			if driver == "postgresql" {
+				// PostgreSQL has no two-argument overload on double precision.
+				sql.WriteString("CAST(")
+			}
+			writeNumber(term.args[0])
+			switch driver {
+			case "postgresql":
+				sql.WriteString(" AS NUMERIC)")
+			case "sqlserver":
+				// ROUND retains the input precision. Give a possible carry
+				// one more integral digit, e.g. for ROUND(5.75, -1).
+				sql.WriteString(" + CAST(0 AS DECIMAL(1,0))")
+			}
+			sql.WriteString(", " + strconv.Itoa(term.scale) + ")")
 		case len(term.args) > 0:
 			// Function names are canonicalized by numberFunction, never
 			// copied from a request or the original query.

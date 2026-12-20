@@ -63,7 +63,7 @@ func TestCSVExpressionsOnBothSides(t *testing.T) {
 func TestCSVInvalidComparisonExpressions(t *testing.T) {
 	for _, where := range []string{
 		"price > ", "price > tax +", "price = cost / ()", "price < (cost + 1", "price > tax -- cost",
-		"price BETWEEN cost + 1 AND", "price = tax; SELECT 1", "price = ROUND(tax)", "price = NULL",
+		"price BETWEEN cost + 1 AND", "price = tax; SELECT 1", "price = UNKNOWN_FUNCTION(tax)", "price = NULL",
 		"price = SELECT", "price > (SELECT cost)", "price > 'prefix{{request.query.min}}' + 1",
 		"price = " + strings.Repeat("(", 65) + "cost" + strings.Repeat(")", 65),
 		strings.Repeat("price+", 160) + "price > " + strings.Repeat("cost+", 160) + "tax",

@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"SuperStub/internal/domain/models"
@@ -15,9 +16,10 @@ type csvArithmetic struct {
 	ref                 *templatePart
 	left, right         *csvArithmetic
 	args                []*csvArithmetic
+	scale               int // ROUND decimal places
 }
 
-var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|CEILING|CEIL|FLOOR|MOD|COALESCE|NULLIF)\s*\(`)
+var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|CEILING|CEIL|FLOOR|ROUND|MOD|COALESCE|NULLIF)\s*\(`)
 var csvNumericAtom = regexp.MustCompile(`(?i)^(?:` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?)`)
 
 func (expr *csvArithmetic) hasColumn() bool {
@@ -155,6 +157,28 @@ func (p *csvPredicateParser) numberFunction(name string, depth int, rhs bool) *c
 		name = "CEILING"
 	}
 	switch name {
+	case "ROUND":
+		term := &csvArithmetic{op: name, args: args[:1]}
+		if len(args) == 1 {
+			return term
+		}
+		if len(args) != 2 {
+			return nil
+		}
+		places := args[1]
+		negative := places.op == "-"
+		if (negative || places.op == "+") && places.right == nil {
+			places = places.left
+		}
+		scale, err := strconv.Atoi(places.literal)
+		if err != nil || scale > 18 {
+			return nil
+		}
+		if negative {
+			scale = -scale
+		}
+		term.scale = scale
+		return term
 	case "ABS", "CEILING", "FLOOR":
 		if len(args) == 1 {
 			return &csvArithmetic{op: name, args: args}
@@ -285,6 +309,26 @@ func (term *csvArithmetic) bind(table models.CSVTable, meta requestMetadata) fun
 	}
 	if term.op == "NULL" {
 		return func([]string) *big.Rat { return nil }
+	}
+	if term.op == "ROUND" {
+		arg := term.args[0].bind(table, meta)
+		// FloatString rounds exact fractions to nearest, with ties away
+		// from zero. A negative scale rounds on the other side of the point.
+		factor := big.NewRat(1, 1)
+		for i := 0; i < -term.scale; i++ {
+			factor.Mul(factor, big.NewRat(10, 1))
+		}
+		return func(row []string) *big.Rat {
+			value := arg(row)
+			if value == nil {
+				return nil
+			}
+			if term.scale < 0 {
+				value = new(big.Rat).Quo(value, factor)
+			}
+			rounded, _ := new(big.Rat).SetString(value.FloatString(max(0, term.scale)))
+			return rounded.Mul(rounded, factor)
+		}
 	}
 	if len(term.args) == 1 {
 		arg := term.args[0].bind(table, meta)
