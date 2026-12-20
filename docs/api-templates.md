@@ -12,7 +12,7 @@
 
 | Сервис | Идентификатор | Примеры |
 | --- | --- | --- |
-| [Stripe](https://www.wiremock.io/sandboxes/stripe) | `builtin.stripe` | Клиенты с сохранением данных и метаданных между запросами |
+| [Stripe](https://www.wiremock.io/sandboxes/stripe) | `builtin.stripe` | Клиенты, тестовые платежи и связанные с ними записи Charge |
 | [Jira Cloud Platform](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/) | `builtin.jira-cloud` | Профиль пользователя, создание и чтение задачи |
 | [Resend](https://resend.com/docs/api-reference/emails/send-email) | `builtin.resend` | Отправка, статус доставки и список писем |
 | [ElevenLabs](https://elevenlabs.io/docs/api-reference/voices/search) | `builtin.elevenlabs` | Голоса, карточка голоса и модели синтеза речи |
@@ -125,3 +125,11 @@ services:
 4. После `DELETE BASE/v1/customers/{id}` клиент исчезнет из списка. По его адресу останется признак `deleted`. Неизвестный идентификатор возвращает HTTP 404 с кодом `resource_missing`.
 
 Данные хранятся в динамическом состоянии текущего проекта. Шаблон воспроизводит отдельные сценарии [Stripe в WireMock Cloud](https://www.wiremock.io/sandboxes/stripe). Проверка ключей и полный набор параметров Stripe в него не входят.
+
+## Платежи Stripe
+
+В [сценарии Stripe](https://www.wiremock.io/sandboxes/stripe) используются только фиктивные методы оплаты. Для всех запросов POST задайте `Content-Type: application/x-www-form-urlencoded`. Реальные платёжные реквизиты не нужны.
+
+1. Вызовите `POST /v1/payment_intents` с телом `amount=1099&currency=usd`. Сумма задаётся в минимальных единицах валюты.
+2. Возьмите `id` из ответа и передайте `payment_method=pm_card_visa` в `POST /v1/payment_intents/{id}/confirm`. Можно подтвердить платёж сразу, добавив `&payment_method=pm_card_visa&confirm=true` при создании.
+3. Запросите `GET /v1/charges/{latest_charge}`. Поле `payment_intent` содержит ID исходного платежа. Повторное подтверждение завершённого платежа отклоняется с HTTP 400. Текущий статус доступен через `GET /v1/payment_intents/{id}`.

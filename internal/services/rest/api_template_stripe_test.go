@@ -92,3 +92,47 @@ func TestBuiltinStripeCustomers(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestBuiltinStripePaymentIntents(t *testing.T) {
+	c := newStripeClient(t)
+	for _, bad := range []string{"amount=15", "amount=-1&currency=usd", "amount=1550&currency=usd&confirm=true", "amount=100&currency=usd&payment_method=unexpected"} {
+		c.call("POST", "payment_intents", bad, 400)
+	}
+	c.call("GET", "charges/ch_missing", "", 404)
+	c.call("POST", "payment_intents/pi_missing/confirm", "payment_method=pm_card_visa", 404)
+	for _, tc := range []struct{ create, initial, confirm string }{
+		{"", "requires_payment_method", "payment_method=pm_card_visa"},
+		{"&payment_method=pm_card_visa", "requires_confirmation", ""},
+		{"&payment_method=pm_card_visa&confirm=true", "succeeded", ""},
+	} {
+		intent := c.call("POST", "payment_intents", "amount=1550&currency=EUR"+tc.create, 200)
+		id := intent["id"].(string)
+		if !strings.HasPrefix(id, "pi_") || intent["status"] != tc.initial || intent["currency"] != "eur" || intent["amount"] != 1550.0 {
+			t.Fatal(intent)
+		}
+		path := "payment_intents/" + id
+		if tc.initial != "succeeded" {
+			if intent["latest_charge"] != nil {
+				t.Fatal(intent)
+			}
+			if tc.initial == "requires_payment_method" {
+				c.call("POST", path+"/confirm", "", 400)
+			}
+			intent = c.call("POST", path+"/confirm", tc.confirm, 200)
+		}
+		if intent["status"] != "succeeded" || intent["amount_received"] != 1550.0 {
+			t.Fatal(intent)
+		}
+		charge := intent["latest_charge"].(string)
+		if !strings.HasPrefix(charge, "ch_") {
+			t.Fatal(charge)
+		}
+		c.call("POST", path+"/confirm", "payment_method=pm_card_visa", 400)
+		if got := c.call("GET", path, "", 200); got["latest_charge"] != charge || got["payment_method"] != "pm_card_visa" {
+			t.Fatal(got)
+		}
+		if got := c.call("GET", "charges/"+charge, "", 200); got["payment_intent"] != id || got["captured"] != true || got["amount_captured"] != 1550.0 || got["amount_refunded"] != 0.0 {
+			t.Fatal(got)
+		}
+	}
+}

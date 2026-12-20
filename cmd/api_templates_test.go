@@ -219,6 +219,7 @@ func checkStripeProjects(t *testing.T, call workspaceCall, reader string, router
 		return strconv.Itoa(project.ID)
 	}
 	first, second := create("billing-one"), create("billing-two")
+	checkStripePayments(t, router, "/projects/"+first+"/v1/")
 	path := "/projects/" + first + "/v1/customers"
 	raw := postForm(path, "name=Alice&metadata[order]=A1")
 	var customer struct{ ID string }
@@ -245,5 +246,34 @@ func checkStripeProjects(t *testing.T, call workspaceCall, reader string, router
 	}
 	for _, id := range []string{first, second} {
 		call("DELETE", "/api/v1/mock-apis/"+id, reader, "", 204)
+	}
+}
+
+func checkStripePayments(t *testing.T, router http.Handler, base string) {
+	t.Helper()
+	call := func(method, path, form string, status int) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(method, base+path, strings.NewReader(form))
+		if method == "POST" {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		var result map[string]any
+		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body.String())
+		}
+		return result
+	}
+	created := call("POST", "payment_intents", "amount=1099&currency=usd", 200)
+	id := created["id"].(string)
+	intent := call("POST", "payment_intents/"+id+"/confirm", "payment_method=pm_card_visa", 200)
+	charge := intent["latest_charge"].(string)
+	call("POST", "payment_intents/"+id+"/confirm", "payment_method=pm_card_visa", 400)
+	if got := call("GET", "charges/"+charge, "", 200); got["payment_intent"] != id || got["amount_captured"] != 1099.0 {
+		t.Fatal(got)
+	}
+	if got := call("GET", "payment_intents/"+id, "", 200); got["latest_charge"] != charge || got["status"] != "succeeded" {
+		t.Fatal(got)
 	}
 }

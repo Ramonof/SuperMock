@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Stripe
   version: '1.0'
-  description: Create, list, update and delete local customers. Supports form fields and metadata, with a separate store for each project.
+  description: Manage local customers and confirm test payments, then retrieve the linked charge.
   x-tags: [payments, customers, billing, stateful]
 paths:
   /v1/customers:
@@ -43,6 +43,57 @@ paths:
             application/json:
               schema: {type: object}
               example: {object: customer, id: cus_demo, deleted: true}
+        '404': {$ref: '#/components/responses/Missing'}
+  /v1/payment_intents:
+    post:
+      summary: Create a payment intent
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [amount, currency]
+              properties:
+                amount: {type: integer, minimum: 1, maximum: 99999999}
+                currency: {type: string, example: usd}
+                payment_method: {type: string, example: pm_card_visa}
+                confirm: {type: boolean}
+                capture_method: {type: string, enum: [automatic, manual]}
+      responses:
+        '200': {description: Created payment intent}
+        '400': {description: Invalid parameters}
+  /v1/payment_intents/{intent}:
+    parameters:
+      - {name: intent, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Retrieve a payment intent
+      responses:
+        '200': {description: Payment intent}
+        '404': {$ref: '#/components/responses/Missing'}
+  /v1/payment_intents/{intent}/confirm:
+    parameters:
+      - {name: intent, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Confirm a payment intent with a test method
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                payment_method: {type: string, example: pm_card_visa}
+      responses:
+        '200': {description: Confirmed payment intent}
+        '400': {description: Missing test method or invalid transition}
+        '404': {$ref: '#/components/responses/Missing'}
+  /v1/charges/{charge}:
+    parameters:
+      - {name: charge, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Retrieve the charge linked to a payment intent
+      responses:
+        '200': {description: Charge}
         '404': {$ref: '#/components/responses/Missing'}
 components:
   requestBodies:
@@ -179,3 +230,166 @@ x-supermock-mappings:
     priority: 10
     request: *delete
     response: *missing
+
+  - name: Create payment intent
+    priority: 2
+    request:
+      method: POST
+      urlPath: /v1/payment_intents
+      formParameters:
+        amount: &amount {matches: '[1-9][0-9]{0,7}'}
+        currency: &currency {matches: '[A-Za-z]{3}'}
+        capture_method: &captureMethod {or: [{absent: true}, {matches: 'automatic|manual'}]}
+        payment_method: {or: [{absent: true}, {equalTo: pm_card_visa}]}
+        confirm: {or: [{absent: true}, {equalTo: 'false'}]}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - &newIntent {operation: REQUEST_VAR, key: intentId, value: "pi_{{randomValue type='ALPHANUMERIC' length=24}}"}
+            - &createIntent
+              operation: SET
+              context: stripe.intents
+              key: "{{intentId}}"
+              value: >-
+                {{formData request.body 'payment' nested=true urlDecode=true}}
+                {"id":"{{intentId}}","object":"payment_intent","created":{{now format='unix'}},"livemode":false,
+                "amount":{{math payment.amount.first '+' 0}},"currency":{{{toJson (lower payment.currency.first)}}},
+                "amount_received":0,"amount_capturable":0,"latest_charge":null,
+                "capture_method":"{{#if (eq payment.capture_method.first 'manual')}}manual{{else}}automatic{{/if}}",
+                "status":"{{#if payment.payment_method}}requires_confirmation{{else}}requires_payment_method{{/if}}",
+                "payment_method":{{#if payment.payment_method}}"pm_card_visa"{{else}}null{{/if}} }
+    response: &intentResult
+      headers: *json
+      transformers: [response-template]
+      body: "{{{state intentId context='stripe.intents'}}}"
+  - name: Create and confirm payment intent
+    priority: 1
+    request:
+      method: POST
+      urlPath: /v1/payment_intents
+      formParameters:
+        amount: *amount
+        currency: *currency
+        capture_method: *captureMethod
+        payment_method: {equalTo: pm_card_visa}
+        confirm: {equalTo: 'true'}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *newIntent
+            - *createIntent
+            - &newCharge {operation: REQUEST_VAR, key: chargeId, value: "ch_{{randomValue type='ALPHANUMERIC' length=24}}"}
+            - &confirmIntent
+              operation: SET
+              context: stripe.intents
+              key: "{{intentId}}"
+              value: >-
+                {{parseJson previousValue 'intent'}}
+                {{#jsonMerge previousValue}}
+                {"latest_charge":{{chargeId}},"payment_method":"pm_card_visa",
+                {{#if (eq intent.capture_method 'manual')}}
+                "amount_capturable":{{intent.amount}},"status":"requires_capture"
+                {{else}}
+                "amount_received":{{intent.amount}},"status":"succeeded"
+                {{/if}} }
+                {{/jsonMerge}}
+            - &storeCharge
+              operation: SET
+              context: stripe.charges
+              key: "{{chargeId}}"
+              value: >-
+                {{parseJson (state intentId context='stripe.intents') 'confirmed'}}
+                {"id":"{{chargeId}}","object":"charge","payment_intent":"{{intentId}}",
+                "amount":{{confirmed.amount}},"currency":"{{confirmed.currency}}","status":"succeeded",
+                "created":{{now format='unix'}},"livemode":false,"paid":true,"refunded":false,
+                "captured":{{eq confirmed.status 'succeeded'}},"amount_captured":{{confirmed.amount_received}},
+                "amount_refunded":0,"payment_method":"pm_card_visa"}
+    response: *intentResult
+  - name: Invalid intent parameters
+    priority: 10
+    request: {method: POST, urlPath: /v1/payment_intents}
+    response:
+      status: 400
+      headers: *json
+      jsonBody: {error: {type: invalid_request_error, message: Check the payment parameters and test method}}
+  - name: Retrieve payment intent
+    priority: 1
+    request: &getIntent {method: GET, urlPathTemplate: '/v1/payment_intents/{intent}'}
+    metadata: &existingIntent
+      supermockStateMatchers:
+        - {key: "{{request.path.intent}}", context: stripe.intents, matcher: {matchesJsonPath: '$.id'}}
+    response: &readIntent
+      headers: *json
+      transformers: [response-template]
+      body: "{{{state request.path.intent context='stripe.intents'}}}"
+  - name: Unknown payment intent
+    priority: 10
+    request: *getIntent
+    response: &missingIntent
+      status: 404
+      headers: *json
+      jsonBody: {error: {type: invalid_request_error, code: resource_missing, param: intent, message: No such payment intent}}
+  - name: Confirm payment intent using a test card
+    priority: 1
+    request:
+      method: POST
+      urlPathTemplate: /v1/payment_intents/{intent}/confirm
+      formParameters: {payment_method: {equalTo: pm_card_visa}}
+    metadata: &canConfirm
+      supermockStateMatchers:
+        - key: "{{request.path.intent}}"
+          context: stripe.intents
+          matcher: {matchesJsonPath: {expression: '$.status', matches: 'requires_confirmation|requires_payment_method'}}
+    serveEventListeners: &confirmExisting
+      - name: change-state
+        parameters:
+          operations:
+            - &existingId {operation: REQUEST_VAR, key: intentId, value: "{{request.path.intent}}"}
+            - *newCharge
+            - *confirmIntent
+            - *storeCharge
+    response: *intentResult
+  - name: Confirm payment intent with saved method
+    priority: 2
+    request:
+      method: POST
+      urlPathTemplate: /v1/payment_intents/{intent}/confirm
+      formParameters: {payment_method: {absent: true}}
+    metadata:
+      supermockStateMatchers:
+        - key: "{{request.path.intent}}"
+          context: stripe.intents
+          matcher: {matchesJsonPath: {expression: '$.status', equalTo: requires_confirmation}}
+    serveEventListeners: *confirmExisting
+    response: *intentResult
+  - name: Cannot confirm payment intent
+    priority: 5
+    request: &confirm {method: POST, urlPathTemplate: '/v1/payment_intents/{intent}/confirm'}
+    metadata: *existingIntent
+    response: &invalidTransition
+      status: 400
+      headers: *json
+      jsonBody: {error: {type: invalid_request_error, code: payment_intent_unexpected_state, message: Cannot perform this operation in the current payment intent state}}
+  - name: Cannot confirm unknown intent
+    priority: 10
+    request: *confirm
+    response: *missingIntent
+  - name: Retrieve charge
+    priority: 1
+    request: &getCharge {method: GET, urlPathTemplate: '/v1/charges/{charge}'}
+    metadata:
+      supermockStateMatchers:
+        - {key: "{{request.path.charge}}", context: stripe.charges, matcher: {matchesJsonPath: '$.id'}}
+    response:
+      headers: *json
+      transformers: [response-template]
+      body: "{{{state request.path.charge context='stripe.charges'}}}"
+  - name: Unknown charge
+    priority: 10
+    request: *getCharge
+    response:
+      status: 404
+      headers: *json
+      jsonBody: {error: {type: invalid_request_error, code: resource_missing, param: id, message: No such charge}}
