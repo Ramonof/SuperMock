@@ -16,11 +16,14 @@ import (
 )
 
 func templatesCommand(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "create" {
+		return createTemplateProject(ctx, args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "list" {
 		return listTemplates(ctx, args[1:], stdout, stderr)
 	}
 	if len(args) == 0 || args[0] != "sync" {
-		return errors.New("use templates list|sync")
+		return errors.New("use templates list|create|sync")
 	}
 	flags := flag.NewFlagSet("templates sync", flag.ContinueOnError)
 	flags.SetOutput(stderr)

@@ -66,6 +66,19 @@
 
 Локальная команда SuperMock `go run ./cmd/record templates list --query jira` ищет среди встроенных шаблонов и шаблонов рабочей области. Как и для `templates sync`, укажите `SUPERMOCK_TOKEN` и при необходимости `--api`. Параметры `--page` и `--limit` по умолчанию равны 1 и 20. В режиме `-o json` доступны поля `templates`, `total`, `page` и `limit`. Каждая запись содержит `slug` и `digest` выбранной версии.
 
+## Создание из CLI
+
+Передайте идентификатор и версию из вывода `templates list`. В PowerShell можно сохранить найденную запись, осмотреть её и использовать для создания проекта.
+
+```powershell
+$catalog = go run ./cmd/record templates list --query builtin.jira-cloud -o json | ConvertFrom-Json
+$selected = $catalog.templates | Where-Object slug -eq 'builtin.jira-cloud'
+$selected
+go run ./cmd/record templates create "Support demo" --slug $selected.slug --digest $selected.digest
+```
+
+Можно добавить `--hostname support` для поддомена и `-o json` для получения `id`, `name` и `imported`. При HTTP 412 запросите список заново и проверьте изменения перед повторным запуском.
+
 ## Синхронизация из CLI
 
 [Команда WireMock Cloud](https://docs.wiremock.io/cli/templates) соответствует `go run ./cmd/record templates sync`. Для SuperMock задайте `SUPERMOCK_TOKEN`. Сервер по умолчанию — `http://127.0.0.1:8080`. Для другого сервера укажите `--api https://...`. Адрес из манифеста не используется для публикации каталога.

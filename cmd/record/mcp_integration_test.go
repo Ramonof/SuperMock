@@ -80,6 +80,7 @@ func TestMCPProjectPermissions(t *testing.T) {
 		t.Fatal("unshared project metadata should be inaccessible", err)
 	}
 	checkMCPTemplateCreation(t, name, member)
+	checkBuiltinTemplateCLI(t, api, name, member)
 	checkMCPMockHost(t, api, member, memberClient)
 	checkMockAPICommands(t, api, p.ID)
 	if err := memberClient.requestWithType(ctx, "POST", "/users/self/regenerate-api-token", []byte("{}"), "application/json", &personal); err != nil || personal.Token == "" {
