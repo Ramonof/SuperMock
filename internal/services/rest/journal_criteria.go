@@ -15,6 +15,7 @@ import (
 // Match the always-recorded route before pagination, even if optional
 // request URL capture is off. Combine with any data-exists predicate.
 type journalRoute struct {
+	urlPath      *models.URLCondition
 	method, path *regexp.Regexp
 	next         models.JournalMatcher
 }
@@ -26,6 +27,9 @@ func (m *journalRoute) NeedsRequestBody() bool {
 
 func (m *journalRoute) MatchRecord(ctx context.Context, row models.RestRequestLog) (bool, error) {
 	if m.method != nil && !m.method.MatchString(row.Method) || m.path != nil && !m.path.MatchString(row.Path) {
+		return false, nil
+	}
+	if m.urlPath != nil && !m.urlPath.Accepts(row.Path, "") {
 		return false, nil
 	}
 	if m.next != nil {
