@@ -203,3 +203,25 @@ func checkMappingRemoval(t *testing.T, call mappingCall, owner, reader, project 
 	call("GET", base+"/"+ids[2], reader, "", 200)
 	call("POST", local+"/remove", owner, `{"mappings":[{"id":"`+ids[2]+`"}]}`, 200)
 }
+
+func checkMappingClear(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	base := "/api/v1/mock-apis/" + project + "/mappings"
+	local := "/api/v1/projects/" + project + "/mappings"
+	for _, path := range []string{"/alpha", "/beta"} {
+		call("POST", base, owner, `{"request":{"urlPath":"`+path+`"},"response":{"body":"ok"}}`, 201)
+	}
+	call("DELETE", base, "", "", 401)
+	call("DELETE", base, reader, "", 403)
+	call("DELETE", base+"?limit=1", owner, "", 400)
+	call("DELETE", local, owner, `{"mappings":[]}`, 400)
+	call("DELETE", "/api/v1/projects/2147483647/mappings", owner, "", 404)
+	if before := call("GET", local, reader, "", 200); !strings.Contains(before, `"total":2`) {
+		t.Fatal(before)
+	}
+	call("DELETE", base, owner, "", 200)
+	if after := call("GET", base, reader, "", 200); !strings.Contains(after, `"total":0`) {
+		t.Fatal(after)
+	}
+	call("DELETE", local, owner, "", 200)
+}

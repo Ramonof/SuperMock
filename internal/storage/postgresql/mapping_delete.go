@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/lib/pq"
 )
@@ -49,6 +50,29 @@ func (s *Storage) RemoveMappings(ctx context.Context, project int, keys []string
 	}
 	if n != int64(len(keys)) {
 		return sql.ErrNoRows
+	}
+	return tx.Commit()
+}
+
+func (s *Storage) DeleteAllMappings(ctx context.Context, project int) error {
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Block new FK references until the entire set has been removed.
+	if err = lockProjectForWireChange(ctx, tx, project); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM reststubs WHERE project_id=$1", project); err != nil {
+		return err
+	}
+	var remaining bool
+	if err = tx.GetContext(ctx, &remaining, "SELECT EXISTS(SELECT FROM reststubs WHERE project_id=$1)", project); err != nil {
+		return err
+	}
+	if remaining {
+		return errors.New("incomplete mapping removal")
 	}
 	return tx.Commit()
 }

@@ -107,3 +107,20 @@ func (s *Rest) RemoveMappings(w http.ResponseWriter, r *http.Request) {
 	}
 	mappingDeletionResult(w, r, store.RemoveMappings(r.Context(), project, keys))
 }
+
+type mappingClearer interface {
+	DeleteAllMappings(context.Context, int) error
+}
+
+func (s *Rest) DeleteAllMappings(w http.ResponseWriter, r *http.Request) {
+	project, _, ok := mappingTarget(w, r)
+	if !ok || !emptyMappingDelete(w, r) {
+		return
+	}
+	store, ok := s.stubDeleter.(mappingClearer)
+	if !ok {
+		http.Error(w, "mapping removal unavailable", 500)
+		return
+	}
+	mappingDeletionResult(w, r, store.DeleteAllMappings(r.Context(), project))
+}
