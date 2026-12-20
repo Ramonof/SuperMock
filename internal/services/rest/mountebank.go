@@ -310,9 +310,23 @@ func (entry mbStub) applyResponses(stub *models.RestStub, defaults mbResponse, r
 	return nil
 }
 
+func (entry mbStub) applyPredicates(stub *models.RestStub) error {
+	native := *stub
+	if err := entry.applyNativePredicates(&native); err == nil {
+		*stub = native
+		return nil
+	}
+	rules, err := mountebank.Compile(entry.Predicates)
+	if err != nil {
+		return err
+	}
+	stub.RequestConditions = &models.RequestConditions{Mountebank: rules}
+	return nil
+}
+
 // Convert supported predicates to native request matchers so the editor and
 // routing diagnostics use the same rules as manually created stubs.
-func (entry mbStub) applyPredicates(stub *models.RestStub) error {
+func (entry mbStub) applyNativePredicates(stub *models.RestStub) error {
 	cond := models.RequestConditions{}
 	for _, raw := range entry.Predicates {
 		var p map[string]json.RawMessage

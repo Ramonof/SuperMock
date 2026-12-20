@@ -93,7 +93,17 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 			difference = "OpenAPI request body"
 		case hasRequestError && !conditions.OpenAPIRequestError.Matches(r, path, escapedPath, body):
 			difference = "OpenAPI request error"
-		case conditions != nil && conditions.Expression != nil:
+		}
+		if difference == "" && conditions != nil && conditions.Mountebank != nil {
+			ok, err := conditions.Mountebank.Matches(r, path, readBody)
+			if err != nil {
+				return selected, false, nil, errors.Join(errReadingBody, err)
+			}
+			if !ok {
+				difference = "Mountebank predicates"
+			}
+		}
+		if difference == "" && conditions != nil && conditions.Expression != nil {
 			if meta == nil {
 				m := newRequestMetadata(r, path)
 				meta = &m

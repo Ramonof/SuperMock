@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"SuperStub/internal/graphql"
+	"SuperStub/internal/mountebank"
 	"SuperStub/internal/openapimatch"
 
 	"golang.org/x/net/http/httpguts"
@@ -229,6 +230,7 @@ type RequestConditions struct {
 	PreferredMedia        *PreferredMedia          `json:"preferredMedia,omitempty"`
 	OpenAPIValidBody      *openapimatch.Rule       `json:"openAPIValidBody,omitempty"`
 	OpenAPIRequestError   *openapimatch.Rule       `json:"openAPIRequestError,omitempty"`
+	Mountebank            *mountebank.Predicates   `json:"mountebankPredicates,omitempty"`
 	Expression            *string                  `json:"expression,omitempty"`
 	Webhooks              []Webhook                `json:"webhooks,omitempty"`
 	BasicAuthCredentials  *BasicAuthCredentials    `json:"basicAuthCredentials,omitempty"`
@@ -277,6 +279,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	normalized.PreferredMedia = parsed.PreferredMedia
 	normalized.OpenAPIRequestError = parsed.OpenAPIRequestError
 	normalized.OpenAPIValidBody = parsed.OpenAPIValidBody
+	normalized.Mountebank = parsed.Mountebank
 	normalized.Expression = parsed.Expression
 	normalized.StateMatchers = parsed.StateMatchers
 	normalized.StateOperations = parsed.StateOperations
@@ -343,6 +346,9 @@ func (c *RequestConditions) Count() int {
 		count++
 	}
 	if c.OpenAPIRequestError != nil {
+		count++
+	}
+	if c.Mountebank != nil {
 		count++
 	}
 	if c.Expression != nil {

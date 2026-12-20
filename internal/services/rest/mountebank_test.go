@@ -174,3 +174,63 @@ func TestMountebankRejectsInvalidExpressionsBeforeSaving(t *testing.T) {
 		}
 	}
 }
+
+func TestMountebankLogicalBranchesShareCycle(t *testing.T) {
+	const doc = `{"protocol":"http","defaultResponse":{"statusCode":404},"stubs":[{"predicates":[
+ {"equals":{"method":"post"}},
+ {"or":[{"and":[{"equals":{"path":"/one","query":{"tag":["red","blue"]}}},{"not":{"exists":{"headers":{"X-Block":true}}}}]},
+ {"equals":{"path":"/two","form":{"name":"Bob"}},"caseSensitive":true}]}
+ ],"responses":[{"is":{"statusCode":201}},{"is":{"statusCode":202}}]}]}`
+	store := &testStore{}
+	if w := importMB(store, doc, ""); w.Code != 200 || len(store.saved) != 2 {
+		t.Fatal(w.Code, w.Body.String(), len(store.saved))
+	}
+	stub := &store.saved[0]
+	data, err := stub.RequestConditions.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cond models.RequestConditions
+	if err = cond.Scan(data); err != nil || cond.Count() != 1 || cond.Mountebank == nil {
+		t.Fatal(err, cond)
+	}
+	stub.RequestConditions = &cond
+	if _, err = mappingFromStub(*stub); err == nil {
+		t.Fatal("export lost logical conditions")
+	}
+	store.stubs = store.saved
+	service := newTestService(store)
+	for _, tc := range []struct {
+		method, path, body, block string
+		want                      int
+	}{
+		{"POST", "/one?tag=blue&TAG=RED", "", "", 201},
+		{"POST", "/one?tag=red", "", "", 404},
+		{"POST", "/one?tag=red&tag=blue", "", "yes", 404},
+		{"GET", "/two", "name=Bob", "", 404},
+		{"POST", "/two", "name=bob", "", 404},
+		{"POST", "/two", "name=Alice&name=Bob", "", 202},
+		{"POST", "/one?tag=red&tag=blue", "", "", 201},
+	} {
+		req := httptest.NewRequest(tc.method, "/projects/1"+tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if tc.block != "" {
+			req.Header.Set("X-Block", tc.block)
+		}
+		w := httptest.NewRecorder()
+		service.ServeStub(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%+v: got %d %q", tc, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestMountebankInvalidLogicalPredicatesAreAtomic(t *testing.T) {
+	for _, rule := range []string{`{"and":[]}`, `{"or":{}}`, `{"not":null}`, `{"not":{"inject":"false"}}`, `{"or":[{"matches":{"path":"["}}]}`, `{"exists":{"query":{"id":"false"}}}`, `{"equals":{"query":{"id":["x",null]}}}`, `{"not":{"equals":{"headers":{"bad name":"x"}}}}`} {
+		store := &testStore{}
+		doc := fmt.Sprintf(`{"protocol":"http","stubs":[{"responses":[{"is":{}}]},{"predicates":[%s],"responses":[{"is":{}}]}]}`, rule)
+		if w := importMB(store, doc, ""); w.Code != 400 || store.batchCalls != 0 {
+			t.Fatal(rule, w.Code, w.Body.String())
+		}
+	}
+}

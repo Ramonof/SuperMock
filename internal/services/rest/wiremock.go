@@ -208,6 +208,9 @@ func wireRequestFromStub(s models.RestStub) (wireRequest, error) {
 	var err error
 	req := wireRequest{Method: s.Method, Path: wireURL(s.Path)}
 	if s.RequestConditions != nil {
+		if s.RequestConditions.Mountebank != nil {
+			return wireRequest{}, errors.New("Mountebank predicates cannot be exported as static WireMock mappings")
+		}
 		if s.RequestConditions.GraphQLQuery != nil {
 			return wireRequest{}, errors.New("GraphQL query conditions cannot be exported as static WireMock mappings")
 		}

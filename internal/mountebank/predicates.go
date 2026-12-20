@@ -1,0 +1,293 @@
+package mountebank
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+
+	"golang.org/x/net/http/httpguts"
+)
+
+// Predicates keeps a single matching tree per stub. Splitting an OR into
+// separate stubs would give each branch its own response sequence.
+type Predicates struct {
+	raw   json.RawMessage
+	match check
+}
+type check func(*input) bool
+type input struct {
+	request     *http.Request
+	path        string
+	query, form url.Values
+	readBody    func() ([]byte, error)
+	body        string
+	loaded      bool
+	err         error
+}
+
+func Compile(nodes []json.RawMessage) (*Predicates, error) {
+	raw, err := json.Marshal(nodes)
+	if err != nil {
+		return nil, err
+	}
+	var p Predicates
+	if err = p.UnmarshalJSON(raw); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+func (p *Predicates) MarshalJSON() ([]byte, error) { return bytes.Clone(p.raw), nil }
+func (p *Predicates) UnmarshalJSON(raw []byte) error {
+	var nodes []json.RawMessage
+	if len(raw) > 5<<20 || json.Unmarshal(raw, &nodes) != nil || len(nodes) == 0 {
+		return errors.New("expected nonempty Mountebank predicates up to 5 MiB")
+	}
+	c := compiler{remaining: 256}
+	match, err := c.group(nodes, false, 0)
+	if err != nil {
+		return err
+	}
+	*p = Predicates{raw: bytes.Clone(raw), match: match}
+	return nil
+}
+
+func (p *Predicates) Matches(r *http.Request, path string, readBody func() ([]byte, error)) (bool, error) {
+	in := input{request: r, path: path, query: r.URL.Query(), readBody: readBody}
+	ok := p.match(&in)
+	return ok && in.err == nil, in.err
+}
+
+func (in *input) values(field, name string, sensitive bool) []string {
+	var params url.Values
+	switch field {
+	case "path":
+		return []string{in.path}
+	case "method":
+		return []string{in.request.Method}
+	case "headers":
+		if strings.EqualFold(name, "Host") {
+			return []string{in.request.Host}
+		}
+		return in.request.Header.Values(name)
+	case "query":
+		params = in.query
+	case "body", "form":
+		if !in.loaded {
+			data, err := in.readBody()
+			in.loaded, in.err, in.body = true, err, string(data)
+		}
+		if in.err != nil {
+			return nil
+		}
+		if field == "body" {
+			return []string{in.body}
+		}
+		if in.form == nil {
+			media, _, _ := mime.ParseMediaType(in.request.Header.Get("Content-Type"))
+			if media != "application/x-www-form-urlencoded" {
+				return nil
+			}
+			in.form, in.err = url.ParseQuery(in.body)
+		}
+		params = in.form
+	}
+	if sensitive {
+		return params[name]
+	}
+	var found []string
+	for k, v := range params {
+		if strings.EqualFold(k, name) {
+			found = append(found, v...)
+		}
+	}
+	return found
+}
+
+type compiler struct{ remaining int }
+
+func (c *compiler) group(nodes []json.RawMessage, anyOf bool, depth int) (check, error) {
+	if len(nodes) == 0 {
+		return nil, errors.New("expected nonempty logical predicate array")
+	}
+	var checks []check
+	for _, raw := range nodes {
+		fn, err := c.node(raw, depth)
+		if err != nil {
+			return nil, err
+		}
+		checks = append(checks, fn)
+	}
+	return combine(checks, anyOf), nil
+}
+func combine(checks []check, anyOf bool) check {
+	return func(in *input) bool {
+		for _, fn := range checks {
+			ok := fn(in)
+			if in.err != nil {
+				return false
+			}
+			if ok == anyOf {
+				return anyOf
+			}
+		}
+		return !anyOf
+	}
+}
+func (c *compiler) node(raw json.RawMessage, depth int) (check, error) {
+	c.remaining--
+	if depth > 16 || c.remaining < 0 {
+		return nil, errors.New("Mountebank predicates too complex")
+	}
+	var p map[string]json.RawMessage
+	if json.Unmarshal(raw, &p) != nil {
+		return nil, errors.New("expected predicate object")
+	}
+	flag, hasFlag := p["caseSensitive"]
+	if hasFlag && string(flag) != "false" && string(flag) != "true" {
+		return nil, errors.New("caseSensitive must be boolean")
+	}
+	sensitive := string(flag) == "true"
+	delete(p, "caseSensitive")
+	if len(p) != 1 {
+		return nil, errors.New("expected one predicate operator")
+	}
+	for op, v := range p {
+		switch op {
+		case "not", "and", "or":
+			if hasFlag {
+				return nil, errors.New("place caseSensitive on individual predicates")
+			}
+			if op == "not" {
+				child, err := c.node(v, depth+1)
+				if err != nil {
+					return nil, err
+				}
+				return func(in *input) bool { return !child(in) }, nil
+			}
+			var list []json.RawMessage
+			if json.Unmarshal(v, &list) != nil {
+				return nil, errors.New("expected logical predicate array")
+			}
+			return c.group(list, op == "or", depth+1)
+		case "equals", "contains", "startsWith", "endsWith", "matches", "exists":
+			return c.fields(op, v, sensitive)
+		default:
+			return nil, fmt.Errorf("unsupported Mountebank predicate %q", op)
+		}
+	}
+	return nil, errors.New("missing predicate")
+}
+
+func (c *compiler) fields(op string, raw json.RawMessage, sensitive bool) (check, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || len(fields) == 0 {
+		return nil, errors.New("expected predicate fields")
+	}
+	var checks []check
+	for field, v := range fields {
+		var names map[string]json.RawMessage
+		switch field {
+		case "query", "form", "headers":
+			if json.Unmarshal(v, &names) != nil || len(names) == 0 {
+				return nil, errors.New("expected named predicate fields")
+			}
+		case "path", "body", "method":
+			names = map[string]json.RawMessage{"": v}
+		default:
+			return nil, fmt.Errorf("unsupported request field %q", field)
+		}
+		for name, want := range names {
+			if field == "headers" && !httpguts.ValidHeaderFieldName(name) || (field == "query" || field == "form") && name == "" {
+				return nil, errors.New("invalid predicate field name")
+			}
+			targets := []json.RawMessage{want}
+			if name != "" && op != "exists" && want[0] == '[' {
+				if json.Unmarshal(want, &targets) != nil || len(targets) == 0 {
+					return nil, errors.New("expected nonempty predicate values")
+				}
+			}
+			for _, target := range targets {
+				c.remaining--
+				if c.remaining < 0 {
+					return nil, errors.New("too many Mountebank predicate values")
+				}
+				test, err := scalar(op, field, target, sensitive)
+				if err != nil {
+					return nil, err
+				}
+				checks = append(checks, func(in *input) bool {
+					values := in.values(field, name, sensitive)
+					if len(values) == 0 {
+						values = []string{""}
+					}
+					if op == "exists" && len(values) > 1 && string(target) == "true" {
+						return true
+					}
+					return slices.ContainsFunc(values, test)
+				})
+			}
+		}
+	}
+	return combine(checks, false), nil
+}
+
+func scalar(op, field string, raw json.RawMessage, sensitive bool) (func(string) bool, error) {
+	if op == "exists" {
+		var expected *bool
+		if json.Unmarshal(raw, &expected) != nil || expected == nil {
+			return nil, errors.New("exists requires boolean values")
+		}
+		return func(v string) bool { return (v != "") == *expected }, nil
+	}
+	var want *string
+	if json.Unmarshal(raw, &want) != nil || want == nil {
+		return nil, errors.New("expected a string predicate value")
+	}
+	if field == "method" && op == "equals" && (*want == "" || strings.EqualFold(*want, "ANY")) {
+		return nil, errors.New("expected a concrete method")
+	}
+	if field == "path" && *want == "" && op != "matches" {
+		return nil, errors.New("empty path")
+	}
+	if op == "matches" {
+		pattern, err := SearchPattern(*want, sensitive)
+		if err != nil {
+			return nil, err
+		}
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil, err
+		}
+		return re.MatchString, nil
+	}
+	compare := strings.EqualFold
+	switch op {
+	case "equals":
+		if !sensitive {
+			return func(v string) bool { return strings.EqualFold(v, *want) }, nil
+		}
+		compare = func(a, b string) bool { return a == b }
+	case "contains":
+		compare = strings.Contains
+	case "startsWith":
+		compare = strings.HasPrefix
+	case "endsWith":
+		compare = strings.HasSuffix
+	}
+	if !sensitive {
+		*want = strings.ToLower(*want)
+	}
+	return func(v string) bool {
+		if !sensitive {
+			v = strings.ToLower(v)
+		}
+		return compare(v, *want)
+	}, nil
+}
