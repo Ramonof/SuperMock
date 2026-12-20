@@ -21,10 +21,11 @@ import (
 const csvIdentifier = `(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_]*)`
 
 var csvOrderBy = regexp.MustCompile(`(?i)^ORDER\s+BY\s+`)
-var csvOrderTerm = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)(?:\s+(ASC|DESC)\b)?`)
+var csvOrderTerm = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)(?:\s+(ASC|DESC)\b)?(?:\s+NULLS\s+(FIRST|LAST)\b)?`)
 var csvPage = regexp.MustCompile(`(?i)^\s*(?:LIMIT\s+([0-9]+))?\s*(?:OFFSET\s+([0-9]+))?\s*$`)
 
 type csvSortKey struct {
+	nulls  string // FIRST, LAST, or the existing source default
 	column string
 	desc   bool
 }
@@ -70,7 +71,7 @@ func parseCSVFilter(binding *models.CSVBinding) (csvFilter, error) {
 			if len(f.order) >= 128 {
 				return f, errors.New("ORDER BY exceeds the CSV limit of 128 columns")
 			}
-			f.order = append(f.order, csvSortKey{column: csvColumn(m[1]), desc: strings.EqualFold(m[2], "DESC")})
+			f.order = append(f.order, csvSortKey{column: csvColumn(m[1]), desc: strings.EqualFold(m[2], "DESC"), nulls: strings.ToUpper(m[3])})
 			parser.advance(len(m[0]))
 			if !strings.HasPrefix(parser.rest, ",") {
 				break
@@ -134,6 +135,9 @@ func (f csvFilter) selectRows(table models.CSVTable, meta requestMetadata) model
 		sort.SliceStable(result.Rows, func(i, j int) bool {
 			for k, col := range columns {
 				a, b := table.Cell(col, result.Rows[i][col]), table.Cell(col, result.Rows[j][col])
+				if placement := f.order[k].nulls; placement != "" && a.Null() != b.Null() {
+					return a.Null() == (placement == "FIRST")
+				}
 				cmp := a.Compare(b)
 				if cmp != 0 {
 					if f.order[k].desc {

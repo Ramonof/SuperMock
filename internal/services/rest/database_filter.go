@@ -178,9 +178,22 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 		} else {
 			sql.WriteByte(',')
 		}
-		sql.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column))
+		column := "t." + dbsource.QuoteIdentifier(driver, key.column)
+		emulate := driver == "mysql" || driver == "sqlserver"
+		if key.nulls != "" && emulate {
+			// Sort null and non-null groups independently of the value direction.
+			sql.WriteString("CASE WHEN " + column + " IS NULL THEN 0 ELSE 1 END")
+			if key.nulls == "LAST" {
+				sql.WriteString(" DESC")
+			}
+			sql.WriteByte(',')
+		}
+		sql.WriteString(column)
 		if key.desc {
 			sql.WriteString(" DESC")
+		}
+		if key.nulls != "" && !emulate {
+			sql.WriteString(" NULLS " + key.nulls)
 		}
 	}
 	limit := f.limit
