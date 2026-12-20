@@ -1,11 +1,10 @@
-// Package wireregex adapts WireMock's Java whitespace escapes to Go's
+// Package wireregex adapts WireMock patterns to Go's
 // linear-time regexp engine. It does not evaluate Java code.
 package wireregex
 
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"regexp/syntax"
 	"strings"
 )
@@ -23,11 +22,15 @@ func complement(ranges string) string {
 	if err != nil {
 		panic(err)
 	}
+	return encodeRanges(class.Rune)
+}
+
+func encodeRanges(runes []rune) string {
 	var out strings.Builder
-	for i := 0; i < len(class.Rune); i += 2 {
-		fmt.Fprintf(&out, `\x{%X}`, class.Rune[i])
-		if class.Rune[i+1] != class.Rune[i] {
-			fmt.Fprintf(&out, `-\x{%X}`, class.Rune[i+1])
+	for i := 0; i < len(runes); i += 2 {
+		fmt.Fprintf(&out, `\x{%X}`, runes[i])
+		if runes[i+1] != runes[i] {
+			fmt.Fprintf(&out, `-\x{%X}`, runes[i+1])
 		}
 	}
 	return out.String()
@@ -39,9 +42,9 @@ var spaces = map[byte]string{
 	's': whitespace, 'S': complement(whitespace),
 }
 
-func Compile(expr string) (*regexp.Regexp, error) {
+func expandWhitespace(expr string) (string, error) {
 	if !strings.Contains(expr, `\`) {
-		return regexp.Compile(expr)
+		return expr, nil
 	}
 	var out strings.Builder
 	start, first, dash := 0, -1, -1
@@ -91,7 +94,7 @@ func Compile(expr string) (*regexp.Regexp, error) {
 			continue
 		}
 		if first >= 0 && code == 'R' {
-			return nil, errors.New("line break sequence is not a character class")
+			return "", errors.New("line break sequence is not a character class")
 		}
 		out.WriteString(expr[start : i-1])
 		switch {
@@ -107,7 +110,7 @@ func Compile(expr string) (*regexp.Regexp, error) {
 			if code == 'v' && (endpoint || beforeDash) {
 				out.WriteString(`\x0B`)
 			} else if endpoint {
-				return nil, errors.New("invalid character class range")
+				return "", errors.New("invalid character class range")
 			} else {
 				out.WriteString(ranges)
 				if beforeDash {
@@ -118,12 +121,12 @@ func Compile(expr string) (*regexp.Regexp, error) {
 		}
 		start = i + 1
 		if out.Len()-start > 1<<20 {
-			return nil, errors.New("regular expression expansion exceeds 1 MiB")
+			return "", errors.New("regular expression expansion exceeds 1 MiB")
 		}
 	}
 	if start == 0 {
-		return regexp.Compile(expr)
+		return expr, nil
 	}
 	out.WriteString(expr[start:])
-	return regexp.Compile(out.String())
+	return out.String(), nil
 }
