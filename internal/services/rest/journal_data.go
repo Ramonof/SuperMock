@@ -80,17 +80,14 @@ func (s *Rest) journalDataExists(r *http.Request, binding *models.CSVBinding, ru
 	return match, nil
 }
 
-func (m *journalCSV) NeedsRequestBody() bool { return m.filter.predicate.bodyFields() != 0 }
+func (m *journalCSV) NeedsRequestBody() bool { return m.filter.bodyFields() != 0 }
 
 func (m *journalCSV) MatchRecord(ctx context.Context, entry models.RestRequestLog) (bool, error) {
 	if m.filter.limit == 0 || m.filter.offset >= len(m.table.Rows) {
 		return false, nil
 	}
-	if m.filter.predicate == nil {
-		return true, nil
-	}
 	meta := journalMetadata(entry, m.template)
-	if fields := m.filter.predicate.bodyFields(); fields != 0 {
+	if fields := m.filter.bodyFields(); fields != 0 {
 		if entry.BinaryBody != nil {
 			meta.dataBody = &csvRequestBody{raw: *entry.BinaryBody}
 		} else if entry.RequestBody != nil {
@@ -102,10 +99,16 @@ func (m *journalCSV) MatchRecord(ctx context.Context, entry models.RestRequestLo
 			}
 		}
 	}
+	limit, skip := m.filter.page(meta)
+	if limit == 0 || skip >= len(m.table.Rows) {
+		return false, nil
+	}
+	if m.filter.predicate == nil {
+		return true, nil
+	}
 	// Ordering cannot change existence after OFFSET. Stop at the first
 	// qualifying row rather than sorting or copying all the matching rows.
 	evaluate := m.filter.predicate.bind(m.table, meta)
-	skip := m.filter.offset
 	for i, row := range m.table.Rows {
 		if i%256 == 0 && ctx.Err() != nil {
 			return false, ctx.Err()

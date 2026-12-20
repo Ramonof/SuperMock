@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"SuperStub/internal/dbsource"
@@ -22,7 +21,6 @@ const csvIdentifier = `(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_]*)`
 
 var csvOrderBy = regexp.MustCompile(`(?i)^ORDER\s+BY\s+`)
 var csvOrderTerm = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)(?:\s+(ASC|DESC)\b)?(?:\s+NULLS\s+(FIRST|LAST)\b)?`)
-var csvPage = regexp.MustCompile(`(?i)^\s*(?:LIMIT\s+([0-9]+))?\s*(?:OFFSET\s+([0-9]+))?\s*$`)
 
 type csvSortKey struct {
 	nulls  string // FIRST, LAST, or the existing source default
@@ -30,9 +28,10 @@ type csvSortKey struct {
 	desc   bool
 }
 type csvFilter struct {
-	predicate     *csvPredicate
-	order         []csvSortKey
-	limit, offset int
+	predicate           *csvPredicate
+	order               []csvSortKey
+	limit, offset       int
+	limitRef, offsetRef *templatePart
 }
 
 func csvColumn(s string) string {
@@ -54,7 +53,7 @@ func parseCSVFilter(binding *models.CSVBinding) (csvFilter, error) {
 		return f, errors.New("invalid CSV source name")
 	}
 	parser := csvPredicateParser{rest: strings.TrimSpace(binding.Where)}
-	if !csvOrderBy.MatchString(parser.rest) && !csvPage.MatchString(parser.rest) {
+	if parser.rest != "" && !csvOrderBy.MatchString(parser.rest) && !csvPageStart.MatchString(parser.rest) {
 		var err error
 		f.predicate, err = parser.expression(1, 0)
 		if err != nil {
@@ -79,19 +78,17 @@ func parseCSVFilter(binding *models.CSVBinding) (csvFilter, error) {
 			parser.advance(1)
 		}
 	}
-	m := csvPage.FindStringSubmatch(parser.rest)
-	if m == nil {
-		return f, errors.New("expected ORDER BY, LIMIT, OFFSET or end of CSV filter")
+	var err error
+	f.limit, f.limitRef, err = parser.pageBound("LIMIT", -1)
+	if err != nil {
+		return f, err
 	}
-	f.limit = -1
-	for i, dest := range []*int{&f.limit, &f.offset} {
-		if m[i+1] != "" {
-			n, err := strconv.Atoi(m[i+1])
-			if err != nil {
-				return f, errors.New("invalid CSV limit or offset")
-			}
-			*dest = n
-		}
+	f.offset, f.offsetRef, err = parser.pageBound("OFFSET", 0)
+	if err != nil {
+		return f, err
+	}
+	if parser.rest != "" {
+		return f, errors.New("expected ORDER BY, LIMIT, OFFSET or end of CSV filter")
 	}
 	return f, nil
 }
@@ -99,6 +96,10 @@ func parseCSVFilter(binding *models.CSVBinding) (csvFilter, error) {
 func (f csvFilter) selectRows(table models.CSVTable, meta requestMetadata) models.CSVTable {
 	result := table
 	result.Rows = nil
+	f.limit, f.offset = f.page(meta)
+	if f.limit == 0 || f.offset >= len(table.Rows) {
+		return result
+	}
 	columns := make([]int, len(f.order))
 	for i, key := range f.order {
 		columns[i] = slices.Index(table.Columns, key.column)

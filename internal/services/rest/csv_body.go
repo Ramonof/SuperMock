@@ -64,7 +64,7 @@ func (p *csvPredicate) bodyFields() csvBodyFields {
 }
 
 func (f csvFilter) prepareRequest(meta *requestMetadata, r *http.Request) error {
-	fields := f.predicate.bodyFields()
+	fields := f.bodyFields()
 	if fields == 0 {
 		return nil
 	}

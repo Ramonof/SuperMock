@@ -39,6 +39,31 @@ func requestDecimal(raw, driver string) (csvPredicate, int, int) {
 func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string) dbsource.Selection {
 	var sql strings.Builder
 	var args []any
+	bind := func(v any) {
+		args = append(args, v)
+		switch driver {
+		case "mysql":
+			sql.WriteByte('?')
+		case "oracle":
+			sql.WriteString(":" + strconv.Itoa(len(args)))
+		case "sqlserver":
+			sql.WriteString("@p" + strconv.Itoa(len(args)))
+		default:
+			sql.WriteByte('$')
+			sql.WriteString(strconv.Itoa(len(args)))
+		}
+	}
+	writeBound := func(n int, ref *templatePart) {
+		if ref == nil {
+			sql.WriteString(strconv.Itoa(n))
+			return
+		}
+		bind(int64(n))
+	}
+	limit, offset := f.page(meta)
+	if limit == 0 {
+		return dbsource.Selection{Empty: true}
+	}
 	operand := func(p csvPredicate) {
 		var v any = p.operand
 		if p.op == "LIKE" {
@@ -60,18 +85,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 				v = nil
 			}
 		}
-		args = append(args, v)
-		switch driver {
-		case "mysql":
-			sql.WriteByte('?')
-		case "oracle":
-			sql.WriteString(":" + strconv.Itoa(len(args)))
-		case "sqlserver":
-			sql.WriteString("@p" + strconv.Itoa(len(args)))
-		default:
-			sql.WriteByte('$')
-			sql.WriteString(strconv.Itoa(len(args)))
-		}
+		bind(v)
 	}
 	var writeNumber func(*csvArithmetic)
 	writeNumber = func(term *csvArithmetic) {
@@ -282,20 +296,23 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			sql.WriteString(" NULLS " + key.nulls)
 		}
 	}
-	limit := f.limit
 	if limit < 0 || limit > 10000 {
 		limit = 10001
 	}
 	if driver == "sqlserver" || driver == "oracle" {
-		if limit == 0 {
-			return dbsource.Selection{Empty: true}
-		}
 		if driver == "sqlserver" && len(f.order) == 0 {
 			sql.WriteString(" ORDER BY (SELECT NULL)")
 		}
-		sql.WriteString(" OFFSET " + strconv.Itoa(f.offset) + " ROWS FETCH NEXT " + strconv.Itoa(limit) + " ROWS ONLY")
+		sql.WriteString(" OFFSET ")
+		writeBound(offset, f.offsetRef)
+		sql.WriteString(" ROWS FETCH NEXT ")
+		writeBound(limit, f.limitRef)
+		sql.WriteString(" ROWS ONLY")
 	} else {
-		sql.WriteString(" LIMIT " + strconv.Itoa(limit) + " OFFSET " + strconv.Itoa(f.offset))
+		sql.WriteString(" LIMIT ")
+		writeBound(limit, f.limitRef)
+		sql.WriteString(" OFFSET ")
+		writeBound(offset, f.offsetRef)
 	}
 	return dbsource.Selection{Clause: sql.String(), Args: args}
 }
