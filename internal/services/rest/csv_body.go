@@ -43,6 +43,9 @@ func (term *csvArithmetic) bodyFields() csvBodyFields {
 		return 0
 	}
 	fields := csvFieldBody(term.ref) | term.left.bodyFields() | term.right.bodyFields()
+	for _, arg := range term.textArgs {
+		fields |= arg.bodyFields()
+	}
 	for _, arg := range term.args {
 		fields |= arg.bodyFields()
 	}

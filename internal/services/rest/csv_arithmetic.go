@@ -16,15 +16,21 @@ type csvArithmetic struct {
 	ref                 *templatePart
 	left, right         *csvArithmetic
 	args                []*csvArithmetic
+	textArgs            []*csvPredicate
 	scale               int // ROUND decimal places
 }
 
-var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|CEILING|CEIL|FLOOR|ROUND|MOD|COALESCE|NULLIF)\s*\(`)
+var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|CEILING|CEIL|FLOOR|ROUND|MOD|COALESCE|NULLIF|CHAR_LENGTH|CHARACTER_LENGTH|OCTET_LENGTH)\s*\(`)
 var csvNumericAtom = regexp.MustCompile(`(?i)^(?:` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?)`)
 
 func (expr *csvArithmetic) hasColumn() bool {
 	if expr == nil {
 		return false
+	}
+	for _, arg := range expr.textArgs {
+		if arg.column != "" {
+			return true
+		}
 	}
 	for _, arg := range expr.args {
 		if arg.hasColumn() {
@@ -122,6 +128,10 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool
 }
 
 func (p *csvPredicateParser) numberFunction(name string, depth int, rhs bool) *csvArithmetic {
+	switch name {
+	case "CHAR_LENGTH", "CHARACTER_LENGTH", "OCTET_LENGTH":
+		return p.stringNumber(name, depth)
+	}
 	var args []*csvArithmetic
 	for {
 		p.nodes++
@@ -226,6 +236,11 @@ func (term *csvArithmetic) numericColumns(table models.CSVTable) bool {
 		v, err := table.Operand(col, "0")
 		return err == nil && arithmeticCell(v) != nil
 	}
+	for _, arg := range term.textArgs {
+		if arg.column != "" && !table.TextColumn(slices.Index(table.Columns, arg.column)) {
+			return false
+		}
+	}
 	for _, arg := range term.args {
 		if !arg.numericColumns(table) {
 			return false
@@ -281,6 +296,9 @@ func (p csvPredicate) compareNumbers(left, right func([]string) *big.Rat) func([
 }
 
 func (term *csvArithmetic) bind(table models.CSVTable, meta requestMetadata) func([]string) *big.Rat {
+	if len(term.textArgs) > 0 {
+		return term.bindStringNumber(table, meta)
+	}
 	if term.literal != "" || term.ref != nil {
 		raw := term.literal
 		if term.ref != nil {
