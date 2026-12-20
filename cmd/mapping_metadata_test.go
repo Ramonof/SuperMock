@@ -15,6 +15,7 @@ func checkMetadataRead(t *testing.T, call func(string, string, string, string, i
 	for _, url := range []string{root, "/api/v1/mock-apis/" + id} {
 		path := url + "/mappings/find-by-metadata"
 		call("POST", path, "", pattern, 401)
+		call("POST", url+"/mappings/remove-by-metadata", member, pattern, 403)
 		var result struct {
 			Meta     struct{ Total int }
 			Mappings []struct {
@@ -26,5 +27,17 @@ func checkMetadataRead(t *testing.T, call func(string, string, string, string, i
 		if err := json.Unmarshal([]byte(body), &result); err != nil || result.Meta.Total != 1 || len(result.Mappings) != 1 || result.Mappings[0].ID == "" || !strings.Contains(string(result.Mappings[0].Metadata), "warehouse") {
 			t.Fatal(body, err)
 		}
+	}
+	remove := root + "/mappings/remove-by-metadata"
+	call("POST", remove, admin, `{"contains":"x","contains":"warehouse"}`, 400)
+	call("POST", remove, admin, `{}`, 400)
+	if body := call("POST", remove, admin, pattern, 200); !strings.Contains(body, `"deleted":1`) {
+		t.Fatal(body)
+	}
+	if body := call("POST", remove, admin, pattern, 200); !strings.Contains(body, `"deleted":0`) {
+		t.Fatal(body)
+	}
+	if body := call("POST", root+"/mappings/find-by-metadata", member, pattern, 200); !strings.Contains(body, `"total":0`) {
+		t.Fatal(body)
 	}
 }

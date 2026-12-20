@@ -2,6 +2,7 @@ package rest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
 	"SuperStub/internal/utils"
 	"github.com/gorilla/mux"
 )
@@ -19,6 +21,7 @@ import (
 const mappingMetadataPath = "/{scope:projects|mock-apis}/{project_id}/mappings/"
 
 func (s *Rest) RegisterMappingMetadata(api *mux.Router, auth utils.ProjectAuthorizer) {
+	api.Handle(mappingMetadataPath+"remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveMappingsByMetadata))).Methods("POST", "OPTIONS")
 	api.Handle(mappingMetadataPath+"find-by-metadata", utils.ProjectReadAccess(auth, http.HandlerFunc(s.FindMappingsByMetadata))).Methods("POST", "OPTIONS")
 }
 
@@ -125,4 +128,30 @@ func (s *Rest) FindMappingsByMetadata(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{"meta": map[string]int{"total": len(mappings)}, "mappings": mappings})
+}
+
+type mappingMetadataDeleter interface {
+	DeleteStubsByMetadata(context.Context, int, models.BodyMatcher) (int64, error)
+}
+
+func (s *Rest) RemoveMappingsByMetadata(w http.ResponseWriter, r *http.Request) {
+	project, pattern, ok := readMetadataPattern(w, r)
+	if !ok {
+		return
+	}
+	store, ok := s.stubDeleter.(mappingMetadataDeleter)
+	if !ok {
+		http.Error(w, "metadata removal unavailable", 500)
+		return
+	}
+	n, err := store.DeleteStubsByMetadata(r.Context(), project, pattern)
+	if errors.Is(err, storage.ErrAppNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "could not remove matching stubs", 500)
+		return
+	}
+	writeJSON(w, map[string]int64{"deleted": n})
 }

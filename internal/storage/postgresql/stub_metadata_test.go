@@ -69,3 +69,70 @@ func TestStubMetadataUpgradeExistingWorkspaces(t *testing.T) {
 		}
 	}
 }
+
+func TestStubMetadataRemoveIsAtomicAndProjectScoped(t *testing.T) {
+	s := auditTestStorage(t, 105)
+	ctx := audit.WithActor(context.Background(), "tester")
+	if _, err := s.db.Exec(`INSERT INTO projects(name) VALUES ('other')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		project   int
+		name, tag string
+	}{{1, "a", "ci"}, {1, "b", "ci"}, {1, "c", "keep"}, {1, "d", ""}, {2, "a", "ci"}} {
+		stub := models.RestStub{ProjectId: x.project, Name: x.name, Method: "GET", Path: "/" + x.name, Type: "text", ResponseStatus: 200, QueryParams: "{}", ResponseHeaders: "{}", ResponseSequence: "[]"}
+		if x.tag != "" {
+			v, _ := json.Marshal(x.tag)
+			stub.RequestConditions = &models.RequestConditions{Metadata: models.StubMetadata{"suite": v}}
+		}
+		if _, err := s.SaveStub(ctx, stub); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var pattern models.BodyMatcher
+	if err := json.Unmarshal([]byte(`{"matchesJsonPath":{"expression":"$.suite","equalTo":"ci"}}`), &pattern); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`CREATE FUNCTION block_second_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN IF OLD.name='b' THEN RETURN NULL; END IF; RETURN OLD; END $$;
+        CREATE TRIGGER protect_stub BEFORE DELETE ON reststubs FOR EACH ROW EXECUTE FUNCTION block_second_delete()`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.DeleteStubsByMetadata(ctx, 1, pattern); err == nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	if rows, err := s.Stubs(ctx, "1"); err != nil || len(rows) != 4 {
+		t.Fatal("partial deletion", rows, err)
+	}
+	if _, err := s.db.Exec("DROP TRIGGER protect_stub ON reststubs"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.DeleteStubsByMetadata(audit.WithActor(ctx, "cleanup"), 1, pattern); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	rows, err := s.Stubs(ctx, "1")
+	if err != nil || len(rows) != 2 {
+		t.Fatal(rows, err)
+	}
+	for _, row := range rows {
+		if row.Name != "c" && row.Name != "d" {
+			t.Fatal(row)
+		}
+	}
+	if rows, err := s.Stubs(ctx, "2"); err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	events, err := s.ProjectAuditEvents(ctx, 1, 0, 50, false)
+	if err != nil || len(events) < 2 {
+		t.Fatal(events, err)
+	}
+	var changes int
+	for _, ev := range events {
+		if ev.Actor != nil && *ev.Actor == "cleanup" {
+			changes++
+		}
+	}
+	if changes != 2 {
+		t.Fatal(events)
+	}
+}
