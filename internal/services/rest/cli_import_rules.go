@@ -98,7 +98,7 @@ func (items ImportMappings) Transform(rules *RecordingRules) error {
 			return err
 		}
 		for _, capture := range captures {
-			if err = capture.apply(&patch, r); err != nil {
+			if err = capture.apply(&patch, r, body); err != nil {
 				return fmt.Errorf("mapping %d: cannot resolve recordedValue for %s %s: %w", i+1, capture.field, capture.name, err)
 			}
 		}

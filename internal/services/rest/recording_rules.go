@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 
 	"SuperStub/internal/domain/models"
 )
@@ -83,7 +84,7 @@ func applyRecordingPatch(dst *wireRequest, patch wireRequest) {
 		dst.PathParameters = patch.PathParameters
 	}
 	if patch.BodyPatterns != nil {
-		dst.BodyPatterns = patch.BodyPatterns
+		dst.BodyPatterns = slices.Clone(patch.BodyPatterns)
 	}
 	if patch.MultipartPatterns != nil {
 		dst.MultipartPatterns = patch.MultipartPatterns
@@ -118,10 +119,11 @@ func applyRecordingPatch(dst *wireRequest, patch wireRequest) {
 
 func (rules *RecordingRules) transform(m *wireMapping, r *http.Request, target requestTarget, data []byte) (bool, error) {
 	body := models.NewRequestBody(data, r.Header.Get("Content-Type"))
+	var patch wireRequest
 	applied := false
 	for _, rule := range rules.rules {
 		if recordingMatches(rule.filter, r, target, body) {
-			applyRecordingPatch(m.Request, rule.template)
+			applyRecordingPatch(&patch, rule.template)
 			applied = true
 		}
 	}
@@ -130,12 +132,12 @@ func (rules *RecordingRules) transform(m *wireMapping, r *http.Request, target r
 	}
 	// Resolve only the winning matchers. A rule may override an earlier
 	// capture of a field that is absent on this request.
-	captures, err := recordingCaptures(m.Request)
+	captures, err := recordingCaptures(&patch)
 	if err != nil {
 		return false, err
 	}
 	for _, capture := range captures {
-		err = capture.apply(m.Request, r)
+		err = capture.apply(&patch, r, body)
 		if errors.Is(err, errMissingRecordedValue) {
 			return false, nil
 		}
@@ -143,6 +145,7 @@ func (rules *RecordingRules) transform(m *wireMapping, r *http.Request, target r
 			return false, err
 		}
 	}
+	applyRecordingPatch(m.Request, patch)
 	stub, err := m.stub(1)
 	if err != nil {
 		return false, err

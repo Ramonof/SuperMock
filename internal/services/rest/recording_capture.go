@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"SuperStub/internal/domain/models"
@@ -17,6 +18,7 @@ var recordedValueToken = regexp.MustCompile(`^\{\{\s*recordedValue\s*\}\}$`)
 
 type recordingCapture struct {
 	field, name string
+	index       int
 	path        jp.Expr
 }
 
@@ -45,16 +47,33 @@ func recordingCaptures(req *wireRequest) ([]recordingCapture, error) {
 			captures = append(captures, capture)
 		}
 	}
+	for i, matcher := range req.BodyPatterns {
+		operand, singular := matcher.RecordingOperand()
+		if operand == nil || !recordedValueToken.MatchString(*operand) {
+			continue
+		}
+		if !singular {
+			return nil, errors.New("recordedValue requires a single JSONPath location")
+		}
+		captures = append(captures, recordingCapture{field: "bodyPatterns", name: strconv.Itoa(i), index: i})
+	}
 	return captures, nil
 }
 
 // Resolve against a fresh request map. Never splice a recorded value into
 // JSON source, evaluate it as a template or mutate the shared rule.
-func (capture recordingCapture) apply(dst *wireRequest, r *http.Request) error {
+func (capture recordingCapture) apply(dst *wireRequest, r *http.Request, body *models.RequestBody) error {
 	name := capture.name
 	var fields map[string]models.StringMatcher
 	var values []string
 	switch capture.field {
+	case "bodyPatterns":
+		matcher, ok := body.CaptureOperand(dst.BodyPatterns[capture.index])
+		if !ok {
+			return errMissingRecordedValue
+		}
+		dst.BodyPatterns[capture.index] = matcher
+		return nil
 	case "header":
 		name = http.CanonicalHeaderKey(name)
 		fields, values = dst.Headers, r.Header.Values(name)

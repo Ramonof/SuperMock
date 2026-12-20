@@ -96,3 +96,63 @@ func TestRecordingCapturesOnlySelectedJSONPathValue(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingBodyValuesReplay(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(201) }))
+	defer up.Close()
+	manifest := writeManifest(t, "services: {orders: {}}\n")
+	config := writeManifest(t, `import:
+  stubTemplateTransformationRules:
+    - template:
+        request:
+          bodyPatterns:
+            - matchesJsonPath: {expression: "$.account.id", equalTo: "{{recordedValue}}"}
+            - matchesJsonPath: {expression: "$.enabled", equalTo: "{{ recordedValue }}"}
+    - filter: {request: {urlPath: /literal}}
+      template:
+        request:
+          bodyPatterns: [{equalTo: "{{recordedValue}}", caseInsensitive: true}]
+`)
+	opts, err := parseOptions([]string{up.URL, "--to=local:orders", "--config", manifest, "--import-config-file", config}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, _, err := opts.handler(io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, body, out string }{
+		{"/orders", `{"account":{"id":"A\"1"},"enabled":true,"private":"unrelated-field"}`, "created"},
+		{"/orders", `{"account":{"id":"B"},"enabled":false}`, "created"},
+		{"/orders", `{"account":{},"enabled":true}`, "discarded"},
+		{"/orders", `{"account":{"id":"A\"1"},"enabled":[true]}`, "discarded"},
+		{"/literal", `Mixed {{recordedValue}}`, "created"},
+	} {
+		w := httptest.NewRecorder()
+		proxy.ServeHTTP(w, httptest.NewRequest("POST", tc.path, strings.NewReader(tc.body)))
+		if w.Code != 201 || w.Header().Get("X-SuperMock-Recording") != tc.out {
+			t.Fatal(tc, w.Code, w.Header())
+		}
+	}
+	data, err := readMappingBundle(opts.directory, false)
+	if err != nil || bytes.Contains(data, []byte("unrelated-field")) {
+		t.Fatal(string(data), err)
+	}
+	service, _ := importRecordedBundle(t, opts.directory)
+	for _, tc := range []struct {
+		path, body string
+		want       int
+	}{
+		{"/orders", `{"enabled":true,"account":{"id":"A\"1"}}`, 201},
+		{"/orders", `{"enabled":false,"account":{"id":"A\"1"}}`, 404},
+		{"/orders", `{"enabled":false,"account":{"id":"B"}}`, 201},
+		{"/literal", `mixed {{recordedValue}}`, 201},
+		{"/literal", "other", 404},
+	} {
+		w := httptest.NewRecorder()
+		service.ServeStub(w, httptest.NewRequest("POST", "/projects/7"+tc.path, strings.NewReader(tc.body)))
+		if w.Code != tc.want {
+			t.Error(tc, w.Code, w.Body.String())
+		}
+	}
+}
