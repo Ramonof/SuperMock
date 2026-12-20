@@ -70,7 +70,7 @@ func (s schemaSnapshot) content(content openapi3.Content) openapi3.Content {
 func New(path, method string, item *openapi3.PathItem, checkParameters bool) (*Rule, error) {
 	s := schemaSnapshot{openapi3.Schemas{}}
 	original := item.GetOperation(method)
-	op := &openapi3.Operation{Responses: openapi3.NewResponses()}
+	op := &openapi3.Operation{Responses: openapi3.NewResponses(openapi3.WithName("default", openapi3.NewResponse().WithDescription("")))}
 	if b := original.RequestBody; b != nil {
 		op.RequestBody = &openapi3.RequestBodyRef{Value: &openapi3.RequestBody{Required: b.Value.Required, Content: s.content(b.Value.Content)}}
 	}

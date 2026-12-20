@@ -328,10 +328,10 @@ func sampleNumber(s *openapi3.Schema) (float64, error) {
 			lo = math.Min(0, hi-window)
 		}
 	}
-	if s.ExclusiveMin {
+	if s.ExclusiveMin.IsTrue() {
 		lo = math.Nextafter(lo, math.Inf(1))
 	}
-	if s.ExclusiveMax {
+	if s.ExclusiveMax.IsTrue() {
 		hi = math.Nextafter(hi, math.Inf(-1))
 	}
 	if s.Type.Is("integer") {

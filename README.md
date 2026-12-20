@@ -16,7 +16,7 @@ Compose waits for PostgreSQL to become healthy, applies pending files from `migr
 
 ## Start the demo
 
-With Docker Compose v2 and Go 1.23.3 or newer available, run this command from the repository root on Windows, macOS, or Linux:
+With Docker Compose v2 and Go 1.26 or newer available, run this command from the repository root on Windows, macOS, or Linux:
 
 ```sh
 go run ./cmd/demo

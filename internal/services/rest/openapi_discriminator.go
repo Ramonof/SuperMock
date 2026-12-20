@@ -21,13 +21,13 @@ func (b *sampleBudget) discriminatedValue(d *openapi3.Discriminator, branch *ope
 	name := d.PropertyName
 	tags := make([]string, 0, 1)
 	for key, ref := range d.Mapping {
-		if ref == branch.Ref {
+		if ref.Ref == branch.Ref {
 			tags = append(tags, key)
 		}
 	}
 	if len(tags) == 0 {
 		implicit := strings.TrimPrefix(branch.Ref, prefix)
-		if target, exists := d.Mapping[implicit]; exists && target != branch.Ref {
+		if target, exists := d.Mapping[implicit]; exists && target.Ref != branch.Ref {
 			return nil, errors.New("discriminator name maps to another schema")
 		}
 		tags = append(tags, implicit)

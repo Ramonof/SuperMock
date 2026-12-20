@@ -69,7 +69,7 @@ func convertSwagger(data []byte) (out []byte, err error) {
 		converted := doc.Paths.Value(name)
 		for method, op := range path.Operations() {
 			responses := converted.GetOperation(method).Responses
-			for code, res := range op.Responses {
+			for code, res := range op.Responses.Map() {
 				copySwaggerExamples(res, responses.Value(code))
 			}
 		}

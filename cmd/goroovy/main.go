@@ -32,5 +32,5 @@ func main() {
 		panic(err)
 	}
 
-	fmt.Printf(res)
+	fmt.Print(res)
 }
