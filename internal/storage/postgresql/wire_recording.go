@@ -44,6 +44,16 @@ func (s *Storage) StageWireCapture(ctx context.Context, project int, session int
 		return err
 	}
 	defer tx.Rollback()
+	// FinishWireRecording locks the project before the session. Acquire
+	// the key-share lock needed by the journal FK in that same order.
+	var parent int
+	err = tx.GetContext(ctx, &parent, "SELECT id FROM projects WHERE id=$1 FOR KEY SHARE", project)
+	if errors.Is(err, sql.ErrNoRows) {
+		return storage.ErrConflict
+	}
+	if err != nil {
+		return err
+	}
 	var id int64
 	err = tx.GetContext(ctx, &id, `SELECT session_id FROM project_proxy_recording
  WHERE project_id=$1 AND session_id=$2 AND wire_options<>'' FOR UPDATE`, project, session)

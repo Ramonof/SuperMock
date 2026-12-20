@@ -4,7 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"testing"
+	"time"
+
+	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 
 	"SuperStub/internal/audit"
 	"SuperStub/internal/domain/models"
@@ -148,5 +153,68 @@ func TestWireRecordingRejectsStaleCapturesAndRollsBack(t *testing.T) {
 	must(s.db.Get(&rows, "SELECT count(*) FROM wire_recording_captures"))
 	if rows != 0 {
 		t.Fatal(rows)
+	}
+}
+
+func TestWireRecordingLocksProjectBeforeSession(t *testing.T) {
+	s := auditTestStorage(t, 115)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(s.StartWireRecording(ctx, 1, "https://example.org", "{}"))
+	session, err := s.ProxyRecording(ctx, 1)
+	must(err)
+	var schema string
+	must(s.db.GetContext(ctx, &schema, "SELECT current_schema()"))
+	db, err := sqlx.ConnectContext(ctx, "postgres", os.Getenv("SUPERMOCK_TEST_DATABASE_URL"))
+	must(err)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.ExecContext(ctx, "SET search_path TO "+pq.QuoteIdentifier(schema))
+	must(err)
+	var pid int
+	must(db.GetContext(ctx, &pid, "SELECT pg_backend_pid()"))
+	// Reproduce stop holding the parent while an upstream reply arrives.
+	tx, err := s.db.BeginTxx(ctx, nil)
+	must(err)
+	defer tx.Rollback()
+	must(lockProjectForWireChange(ctx, tx, 1))
+	result := make(chan error, 1)
+	go func() {
+		worker := Storage{db: db}
+		result <- worker.StageWireCapture(ctx, 1, session.ID, []byte("{}"), models.RestRequestLog{Method: "GET", Path: "/test", Status: 200})
+	}()
+	for {
+		var blocked bool
+		must(tx.GetContext(ctx, &blocked, "SELECT pg_backend_pid()=ANY(pg_blocking_pids($1))", pid))
+		if blocked {
+			break
+		}
+		select {
+		case err := <-result:
+			t.Fatalf("append bypassed project lock: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	// Stop must be able to take the session lock without waiting for append.
+	var active int64
+	must(tx.GetContext(ctx, &active, "SELECT session_id FROM project_proxy_recording WHERE project_id=1 FOR UPDATE NOWAIT"))
+	_, err = tx.ExecContext(ctx, "DELETE FROM project_proxy_recording WHERE session_id=$1", active)
+	must(err)
+	must(tx.Commit())
+	if err := <-result; !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+	var count int
+	must(s.db.GetContext(ctx, &count, "SELECT count(*) FROM rest_request_logs"))
+	if count != 0 {
+		t.Fatal("journal entry leaked after stop", count)
 	}
 }
