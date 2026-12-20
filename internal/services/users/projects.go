@@ -12,13 +12,26 @@ import (
 )
 
 func (s *Service) projects(w http.ResponseWriter, r *http.Request, user int) {
-	page, err := directory.Paginated(r.URL, "sort", "subjectType", "subjectId")
+	page, err := directory.Paginated(r.URL, "sort", "subjectType", "subjectId", "protocol", "role")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	q := r.URL.Query()
 	filter := models.UserProjectFilter{Name: page.Filter, Limit: page.Limit, Offset: page.Offset(), Sort: q.Get("sort")}
+	filter.Protocol, filter.Role = q.Get("protocol"), q.Get("role")
+	switch filter.Protocol {
+	case "", "http", "grpc", "graphql":
+	default:
+		http.Error(w, "expected protocol http, grpc or graphql", http.StatusBadRequest)
+		return
+	}
+	switch filter.Role {
+	case "", "read", "write", "admin":
+	default:
+		http.Error(w, "expected role read, write or admin", http.StatusBadRequest)
+		return
+	}
 	if q.Has("subjectType") || q.Has("subjectId") {
 		filter.SubjectType = q.Get("subjectType")
 		id, err := strconv.ParseInt(q.Get("subjectId"), 10, 32)

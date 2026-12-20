@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"SuperStub/internal/domain/models"
@@ -56,5 +57,45 @@ func TestProjectSortFields(t *testing.T) {
 	}
 	if order, err := projectOrdering(""); err != nil || order != "p.created_at DESC,p.id" {
 		t.Fatal(order, err)
+	}
+}
+
+func TestProjectDirectoryFiltersBeforeCountingAndPaging(t *testing.T) {
+	s := auditTestStorage(t, 79)
+	_, err := s.db.Exec(`INSERT INTO users(username,password_hash,role) VALUES ('root','','admin'),('alice','','user');
+        INSERT INTO projects(name) VALUES('mixed'),('schema'),('hidden'),('contract'),('rpc');
+        INSERT INTO role_models(project_id,user_id,role) VALUES(1,2,'read'),(2,2,'read'),(3,2,'read'),(5,2,'read'),(6,2,'write');
+        INSERT INTO teams(name) VALUES('QA');
+        INSERT INTO team_members(team_id,user_id) VALUES (1,2);
+        INSERT INTO project_team_roles(project_id,team_id,role) VALUES(2,1,'write');
+        INSERT INTO reststubs(project_id,name,path,method,type,response_body) VALUES(2,'test','/ok','GET','text','ok'),(4,'secret','/ok','GET','text','ok');
+        INSERT INTO grpc_protos(project_id,service_name,proto_file) VALUES(2,'sample.Svc','test');
+        INSERT INTO grpc_stubs(project_id,name,path,response_body) VALUES(6,'example','/sample.Svc/Ping','{}');
+        INSERT INTO project_openapi_contracts(project_id,document) VALUES(5,'{}');
+        INSERT INTO project_graphql_schemas(project_id,document) VALUES(2,'type Query { n: Int }'),(3,'type Query { n: Int }');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		user              int
+		protocol, role    string
+		offset, total, id int
+		labels            string
+	}{
+		{2, "http", "", 1, 2, 2, "http,grpc,graphql"},
+		{2, "grpc", "write", 1, 2, 6, "grpc"},
+		{2, "graphql", "read", 0, 1, 3, "graphql"},
+		{2, "http", "read", 0, 1, 5, "http"},
+		{2, "grpc", "read", 0, 0, 0, ""},
+		{2, "", "read", 1, 3, 1, ""},
+		{1, "http", "admin", 1, 3, 4, "http"},
+	} {
+		list, total, err := s.UserProjects(context.Background(), tc.user, models.UserProjectFilter{
+			Protocol: tc.protocol, Role: tc.role, Sort: "name", Limit: 1, Offset: tc.offset,
+		})
+		if err != nil || total != tc.total || len(list) > 1 || (len(list) == 0) != (tc.id == 0) ||
+			len(list) == 1 && (list[0].ID != tc.id || list[0].Protocols == nil || strings.Join(list[0].Protocols, ",") != tc.labels) {
+			t.Errorf("%+v: got %+v total %d err %v", tc, list, total, err)
+		}
 	}
 }
