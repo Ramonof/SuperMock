@@ -18,13 +18,15 @@ func TestWholeProjectRestore(t *testing.T) {
 
 func checkWholeProjectRestore(t *testing.T, version int) {
 	s := auditTestStorage(t, version)
-	// Exercise both legacy stub layouts with the current OpenAPI snapshot schema.
-	portal, err := os.ReadFile("../../../migrations/110_openapi_portal_oidc.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(string(portal)); err != nil {
-		t.Fatal(err)
+	// Exercise both legacy stub layouts with the current project settings schema.
+	for _, name := range []string{"110_openapi_portal_oidc", "111_journal_client_ip"} {
+		data, err := os.ReadFile("../../../migrations/" + name + ".up.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.db.Exec(string(data)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ctx := audit.WithActor(context.Background(), "editor")
 	run := func(q string, args ...any) {
@@ -54,7 +56,7 @@ func checkWholeProjectRestore(t *testing.T, version int) {
 		INSERT INTO project_graphql_schemas(project_id,document) VALUES(1,'type Query { id: ID }');
 		INSERT INTO project_response_delays VALUES(1,'{"type":"fixed","milliseconds":10}');
 		INSERT INTO project_chaos VALUES(1,'{"enabled":false}');
-		INSERT INTO project_journal_capture(project_id,record_url) VALUES(1,true);
+		INSERT INTO project_journal_capture(project_id,record_url,record_client_ip) VALUES(1,true,true);
 		COMMIT`)
 	selected := history()[0].ID
 	run(`BEGIN;
@@ -70,7 +72,7 @@ func checkWholeProjectRestore(t *testing.T, version int) {
 		DELETE FROM project_chaos; DELETE FROM project_response_delays;
 		UPDATE project_openapi_contracts SET document='new contract',revision=DEFAULT;
 		UPDATE project_graphql_schemas SET document='type Query { value: String }',revision=DEFAULT;
-		UPDATE project_journal_capture SET record_url=false;
+		UPDATE project_journal_capture SET record_url=false,record_client_ip=false;
 		COMMIT`)
 	if err := s.ReplaceDescriptorSet(ctx, 1, descriptorWithMethods(t, "billing"), []string{"billing"}); err != nil {
 		t.Fatal(err)

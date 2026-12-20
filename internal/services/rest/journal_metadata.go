@@ -29,6 +29,9 @@ func loggedRequest(entry models.RestRequestLog, created time.Time) map[string]an
 		result["bodyAsBase64"] = *entry.BinaryBody
 	}
 	if fields := entry.RequestFields; fields != nil {
+		if fields.ClientIP != "" {
+			result["clientIp"] = fields.ClientIP
+		}
 		if fields.URL != "" {
 			result["url"] = fields.URL
 			if origin, ok := recordedOriginOrURL(fields, "baseUrl"); ok {

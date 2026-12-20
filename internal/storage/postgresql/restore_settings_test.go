@@ -24,8 +24,8 @@ func TestRestoreProjectSettings(t *testing.T) {
 		COMMIT`); err != nil {
 		t.Fatal(err)
 	}
-	// Restore a journal version saved before webhook and expression capture existed.
-	for _, name := range []string{"60_webhook_traffic", "65_expression_diagnostics"} {
+	// Restore a journal version saved before webhook, expression and client IP capture existed.
+	for _, name := range []string{"60_webhook_traffic", "65_expression_diagnostics", "111_journal_client_ip"} {
 		migration, err := os.ReadFile("../../../migrations/" + name + ".up.sql")
 		if err != nil {
 			t.Fatal(err)

@@ -14,6 +14,7 @@ import (
 )
 
 type JournalSettings struct {
+	RecordClientIP         bool     `json:"recordClientIp,omitempty"`
 	RecordExpressionOutput bool     `json:"recordExpressionOutput,omitempty"`
 	RecordWebhookTraffic   bool     `json:"recordWebhookTraffic,omitempty"`
 	IncludeBinaryBodies    bool     `json:"includeBinaryBodies,omitempty"`
@@ -28,6 +29,7 @@ type JournalSettings struct {
 // Omitted fields retain their stored settings. An empty list disables
 // capture for that field type.
 type JournalSettingsUpdate struct {
+	RecordClientIP         *bool    `json:"recordClientIp"`
 	RecordExpressionOutput *bool    `json:"recordExpressionOutput"`
 	RecordWebhookTraffic   *bool    `json:"recordWebhookTraffic"`
 	IncludeBinaryBodies    *bool    `json:"includeBinaryBodies"`
@@ -40,7 +42,7 @@ type JournalSettingsUpdate struct {
 }
 
 func (u *JournalSettingsUpdate) Validate() error {
-	if u.RecordExpressionOutput == nil && u.RecordWebhookTraffic == nil && u.IncludeBinaryBodies == nil && u.RecordBodies == nil && u.RecordURL == nil && u.RecordOrigin == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
+	if u.RecordClientIP == nil && u.RecordExpressionOutput == nil && u.RecordWebhookTraffic == nil && u.IncludeBinaryBodies == nil && u.RecordBodies == nil && u.RecordURL == nil && u.RecordOrigin == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
 		return errors.New("provide a journal capture setting")
 	}
 	for i, name := range u.HeaderNames {
@@ -80,6 +82,7 @@ type ExpressionDiagnostics struct {
 }
 
 type JournalFields struct {
+	ClientIP              string                 `json:"clientIp,omitempty"`
 	StubMetadata          StubMetadata           `json:"stubMetadata,omitempty"`
 	ExpressionDiagnostics *ExpressionDiagnostics `json:"expressionDiagnostics,omitempty"`
 	Scheme                string                 `json:"scheme,omitempty"`
@@ -166,7 +169,10 @@ func (s JournalSettings) CaptureFields(r *http.Request) *JournalFields {
 		}
 		f.Cookies = collect(s.CookieNames, func(name string) []string { return values[name] })
 	}
-	if len(f.Headers)+len(f.Query)+len(f.Cookies) == 0 {
+	if s.RecordClientIP {
+		f.ClientIP = ClientIP(r)
+	}
+	if f.ClientIP == "" && len(f.Headers)+len(f.Query)+len(f.Cookies) == 0 {
 		return nil
 	}
 	return f

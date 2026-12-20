@@ -260,6 +260,9 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 			}
 			return value, ok
 		case "clientIp":
+			if m.recorded.ClientIP != "" {
+				return m.recorded.ClientIP, true
+			}
 			if m.missingCapture != nil {
 				*m.missingCapture = true
 			}
