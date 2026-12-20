@@ -35,3 +35,15 @@ PUT заменяет настройку целиком. Непустой `httpEr
 ## Валидация OpenAPI
 
 С миграции 109 режим `none` в `/projects/{project_id}/openapi-contract?mode=none` отключает проверку запросов и ответов, сохраняя документ. В редакторе выберите **Keep document without validation** и сохраните изменения. Настройки генерации и публикации остаются доступны. Кнопка **Delete saved contract** удаляет документ. При откате миграции режим `none` заменяется на `soft`.
+
+### Настройки контракта через Cloud
+
+`GET` и [PUT /settings/openapi](https://docs.wiremock.io/api-reference/settings/update-openapi-settings) читают и заменяют параметры сохранённого контракта. Ответ не содержит сам документ. При отсутствии контракта GET показывает выключенные настройки, а PUT возвращает 409. Изменение версии во время записи также возвращает 409.
+
+Пример запроса с проверкой по спецификации и закрытой документацией
+
+```json
+{"openapi":{"validationMode":"hard_spec_compliant","portalEnabled":false,"portalSecurity":{"type":"NONE"},"generateOpenApiFromStubs":false,"generateStubsFromOpenApi":false,"generateDefaultStubs":false}}
+```
+
+Поддерживаются `none`, `soft`, `hard` и `hard_spec_compliant` (в SuperMock это `hard-spec`). Пропущенный режим означает `none`, пропущенные переключатели выключены. Область проверки ответов сохраняется. При `portalEnabled: true` документация становится публичной. Запрос с `portalSecurity.type: OIDC` отклоняется с 422 без изменения настроек, поскольку портал пока не проверяет OIDC.

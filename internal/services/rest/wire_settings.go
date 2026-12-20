@@ -29,6 +29,7 @@ func (s *Rest) RegisterWireSettings(api *mux.Router, auth utils.ProjectAuthorize
 		api.Handle(wireAPIPath+suffix, utils.ProjectAccess(auth, s.wireProject(handler))).Methods(append(methods, "OPTIONS")...)
 	}
 	route("/scenarios", s.wireScenarios, "GET")
+	route("/settings/openapi", wireSettingsRequest(16<<10, s.wireOpenAPISettings), "GET", "PUT")
 	limits := wireSettingsRequest(1<<20, s.ManageRateLimits)
 	route("/settings/rateLimits", limits, "GET", "POST", "PUT")
 	route("/settings/rateLimits/{name}", limits, "GET", "PUT", "DELETE")
@@ -157,8 +158,8 @@ func wireSettingsRequest(limit int64, next http.HandlerFunc) http.HandlerFunc {
 			}
 			dec := json.NewDecoder(bytes.NewReader(raw))
 			dec.UseNumber()
-			if err != nil || !utf8.Valid(raw) || !json.Valid(raw) || !uniquePattern(dec, 0) {
-				http.Error(w, "expected a single settings document with unique fields", 400)
+			if err != nil || !utf8.Valid(raw) || !json.Valid(raw) || !uniqueJSONValue(dec, 0, false) {
+				http.Error(w, "expected a single settings document with unique fields and no nulls", 400)
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(raw))

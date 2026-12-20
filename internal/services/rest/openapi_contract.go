@@ -180,42 +180,58 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			enabled := value[0] == "true"
 			*target = &enabled
 		}
-		var buildErr error
-		generation := models.OpenAPIStubGeneration{PreviousGroups: previousOpenAPIGroups, Enabled: option, GenerateDocument: generateDocument, GenerateDefaults: generateDefaults, PublicDocumentation: publicDocumentation, Build: func(defaults bool) ([]models.RestStub, error) {
-			var stubs []models.RestStub
-			stubs, buildErr = compileOpenAPIWithDefaults(data, project, true, true, defaults)
-			return stubs, buildErr
-		}}
-		err = store.PutOpenAPIContract(ctx, project, models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses", Mode: mode}, revision, generation)
-		if buildErr != nil {
-			writeOpenAPIGenerationError(w, buildErr)
-			return
-		}
-		if errors.Is(err, storage.ErrOpenAPIStubConflict) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusConflict)
-			writeJSON(w, map[string]string{"code": "generated_stub_conflict", "message": err.Error()})
-			return
-		}
-		if errors.Is(err, models.ErrUnknownRateLimit) {
-			http.Error(w, err.Error(), 400)
+		generation := models.OpenAPIStubGeneration{Enabled: option, GenerateDocument: generateDocument, GenerateDefaults: generateDefaults, PublicDocumentation: publicDocumentation}
+		contract := models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses", Mode: mode}
+		if !saveProjectContract(w, ctx, store, project, contract, revision, generation) {
 			return
 		}
 	case http.MethodDelete:
-		err = store.DeleteOpenAPIContract(ctx, project, revision)
+		if !contractWriteOK(w, store.DeleteOpenAPIContract(ctx, project, revision)) {
+			return
+		}
 	default:
 		http.Error(w, "unsupported method", 405)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func saveProjectContract(w http.ResponseWriter, ctx context.Context, store contractStore, project int, contract models.OpenAPIContract, revision *int64, generation models.OpenAPIStubGeneration) bool {
+	var buildErr error
+	generation.PreviousGroups = previousOpenAPIGroups
+	generation.Build = func(defaults bool) ([]models.RestStub, error) {
+		var stubs []models.RestStub
+		stubs, buildErr = compileOpenAPIWithDefaults([]byte(contract.Document), project, true, true, defaults)
+		return stubs, buildErr
+	}
+	err := store.PutOpenAPIContract(ctx, project, contract, revision, generation)
+	if buildErr != nil {
+		writeOpenAPIGenerationError(w, buildErr)
+		return false
+	}
+	if errors.Is(err, storage.ErrOpenAPIStubConflict) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		writeJSON(w, map[string]string{"code": "generated_stub_conflict", "message": err.Error()})
+		return false
+	}
+	if errors.Is(err, models.ErrUnknownRateLimit) {
+		http.Error(w, err.Error(), 400)
+		return false
+	}
+	return contractWriteOK(w, err)
+}
+
+func contractWriteOK(w http.ResponseWriter, err error) bool {
 	if errors.Is(err, storage.ErrConflict) {
 		http.Error(w, "The saved contract changed. Reload the saved version before writing.", http.StatusConflict)
-		return
+		return false
 	}
 	if err != nil {
 		http.Error(w, "contract storage unavailable", 500)
-		return
+		return false
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return true
 }
 
 func (s *Rest) projectContract(ctx context.Context, project int) (*cachedContract, error) {

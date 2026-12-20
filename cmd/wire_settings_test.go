@@ -71,6 +71,7 @@ func checkWireSettings(t *testing.T, call mappingCall, owner, reader, id string)
 	checkWireChaos(t, call, owner, reader, base, public, id)
 	checkWireLimits(t, call, owner, reader, base, public, id)
 	checkWireNamedLimit(t, call, owner, reader, base, id)
+	checkWireContract(t, call, owner, reader, base, id)
 	for _, key := range keys {
 		call("DELETE", base+"/mappings/"+key, owner, "", 200)
 	}
@@ -262,4 +263,43 @@ func checkWireNamedLimit(t *testing.T, call mappingCall, owner, reader, base, id
 	}
 	call("GET", link.Links.Self, reader, "", 200)
 	call("DELETE", link.Links.Self, owner, "", 204)
+}
+
+func checkWireContract(t *testing.T, call mappingCall, owner, reader, base, id string) {
+	t.Helper()
+	path := base + "/settings/openapi"
+	local := "/api/v1/projects/" + id + "/openapi-contract"
+	portal := "/api/v1/public/openapi/" + id
+	const config = `{"openapi":{"portalEnabled":true,"portalSecurity":{"type":"NONE"},"validationMode":"hard_spec_compliant","generateOpenApiFromStubs":true,"generateStubsFromOpenApi":false,"generateDefaultStubs":true}}`
+	if got := call("GET", path, reader, "", 200); !strings.Contains(got, `"validationMode":"none"`) {
+		t.Fatal(got)
+	}
+	call("PUT", path, owner, config, 409)
+	const document = `{"openapi":"3.0.3","info":{"title":"Store","version":"1"},"paths":{"/catalog":{"get":{"responses":{"200":{"description":"available"}}}}}}`
+	call("PUT", local+"?scope=requests-and-responses", owner, document, 204)
+	defer call("DELETE", local, owner, "", 204)
+	call("PUT", path, reader, config, 403)
+	call("PUT", path, owner, strings.Replace(config, "NONE", "OIDC", 1), 422)
+	call("GET", portal, "", "", 404)
+	for _, bad := range []string{`{"openapi":null}`, `{"openapi":{"validationMode":"unknown"}}`, `{"openapi":{"generateDefaultStub":true}}`, `{"openapi":{"validationMode":null}}`} {
+		call("PUT", path, owner, bad, 400)
+	}
+	if got := call("PUT", path, owner, config, 200); strings.TrimSpace(got) != config {
+		t.Fatal(got)
+	}
+	if got := call("GET", path, reader, "", 200); strings.TrimSpace(got) != config {
+		t.Fatal(got)
+	}
+	call("GET", portal, "", "", 200)
+	if got := call("GET", local+"?view=settings", reader, "", 200); !strings.Contains(got, `"mode":"hard-spec"`) || !strings.Contains(got, `"validateResponses":true`) {
+		t.Fatal(got)
+	}
+	call("PUT", path, owner, `{"openapi":{"generateDefaultStubs":true}}`, 200)
+	call("GET", portal, "", "", 404)
+	if got := call("GET", local+"?view=settings", reader, "", 200); !strings.Contains(got, `"mode":"none"`) || !strings.Contains(got, `"generateDefaults":true`) {
+		t.Fatal(got)
+	}
+	if got := call("GET", local, reader, "", 200); got != document {
+		t.Fatal(got)
+	}
 }

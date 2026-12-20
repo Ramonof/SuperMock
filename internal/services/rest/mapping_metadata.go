@@ -41,6 +41,10 @@ func (s *Rest) RegisterMappings(api *mux.Router, auth utils.ProjectAuthorizer) {
 // Reject duplicate matcher fields, including nested keys. A second condition
 // must never silently replace the first one on a removal request.
 func uniquePattern(dec *json.Decoder, depth int) bool {
+	return uniqueJSONValue(dec, depth, true)
+}
+
+func uniqueJSONValue(dec *json.Decoder, depth int, allowNull bool) bool {
 	if depth > 128 {
 		return false
 	}
@@ -49,19 +53,21 @@ func uniquePattern(dec *json.Decoder, depth int) bool {
 		return false
 	}
 	switch token {
+	case nil:
+		return allowNull
 	case json.Delim('{'):
 		seen := map[string]bool{}
 		for dec.More() {
 			key, err := dec.Token()
 			name, ok := key.(string)
-			if err != nil || !ok || seen[name] || !uniquePattern(dec, depth+1) {
+			if err != nil || !ok || seen[name] || !uniqueJSONValue(dec, depth+1, allowNull) {
 				return false
 			}
 			seen[name] = true
 		}
 	case json.Delim('['):
 		for dec.More() {
-			if !uniquePattern(dec, depth+1) {
+			if !uniqueJSONValue(dec, depth+1, allowNull) {
 				return false
 			}
 		}
