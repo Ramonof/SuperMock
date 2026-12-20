@@ -171,3 +171,65 @@ func TestSourceCLIPush(t *testing.T) {
 		t.Fatal(writes.Load())
 	}
 }
+
+func TestSourceCLIPushDelimiter(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test")
+	t.Setenv("WMC_DATA_SOURCES_PUSH_DELIMITER", "")
+	t.Setenv("WMC_VALUES_CONFIG_FILE", writeManifest(t, "data_sources:\n  push:\n    delimiter: ';'\n"))
+	writes := make(chan string, 10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/data-sources/1/metadata":
+			io.WriteString(w, `{"dataSource":{"id":1,"kind":"csv"}}`)
+		case "PUT /api/v1/data-sources/1":
+			var change map[string]any
+			if json.NewDecoder(r.Body).Decode(&change) != nil || change["column_types"] != nil || change["name"] != nil {
+				t.Error(change)
+			}
+			content, _ := change["contents"].(string)
+			writes <- content
+			w.WriteHeader(204)
+		default:
+			t.Error(r.URL)
+		}
+	}))
+	defer srv.Close()
+	push := func(raw string, args ...string) error {
+		return dataSourcesCommand(context.Background(), append([]string{"push", "--api", srv.URL, "1"}, args...), strings.NewReader(raw), io.Discard, io.Discard)
+	}
+	check := func(want string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-writes:
+			if got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		default:
+			t.Fatal("missing upload")
+		}
+	}
+	check("ID,Name\n01,\"Tea, hot\"\n02,\"line\nbreak\"\n", push("\uFEFFID;Name\r\n01;Tea, hot\r\n02;\"line\r\nbreak\"\r\n"))
+	t.Setenv("WMC_DATA_SOURCES_PUSH_DELIMITER", "tab")
+	check("ID,Name\n01,\"Tea, hot\"\n", push("ID\tName\n01\tTea, hot\n"))
+	root := t.TempDir()
+	writePlayback(t, root, "stock.txt", "ID⋮Name\n7⋮\"Green⋮tea\"\n")
+	check("ID,Name\n7,Green⋮tea\n", push("", "--delimiter=⋮", "--file", filepath.Join(root, "stock.txt")))
+	check("id\n\"\"\n", push("id\n\"\"\n", "--delimiter=;"))
+	check("ID,Name\r\n1,X", push("ID,Name\r\n1,X", "--delimiter=,"))
+	for _, delimiter := range []string{"", "||", "\"", "\r", "\n", "\x00", "\ufffd"} {
+		if err := push("id\n1\n", "--delimiter="+delimiter); err == nil {
+			t.Errorf("accepted delimiter %q", delimiter)
+		}
+	}
+	for _, bad := range []string{"id;name\n1", "id;name\n\"open", "id;ID\n1;2", "id;name\n1;\xff", "id;name\n1;" + strings.Repeat(",", (2<<20)-11)} {
+		if err := push(bad, "--delimiter=;"); err == nil {
+			t.Error("invalid CSV uploaded")
+		}
+	}
+	if len(writes) != 0 {
+		t.Fatal("unexpected uploads", len(writes))
+	}
+}

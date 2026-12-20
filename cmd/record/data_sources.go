@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"text/tabwriter"
 	"unicode"
+	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
 )
@@ -88,14 +90,29 @@ func transferCSV(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	flags.Func("file", "local CSV file", choose)
 	flags.Func("f", "alias for --file", choose)
 	var overwrite bool
+	delimiter := ','
+	defaults := []string{"file"}
 	if args[0] == "pull" {
 		flags.BoolVar(&overwrite, "overwrite", false, "replace an existing local file")
+	} else {
+		defaults = append(defaults, "delimiter")
+		flags.Func("delimiter", "input CSV separator (one character or tab, default comma)", func(value string) error {
+			if value == "tab" {
+				value = "\t"
+			}
+			r, n := utf8.DecodeRuneInString(value)
+			if n != len(value) || r == utf8.RuneError || r == 0 || r == '"' || r == '\r' || r == '\n' {
+				return errors.New("expected one CSV delimiter character or tab")
+			}
+			delimiter = r
+			return nil
+		})
 	}
 	ids, err := commandOperands(flags, args[1:])
 	if err != nil {
 		return err
 	}
-	if err := nestedDefaults(flags, "data-sources", args[0], "file"); err != nil {
+	if err := nestedDefaults(flags, "data-sources", args[0], defaults...); err != nil {
 		return err
 	}
 	if len(ids) != 1 || overwrite && file == "" {
@@ -118,7 +135,7 @@ func transferCSV(ctx context.Context, args []string, stdin io.Reader, stdout, st
 		return errors.New("data transfer requires a CSV source")
 	}
 	if args[0] == "push" {
-		return client.pushCSV(ctx, path, file, stdin, stderr)
+		return client.pushCSV(ctx, path, file, delimiter, stdin, stderr)
 	}
 	var data []byte
 	if err := client.requestWithType(ctx, "GET", path+"/data", nil, "", &data); err != nil {
@@ -134,7 +151,7 @@ func transferCSV(ctx context.Context, args []string, stdin io.Reader, stdout, st
 	return err
 }
 
-func (c *adminClient) pushCSV(ctx context.Context, path, file string, stdin io.Reader, stderr io.Writer) error {
+func (c *adminClient) pushCSV(ctx context.Context, path, file string, delimiter rune, stdin io.Reader, stderr io.Writer) error {
 	var data []byte
 	var err error
 	if file != "" {
@@ -151,6 +168,12 @@ func (c *adminClient) pushCSV(ctx context.Context, path, file string, stdin io.R
 		return err
 	}
 	contents := string(data)
+	if delimiter != ',' {
+		contents, err = normalizeDelimitedCSV(contents, delimiter)
+		if err != nil {
+			return err
+		}
+	}
 	if _, err := models.ParseCSVTable(contents); err != nil {
 		return err
 	}
@@ -159,4 +182,44 @@ func (c *adminClient) pushCSV(ctx context.Context, path, file string, stdin io.R
 		return err
 	}
 	return c.requestWithType(ctx, "PUT", path, body, "application/json", nil)
+}
+
+// Preserve the original bytes for ordinary comma-separated uploads.
+// Only convert a nonstandard input dialect, including its quoted fields.
+func normalizeDelimitedCSV(raw string, delimiter rune) (string, error) {
+	if len(raw) > models.MaxCSVBytes || !utf8.ValidString(raw) {
+		return "", errors.New("expected UTF-8 CSV input up to 2 MiB")
+	}
+	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(raw, "\uFEFF")))
+	reader.Comma = delimiter
+	reader.ReuseRecord = true
+	var out strings.Builder
+	writer := csv.NewWriter(&out)
+	for records := 0; ; records++ {
+		fields, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if records > 10000 || len(fields) > 128 {
+			return "", errors.New("CSV exceeds 10000 rows or 128 columns")
+		}
+		if len(fields) == 1 && fields[0] == "" {
+			// encoding/csv skips blank lines on the next read.
+			writer.Flush()
+			out.WriteString("\"\"\n")
+		} else if err = writer.Write(fields); err != nil {
+			return "", err
+		}
+		if out.Len() > models.MaxCSVBytes {
+			return "", errors.New("normalized CSV exceeds 2 MiB")
+		}
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		return "", err
+	}
+	return out.String(), nil
 }
