@@ -2,10 +2,14 @@ package rest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
@@ -17,6 +21,7 @@ const requestsPath = "/{scope:projects|mock-apis}/{project_id}/requests"
 
 func (s *Rest) registerWireJournal(api *mux.Router, auth utils.ProjectAuthorizer) {
 	api.Handle(requestsPath+"/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveRequestsByMetadata))).Methods("POST", "OPTIONS")
+	api.Handle(requestsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.listWireRequests))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath+"/count", utils.ProjectReadAccess(auth, http.HandlerFunc(s.countWireRequests))).Methods("POST", "OPTIONS")
 }
 
@@ -76,4 +81,68 @@ func (s *Rest) countWireRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]int64{"count": count})
+}
+
+type wireJournalLister interface {
+	ListWireRequests(context.Context, string, *time.Time, int, func(models.WireJournalEntry) error) (int64, error)
+}
+
+func wireEvent(row models.WireJournalEntry) map[string]any {
+	request := loggedRequest(row.RestRequestLog, row.LoggedAt)
+	delete(request, "id")
+	request["loggedDateString"] = row.LoggedAt.UTC().Format(time.RFC3339Nano)
+	return map[string]any{
+		"id": row.UUID, "request": request,
+		"responseDefinition": map[string]any{"status": row.Status, "fromConfiguredStub": row.Matched, "transformers": []string{}, "transformerParameters": map[string]any{}},
+	}
+}
+
+func (s *Rest) listWireRequests(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "OPTIONS" {
+		w.WriteHeader(204)
+		return
+	}
+	params, err := url.ParseQuery(r.URL.RawQuery)
+	var limit int
+	var since *time.Time
+	for name, values := range params {
+		if err != nil || len(values) != 1 {
+			http.Error(w, "invalid journal parameters", 400)
+			return
+		}
+		switch name {
+		case "limit":
+			limit, err = strconv.Atoi(values[0])
+			if err != nil || limit < 1 {
+				http.Error(w, "limit must be a positive integer", 400)
+				return
+			}
+		case "since":
+			instant, e := time.Parse(time.RFC3339Nano, values[0])
+			if e != nil {
+				http.Error(w, "since must be an RFC 3339 timestamp", 400)
+				return
+			}
+			since = &instant
+		default:
+			http.Error(w, "unknown journal parameter", 400)
+			return
+		}
+	}
+	if err != nil {
+		http.Error(w, "invalid journal parameters", 400)
+		return
+	}
+	store, ok := s.stubProvider.(wireJournalLister)
+	if !ok {
+		http.Error(w, "request logging unavailable", 500)
+		return
+	}
+	var total int64
+	writeJournalArray(w, &total, func(emit func(any) error) error {
+		total, err = store.ListWireRequests(r.Context(), mux.Vars(r)["project_id"], since, limit, func(entry models.WireJournalEntry) error {
+			return emit(wireEvent(entry))
+		})
+		return err
+	})
 }

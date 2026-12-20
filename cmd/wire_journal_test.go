@@ -1,6 +1,8 @@
 package app
 
 import (
+	"encoding/json"
+	"github.com/google/uuid"
 	"strings"
 	"testing"
 )
@@ -30,4 +32,51 @@ func checkWireJournal(t *testing.T, call mappingCall, owner, reader, id string) 
 	}
 	call("POST", root+"/count?method=GET", reader, "{}", 400)
 	call("POST", root+"/count", reader, strings.Repeat(" ", 1<<20)+"{}", 413)
+	checkJournalList(t, call, root, alias, reader)
+}
+
+type journalPage struct {
+	Requests []struct {
+		ID      string
+		Request struct {
+			URL, Method, LoggedDateString string
+			LoggedDate                    int64
+		}
+		ResponseDefinition struct {
+			Status             int
+			FromConfiguredStub bool
+		}
+	}
+	Meta                   struct{ Total int }
+	RequestJournalDisabled *bool
+}
+
+func checkJournalList(t *testing.T, call mappingCall, root, alias, reader string) {
+	t.Helper()
+	read := func(path string) journalPage {
+		t.Helper()
+		var page journalPage
+		raw := call("GET", path, reader, "", 200)
+		if json.Unmarshal([]byte(raw), &page) != nil || page.Requests == nil || page.RequestJournalDisabled == nil || *page.RequestJournalDisabled || strings.Contains(raw, "hidden=1") || strings.Contains(raw, "private") {
+			t.Fatal(raw)
+		}
+		return page
+	}
+	page := read(root + "?limit=1")
+	if len(page.Requests) != 1 || page.Meta.Total < 2 {
+		t.Fatal(page)
+	}
+	row := page.Requests[0]
+	if uuid.Validate(row.ID) != nil || row.Request.URL != "/journal-two" || row.Request.Method != "POST" || row.Request.LoggedDate == 0 || row.ResponseDefinition.Status != 404 || row.ResponseDefinition.FromConfiguredStub {
+		t.Fatal(row)
+	}
+	if all := read(alias); all.Meta.Total != len(all.Requests) || all.Requests[0].ID != row.ID {
+		t.Fatal(all)
+	}
+	if later := read(root + "?since=" + row.Request.LoggedDateString); later.Meta.Total != 0 || len(later.Requests) != 0 {
+		t.Fatal(later)
+	}
+	for _, bad := range []string{"limit=0", "limit=1&limit=2", "since=yesterday", "other=1", "limit=%zz"} {
+		call("GET", root+"?"+bad, reader, "", 400)
+	}
 }

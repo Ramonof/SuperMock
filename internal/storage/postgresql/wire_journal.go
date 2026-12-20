@@ -1,0 +1,45 @@
+package postgresql
+
+import (
+	"SuperStub/internal/domain/models"
+	"context"
+	"github.com/Masterminds/squirrel"
+	"time"
+)
+
+const wireColumns = "j.id,j.request_uuid,j.method,j.path,j.status,j.matched,j.request_fields,j.request_body,j.binary_body,j.created_at AS logged_at"
+
+func (s *Storage) ListWireRequests(ctx context.Context, project string, since *time.Time, limit int, visit func(models.WireJournalEntry) error) (int64, error) {
+	// Count only lightweight rows in the window, fetching captured bodies after LIMIT.
+	page := journalQuery(project, models.RequestLogFilter{Protocol: "http"}, "id", "COUNT(*) OVER() AS total").OrderBy("created_at DESC", "id DESC")
+	if since != nil {
+		page = page.Where(squirrel.Gt{"created_at": *since})
+	}
+	if limit > 0 {
+		page = page.Limit(uint64(limit))
+	}
+	query, args, err := queryBuilder.Select(wireColumns, "page.total").FromSelect(page, "page").Join("rest_request_logs j ON j.id=page.id").OrderBy("j.created_at DESC", "j.id DESC").ToSql()
+	if err != nil {
+		return 0, err
+	}
+	rows, err := s.db.QueryxContext(ctx, query, args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var total int64
+	for rows.Next() {
+		var row struct {
+			models.WireJournalEntry
+			Total int64 `db:"total"`
+		}
+		if err := rows.StructScan(&row); err != nil {
+			return 0, err
+		}
+		if err := visit(row.WireJournalEntry); err != nil {
+			return 0, err
+		}
+		total = row.Total
+	}
+	return total, rows.Err()
+}
