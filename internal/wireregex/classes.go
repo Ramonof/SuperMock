@@ -301,7 +301,11 @@ func reduceClasses(expr string) (string, error) {
 }
 
 func Compile(expr string) (*regexp.Regexp, error) {
-	expr, err := reduceClasses(expr)
+	expr, err := expandEscapes(expr)
+	if err != nil {
+		return nil, err
+	}
+	expr, err = reduceClasses(expr)
 	if err != nil {
 		return nil, err
 	}
