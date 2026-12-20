@@ -14,6 +14,10 @@ import (
 	"SuperStub/internal/utils"
 )
 
+type wireHostCreator interface {
+	CreateWireProjectAtHost(context.Context, string, string, int, []models.RestStub, models.WireDocuments) (int, []models.RestStub, error)
+}
+
 type wireDocumentCreator interface {
 	CreateWireProjectWithDocuments(context.Context, string, int, []models.RestStub, models.WireDocuments) (int, []models.RestStub, error)
 }
@@ -46,10 +50,10 @@ func (service *Rest) CreateWireProject(w http.ResponseWriter, r *http.Request) {
 	if !ok || !service.validateWireDocuments(w, r, 0, docs) {
 		return
 	}
-	service.saveWireProject(w, r, principal, name, stubs, docs)
+	service.saveWireProject(w, r, principal, name, "", stubs, docs)
 }
 
-func (service *Rest) saveWireProject(w http.ResponseWriter, r *http.Request, principal utils.Principal, name string, stubs []models.RestStub, docs *models.WireDocuments) {
+func (service *Rest) saveWireProject(w http.ResponseWriter, r *http.Request, principal utils.Principal, name, hostname string, stubs []models.RestStub, docs *models.WireDocuments) {
 	writer, ok := service.stubSaver.(wireProjectCreator)
 	if !ok {
 		http.Error(w, "project creation unavailable", 500)
@@ -62,7 +66,18 @@ func (service *Rest) saveWireProject(w http.ResponseWriter, r *http.Request, pri
 	var id int
 	var saved []models.RestStub
 	var err error
-	if docs != nil {
+	if hostname != "" {
+		creator, ok := service.stubSaver.(wireHostCreator)
+		if !ok {
+			http.Error(w, "host reservation unavailable", 500)
+			return
+		}
+		var documents models.WireDocuments
+		if docs != nil {
+			documents = *docs
+		}
+		id, saved, err = creator.CreateWireProjectAtHost(r.Context(), name, hostname, owner, stubs, documents)
+	} else if docs != nil {
 		publisher, ok := service.stubSaver.(wireDocumentCreator)
 		if !ok {
 			http.Error(w, "atomic document creation unavailable", 500)
@@ -76,7 +91,7 @@ func (service *Rest) saveWireProject(w http.ResponseWriter, r *http.Request, pri
 	case errors.Is(err, grpcschema.ErrPackageConflict):
 		http.Error(w, err.Error(), 409)
 	case errors.Is(err, storage.ErrConflict):
-		http.Error(w, "project name or mappings conflict", 409)
+		http.Error(w, "project name, hostname or mappings conflict", 409)
 	case errors.Is(err, models.ErrUnknownRateLimit):
 		http.Error(w, err.Error(), 400)
 	case err != nil:

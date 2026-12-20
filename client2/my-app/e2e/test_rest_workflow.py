@@ -2744,12 +2744,16 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_role("button", name="Start from a template").click()
                 page.get_by_label("Search templates").fill("commerce")
                 page.get_by_label("API template", exact=True).select_option(slug)
+                page.get_by_label("Use a custom subdomain").check()
+                page.get_by_label("Mock subdomain", exact=True).fill(slug)
                 expect(page.get_by_text("/orders", exact=True)).to_be_visible()
                 self.assertTrue(page.locator(".project-create").evaluate("e => e.scrollWidth <= e.clientWidth"))
                 with page.expect_response(lambda r: slug + "/projects?" in r.url and r.request.method == "POST") as response:
                     page.get_by_label("Create project").click()
                 self.assertEqual(response.value.status, 201)
                 project = response.value.json()["id"]
+                metadata = page.request.get(f"{api}/api/v1/mock-apis/{project}", headers=headers)
+                self.assertEqual(metadata.json()["mockApi"]["hostname"], slug)
                 expect(page.get_by_role("link").filter(has_text=name)).to_be_visible()
                 mock = page.request.get(f"{api}/projects/{project}/orders")
                 self.assertEqual((mock.status, mock.text()), (202, "from catalogue"))

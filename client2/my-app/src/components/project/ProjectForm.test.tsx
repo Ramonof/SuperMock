@@ -93,7 +93,9 @@ it("filters templates, previews routes and creates the reviewed version only", a
     const form = setup();
     fireEvent.click(screen.getByRole("button", {name: "Start from a template"}));
     const select = await screen.findByLabelText("API template");
-    expect((screen.getByLabelText("Use a custom subdomain") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("Use a custom subdomain"));
+    const hostname = screen.getByLabelText("Mock subdomain");
+    fireEvent.change(hostname, {target: {value: "Orders"}});
     fireEvent.submit(form);
     expect(request).toHaveBeenCalledTimes(1);
     fireEvent.change(screen.getByLabelText("Search templates"), {target: {value: "COMMERCE"}});
@@ -105,7 +107,8 @@ it("filters templates, previews routes and creates the reviewed version only", a
     fireEvent.submit(form);
     await screen.findByRole("button", {name: "Start from a template"});
     expect(request.mock.calls[2][0]).toMatchObject({url: "/api/v1/api-templates/orders/projects", method: "POST",
-        params: {name: "catalog"}, data: {digest: "abcd"}});
+        params: {name: "catalog"}, data: {digest: "abcd", hostname: "orders"}});
+    expect(screen.queryByLabelText("Mock subdomain")).toBeNull();
     expect((screen.getByLabelText("Project name") as HTMLInputElement).value).toBe("");
 });
 

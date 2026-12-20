@@ -28,15 +28,19 @@ type templateStore interface {
 	UpdateAPITemplates(context.Context, string, []models.APITemplate, []string) error
 }
 
-func (s *Rest) RegisterAPITemplates(api *mux.Router) {
-	api.HandleFunc("/api-templates", s.apiTemplates).Methods("GET", "OPTIONS")
-	api.HandleFunc("/api-templates/sync", s.apiTemplates).Methods("POST", "OPTIONS")
-	api.HandleFunc("/api-templates/{slug}/preview", s.apiTemplates).Methods("GET", "OPTIONS").Name("api-template-preview")
-	api.HandleFunc("/api-templates/{slug}/projects", s.apiTemplates).Methods("POST", "OPTIONS")
-	api.HandleFunc("/api-templates/{slug}", s.apiTemplates).Methods("GET", "OPTIONS")
+func (s *Rest) RegisterAPITemplates(api *mux.Router, domain string) {
+	if domain == "" {
+		domain = "mock.localhost"
+	}
+	handler := func(w http.ResponseWriter, r *http.Request) { s.apiTemplates(w, r, strings.TrimSuffix(domain, ".")) }
+	api.HandleFunc("/api-templates", handler).Methods("GET", "OPTIONS")
+	api.HandleFunc("/api-templates/sync", handler).Methods("POST", "OPTIONS")
+	api.HandleFunc("/api-templates/{slug}/preview", handler).Methods("GET", "OPTIONS").Name("api-template-preview")
+	api.HandleFunc("/api-templates/{slug}/projects", handler).Methods("POST", "OPTIONS")
+	api.HandleFunc("/api-templates/{slug}", handler).Methods("GET", "OPTIONS")
 }
 
-func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request) {
+func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request, domain string) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(204)
@@ -83,14 +87,21 @@ func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request) {
 			}
 			// Browser clients can pin a version without requiring an
 			// additional cross-origin request header.
+			var hostname string
 			if r.ContentLength != 0 {
 				var body struct {
-					Digest string `json:"digest"`
+					Digest   string `json:"digest"`
+					Hostname string `json:"hostname"`
 				}
 				d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 				d.DisallowUnknownFields()
 				if d.Decode(&body) != nil || body.Digest == "" || d.Decode(new(any)) != io.EOF {
 					http.Error(w, "expected template digest", 400)
+					return
+				}
+				hostname = strings.ToLower(body.Hostname)
+				if hostname != "" && (!models.ValidMockLabel(hostname) || len(domain)+1+len(hostname) > 253) {
+					http.Error(w, "expected a single DNS label for hostname", 400)
 					return
 				}
 				if body.Digest != summary.Digest {
@@ -111,7 +122,7 @@ func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request) {
 			if item.OpenAPI != "" {
 				docs = &models.WireDocuments{OpenAPI: &models.WireDocument{Data: []byte(item.OpenAPI)}}
 			}
-			s.saveWireProject(w, r, p, name, stubs, docs)
+			s.saveWireProject(w, r, p, name, hostname, stubs, docs)
 			return
 		}
 		w.Header().Set("ETag", tag)

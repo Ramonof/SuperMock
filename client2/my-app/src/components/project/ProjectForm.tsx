@@ -30,7 +30,7 @@ const ProjectForm = () => {
 					url: BASE_URL + "/api-templates/" + encodeURIComponent(template.slug) + "/projects",
 					method: "POST",
 					params: { name },
-					data: { digest: template.digest },
+					data: { digest: template.digest, hostname },
 				});
 				return;
 			}
@@ -94,13 +94,13 @@ const ProjectForm = () => {
 				</Button>
 			</Flex>
 			<div className="project-create-options">
-				<button className="template-toggle" type="button" disabled={isCreating || useHost}
+				<button className="template-toggle" type="button" disabled={isCreating}
 					aria-expanded={useTemplate}
 					onClick={() => { setUseTemplate(!useTemplate); setSlug(""); setError(""); }}>
 					{useTemplate ? "Start with a blank project" : "Start from a template"}
 				</button>
 				<label className="project-host-toggle">
-					<input type="checkbox" checked={useHost} disabled={isCreating || useTemplate}
+					<input type="checkbox" checked={useHost} disabled={isCreating}
 						onChange={event => { setUseHost(event.target.checked); setError(""); }} />
 					Use a custom subdomain
 				</label>

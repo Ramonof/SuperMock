@@ -11,6 +11,10 @@ func (s *Storage) CreateWireProject(ctx context.Context, name string, owner int,
 }
 
 func (s *Storage) CreateWireProjectWithDocuments(ctx context.Context, name string, owner int, stubs []models.RestStub, docs models.WireDocuments) (int, []models.RestStub, error) {
+	return s.CreateWireProjectAtHost(ctx, name, "", owner, stubs, docs)
+}
+
+func (s *Storage) CreateWireProjectAtHost(ctx context.Context, name, hostname string, owner int, stubs []models.RestStub, docs models.WireDocuments) (int, []models.RestStub, error) {
 	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return 0, nil, err
@@ -18,6 +22,9 @@ func (s *Storage) CreateWireProjectWithDocuments(ctx context.Context, name strin
 	defer tx.Rollback()
 	id, err := insertOwnedProject(ctx, tx, name, owner)
 	if err != nil {
+		return 0, nil, err
+	}
+	if err = reserveMockHost(ctx, tx, id, hostname); err != nil {
 		return 0, nil, err
 	}
 	if err = applyWireGRPC(ctx, tx, id, docs.GRPC, true); err != nil {

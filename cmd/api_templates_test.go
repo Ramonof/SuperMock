@@ -96,14 +96,24 @@ func checkTemplateProject(t *testing.T, call workspaceCall, owner, member string
 	if err := json.Unmarshal([]byte(call("GET", catalogueAPI+"/rest-demo/preview", member, "", 200)), &summary); err != nil {
 		t.Fatal(err)
 	}
+	instantiate := func(hostname string, status int) string {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"digest": summary.Digest, "hostname": hostname})
+		return call("POST", path+"?name=example", member, string(body), status)
+	}
+	instantiate("bad.host", 400)
+	instantiate("team", 409)
 	var created struct {
 		ID, Imported int
 		Name         string
 	}
-	if err := json.Unmarshal([]byte(call("POST", path+"?name=example", member, `{"digest":"`+summary.Digest+`"}`, 201)), &created); err != nil || created.ID < 1 || created.Imported != 1 || created.Name != "example" {
+	if err := json.Unmarshal([]byte(instantiate("My-Demo", 201)), &created); err != nil || created.ID < 1 || created.Imported != 1 || created.Name != "example" {
 		t.Fatal(created, err)
 	}
 	id := strconv.Itoa(created.ID)
+	if got := call("GET", "http://my-demo.mock.localhost/demo", "", "", 200); got != "from template" {
+		t.Fatal(got)
+	}
 	if got := call("GET", "/api/v1/projects/"+id+"/openapi-contract", member, "", 200); got != contract {
 		t.Fatal(got)
 	}

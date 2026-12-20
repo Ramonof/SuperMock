@@ -7,6 +7,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -22,22 +23,28 @@ func (s *Storage) CreateMockAPI(ctx context.Context, name, hostname string, owne
 	if err != nil {
 		return models.MockAPI{}, err
 	}
-	api := models.MockAPI{ID: id, Name: name}
-	if hostname != "" {
-		err = tx.QueryRowContext(ctx, `INSERT INTO mock_hostnames(project_id,hostname)
-			VALUES($1,$2) ON CONFLICT(hostname) DO NOTHING RETURNING hostname`, id, hostname).Scan(&api.Hostname)
-		var pg *pq.Error
-		if errors.Is(err, sql.ErrNoRows) || (errors.As(err, &pg) && pg.Constraint == "workspace_project_routes_hostname_key") {
-			return models.MockAPI{}, storage.ErrConflict
-		}
-		if err != nil {
-			return models.MockAPI{}, err
-		}
+	if err = reserveMockHost(ctx, tx, id, hostname); err != nil {
+		return models.MockAPI{}, err
 	}
+	api := models.MockAPI{ID: id, Name: name, Hostname: hostname}
 	if err = tx.Commit(); err != nil {
 		return models.MockAPI{}, err
 	}
 	return api, nil
+}
+
+func reserveMockHost(ctx context.Context, tx *sqlx.Tx, id int, hostname string) error {
+	if hostname == "" {
+		return nil
+	}
+	var reserved string
+	err := tx.QueryRowContext(ctx, `INSERT INTO mock_hostnames(project_id,hostname)
+        VALUES($1,$2) ON CONFLICT(hostname) DO NOTHING RETURNING hostname`, id, hostname).Scan(&reserved)
+	var pg *pq.Error
+	if errors.Is(err, sql.ErrNoRows) || (errors.As(err, &pg) && pg.Constraint == "workspace_project_routes_hostname_key") {
+		return storage.ErrConflict
+	}
+	return err
 }
 
 func (s *Storage) MockAPI(ctx context.Context, id int) (models.MockAPI, error) {
