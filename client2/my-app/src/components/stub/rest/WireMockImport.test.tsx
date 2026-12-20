@@ -20,6 +20,17 @@ it('sends the ZIP unchanged, refreshes the list and reports the imported count',
     expect(refresh).toHaveBeenCalledOnce()
 })
 
+it('opens the directory picker only from the folder button', () => {
+    render(<WireMockImport project="7" refresh={vi.fn()} />)
+    const folder = screen.getByLabelText('WireMock project folder')
+    const file = screen.getByLabelText('WireMock JSON or ZIP file')
+    expect(folder.hasAttribute('webkitdirectory')).toBe(true)
+    expect(file.hasAttribute('webkitdirectory')).toBe(false)
+    const click = vi.spyOn(folder, 'click')
+    fireEvent.click(screen.getByRole('button', { name: 'Import WireMock folder' }))
+    expect(click).toHaveBeenCalledOnce()
+})
+
 it('rejects folders without mappings and accepts a corrected selection', async () => {
     const refresh = vi.fn().mockResolvedValue(undefined)
     request.mockResolvedValue({ data: { imported: 1 } })

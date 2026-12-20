@@ -4,6 +4,9 @@ import { useRef, useState } from 'react'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
 
+// React's input typings do not include the browser's directory picker attribute in every release.
+const directoryPicker = { webkitdirectory: '' }
+
 type Upload = { data: File | FormData; headers?: Record<string, string> }
 type FolderFile = { path: string; file: File }
 
@@ -89,7 +92,7 @@ export default function WireMockImport({ project, refresh }: { project: string; 
                 const root = items.length === 1 ? items[0].webkitGetAsEntry?.() : null
                 void submit(() => readDroppedFolder(root ?? null))
             }}>Import WireMock folder</Button>
-        <input hidden ref={folderPicker} type="file" aria-label="WireMock project folder" webkitdirectory=""
+        <input hidden ref={folderPicker} type="file" aria-label="WireMock project folder" {...directoryPicker}
             onChange={event => {
                 const files = Array.from(event.currentTarget.files ?? [])
                 event.currentTarget.value = ''
