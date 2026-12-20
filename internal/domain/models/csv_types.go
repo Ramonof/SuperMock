@@ -43,6 +43,10 @@ type CSVValue struct {
 
 func (v CSVValue) Null() bool   { return v.null }
 func (v CSVValue) Text() string { return v.text }
+
+// Time returns the parsed value of a non-null temporal cell in its source zone.
+func (v CSVValue) Time() time.Time { return v.instant }
+
 func (v CSVValue) JSON() any {
 	if v.null {
 		return nil
@@ -108,6 +112,22 @@ func (t CSVTable) Cell(col int, raw string) CSVValue {
 		return CSVValue{kind: "JSON", text: raw}
 	}
 	return CSVValue{text: raw}
+}
+
+// TemporalColumn describes the fields actually present in the source.
+// A TIME cell's internal placeholder date is not a calendar value.
+func (t CSVTable) TemporalColumn(col int) (date, clock bool) {
+	if c := t.typed[col]; c != nil {
+		switch c.Type {
+		case "DATE":
+			return true, false
+		case "TIME", "TIME_TZ":
+			return false, true
+		case "DATETIME", "DATETIME_TZ":
+			return true, true
+		}
+	}
+	return false, false
 }
 
 // TextColumn reports whether a local filter may apply string functions

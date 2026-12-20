@@ -17,10 +17,11 @@ type csvArithmetic struct {
 	left, right         *csvArithmetic
 	args                []*csvArithmetic
 	textArgs            []*csvPredicate
+	extract             *csvExtract
 	scale               int // ROUND decimal places
 }
 
-var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|CEILING|CEIL|FLOOR|ROUND|MOD|COALESCE|NULLIF|CHAR_LENGTH|CHARACTER_LENGTH|OCTET_LENGTH|POSITION)\s*\(`)
+var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|CEILING|CEIL|FLOOR|ROUND|MOD|COALESCE|NULLIF|CHAR_LENGTH|CHARACTER_LENGTH|OCTET_LENGTH|POSITION|EXTRACT)\s*\(`)
 var csvNumericAtom = regexp.MustCompile(`(?i)^(?:` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?)`)
 
 func (expr *csvArithmetic) hasColumn() bool {
@@ -37,7 +38,7 @@ func (expr *csvArithmetic) hasColumn() bool {
 			return true
 		}
 	}
-	return expr.column != "" || expr.left.hasColumn() || expr.right.hasColumn()
+	return expr.extract != nil || expr.column != "" || expr.left.hasColumn() || expr.right.hasColumn()
 }
 
 // Parse only known numeric functions, identifiers, decimal constants,
@@ -129,6 +130,8 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool
 
 func (p *csvPredicateParser) numberFunction(name string, depth int, rhs bool) *csvArithmetic {
 	switch name {
+	case "EXTRACT":
+		return p.extractTime()
 	case "CHAR_LENGTH", "CHARACTER_LENGTH", "OCTET_LENGTH", "POSITION":
 		return p.stringNumber(name, depth)
 	}
@@ -228,6 +231,9 @@ func (term *csvArithmetic) numericColumns(table models.CSVTable) bool {
 	if term == nil {
 		return true
 	}
+	if term.extract != nil {
+		return term.extract.valid(table)
+	}
 	if term.column != "" {
 		col := slices.Index(table.Columns, term.column)
 		if col < 0 {
@@ -296,6 +302,9 @@ func (p csvPredicate) compareNumbers(left, right func([]string) *big.Rat) func([
 }
 
 func (term *csvArithmetic) bind(table models.CSVTable, meta requestMetadata) func([]string) *big.Rat {
+	if term.extract != nil {
+		return term.extract.bind(table)
+	}
 	if len(term.textArgs) > 0 {
 		return term.bindStringNumber(table, meta)
 	}

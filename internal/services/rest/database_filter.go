@@ -90,6 +90,8 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 	var writeNumber func(*csvArithmetic)
 	writeNumber = func(term *csvArithmetic) {
 		switch {
+		case term.extract != nil:
+			term.extract.write(&sql, driver)
 		case len(term.textArgs) > 0:
 			term.writeStringNumber(&sql, driver, operand)
 		case term.literal != "" || term.ref != nil:
