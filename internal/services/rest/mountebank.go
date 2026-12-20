@@ -71,10 +71,10 @@ func (r mbResponseEntry) delay() (*int, error) {
 }
 
 type mbResponse struct {
-	StatusCode *int              `json:"statusCode,omitempty"`
-	Headers    map[string]string `json:"headers"`
-	Body       json.RawMessage   `json:"body,omitempty"`
-	Mode       string            `json:"_mode,omitempty"`
+	StatusCode *int             `json:"statusCode,omitempty"`
+	Headers    *responseHeaders `json:"headers,omitempty"`
+	Body       json.RawMessage  `json:"body,omitempty"`
+	Mode       string           `json:"_mode,omitempty"`
 }
 
 func decodeMB(raw []byte, into any) error {
@@ -224,16 +224,14 @@ func (response mbResponse) step(defaults mbResponse) (models.ResponseStep, error
 	if fields == nil {
 		fields = defaults.Headers
 	}
-	headers := map[string]string{}
-	for key, value := range fields {
-		key = http.CanonicalHeaderKey(key)
-		if _, duplicate := headers[key]; duplicate {
-			return models.ResponseStep{}, fmt.Errorf("duplicate response header %q", key)
+	headers := responseHeaders{}
+	if fields != nil {
+		for key, values := range *fields {
+			headers[http.CanonicalHeaderKey(key)] = values
 		}
-		headers[key] = value
 	}
 	if _, hasConnection := headers["Connection"]; !hasConnection {
-		headers["Connection"] = "close"
+		headers["Connection"] = []string{"close"}
 	}
 	raw := response.Body
 	if raw == nil || string(raw) == `""` || string(raw) == "null" {
@@ -278,7 +276,7 @@ func (response mbResponse) step(defaults mbResponse) (models.ResponseStep, error
 			}
 			n = len(decoded)
 		}
-		headers["Content-Length"] = strconv.Itoa(n)
+		headers["Content-Length"] = []string{strconv.Itoa(n)}
 	}
 	h, _ := json.Marshal(headers)
 	return models.ResponseStep{Status: status, Type: kind, Body: &body, Headers: string(h)}, nil

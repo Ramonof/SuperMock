@@ -252,3 +252,49 @@ func TestMountebankRejectsAmbiguousImport(t *testing.T) {
 		}
 	}
 }
+
+func TestMountebankRepeatedHeadersAndExplicitOverrides(t *testing.T) {
+	const source = `{"protocol":"http","defaultResponse":{"statusCode":404,"headers":{"Set-Cookie":["default=1","default=2"]}},"stubs":[{"predicates":[{"equals":{"path":"/items"}}],"responses":[
+ {"is":{"statusCode":200,"body":"one"}},
+ {"is":{"statusCode":201,"headers":{"set-cookie":["id=3","id=4"],"Content-Length":"100"},"body":"two"}},
+ {"is":{"statusCode":202,"headers":{}}}
+ ]}]}`
+	payload, count, err := PrepareMountebankImport([]byte(source), 1, 0)
+	if err != nil || count != 2 {
+		t.Fatal(err, count)
+	}
+	for _, doc := range []string{source, string(payload)} {
+		store := &testStore{}
+		if w := importMB(store, doc, ""); w.Code != 200 || len(store.saved) != 2 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		store.stubs = store.saved
+		service := newTestService(store)
+		for _, tc := range []struct {
+			path            string
+			status          int
+			cookies, length string
+		}{
+			{"/items", 200, "default=1|default=2", ""},
+			{"/items", 201, "id=3|id=4", "3"},
+			{"/items", 202, "", ""},
+			{"/unknown", 404, "default=1|default=2", ""},
+		} {
+			w := httptest.NewRecorder()
+			service.ServeStub(w, httptest.NewRequest("GET", "/projects/1"+tc.path, nil))
+			if w.Code != tc.status || strings.Join(w.Header().Values("Set-Cookie"), "|") != tc.cookies || w.Header().Get("Content-Length") != tc.length || w.Header().Get("Connection") != "close" {
+				t.Fatal(tc, w.Code, w.Header())
+			}
+		}
+	}
+	for _, bad := range []string{`[]`, `["one",null]`, `["one","two\r\nbad"]`} {
+		store := &testStore{}
+		doc := strings.Replace(source, `["id=3","id=4"]`, bad, 1)
+		if w := importMB(store, doc, ""); w.Code != 400 || store.batchCalls != 0 {
+			t.Fatal(w.Code, store.batchCalls)
+		}
+		if _, _, err := PrepareMountebankImport([]byte(doc), 1, 0); err == nil {
+			t.Error("CLI accepted", bad)
+		}
+	}
+}
