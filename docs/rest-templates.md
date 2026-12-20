@@ -243,3 +243,7 @@ SuperMock использует григорианский календарь, п
 Функция [naughtyString](https://docs.wiremock.io/response-templating/naughty-strings) использует первые 194 строки из [BLNS](https://github.com/minimaxir/big-list-of-naughty-strings/tree/db33ec7b1d5d9616a88c76394b7d0897bd0b97eb) под [лицензией MIT](../internal/services/rest/blns/LICENSE). Встроены первые 18 категорий от Reserved Strings до Unicode font. Категории с инъекциями и последующие разделы отсутствуют. Сетевых запросов при генерации нет.
 
 Для JSON используйте `{"name": {{{toJson (naughtyString category='quotation-marks')}}} }` в шаблоне тела. Так кавычки и управляющие символы сохранятся в строке. Параметр `category` принимает название или короткое имя без учёта регистра. Параметр `index` отсчитывается с нуля внутри категории или всего набора. Например, `{{naughtyString index=42}}` вернёт `0.00`. Неизвестная категория и выход за границы возвращают текст `[ERROR: …]`.
+
+## Вложенные поля формы
+
+Расширение SuperMock `{{formData request.body 'f' nested=true urlDecode=true}}` разбирает ключи вида `metadata[order_id]` и `metadata%5Border_id%5D`. Получить значение можно через `{{f.metadata.order_id}}`. Ключ `tags[]` задаёт массив даже с одним значением. Числа внутри скобок остаются именами полей. Допустимо до 16 пар скобок. Конфликт строки и объекта в одном поле отклоняется. Без `nested=true` сохраняется плоский формат WireMock.

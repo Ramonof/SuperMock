@@ -31,6 +31,10 @@ func (r *templateRenderer) formData(call *templateHelperCall, scope []loopItem) 
 	if err != nil {
 		return nil, err
 	}
+	nested, err := r.booleanOption(call, "nested", scope, false)
+	if err != nil {
+		return nil, err
+	}
 	var codec encoding.Encoding
 	if part, ok := call.options["encoding"]; ok && decode {
 		charset, err := r.stringArgument(part, scope)
@@ -49,6 +53,26 @@ func (r *templateRenderer) formData(call *templateHelperCall, scope []loopItem) 
 		}
 		var pair string
 		pair, input, _ = strings.Cut(input, "&")
+		if nested {
+			key, value, ok := strings.Cut(pair, "=")
+			if !ok {
+				continue
+			}
+			if decode {
+				key, err = transformURL(key, codec, true, maxTemplateOutput)
+				if err != nil {
+					return nil, err
+				}
+				value, err = transformURL(value, codec, true, maxTemplateOutput)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if err = insertFormField(form, key, value); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		// WireMock's form parser skips pairs without a value and decodes values only.
 		key, rest, ok := strings.Cut(strings.TrimRight(pair, "="), "=")
 		if !ok {
@@ -84,18 +108,25 @@ func formValue(form *templateJSONObject, p templatePart) any {
 	if len(p.properties) == 0 {
 		return form
 	}
-	value := form.fields[p.properties[0]]
-	if len(p.properties) == 1 {
-		return value
+	var value any = form
+	for i, property := range p.properties {
+		if object, ok := value.(*templateJSONObject); ok {
+			value = object.fields[property]
+			continue
+		}
+		if i != len(p.properties)-1 || value == nil {
+			return nil
+		}
+		return formElement(value, property)
 	}
-	if len(p.properties) != 2 || value == nil {
-		return nil
-	}
+	return value
+}
+
+func formElement(value any, key string) any {
 	values, ok := value.([]any)
 	if !ok {
 		values = []any{value}
 	}
-	key := p.properties[1]
 	switch key {
 	case "first":
 		return values[0]
@@ -108,4 +139,62 @@ func formValue(form *templateJSONObject, p templatePart) any {
 	}
 	item, _ := indexedValue(values, i)
 	return item
+}
+
+// Nested form keys use object members, never integer allocations from
+// untrusted indexes. Only a trailing [] explicitly denotes an array.
+func insertFormField(form *templateJSONObject, key, value string) error {
+	const maxDepth = 16
+	invalid := errors.New("invalid nested form key")
+	conflict := errors.New("conflicting nested form fields")
+	field, rest, more := strings.Cut(key, "[")
+	if field == "" || strings.Contains(field, "]") {
+		return invalid
+	}
+	array := false
+	for depth := 0; more; depth++ {
+		if depth >= maxDepth {
+			return invalid
+		}
+		member, tail, ok := strings.Cut(rest, "]")
+		if !ok || strings.Contains(member, "[") {
+			return invalid
+		}
+		if member == "" {
+			if tail != "" {
+				return invalid
+			}
+			array = true
+			break
+		}
+		next, exists := form.fields[field]
+		if !exists {
+			next = &templateJSONObject{fields: map[string]any{}}
+			form.SetValueForKey(field, next)
+		}
+		form, ok = next.(*templateJSONObject)
+		if !ok {
+			return conflict
+		}
+		field = member
+		rest, more = strings.CutPrefix(tail, "[")
+		if !more && tail != "" {
+			return invalid
+		}
+	}
+	switch prev := form.fields[field].(type) {
+	case nil:
+		if array {
+			form.SetValueForKey(field, []any{value})
+		} else {
+			form.SetValueForKey(field, value)
+		}
+	case string:
+		form.fields[field] = []any{prev, value}
+	case []any:
+		form.fields[field] = append(prev, value)
+	default:
+		return conflict
+	}
+	return nil
 }

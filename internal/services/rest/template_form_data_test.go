@@ -51,3 +51,38 @@ func TestFormDataInJSONAndScopes(t *testing.T) {
 		t.Fatal("form leaked across templates", got, err)
 	}
 }
+
+func TestNestedFormData(t *testing.T) {
+	req := httptest.NewRequest("POST", "/", nil)
+	data := []byte("name=Alice+Brown&metadata%5Border_id%5D=abc%3D42&metadata[city]=M%C3%BCnchen&address[office][zip]=00001&tags[]=a&tags[]=b&flag=&p=x=y")
+	got, err := RenderMessageTemplate(`{{formData request.body 'f' urlDecode=true nested=true}}{"meta":{{f.metadata}},"name":{{f.name}},"id":{{f.metadata.order_id}},"zip":{{f.address.office.zip}},"tag":{{f.tags.last}},"empty":{{f.flag}},"p":{{f.p}}}`, req, data)
+	if err != nil || string(got) != `{"meta":{"city":"München","order_id":"abc=42"},"name":"Alice Brown","id":"abc=42","zip":"00001","tag":"b","empty":"","p":"x=y"}` {
+		t.Fatal(string(got), err)
+	}
+	for _, tc := range []struct{ input, want string }{
+		{"a[b]=A&a[b]=B", `{"a":{"b":["A","B"]}}`},
+		{"a[]=single", `{"a":["single"]}`},
+		{"a[999999999]=one", `{"a":{"999999999":"one"}}`},
+	} {
+		got, err := RenderMessageTemplate(`{{formData request.body nested=true}}`, req, []byte(tc.input))
+		if err != nil || string(got) != tc.want {
+			t.Error(tc.input, string(got), err)
+		}
+	}
+	got, err = RenderMessageTemplate(`{{formData request.body urlDecode=true}}`, req, []byte("meta%5Bid%5D=1&empty="))
+	if err != nil || string(got) != `{"meta%5Bid%5D":"1"}` {
+		t.Fatal(string(got), err)
+	}
+}
+
+func TestNestedFormDataRejectsAmbiguousPaths(t *testing.T) {
+	req := httptest.NewRequest("POST", "/", nil)
+	for _, body := range []string{"a=1&a[b]=2", "a[b]=2&a=1", "a[]=1&a[b]=2", "a[b=x", "a]b[c]=x", "a[][x]=1", "a[x]suffix=1", "[b]=1", "a%xy=1", "a" + strings.Repeat("[b]", 17) + "=1"} {
+		if _, err := RenderMessageTemplate(`{{formData request.body nested=true urlDecode=true}}`, req, []byte(body)); err == nil {
+			t.Error(body)
+		}
+	}
+	if err := ValidateMessageTemplate(`{{formData request.body nested='oops'}}`); err == nil {
+		t.Fatal("invalid boolean")
+	}
+}

@@ -191,7 +191,7 @@ func (p *templateParser) parseHelperArguments(name, args, close string, depth in
 				return nil, "", err
 			}
 		}
-		if name != "jwt" && (key == "padding" || key == "urlSafe" || key == "decode" || key == "urlDecode" || key == "fully" || key == "removeNulls" || key == "flatten") && part.field == "constant" {
+		if name != "jwt" && (key == "padding" || key == "urlSafe" || key == "decode" || key == "urlDecode" || key == "nested" || key == "fully" || key == "removeNulls" || key == "flatten") && part.field == "constant" {
 			if _, err := booleanValue(part.constant); err != nil {
 				return nil, "", err
 			}
@@ -248,7 +248,7 @@ func validHelperOption(name, key string) bool {
 	case "formatXml", "formatJson":
 		return key == "" || key == "format"
 	case "formData":
-		return key == "" || key == "urlDecode" || key == "encoding"
+		return key == "" || key == "urlDecode" || key == "nested" || key == "encoding"
 	case "urlEncode":
 		return key == "" || key == "decode" || key == "encoding"
 	case "base64":
