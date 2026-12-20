@@ -69,7 +69,7 @@ func TestLikeBindsPatternAndUsesExplicitDialectEscaping(t *testing.T) {
 }
 
 func TestLikeRejectsMalformedOrUnboundedPatterns(t *testing.T) {
-	for _, q := range []string{"name LIKE 12", "name LIKE 'a' ESCAPE ''", "name LIKE 'a' ESCAPE 'xy'", "name LIKE 'a#' ESCAPE '#'", "name LIKE '%'; DELETE", "name LIKE '" + strings.Repeat("x", 4097) + "'"} {
+	for _, q := range []string{"name LIKE 12", "name LIKE {{bad}}", "name LIKE {{request.query.q}}; DELETE", "name LIKE {{request.query.q}} ESCAPE 'ab'", "name LIKE 'a' ESCAPE ''", "name LIKE 'a' ESCAPE 'xy'", "name LIKE 'a#' ESCAPE '#'", "name LIKE '%'; DELETE", "name LIKE '" + strings.Repeat("x", 4097) + "'"} {
 		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: q}); err == nil {
 			t.Errorf("accepted %.60s", q)
 		}
@@ -78,6 +78,12 @@ func TestLikeRejectsMalformedOrUnboundedPatterns(t *testing.T) {
 
 var combinedLikeCases = []struct{ where, want string }{
 	{"name LIKE '%{{request.query.q}}%'", "ab"},
+	{"name LIKE {{request.query.pattern}}", "ab"},
+	{"name NOT LIKE {{request.query.pattern}}", "cde"},
+	{"name NOT LIKE {{request.query.absent}}", ""},
+	{"name LIKE {{request.query.attack}}", ""},
+	{`name LIKE {{jsonPath request.body '$.mask'}} ESCAPE '!' AND id = 'd'`, "d"},
+	{`name LIKE {{jsonPath request.body '$.mask'}} ESCAPE '!'`, "d"},
 	{"name LIKE '%{{request.query.[br}}aces]}}%'", "ab"},
 	{`name LIKE '%{{jsonPath request.body "$[''br}}aces'']"}}%'`, "ab"},
 	{"name NOT LIKE '%{{request.query.q}}%'", "cde"},
@@ -93,11 +99,11 @@ var combinedLikeCases = []struct{ where, want string }{
 
 func combinedLikeRequest(t *testing.T) requestMetadata {
 	t.Helper()
-	req := httptest.NewRequest("GET", "/?q=tea&br%7D%7Daces=tea&surname=Ne&percent=%25&attack=%27%20OR%201%3D1%20--", nil)
+	req := httptest.NewRequest("GET", "/?q=tea&pattern=%25tea%25&br%7D%7Daces=tea&surname=Ne&percent=%25&attack=%27%20OR%201%3D1%20--", nil)
 	req.Header.Set("X-Start", "hot")
 	m := newRequestMetadata(req, "/")
 	var doc templateJSONDocument
-	if err := doc.parse(`{"title":"tea","br}}aces":"tea"}`); err != nil {
+	if err := doc.parse(`{"title":"tea","br}}aces":"tea","mask":"x!%_"}`); err != nil {
 		t.Fatal(err)
 	}
 	m.dataJSON = &doc
@@ -146,6 +152,22 @@ func TestCombinedLikeLimitsAndParameters(t *testing.T) {
 		m := newRequestMetadata(httptest.NewRequest("GET", "/?attack="+strings.Repeat("a", n), nil), "/")
 		if _, ok := f.predicate.left.likePattern(m, ""); ok != (n == 4094) {
 			t.Error(n)
+		}
+	}
+}
+
+func TestLikeRequestPatternLimit(t *testing.T) {
+	f, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: "name LIKE {{request.query.pattern}}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{maxLikeBytes, maxLikeBytes + 1} {
+		pattern := strings.Repeat("a", size)
+		meta := newRequestMetadata(httptest.NewRequest("GET", "/?pattern="+pattern, nil), "/")
+		_, valid := f.predicate.likePattern(meta, "")
+		sel := f.databaseSelection(meta, "postgresql", "stock")
+		if valid != (size == maxLikeBytes) || len(sel.Args) != 1 || valid && sel.Args[0] != pattern || !valid && sel.Args[0] != nil {
+			t.Fatalf("unexpected pattern binding at %d bytes", size)
 		}
 	}
 }

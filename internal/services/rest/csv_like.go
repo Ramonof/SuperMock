@@ -9,16 +9,24 @@ import (
 	"SuperStub/internal/domain/models"
 )
 
-var csvLikeStart = regexp.MustCompile(`(?i)^(NOT\s+)?LIKE\s+'((?:''|[^'])*)'(?:\s+ESCAPE\s+'((?:''|[^'])+)')?`)
+var csvLikeStart = regexp.MustCompile(`(?i)^(NOT\s+)?LIKE\s+`)
+var csvLikeEscape = regexp.MustCompile(`(?i)^ESCAPE\s+'((?:''|[^'])+)'`)
 
 func (p *csvPredicateParser) like(column string, m []string) (*csvPredicate, error) {
 	p.advance(len(m[0]))
-	node, err := p.scalarOperand(column, "LIKE", m[2], "")
+	if !strings.HasPrefix(p.rest, "'") && !strings.HasPrefix(p.rest, "{{") {
+		return nil, errors.New("LIKE requires a quoted pattern or request field")
+	}
+	node, err := p.simpleOperand(column, "LIKE")
 	if err != nil {
 		return nil, err
 	}
-	if m[3] != "" {
-		escape := strings.ReplaceAll(m[3], "''", "'")
+	if node == nil {
+		return nil, errors.New("invalid LIKE pattern")
+	}
+	if suffix := csvLikeEscape.FindStringSubmatch(p.rest); suffix != nil {
+		p.advance(len(suffix[0]))
+		escape := strings.ReplaceAll(suffix[1], "''", "'")
 		if utf8.RuneCountInString(escape) != 1 || escape == "\x00" {
 			return nil, errors.New("LIKE ESCAPE requires a single character")
 		}
