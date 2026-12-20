@@ -12,7 +12,7 @@ import (
 )
 
 // Cloud's response-template keys use different names from OpenAPI x-faker.
-var templateFakers = stringFakers(baseFakers, commerceFakers, technologyFakers, textFakers, natureFakers, foodFakers, transportFakers, educationFakers, sportsFakers, geographyFakers, measurementFakers, hardwareFakers, mediaFakers, cloudFakers, hashingFakers, dictionaryFakers, codeFakers, droneFakers, compositeFakers)
+var templateFakers = stringFakers(baseFakers, commerceFakers, technologyFakers, textFakers, natureFakers, foodFakers, transportFakers, educationFakers, sportsFakers, geographyFakers, measurementFakers, hardwareFakers, mediaFakers, cloudFakers, hashingFakers, dictionaryFakers, codeFakers, droneFakers, compositeFakers, sipFakers)
 
 func stringFakers(groups ...map[string]func() string) map[string]func() string {
 	result := make(map[string]func() string)
@@ -135,6 +135,14 @@ func fakerNationalPhone() string {
 }
 
 var templateIntegerFakers = map[string]func() int64{
+	"Sip.rtpPort":                    fakerRTPPort,
+	"Sip.messagingPort":              fakerMessagingPort,
+	"Sip.provisionalResponseCode":    fakerSIPCode(100, 180, 181, 182, 183, 199),
+	"Sip.successResponseCode":        fakerSIPCode(200, 202),
+	"Sip.redirectResponseCode":       fakerSIPCode(300, 301, 302, 305, 380),
+	"Sip.clientErrorResponseCode":    fakerSIPCode(400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 413, 414, 415, 416, 420, 421, 422, 423, 480, 481, 482, 483, 484, 485, 486, 487, 488, 491, 493),
+	"Sip.serverErrorResponseCode":    fakerSIPCode(500, 501, 502, 503, 504, 505, 513, 555, 580),
+	"Sip.globalErrorResponseCode":    fakerSIPCode(600, 603, 604, 606, 607),
 	"Hearthstone.battlegroundsScore": func() int64 { return int64(gofakeit.Number(0, 16000)) },
 	"Barcode.ean8":                   fakerBarcode(8),
 	"Barcode.gtin8":                  fakerBarcode(8),
@@ -156,6 +164,8 @@ func templateFaker(value any) (func() (any, int), error) {
 		return nil, errors.New("random requires a string Faker key")
 	}
 	switch key {
+	case "Sip.bodyBytes":
+		return fakerSDPBytes, nil
 	case "Bool.bool":
 		return fakerBool, nil
 	case "Vehicle.carOptions":
