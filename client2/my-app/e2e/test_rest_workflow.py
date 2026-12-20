@@ -3079,6 +3079,13 @@ class RestWorkflow(unittest.TestCase):
                 expect(form).not_to_be_visible()
                 page.get_by_role("button", name="Test request").click()
                 expect(form.get_by_label("Test body")).to_have_value("42")
+                page.keyboard.press("Shift+T")
+                log = page.get_by_role("region", name="Request log")
+                stub_id = created.json()["id"]
+                expect(log.get_by_text("Echo", exact=True)).to_be_visible()
+                log.get_by_role("link", name=f"Open stub #{stub_id}", exact=True).click()
+                page.wait_for_url(f"{ui}/project/{project}/rest/stubs/{stub_id}")
+                expect(page.get_by_text("Edit response", exact=False).first).to_be_visible()
             finally:
                 browser.close()
 

@@ -253,6 +253,7 @@ details.recording-options textarea { font-family: monospace; resize: vertical; }
 .oidc-link form, .oidc-link label { display: grid; gap: 6px; }
 .oidc-link input { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-solid); padding: 8px; color: var(--ink); }
 .request-log { max-height: 240px; overflow: auto; margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel-solid); }
+.request-log p a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
 .request-log p { margin: 3px 0; color: var(--muted); font: 11px/1.6 ui-monospace, monospace; }
 
 .auth-page { min-height: calc(100vh - 160px); display: grid; place-items: center; padding: 40px 24px; }
