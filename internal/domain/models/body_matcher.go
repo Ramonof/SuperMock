@@ -175,6 +175,8 @@ func (m BodyMatcher) MarshalJSON() ([]byte, error) {
 }
 
 type bodyMatchInput struct {
+	// HTTP bodies treat zero bytes as absent. A state key can hold an empty string.
+	statePresent           *bool
 	body                   []byte
 	jsonParsed, pathParsed bool
 	jsonValue, pathValue   any
@@ -211,6 +213,9 @@ func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
 			}
 		}
 		return !want
+	}
+	if input.statePresent != nil && !*input.statePresent {
+		return m.text.Absent != nil
 	}
 	switch {
 	case m.xmlBody != nil || m.xmlPath != nil:
@@ -268,6 +273,9 @@ func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
 	case m.binary != nil:
 		return bytes.Equal(input.body, m.binary)
 	default:
+		if input.statePresent != nil {
+			return m.text.acceptsValue(string(input.body), true, false)
+		}
 		return m.text.acceptsValue(string(input.body), len(input.body) != 0, true)
 	}
 }

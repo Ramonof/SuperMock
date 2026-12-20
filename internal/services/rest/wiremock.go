@@ -346,7 +346,15 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		}
 	}
 	if rules := s.StateMatchers(); len(rules) > 0 {
-		metadata["supermockStateMatchers"] = rules
+		if req.CustomMatcher == nil && literalStateKeys(rules) {
+			req.CustomMatcher, err = encodeWireState(rules)
+			if err != nil {
+				return wireMapping{}, err
+			}
+		} else {
+			// Cloud has one customMatcher slot and requires literal state keys.
+			metadata["supermockStateMatchers"] = rules
+		}
 	}
 	if ops := s.StateOperations(); len(ops) > 0 {
 		metadata["supermockStateOperations"] = ops
@@ -453,7 +461,14 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 			}
 		}
 		if req.CustomMatcher != nil {
-			conditions.DataSource, err = decodeWireDataExists(req.CustomMatcher, conditions.DataSource)
+			if isWireState(req.CustomMatcher) {
+				if rawRules != nil {
+					return s, errors.New("require-state conflicts with supermockStateMatchers")
+				}
+				conditions.StateMatchers, err = decodeWireState(req.CustomMatcher)
+			} else {
+				conditions.DataSource, err = decodeWireDataExists(req.CustomMatcher, conditions.DataSource)
+			}
 			if err != nil {
 				return s, err
 			}

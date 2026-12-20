@@ -24,15 +24,15 @@ type DynamicState interface {
 }
 
 type StateMatcher struct {
-	Context string         `json:"context,omitempty"`
-	Key     string         `json:"key"`
-	Matcher *StringMatcher `json:"matcher"`
+	Context string       `json:"context,omitempty"`
+	Key     string       `json:"key"`
+	Matcher *BodyMatcher `json:"matcher"`
 }
 
 type StateAddress struct{ Context, Key string }
 
 func (m StateMatcher) Matches(value string, present bool) bool {
-	return m.Matcher != nil && m.Matcher.acceptsValue(value, present, false)
+	return m.Matcher != nil && m.Matcher.matches(&bodyMatchInput{body: []byte(value), statePresent: &present})
 }
 
 func (s RestStub) StateMatchers() []StateMatcher {
