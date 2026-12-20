@@ -177,11 +177,16 @@ func (o Origins) Forward(ctx context.Context, q Request) Response {
 	if len(q.Body) > MaxBody {
 		return Failure(http.StatusRequestEntityTooLarge)
 	}
-	req, err := http.NewRequestWithContext(ctx, q.Method, q.URL, bytes.NewReader(q.Body))
+	headersOut := endToEnd(q.Headers)
+	body, err := outboundBody(ctx, headersOut, q.Body)
+	if err != nil {
+		return Failure(http.StatusRequestEntityTooLarge)
+	}
+	req, err := http.NewRequestWithContext(ctx, q.Method, q.URL, bytes.NewReader(body))
 	if err != nil {
 		return Failure(http.StatusBadRequest)
 	}
-	req.Header = endToEnd(q.Headers)
+	req.Header = headersOut
 	req.Header.Set(Hop, "1")
 	var rewrite *OriginRewrite
 	if local, ok := ctx.Value(listenerKey{}).(listener); ok && q.Rewrite {

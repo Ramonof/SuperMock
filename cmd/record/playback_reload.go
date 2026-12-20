@@ -51,7 +51,13 @@ func (s *playbackService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// A single request always observes one complete version, even while a new
 	// file is being validated or an earlier response is delayed.
-	s.current.Load().handler.ServeHTTP(w, r)
+	snapshot := s.current.Load()
+	request, status := runnerproxy.DecodeGzip(r)
+	if status != 0 {
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	snapshot.handler.ServeHTTP(w, request)
 }
 
 // Called at startup, then under the group's reload lock. Recheck directory

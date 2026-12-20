@@ -39,6 +39,12 @@ mappings:
 
 См. документацию WireMock Cloud о [локальном запуске](https://docs.wiremock.io/cli/local-playback) и [профилях](https://docs.wiremock.io/concepts/profiles).
 
+## Запросы gzip
+
+В HTTP-сервисах Runner условия, шаблоны и Java-расширения получают распакованное тело запроса. Runner распознаёт `Content-Encoding: gzip` и `x-gzip`. При отсутствии заголовка проверяются первые два байта, как в [адаптере WireMock](https://github.com/wiremock/wiremock/blob/3.13.1/src/main/java/com/github/tomakehurst/wiremock/servlet/WireMockHttpServletRequestAdapter.java). Другие кодировки и их цепочки передаются без изменений.
+
+Входной поток gzip и результат распаковки по отдельности ограничены 20 МиБ. При превышении лимита возвращается HTTP 413, при повреждении потока — HTTP 400. Проверки выполняются до выбора заглушки. Для сопоставления тела действуют и обычные лимиты выбранного режима. Прокси сохраняет исходные байты неизменённого запроса. При замене тела фильтром и сохранении `Content-Encoding: gzip` новое тело сжимается перед отправкой.
+
 ## Ответы из файлов
 
 В `run` и `serve` можно указать статический путь к телу ответа. Например, для `orders/stub-mappings.yaml` положите текст `Заказ {{request.method}}` в `orders/__files/messages/order.txt` и добавьте правило.
