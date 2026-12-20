@@ -18,7 +18,7 @@ import (
 )
 
 func TestServerProxyPersistsAndLogsUpstreamStatus(t *testing.T) {
-	store := auditTestStorage(t, 104)
+	store := auditTestStorage(t, 110)
 	ctx := audit.WithActor(context.Background(), "editor")
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.RequestURI != "/base/ping?q=1" || r.Header.Get("X-Mode") != "from-db" {

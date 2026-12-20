@@ -16,7 +16,7 @@ import (
 )
 
 func TestJournalDatabaseSourceSnapshot(t *testing.T) {
-	s := auditTestStorage(t, 104)
+	s := auditTestStorage(t, 110)
 	c, schema := externalPostgresFixture(t, s)
 	ctx := context.Background()
 	if _, err := s.db.Exec(`CREATE TABLE inventory(sku text, qty numeric, note text);
