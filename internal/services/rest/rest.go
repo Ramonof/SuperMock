@@ -634,10 +634,6 @@ func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {
 			pathItem[method] = map[string]interface{}{"x-supermock-variants": []openAPIVariant{variantFromStub(stub)}, "operationId": stub.Name, "responses": map[string]interface{}{"default": map[string]string{"description": description}}}
 			continue
 		}
-		var body interface{}
-		if json.Unmarshal([]byte(stub.ResponseBody), &body) != nil {
-			body = stub.ResponseBody
-		}
 		var headers responseHeaders
 		_ = json.Unmarshal([]byte(stub.ResponseHeaders), &headers)
 		responseHeaders := headers.openAPI()
@@ -653,7 +649,17 @@ func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		} else if stub.Type == "base64" {
 			contentType = "application/octet-stream"
 		}
-		pathItem[method] = map[string]interface{}{"x-supermock-variants": []openAPIVariant{variantFromStub(stub)}, "operationId": stub.Name, "responses": map[string]interface{}{strconv.Itoa(status): map[string]interface{}{"description": "Mock response", "headers": responseHeaders, "content": map[string]interface{}{contentType: map[string]interface{}{"example": body}}}}}
+		response := map[string]interface{}{"description": "Mock response", "headers": responseHeaders}
+		if stub.Type == fileTemplateType {
+			response["description"] = "Response selected from a set of files"
+		} else {
+			var body interface{}
+			if json.Unmarshal([]byte(stub.ResponseBody), &body) != nil {
+				body = stub.ResponseBody
+			}
+			response["content"] = map[string]interface{}{contentType: map[string]interface{}{"example": body}}
+		}
+		pathItem[method] = map[string]interface{}{"x-supermock-variants": []openAPIVariant{variantFromStub(stub)}, "operationId": stub.Name, "responses": map[string]interface{}{strconv.Itoa(status): response}}
 	}
 	w.Header().Set("Content-Type", "application/vnd.oai.openapi+json")
 	_ = json.NewEncoder(w).Encode(doc)

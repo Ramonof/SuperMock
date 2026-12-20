@@ -57,3 +57,26 @@ func TestOpenAPIVariantRoundTrip(t *testing.T) {
 		delete(want, s.Name)
 	}
 }
+
+func TestOpenAPIFileTemplateIsNotAnExample(t *testing.T) {
+	stub := models.RestStub{ProjectId: 6, Name: "page", Method: "GET", Path: "/page", Type: fileTemplateType, ResponseStatus: 201, ResponseHeaders: `{"X-Lang":"{{request.query.lang}}"}`, ResponseBody: `{"bodyFileName":"pages/{{request.query.lang}}.txt","files":{"pages/en.txt":"SGVsbG8="}}`, ResponseSequence: "[]", QueryParams: "{}"}
+	vars := map[string]string{"project_id": "6"}
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ExportOpenAPI(w, mux.SetURLVars(httptest.NewRequest("GET", "/", nil), vars))
+	var spec struct {
+		Paths map[string]map[string]struct{ Responses map[string]json.RawMessage }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &spec); err != nil {
+		t.Fatal(err)
+	}
+	response := spec.Paths["/page"]["get"].Responses["201"]
+	if !bytes.Contains(response, []byte("X-Lang")) || bytes.Contains(response, []byte("content")) || bytes.Contains(response, []byte("SGVsbG8=")) {
+		t.Fatal(string(response))
+	}
+	store := &testStore{}
+	imported := httptest.NewRecorder()
+	newTestService(store).ImportOpenAPI(imported, mux.SetURLVars(httptest.NewRequest("POST", "/", bytes.NewReader(w.Body.Bytes())), vars))
+	if imported.Code != 200 || len(store.saved) != 1 || store.saved[0].ResponseBody != stub.ResponseBody || store.saved[0].Type != fileTemplateType {
+		t.Fatal(imported.Code, imported.Body, store.saved)
+	}
+}
