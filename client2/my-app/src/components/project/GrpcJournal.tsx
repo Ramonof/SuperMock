@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { focusSection, useShortcut } from '@/components/generic/Shortcuts'
 import { useQuery } from '@tanstack/react-query'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
@@ -9,10 +10,16 @@ type Call = { request_id: string; path: string; created_at: string; grpc_code: n
 
 export default function GrpcJournal({ project }: { project: string }) {
     const [open, setOpen] = useState(false)
+    const log = useRef<HTMLDetailsElement>(null)
+    const summary = useRef<HTMLElement>(null)
+    useShortcut('R', 'Go to gRPC request log', () => {
+        if (log.current) log.current.open = true
+        focusSection(summary.current)
+    })
     const calls = useQuery<Call[]>({ queryKey: ['restRequestLogs', project, 'grpc'], enabled: open,
         queryFn: async () => (await apiClient({ url: BASE_URL + `/projects/${project}/stub-requests?protocol=grpc&limit=100` })).data })
-    return <details onToggle={e => setOpen(e.currentTarget.open)}>
-        <summary>gRPC request log</summary>
+    return <details ref={log} onToggle={e => setOpen(e.currentTarget.open)}>
+        <summary ref={summary}>gRPC request log</summary>
         {open && <>
             <button type="button" disabled={calls.isFetching} onClick={() => calls.refetch()}>Refresh gRPC calls</button>
             {calls.isError && <p role="alert">Could not load gRPC calls.</p>}

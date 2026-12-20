@@ -2001,7 +2001,10 @@ class RestWorkflow(unittest.TestCase):
         expect(page.get_by_role("alert").filter(has_text="FileDescriptorSet")).to_be_visible()
         journal_url = f"{api}/api/v1/projects/{project}/stub-requests"
         settings_url = f"{api}/api/v1/projects/{project}/journal-settings"
-        page.get_by_text("gRPC request log", exact=True).click()
+        page.keyboard.press("Shift+S")
+        expect(page.get_by_role("list", name="Configured gRPC stubs")).to_be_focused()
+        page.keyboard.press("Shift+R")
+        expect(page.get_by_text("gRPC request log", exact=True)).to_be_focused()
         page.get_by_role("button", name="Send gRPC request").click()
         logs = page.get_by_label("Recorded gRPC calls")
         expect(logs).to_contain_text("/demo.Items/Get")
@@ -2948,6 +2951,11 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Project name").fill(project)
                 page.get_by_label("Create project").click()
                 page.get_by_role("link").filter(has_text=project).click()
+                expect(page.get_by_role("button", name="gRPC stubs")).to_be_visible()
+                page.keyboard.press("Shift+R")
+                expect(page.get_by_role("region", name="Request log")).to_be_focused()
+                page.go_back()
+                expect(page.get_by_role("button", name="gRPC stubs")).to_be_visible()
                 self.check_grpc_status_editor(page, api)
                 page.get_by_role("link").filter(has_text="REST API").click()
                 expect(page.get_by_text("No request stubs yet")).to_be_visible()
@@ -2959,6 +2967,10 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_role("heading", name="Response", exact=True)).to_be_focused()
                 page.keyboard.press("Shift+O")
                 expect(page.get_by_role("heading", name="Request", exact=True)).to_be_focused()
+                for key, region in [("R", "Request log"), ("S", "REST stubs"), ("R", "Request log")]:
+                    page.keyboard.press(f"Shift+{key}")
+                    expect(page.get_by_role("region", name=region)).to_be_focused()
+                page.get_by_role("button", name="Close project activity").click()
                 expect(page.get_by_label("Stub name")).to_have_value("Hello")
                 page.get_by_label("Request path").fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("9")
@@ -2978,6 +2990,10 @@ class RestWorkflow(unittest.TestCase):
                 for key, section in [("P", "Response"), ("O", "Request")]:
                     page.keyboard.press(f"Shift+{key}")
                     expect(page.locator(".stub-form h3").filter(has_text=section)).to_be_focused()
+                page.keyboard.press("Shift+R")
+                expect(page.get_by_role("region", name="Request log")).to_be_focused()
+                page.keyboard.press("Shift+S")
+                expect(page.get_by_role("region", name="REST stubs")).to_be_focused()
                 expect(priority).to_have_value("7")
                 with page.expect_response(lambda response: response.request.method == "PUT" and "/stub/" in response.url) as saved:
                     save_button.click()

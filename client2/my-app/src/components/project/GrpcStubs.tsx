@@ -1,5 +1,6 @@
 import { useGrpcExamples, useGrpcMethods } from './grpcMethods'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { focusSection, useShortcut } from '@/components/generic/Shortcuts'
 import GrpcRequester from './GrpcRequester'
 import GrpcJournal from './GrpcJournal'
 import { isAxiosError } from 'axios'
@@ -16,6 +17,8 @@ const blank: Stub = { name: '', path: '', response_body: '{}', status_code: 0, s
 export default function GrpcStubs({ project }: { project: string }) {
     const url = BASE_URL + `/projects/${project}/grpc/stub`
     const key = ['grpcStubs', project]
+    const stubList = useRef<HTMLUListElement>(null)
+    useShortcut('S', 'Go to gRPC stubs', () => focusSection(stubList.current))
     const cache = useQueryClient()
     const list = useQuery<Stub[]>({ queryKey: key, queryFn: async () => (await apiClient({ url })).data ?? [] })
     const [stub, setStub] = useState<Stub>(blank)
@@ -79,7 +82,7 @@ export default function GrpcStubs({ project }: { project: string }) {
         <GrpcRequester key={project} project={project} />
         <GrpcJournal key={'journal-' + project} project={project} />
         {list.isError && <p role="alert">Could not load gRPC stubs.</p>}
-        <ul>{list.data?.map(s => <li key={s.id}>
+        <ul ref={stubList} tabIndex={-1} aria-label="Configured gRPC stubs">{list.data?.map(s => <li key={s.id}>
             <button type="button" disabled={save.isPending || remove.isPending} onClick={() => edit(s)}>{s.name}</button>
             {' В· '}{s.path}{' В· '}{codes[s.status_code ?? 0]}
         </li>)}</ul>

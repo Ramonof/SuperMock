@@ -1,3 +1,4 @@
+import DraftStubBrowser from '@/components/stub/rest/DraftStubBrowser'
 import ProjectName from '@/components/generic/ProjectName'
 import RestStubForm from '@/components/stub/rest/RestStubForm'
 import { createFileRoute, Link } from '@tanstack/react-router'
@@ -19,6 +20,7 @@ function RestStubs() {
         <section className="workspace-panel">
           <RestStubForm ProjectId={projectId} />
         </section>
+        <DraftStubBrowser key={projectId} project={projectId} />
       </section>
     </>
   )

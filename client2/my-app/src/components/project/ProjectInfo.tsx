@@ -1,3 +1,4 @@
+import { useProjectLinks } from './useProjectLinks'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import GrpcStubs from './GrpcStubs'
@@ -7,6 +8,7 @@ import ProjectSharing from './ProjectSharing'
 
 const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => {
 	const [showGrpc, setShowGrpc] = useState(false)
+	useProjectLinks(ProjectId, !showGrpc)
 	return (
 	<>
 		<div className="project-heading">

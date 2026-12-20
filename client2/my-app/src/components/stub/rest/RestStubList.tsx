@@ -18,7 +18,8 @@ import GraphQLSchemaPanel from "./GraphQLSchemaPanel";
 import WireMockImport from "./WireMockImport";
 import StatefulSet from "./StatefulSet";
 import apiClient from "@/utils/request";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { focusSection, useShortcut } from "@/components/generic/Shortcuts";
 
 
 export type RestStub = {
@@ -59,9 +60,22 @@ type ValidationIssue = { httpMessage: "request" | "response"; within: string; ru
 type WebhookEvent = {hasMessages?: boolean; result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
 type RequestLog = { webhook_events?: WebhookEvent[]; grpc_code?: number; grpc_reason?: string; request_id: string; method: string; path: string; status: number; matched: boolean; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean };
 
-const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
+const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget}: { initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const { sourceWarning } = useCSVSourceCatalog(ProjectId, !!restStubs?.some(stub => stub.request_conditions?.dataSource));
-	const [showLogs, setShowLogs] = useState(false);
+	const [showLogs, setShowLogs] = useState(initialTarget === "log");
+	const list = useRef<HTMLDivElement>(null);
+	const log = useRef<HTMLDivElement>(null);
+	const [target, setTarget] = useState(initialTarget);
+	useShortcut("S", "Go to REST stubs", () => setTarget("stubs"));
+	useShortcut("R", "Go to request log", () => {
+		setShowLogs(true);
+		setTarget("log");
+	});
+	useEffect(() => {
+		if (!target) return;
+		focusSection(target === "log" ? log.current : list.current);
+		setTarget(undefined);
+	}, [target]);
 	const [showScenarios, setShowScenarios] = useState(false);
 	const [showRecording, setShowRecording] = useState(false);
 	const [showLimits, setShowLimits] = useState(false);
@@ -247,7 +261,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 			{showDatabaseSources && <DatabaseSourcesPanel key={ProjectId} project={ProjectId} />}
 			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} />}
 			{showGraphQL && <GraphQLSchemaPanel key={ProjectId} project={ProjectId} />}
-			{showLogs && <Box className="request-log">
+			{showLogs && <Box id="request-log" role="region" aria-label="Request log" tabIndex={-1} ref={log} className="request-log">
 					<JournalCaptureSettings key={ProjectId} project={ProjectId} />
 					<label>Show requests <select value={matchFilter} onChange={(event) => setMatchFilter(event.target.value)}>
 						<option value="">All</option>
@@ -335,7 +349,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs}: { ProjectId: string
 					</Box>)}
 					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>}
-			<div className="stub-list">
+			<div className="stub-list" tabIndex={-1} ref={list} role="region" aria-label="REST stubs">
 				{restStubs?.map(stub => <RestStubItem key={stub.id} Project={stub} sourceWarning={sourceWarning(stub.request_conditions?.dataSource)} />)}
 				{!isLoading && restStubs.length === 0 && <div className="empty-state"><div className="empty-state__mark">↗</div><Text className="section-title">No request stubs yet</Text><Text className="section-copy">Add an endpoint to start shaping your mock API.</Text></div>}
 			</div>

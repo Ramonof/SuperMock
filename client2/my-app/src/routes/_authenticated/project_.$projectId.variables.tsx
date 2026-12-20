@@ -1,3 +1,4 @@
+import { useProjectLinks } from '@/components/project/useProjectLinks'
 import ProjectName from '@/components/generic/ProjectName'
 import { createFileRoute, Link } from '@tanstack/react-router'
 
@@ -5,6 +6,7 @@ export const Route = createFileRoute('/_authenticated/project_/$projectId/variab
 
 function Variables() {
   const { projectId } = Route.useParams()
+  useProjectLinks(projectId)
   return (
     <>
       <ProjectName ProjectId={projectId} />
