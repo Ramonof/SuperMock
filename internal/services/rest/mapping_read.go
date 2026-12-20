@@ -88,6 +88,9 @@ func identifiedMapping(r *http.Request, stub models.RestStub) (wireMapping, erro
 	if mux.Vars(r)["scope"] == "mock-apis" && stub.MappingUUID != "" {
 		m.ID, m.UUID = stub.MappingUUID, stub.MappingUUID
 	}
+	if err := referenceRecordedFile(stub, m.Response); err != nil {
+		return wireMapping{}, err
+	}
 	return m, nil
 }
 

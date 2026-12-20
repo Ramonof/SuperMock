@@ -314,6 +314,60 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 			t.Fatal(result)
 		}
 	})
+	t.Run("ExtractBodyCriteria", func(t *testing.T) {
+		for _, invalid := range []string{`{"textSizeThreshold":"-1"}`, `{"binarySizeThreshold":"4 PB"}`, `{"binarySizeThreshold":null}`, `{"typo":0}`} {
+			call("POST", start, peer, body+`,"extractBodyCriteria":`+invalid+"}", 400)
+			call("POST", snap, peer, `{"extractBodyCriteria":`+invalid+"}", 400)
+		}
+		call("POST", start, peer, body+`,"extractBodyCriteria":{"textSizeThreshold":"2"}}`, 200)
+		reply := call("DELETE", target, "", "", 202)
+		inline := call("POST", snap, peer, `{"persist":false,"extractBodyCriteria":{"textSizeThreshold":"1 kb"}}`, 200)
+		if !strings.Contains(inline, reply) || strings.Contains(inline, "bodyFileName") {
+			t.Fatal(inline)
+		}
+		preview := call("POST", snap, peer, `{"persist":false,"extractBodyCriteria":{"textSizeThreshold":0}}`, 200)
+		if !strings.Contains(preview, "supermockBodyFiles") || strings.Contains(preview, reply) {
+			t.Fatal(preview)
+		}
+		result := call("POST", stop, peer, "", 200)
+		var batch struct {
+			Mappings []struct {
+				ID       string
+				Response struct{ BodyFileName string }
+			}
+		}
+		if json.Unmarshal([]byte(result), &batch) != nil || len(batch.Mappings) != 1 || strings.Contains(result, reply) || strings.Contains(result, "supermockBodyFiles") {
+			t.Fatal(result)
+		}
+		m := batch.Mappings[0]
+		if m.Response.BodyFileName != "recorded-"+m.ID+".txt" {
+			t.Fatal(result)
+		}
+		file := path + "/files/" + m.Response.BodyFileName
+		mapping := path + "/mappings/" + m.ID
+		call("GET", file, "", "", 401)
+		call("GET", strings.TrimSuffix(file, ".txt")+".bin", peer, "", 404)
+		grant("read")
+		if got := call("GET", file, peer, "", 200); got != reply {
+			t.Fatal(got)
+		}
+		if got := call("HEAD", file, peer, "", 200); got != "" {
+			t.Fatal(got)
+		}
+		grant("write")
+		saved := call("GET", mapping, peer, "", 200)
+		if !strings.Contains(saved, m.Response.BodyFileName) || strings.Contains(saved, reply) {
+			t.Fatal(saved)
+		}
+		if got := call("PUT", mapping, peer, saved, 200); !strings.Contains(got, m.Response.BodyFileName) {
+			t.Fatal(got)
+		}
+		if got := call("DELETE", target, "", "", 202); got != reply {
+			t.Fatal(got)
+		}
+		call("DELETE", mapping, peer, "", 200)
+		call("GET", file, peer, "", 404)
+	})
 	t.Run("JournalResponses", func(t *testing.T) {
 		settings := "/api/v1/projects/" + strconv.Itoa(p.ID) + "/journal-settings"
 		grant("read")

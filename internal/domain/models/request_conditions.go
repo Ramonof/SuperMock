@@ -265,6 +265,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 
 type RequestConditions struct {
 	ClientIP              *StringMatcher           `json:"clientIp,omitempty"`
+	RecordedBodyFile      bool                     `json:"recordedBodyFile,omitempty"`
 	Metadata              StubMetadata             `json:"metadata,omitempty"`
 	PreferredMedia        *PreferredMedia          `json:"preferredMedia,omitempty"`
 	OpenAPIValidBody      *openapimatch.Rule       `json:"openAPIValidBody,omitempty"`
@@ -320,6 +321,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	normalized.Metadata = parsed.Metadata
+	normalized.RecordedBodyFile = parsed.RecordedBodyFile
 	normalized.PreferredMedia = parsed.PreferredMedia
 	normalized.OpenAPIRequestError = parsed.OpenAPIRequestError
 	normalized.OpenAPIValidBody = parsed.OpenAPIValidBody

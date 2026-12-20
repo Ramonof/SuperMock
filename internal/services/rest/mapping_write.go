@@ -83,6 +83,12 @@ func mappingUUID(m wireMapping) (string, bool) {
 }
 
 func (s *Rest) saveMapping(w http.ResponseWriter, r *http.Request, m wireMapping, target models.RestStub) {
+	if res := m.Response; res != nil && res.FileName != nil && res.Parameters == nil && *res.FileName != "" && *res.FileName == recordedFileName(target) {
+		if err := embedRecordingFile(target, res); err != nil {
+			http.Error(w, "cannot read recorded response", 500)
+			return
+		}
+	}
 	stub, err := m.stub(target.ProjectId)
 	if err != nil {
 		http.Error(w, err.Error(), 400)

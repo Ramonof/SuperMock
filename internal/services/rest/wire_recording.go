@@ -51,6 +51,7 @@ type wireRecorder interface {
 }
 
 type wireRecordingOptions struct {
+	Extract        *extractBodyCriteria            `json:"extractBodyCriteria,omitempty"`
 	AllHeaders     bool                            `json:"captureAllHeaders,omitempty"`
 	ExcludeHeaders []string                        `json:"excludeHeaders,omitempty"`
 	OutputFormat   string                          `json:"outputFormat,omitempty"`
@@ -265,6 +266,9 @@ func (b *recordedBatch) plan(current []models.RestStub, group []json.RawMessage)
 		}
 		row.MappingUUID = uuid.NewString()
 		row.MappingTemporary = !b.persist()
+		if err := b.options.Extract.apply(row); err != nil {
+			return nil, err
+		}
 		result, err := identifiedMapping(b.request, *row)
 		if err != nil {
 			return nil, err

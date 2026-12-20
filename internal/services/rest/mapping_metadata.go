@@ -23,6 +23,7 @@ const mappingPath = mappingsPath + "/{mapping_id}"
 
 func (s *Rest) RegisterMappings(api *mux.Router, auth utils.ProjectAuthorizer) {
 	s.registerWireJournal(api, auth)
+	api.Handle("/{scope:projects|mock-apis}/{project_id}/files/{filename}", utils.ProjectAccess(auth, http.HandlerFunc(s.readRecordingFile))).Methods("GET", "HEAD", "OPTIONS")
 	s.registerImportJobs(api, auth)
 	api.Handle(mappingsPath+"/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveMappingsByMetadata))).Methods("POST", "OPTIONS")
 	api.Handle(mappingsPath+"/find-by-metadata", utils.ProjectReadAccess(auth, http.HandlerFunc(s.FindMappingsByMetadata))).Methods("POST", "OPTIONS")
