@@ -1,4 +1,5 @@
 import { stubMethods } from "@/utils/httpMethods";
+import FileResponseFields, { fileProblem, readFileDraft, serializeFiles } from "./FileResponseFields";
 import StubSectionHeading from "./StubSectionHeading";
 import MountebankCopyFields, { readCopyDraft, serializeCopy } from "./MountebankCopyFields";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
@@ -48,6 +49,8 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     const [proxy, setProxy] = useState(() => readProxyDraft());
     const isProxy = newRestStubType === "proxy";
     const isCopy = newRestStubType === "mountebank";
+    const isFile = newRestStubType === "file-template";
+    const [files, setFiles] = useState(() => readFileDraft());
     const [copy, setCopy] = useState(() => readCopyDraft());
 
     const [extensions, setExtensions] = useState(extensionsJson)
@@ -100,7 +103,8 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         setNewRestStubMethod(stub.method);
         setProxy(readProxyDraft(stub.type === "proxy" ? stub.response_body : undefined));
         setCopy(readCopyDraft(stub.type === "mountebank" ? stub.response_body : undefined));
-        setNewRestStubResponseBody(stub.type === "proxy" || stub.type === "mountebank" ? "" : stub.response_body);
+        setFiles(readFileDraft(stub.type === "file-template" ? stub.response_body : undefined));
+        setNewRestStubResponseBody(stub.type === "file-template" || stub.type === "proxy" || stub.type === "mountebank" ? "" : stub.response_body);
         setResponseStatus(stub.response_status || 200);
         setResponseHeaders(stub.response_headers || "{}");
         setResponseSequence(stub.response_sequence || "[]");
@@ -126,7 +130,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     headers: {
                         "Content-Type": "application/json",
                     },
-                    data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method: newRestStubMethod, type: newRestStubType, response_body: isProxy ? serializeProxy(proxy) : isCopy ? serializeCopy(copy) : newRestStubResponseBody, response_status: isProxy ? 200 : responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: distribution ? 0 : responseDelayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
+                    data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method: newRestStubMethod, type: newRestStubType, response_body: isProxy ? serializeProxy(proxy) : isCopy ? serializeCopy(copy) : isFile ? serializeFiles(files) : newRestStubResponseBody, response_status: isProxy ? 200 : responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: distribution ? 0 : responseDelayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
 				});
 
                 queryClient.setQueryData(["getStubById", ProjectId, StubId], res.data);
@@ -202,7 +206,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 {isCopy && responseSequence.trim() !== "[]" && <Text fontSize="sm">Steps with their own response body override the copy rules below. Edit these steps in the sequence.</Text>}
                 <Textarea value={responseSequence} onChange={(e) => setResponseSequence(e.target.value)} placeholder='[{"response_status":200,"response_body":"{\\"step\\":1}"},{"response_status":500,"response_body":"{\\"step\\":2}"}]' />
                 <Text color={color}>Response type</Text>
-                <RadioGroup onChange={onTypeChange} value={newRestStubType}>
+                <RadioGroup isDisabled={files.busy} onChange={onTypeChange} value={newRestStubType}>
                     <Stack direction='row' wrap='wrap'>
                         <Radio value='json' textColor={color} colorScheme='green'>
                             <Text color={color}>json</Text>
@@ -216,6 +220,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                         <Radio textColor={color} value='text' colorScheme='blue'><Text color={color}>text</Text></Radio>
                         <Radio textColor={color} value='base64' colorScheme='purple'><Text color={color}>base64</Text></Radio>
                         <Radio textColor={color} value='template' colorScheme='purple'><Text color={color}>template</Text></Radio>
+                        <Radio textColor={color} value="file-template" colorScheme="purple">File template</Radio>
                         <Radio textColor={color} value="proxy" colorScheme="blue">Proxy</Radio>
                         <Radio textColor={color} value="mountebank" colorScheme="blue">Mountebank copy</Radio>
                     </Stack>
@@ -223,11 +228,13 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 {newRestStubType === "template" && <Text fontSize="sm">Use {'{{request.method}}'}, {'{{request.path.[0]}}'} or {'{{request.query.name}}'}. Triple braces insert the raw value.</Text>}
                 {isProxy && <ProxyResponseFields draft={proxy} onChange={setProxy} />}
                 {isCopy && <MountebankCopyFields project={ProjectId} draft={copy} onChange={setCopy} />}
-                <div ref={editor} hidden={isProxy || isCopy} />
+                {isFile && <FileResponseFields key={ProjectId + "/" + StubId} draft={files} onChange={setFiles} />}
+                <div ref={editor} hidden={isProxy || isCopy || isFile} />
                 <WebhookFields conditions={conditions} onChange={setConditions} />
                 <Button
                     mx={2}
                     type='submit'
+                    isDisabled={isFile && !!fileProblem(files)}
                     _active={{
                         transform: "scale(.97)",
                     }}

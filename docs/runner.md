@@ -97,6 +97,8 @@ services:
 
 ## Передача файлов в SuperMock
 
+В редакторе REST выберите **Response type → File template**. Введите шаблон пути, например `pages/{{request.query.lang}}.txt`. Для каждого варианта укажите относительный путь, например `pages/en.txt`, и введите текст или загрузите файл. Кнопка **Add file** создаёт следующий вариант. Для двоичных данных включите **Send file contents unchanged**. Этот режим действует на все файлы правила, но оставляет подстановки в пути и заголовках.
+
 При импорте папки или ZIP статический `bodyFileName` ссылается на файл из `__files`. [WireMock Cloud отклоняет шаблон в пути при импорте папки](https://docs.wiremock.io/import-export/wiremock#uploading-a-wiremock-folder). В SuperMock такой путь тоже отклоняется по умолчанию. Для переноса правила между экземплярами SuperMock укажите в нём разрешённые файлы явно.
 
 ```json
