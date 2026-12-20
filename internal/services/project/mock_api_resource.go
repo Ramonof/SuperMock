@@ -46,6 +46,8 @@ func mockOrigin(raw, suffix string) (*url.URL, error) {
 
 type mockAPIResource struct {
 	models.MockAPI
+	MockHost             string         `json:"mockHost,omitempty"`
+	AvailableHosts       []servingHost  `json:"availableMockHosts,omitempty"`
 	AdminSecurityEnabled bool           `json:"adminSecurityEnabled"`
 	Links                map[string]any `json:"links"`
 	BaseURL              string         `json:"baseUrl,omitempty"`

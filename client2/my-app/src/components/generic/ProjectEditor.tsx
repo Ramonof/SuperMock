@@ -11,6 +11,8 @@ export type ProjectSummary = {
   hostname?: string
   host?: string
   baseUrl?: string
+  mockHost?: string
+  availableMockHosts?: {id: string, domain: string, origin?: string}[]
   role?: 'admin' | 'read' | 'write'
 }
 

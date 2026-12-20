@@ -32,6 +32,7 @@ type mockHosts struct {
 	origin *url.URL
 	store  mockHostStore
 	serve  http.HandlerFunc
+	hosts  []servingHost
 }
 
 // MockRouter keeps mock hosts outside the management router. Even a request
@@ -54,11 +55,15 @@ func MockRouter(management, api *mux.Router, store mockHostStore, serve http.Han
 		return nil, err
 	}
 	h := mockHosts{suffix: "." + domain, origin: public, store: store, serve: serve}
+	if err = h.configureHosts(api); err != nil {
+		return nil, err
+	}
 	api.HandleFunc("/mock-apis", h.change).Methods("POST", "OPTIONS")
 	api.HandleFunc("/mock-apis/{project_id}", h.change).Methods("PUT")
 	api.Handle("/mock-apis/{project_id}", utils.ProjectReadAccess(store, http.HandlerFunc(h.get))).Methods("GET")
 
 	root := mux.NewRouter().SkipClean(true)
+	h.routeAdditionalHosts(root)
 	root.MatcherFunc(func(r *http.Request, _ *mux.RouteMatch) bool {
 		return strings.HasSuffix(mockHost(r.Host), h.suffix)
 	}).HandlerFunc(h.route)
@@ -128,7 +133,7 @@ func (h mockHosts) change(w http.ResponseWriter, r *http.Request) {
 	if id > 0 {
 		entry, err := h.store.UpdateMockAPI(r.Context(), actor.UserID, int(id), patch)
 		entry.Role = "admin"
-		h.respond(w, entry, err, http.StatusOK)
+		h.respond(r.Context(), w, entry, err, http.StatusOK)
 		return
 	}
 	input := models.MockAPI{Name: *patch.Name}
@@ -144,7 +149,7 @@ func (h mockHosts) change(w http.ResponseWriter, r *http.Request) {
 	}
 	entry, err := h.store.CreateMockAPI(r.Context(), input, owner)
 	entry.Role = "admin"
-	h.respond(w, entry, err, http.StatusCreated)
+	h.respond(r.Context(), w, entry, err, http.StatusCreated)
 }
 
 func (h mockHosts) get(w http.ResponseWriter, r *http.Request) {
@@ -155,10 +160,10 @@ func (h mockHosts) get(w http.ResponseWriter, r *http.Request) {
 	}
 	entry, err := h.store.MockAPI(r.Context(), int(id))
 	entry.Role = utils.ProjectRoleFromContext(r.Context())
-	h.respond(w, entry, err, http.StatusOK)
+	h.respond(r.Context(), w, entry, err, http.StatusOK)
 }
 
-func (h mockHosts) respond(w http.ResponseWriter, entry models.MockAPI, err error, status int) {
+func (h mockHosts) respond(ctx context.Context, w http.ResponseWriter, entry models.MockAPI, err error, status int) {
 	w.Header().Set("Cache-Control", "no-store")
 	if errors.Is(err, storage.ErrConflict) {
 		http.Error(w, "mock API name or hostname already in use", http.StatusConflict)
@@ -176,12 +181,35 @@ func (h mockHosts) respond(w http.ResponseWriter, entry models.MockAPI, err erro
 		http.Error(w, "mock API operation failed", http.StatusInternalServerError)
 		return
 	}
-	if entry.Hostname != "" {
+	var destination string
+	if db, ok := h.store.(servingStore); ok {
+		destination, err = db.ServingHost(ctx, entry.ID)
+		if err != nil {
+			http.Error(w, "host unavailable", 503)
+			return
+		}
+		if destination != "default" {
+			selected, ok := h.destination(destination)
+			if !ok {
+				h.origin = nil
+				h.suffix = ""
+			} else {
+				h.origin = selected.origin
+				h.suffix = "." + selected.Domain
+			}
+		}
+	}
+	if entry.Hostname != "" && h.suffix != "" {
 		entry.Host = entry.Hostname + h.suffix
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]mockAPIResource{"mockApi": h.resource(entry)})
+	item := h.resource(entry)
+	if len(h.hosts) > 1 || destination != "" && destination != "default" {
+		item.MockHost = destination
+		item.AvailableHosts = h.hosts
+	}
+	_ = json.NewEncoder(w).Encode(map[string]mockAPIResource{"mockApi": item})
 }
 
 // Read the small envelope token by token so duplicate keys and null cannot
@@ -219,7 +247,7 @@ func (h mockHosts) definition(dec *json.Decoder) (models.MockAPIUpdate, bool) {
 			patch.Description = &value
 		case "hostname":
 			value = strings.ToLower(value)
-			if patch.Hostname != nil || value != "" && (!models.ValidMockLabel(value) || len(value)+len(h.suffix) > 253) {
+			if patch.Hostname != nil || value != "" && (!models.ValidMockLabel(value) || !h.fitsHosts(value)) {
 				return patch, false
 			}
 			patch.Hostname = &value

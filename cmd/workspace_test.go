@@ -32,6 +32,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		t.Skip("set SUPERMOCK_TEST_DATABASE_URL for PostgreSQL integration")
 	}
 	t.Setenv("SUPERMOCK_MOCK_DOMAIN", "mock.localhost")
+	t.Setenv("SUPERMOCK_MOCK_HOSTS", "edge=https://edge.localhost:9443")
 	t.Setenv("SUPERMOCK_MOCK_ORIGIN", "http://localhost:9090")
 	ctx := context.Background()
 	must := func(err error) {
@@ -107,6 +108,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 			}
 			if role != "admin" {
 				call("PUT", path, old, change, 403)
+				call("PUT", path+"/host", old, `{"mockHost":"edge"}`, 403)
 			}
 		}
 		before := call("GET", path, old, "", 200)
@@ -116,6 +118,18 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 			t.Fatal(got)
 		}
 		call("GET", "http://before.mock.localhost/probe", "", "", 202)
+		if list := call("GET", "/api/v1/organisations/self/mock-hosts", admin, "", 200); !strings.Contains(list, `"id":"edge"`) {
+			t.Fatal(list)
+		}
+		call("GET", "/api/v1/mock-hosts/edge", old, "", 200)
+		call("GET", "/api/v1/mock-hosts/missing", admin, "", 404)
+		call("PUT", path+"/host", old, `{"mockHost":"missing"}`, 422)
+		call("PUT", path+"/host", old, `{"mockHost":"edge"}`, 200)
+		call("GET", "http://before.mock.localhost/probe", "", "", 404)
+		call("GET", "https://before.edge.localhost/probe", "", "", 202)
+		call("GET", "https://edge.localhost/api/v1/projects", admin, "", 404)
+		call("PUT", path+"/host", admin, `{"mockHost":"default"}`, 200)
+		call("GET", "https://before.edge.localhost/probe", "", "", 404)
 		after := call("PUT", path, old, change, 200)
 		if !strings.Contains(after, `"name":"After"`) || !strings.Contains(after, `"host":"after.mock.localhost"`) || call("GET", path, admin, "", 200) != after {
 			t.Fatal(after)
@@ -325,6 +339,18 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		t.Fatal("personal counters leaked", sharedUsage, got)
 	}
 	call("GET", "http://mine.mock.localhost/api/v1/projects", admin, "", 404)
+	personalHost := base + "/mock-apis/" + id + "/host"
+	call("PUT", personalHost, admin, `{"mockHost":"edge"}`, 404)
+	call("PUT", personalHost, fresh, `{"mockHost":"edge"}`, 200)
+	if data := call("GET", base+"/mock-apis/"+id, fresh, "", 200); !strings.Contains(data, `"baseUrl":"https://mine.edge.localhost:9443"`) {
+		t.Fatal(data)
+	}
+	call("GET", "/projects/"+id+"/hello", "", "", 404)
+	call("GET", "http://mine.mock.localhost/hello", "", "", 404)
+	call("GET", "https://mine.edge.localhost/hello", "", "", 200)
+	call("GET", "https://edge.localhost/projects/"+id+"/hello", "", "", 200)
+	call("PUT", personalHost, fresh, `{"mockHost":"default"}`, 200)
+	call("GET", "http://mine.mock.localhost/hello", "", "", 200)
 	grpcCtx := metadata.NewIncomingContext(ctx, metadata.Pairs("x-project-id", id))
 	child, err := grpcWorkspace(grpcCtx, root)
 	must(err)

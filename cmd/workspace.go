@@ -84,6 +84,17 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 				http.Error(w, "workspace unavailable", 503)
 				return
 			}
+			if !documentation {
+				assigned, lookupErr := store.ServingHost(r.Context(), int(id))
+				if lookupErr != nil {
+					http.Error(w, "mock host unavailable", 503)
+					return
+				}
+				if assigned != project.ServingHostID(r.Context()) {
+					http.NotFound(w, r)
+					return
+				}
+			}
 			mocks := primary
 			if store != root {
 				mocks = services(store).mocks

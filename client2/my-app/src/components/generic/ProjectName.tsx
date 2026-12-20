@@ -1,3 +1,4 @@
+import ServingHost from './ServingHost'
 import HttpRequester from '@/components/project/HttpRequester'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
@@ -40,6 +41,7 @@ export default function ProjectName({ ProjectId }: { ProjectId: string }) {
 			<span>HTTP mock URL</span>
 			<code>{base}</code>
 		</div>}
-		<HttpRequester key={ProjectId} project={ProjectId} />
+		{project?.role === 'admin' && project.mockHost && <ServingHost key={ProjectId + ':' + project.mockHost} id={ProjectId} project={project} />}
+        <HttpRequester key={ProjectId} project={ProjectId} />
 	</div>
 }
