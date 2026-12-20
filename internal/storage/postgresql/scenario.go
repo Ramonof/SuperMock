@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"SuperStub/internal/domain/models"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -72,7 +73,11 @@ func (s *Storage) SelectRestScenario(ctx context.Context, project int, candidate
 }
 
 func (s *Storage) ListRestScenarios(ctx context.Context, project int) ([]models.ScenarioState, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT s.name, s.state, array_agg(DISTINCT v.value ORDER BY v.value)
+	return listRestScenarios(ctx, s.db, project)
+}
+
+func listRestScenarios(ctx context.Context, q sqlx.QueryerContext, project int) ([]models.ScenarioState, error) {
+	rows, err := q.QueryContext(ctx, `SELECT s.name, s.state, array_agg(DISTINCT v.value ORDER BY v.value)
 		FROM rest_scenarios s JOIN reststubs r ON r.project_id=s.project_id AND r.request_conditions #>> '{scenario,name}'=s.name
 		CROSS JOIN LATERAL (VALUES ('Started'),(r.request_conditions #>> '{scenario,requiredState}'),(r.request_conditions #>> '{scenario,newState}')) v(value)
 		WHERE s.project_id=$1 AND v.value IS NOT NULL AND v.value <> '' GROUP BY s.name, s.state ORDER BY s.name`, project)
@@ -121,4 +126,30 @@ const resetRestScenarios = `WITH locked AS MATERIALIZED (
 func (s *Storage) ResetRestScenarios(ctx context.Context, project int) error {
 	_, err := s.db.ExecContext(ctx, resetRestScenarios, project)
 	return err
+}
+
+// Keep current states, possible transitions and the corresponding mappings
+// on one snapshot. The summary path never loads stub bodies.
+func (s *Storage) WireScenarios(ctx context.Context, project int, summary bool) ([]models.ScenarioState, []models.RestStub, error) {
+	if summary {
+		var states []models.ScenarioState
+		err := s.db.SelectContext(ctx, &states, "SELECT name,state FROM rest_scenarios WHERE project_id=$1 ORDER BY name", project)
+		return states, nil, err
+	}
+	tx, err := s.db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback()
+	states, err := listRestScenarios(ctx, tx, project)
+	if err != nil {
+		return nil, nil, err
+	}
+	var stubs []models.RestStub
+	if len(states) > 0 {
+		if err = tx.SelectContext(ctx, &stubs, `SELECT * FROM reststubs WHERE project_id=$1 AND request_conditions #>> '{scenario,name}' IS NOT NULL ORDER BY id`, project); err != nil {
+			return nil, nil, err
+		}
+	}
+	return states, stubs, tx.Commit()
 }

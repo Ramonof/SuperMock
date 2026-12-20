@@ -41,6 +41,7 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 		registerWorkspaceAPI(api, store, grpcPort, mocks)
 		mocks.RegisterAPITemplates(api, domain)
 		mocks.RegisterMappings(api, store)
+		mocks.RegisterWireSettings(api, store)
 		gateway, err := project.MockRouter(management, api, store, mocks.ServeStub, domain)
 		if err != nil {
 			panic(err)
@@ -99,6 +100,7 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 	registerWorkspaceAPI(api, root, grpcPort, primary)
 	primary.RegisterAPITemplates(api, domain)
 	primary.RegisterMappings(api, root)
+	primary.RegisterWireSettings(api, root)
 	serve := public(false)
 	router.PathPrefix("").Subrouter().NotFoundHandler = serve
 	gateway, err := project.MockRouter(router, api, root, serve, domain)
