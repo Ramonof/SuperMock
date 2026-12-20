@@ -20,6 +20,7 @@
 | [Discord](https://docs.discord.com/developers/resources/message) | `builtin.discord` | Аккаунт бота, история канала, чтение и отправка сообщения |
 | [Snowflake](https://docs.snowflake.com/en/developer-guide/sql-api/reference) | `builtin.snowflake` | Отправка, результат и отмена запроса без выполнения SQL |
 | [Hugging Face](https://huggingface.co/docs/hub/api) | `builtin.hugging-face` | Поиск моделей и наборов данных, чтение карточек репозиториев |
+| [WhatsApp Business Messaging](https://www.postman.com/meta/whatsapp-business-platform/collection/wlk6lh4/whatsapp-cloud-api) | `builtin.whatsapp-business` | Номера компании, профиль и подтверждение приёма сообщения |
 
 ## Выбор шаблона в интерфейсе
 

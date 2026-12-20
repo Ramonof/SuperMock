@@ -1,0 +1,52 @@
+openapi: 3.0.3
+info:
+  title: "WhatsApp Business Messaging"
+  version: '1.0'
+  description: "Look up business phone numbers, inspect a profile and return a local message acknowledgement."
+  x-tags: ["meta","messages","messaging","business"]
+paths:
+  /{version}/{account_id}/phone_numbers:
+    parameters:
+      - {name: version, in: path, required: true, schema: {type: string}}
+      - {name: account_id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: "Business phone numbers"
+      responses:
+        '200':
+          description: "Business phone numbers"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"data":[{"id":"101010000001234","display_phone_number":"+1 202-555-0142","verified_name":"Demo Shop","quality_rating":"GREEN"}]}
+  /{version}/{phone_number_id}/whatsapp_business_profile:
+    parameters:
+      - {name: version, in: path, required: true, schema: {type: string}}
+      - {name: phone_number_id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: "Business profile"
+      responses:
+        '200':
+          description: "Business profile"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"data":[{"messaging_product":"whatsapp","about":"Order updates and support","email":"help@example.invalid","websites":["https://shop.example.invalid"],"vertical":"RETAIL"}]}
+  /{version}/{phone_number_id}/messages:
+    parameters:
+      - {name: version, in: path, required: true, schema: {type: string}}
+      - {name: phone_number_id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: "Send a text message"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"messaging_product":"whatsapp","to":"12025550143","type":"text","text":{"body":"Your order is ready."}}
+      responses:
+        '200':
+          description: "Send a text message"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"messaging_product":"whatsapp","contacts":[{"input":"12025550143","wa_id":"12025550143"}],"messages":[{"id":"wamid.DEMO1234"}]}

@@ -146,3 +146,11 @@ func TestBuiltinHuggingFace(t *testing.T) {
 		{"GET", "/api/datasets/demo/support-tickets", 200, "train.json"},
 	})
 }
+
+func TestBuiltinWhatsappBusiness(t *testing.T) {
+	checkLibraryRoutes(t, "whatsapp-business", []libraryRequest{
+		{"GET", "/v23.0/111222333/phone_numbers", 200, "Demo Shop"},
+		{"GET", "/v23.0/101010000001234/whatsapp_business_profile?fields=about", 200, "Order updates"},
+		{"POST", "/v23.0/101010000001234/messages", 200, "wamid."},
+	})
+}
