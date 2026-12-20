@@ -306,6 +306,13 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 			t.Fatal(raw, err)
 		}
 		event := path + "/requests/" + journal.Requests[0].ID
+		nativeRows := call("GET", "/api/v1/projects/"+strconv.Itoa(p.ID)+"/stub-requests?limit=1", peer, "", 200)
+		var summaries []struct {
+			ResponseUUID string `json:"response_uuid"`
+		}
+		if err := json.Unmarshal([]byte(nativeRows), &summaries); err != nil || len(summaries) != 1 || summaries[0].ResponseUUID != journal.Requests[0].ID || strings.Contains(nativeRows, reply) {
+			t.Fatal(nativeRows, err)
+		}
 		check(call("GET", event, peer, "", 200))
 		got := call("POST", snap, peer, `{"persist":false}`, 200)
 		check(got)

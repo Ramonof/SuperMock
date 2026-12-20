@@ -15,7 +15,7 @@ import ProxyRecordingPanel from "./ProxyRecordingPanel";
 import RateLimitsPanel from "./RateLimitsPanel";
 import ProjectDelayPanel from "./ProjectDelayPanel";
 import ChaosPanel from "./ChaosPanel";
-import { JournalCaptureSettings, RecordedRequestData, RecordedWebhookMessages } from "./JournalCapture";
+import { JournalCaptureSettings, RecordedRequestData, RecordedResponse, RecordedWebhookMessages } from "./JournalCapture";
 import CSVSourcePanel from "./CSVSourcePanel";
 import DatabaseSourcesPanel from "./DatabaseSourcesPanel";
 import OpenAPIContractPanel from "./OpenAPIContractPanel";
@@ -63,7 +63,7 @@ function validMatcherJSON(text: string, kind: "array" | "object") {
 }
 type ValidationIssue = { httpMessage: "request" | "response"; within: string; rule: string; field?: string };
 type WebhookEvent = {hasMessages?: boolean; result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
-type RequestLog = StubMatch & { webhook_events?: WebhookEvent[]; grpc_reason?: string; request_id: string; method: string; path: string; status: number; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean };
+type RequestLog = StubMatch & { webhook_events?: WebhookEvent[]; grpc_reason?: string; request_id: string; method: string; path: string; status: number; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean; response_uuid?: string };
 
 const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone }: { standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const { sourceWarning } = useCSVSourceCatalog(ProjectId, !!restStubs?.some(stub => stub.request_conditions?.dataSource));
@@ -340,6 +340,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 							</li>)}</ol>
 						</details>}
 						{(entry.has_request_body || entry.has_request_fields) && <RecordedRequestData project={ProjectId} id={entry.request_id} hasFields={entry.has_request_fields} />}
+						{entry.response_uuid && <RecordedResponse project={ProjectId} uuid={entry.response_uuid} />}
 						{entry.can_convert && <Button size="xs" disabled={convert.isPending}
 							onClick={() => convert.mutate({project:ProjectId,id:entry.request_id})}>Convert to stub</Button>}
 						{convert.variables?.project === ProjectId && convert.variables.id === entry.request_id &&

@@ -30,6 +30,7 @@ type RestStub struct {
 }
 
 type RestRequestLog struct {
+	ResponseUUID     string           `json:"response_uuid,omitempty" db:"response_uuid"`
 	WebhookMessages  WebhookMessages  `json:"webhook_messages,omitempty" db:"webhook_messages"`
 	WebhookTrace     *string          `json:"-" db:"webhook_trace"`
 	WebhookEvents    WebhookEvents    `json:"webhook_events,omitempty" db:"webhook_events"`

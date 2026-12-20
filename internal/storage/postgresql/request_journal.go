@@ -105,7 +105,7 @@ func (storage *Storage) DeleteFilteredRestRequests(ctx context.Context, projectI
 	return result.RowsAffected()
 }
 
-var journalEntryColumns = []string{"id", "webhook_events", "project_id", "stub_id", "grpc_code", "grpc_stub_id", "COALESCE(grpc_reason,'') AS grpc_reason", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert", "(request_body IS NOT NULL OR binary_body IS NOT NULL) AS has_request_body", "request_fields IS NOT NULL AS has_request_fields"}
+var journalEntryColumns = []string{"id", "webhook_events", "project_id", "stub_id", "grpc_code", "grpc_stub_id", "COALESCE(grpc_reason,'') AS grpc_reason", "method", "path", "status", "matched", "near_misses", "validation_issues", "created_at::text", "graphql_capture IS NOT NULL AS can_convert", "(request_body IS NOT NULL OR binary_body IS NOT NULL) AS has_request_body", "request_fields IS NOT NULL AS has_request_fields", "CASE WHEN recorded_response IS NOT NULL THEN request_uuid::text ELSE '' END AS response_uuid"}
 
 func (storage *Storage) ReadGraphQLCapture(ctx context.Context, project int, id int64) (models.RestRequestLog, *models.GraphQLCapture, error) {
 	entry := models.RestRequestLog{ID: id, ProjectID: project}

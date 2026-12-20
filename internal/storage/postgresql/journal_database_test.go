@@ -16,7 +16,7 @@ import (
 )
 
 func TestJournalDatabaseSourceSnapshot(t *testing.T) {
-	s := auditTestStorage(t, 110)
+	s := auditTestStorage(t, 116)
 	c, schema := externalPostgresFixture(t, s)
 	ctx := context.Background()
 	if _, err := s.db.Exec(`CREATE TABLE inventory(sku text, qty numeric, note text);
@@ -85,7 +85,7 @@ func adminJournalCall(t *testing.T, s *Storage, project string) func(string, str
 }
 
 func TestJournalSharedSourcesRequireCurrentGrant(t *testing.T) {
-	s := auditTestStorage(t, 110)
+	s := auditTestStorage(t, 116)
 	ctx := context.Background()
 	c, schema := externalPostgresFixture(t, s)
 	if _, err := s.db.Exec(`INSERT INTO projects(name) VALUES ('recipient');

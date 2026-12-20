@@ -152,3 +152,39 @@ export function RecordedWebhookMessages({project, id, index}: {project: string; 
             {exchange.response && <Message title="Received response" message={exchange.response} />}</>)}
     </details>;
 }
+
+type ResponseProps = {project: string; uuid: string};
+type RecordedReply = {
+    status: number;
+    headers?: Record<string, string | string[]>;
+    body?: string;
+    base64Body?: string;
+};
+
+function ResponseContent({project, uuid}: ResponseProps) {
+    const query = useQuery<{responseDefinition: RecordedReply}>({
+        queryKey: ["restRequestLogs", project, "response", uuid],
+        gcTime: 0,
+        retry: false,
+        queryFn: async ({signal}) => (await apiClient({url: BASE_URL + `/projects/${project}/requests/${uuid}`, signal})).data,
+    });
+    if (query.isPending) return <span>Loading response…</span>;
+    if (query.isError) return <span role="alert">Could not load the recorded response.</span>;
+    const reply = query.data.responseDefinition;
+    const body = reply.base64Body ?? reply.body;
+    return <section aria-label="HTTP response" style={{overflowWrap: "anywhere"}}>
+        <strong>HTTP {reply.status}</strong>
+        {reply.headers && <dl>{Object.entries(reply.headers).map(([name, values]) =>
+            <div key={name}><dt>{name}</dt><dd>{[values].flat().join(", ")}</dd></div>)}</dl>}
+        <div>{reply.base64Body !== undefined ? "Response body (Base64)" : "Response body"}</div>
+        <pre style={{whiteSpace: "pre-wrap"}}>{body === undefined ? "Body not recorded" : body || "(empty)"}</pre>
+    </section>;
+}
+
+export function RecordedResponse(props: ResponseProps) {
+    const [open, setOpen] = useState(false);
+    return <details onToggle={event => setOpen(event.currentTarget.open)}>
+        <summary>Recorded response</summary>
+        {open && <ResponseContent {...props} />}
+    </details>;
+}

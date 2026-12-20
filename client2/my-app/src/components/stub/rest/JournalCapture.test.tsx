@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { JournalCaptureSettings, RecordedRequestData } from "./JournalCapture";
+import { JournalCaptureSettings, RecordedRequestData, RecordedResponse } from "./JournalCapture";
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@/utils/request", () => ({default: request}));
@@ -82,4 +82,25 @@ it("allows recording responses without recording request bodies", async () => {
         expect(binary.disabled).toBe(!recordResponses);
         expect((screen.getByLabelText(/Record text request bodies/) as HTMLInputElement).checked).toBe(false);
     }
+});
+
+it.each([
+    [{body: "<img src=x>"}, "<img src=x>", "Response body"],
+    [{base64Body: "AP8="}, "AP8=", "Response body (Base64)"],
+    [{body: ""}, "(empty)", "Response body"],
+] as const)("opens recorded response %j only on demand", async (payload, expected, label) => {
+    request.mockResolvedValueOnce({data: {responseDefinition: {status: 202, headers: {Vary: ["Origin", "Accept"]}, ...payload}}});
+    render(<QueryClientProvider client={new QueryClient()}>
+        <RecordedResponse project="42" uuid="event-id" />
+    </QueryClientProvider>);
+    const summary = screen.getByText("Recorded response");
+    expect(request).not.toHaveBeenCalled();
+    fireEvent.click(summary);
+    expect((await screen.findByText(expected)).tagName).toBe("PRE");
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({url: "/api/v1/projects/42/requests/event-id"}));
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.getByText("Origin, Accept")).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
+    fireEvent.click(summary);
+    await waitFor(() => expect(screen.queryByText(expected)).toBeNull());
 });
