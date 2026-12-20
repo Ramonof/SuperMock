@@ -231,6 +231,7 @@ func TestRunnerExtensionsTransformedProxy(t *testing.T) {
 					t.Fatal(err)
 				}
 				req.Header.Set("X-Fixture-Upstream", target)
+				before := hits.Load()
 				resp, err := http.DefaultClient.Do(req)
 				if err != nil {
 					t.Fatal(err)
@@ -240,12 +241,16 @@ func TestRunnerExtensionsTransformedProxy(t *testing.T) {
 				if err != nil || resp.StatusCode != want || (want == 200 && string(body) != "/generated") {
 					t.Fatalf("got %d %q, want %d, err %v", resp.StatusCode, body, want, err)
 				}
+				var wantHits int32
+				if want == http.StatusOK {
+					wantHits = 1
+				}
+				if got := hits.Load() - before; got != wantHits {
+					t.Fatalf("upstream received %d requests, want %d", got, wantHits)
+				}
 			}
 			check(other.URL, 403)
 			check(up.URL, tc.status)
 		})
-	}
-	if hits.Load() != 1 {
-		t.Fatalf("upstream received %d requests, want 1", hits.Load())
 	}
 }
