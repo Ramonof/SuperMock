@@ -3,7 +3,11 @@ package rest
 import (
 	"SuperStub/internal/domain/models"
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
+	"time"
 )
 
 type exchangeLogger interface {
@@ -73,22 +77,47 @@ func (w *journalWriter) Write(p []byte) (int, error) {
 func (l capturedJournalLogger) recordExchange(ctx context.Context, entry models.RestRequestLog) error {
 	out := l.output
 	store, ok := l.requestLogger.(exchangeLogger)
-	if !ok || out == nil || !out.enabled || entry.Status < 200 || entry.Status > 599 {
-		return l.requestLogger.RecordRestRequest(ctx, entry)
-	}
 	save := func() error {
-		if out.enabled && out.status == entry.Status {
-			if reply := l.response(out.headers, out.body, out.proxied); reply != nil {
+		var reply *models.JournalResponse
+		if ok && out != nil && out.enabled && out.status == entry.Status && entry.Status >= 200 && entry.Status <= 599 {
+			reply = l.response(out.headers, out.body, out.proxied)
+		}
+		return persistJournal(ctx, entry.ProjectID, func(ctx context.Context) error {
+			if reply != nil {
 				return store.RecordHTTPExchange(ctx, entry, reply)
 			}
-		}
-		return l.requestLogger.RecordRestRequest(ctx, entry)
+			return l.requestLogger.RecordRestRequest(ctx, entry)
+		})
 	}
 	// Unmatched requests are logged just before the handler writes its 404.
 	// Already sent replies must be persisted before webhook dispatch.
-	if out.status == 0 && !entry.Matched {
+	if ok && out != nil && out.enabled && out.status == 0 && !entry.Matched {
 		out.pending = save
 		return nil
 	}
 	return save()
+}
+
+// Start the timeout at the actual write, including deferred 404 responses.
+func persistJournal(parent context.Context, project int, write func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 2*time.Second)
+	defer cancel()
+	var err error
+	for attempt := 1; attempt <= 3; attempt++ {
+		if err = write(ctx); err == nil {
+			return nil
+		}
+		// Only retry a confirmed rollback. A lost connection can mean the insert committed.
+		var dbErr interface{ SQLState() string }
+		if attempt == 3 || !errors.As(err, &dbErr) || (dbErr.SQLState() != "40001" && dbErr.SQLState() != "40P01") {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(attempt) * 50 * time.Millisecond):
+		}
+	}
+	slog.Error("failed to persist REST request log", "project_id", project, "error_type", fmt.Sprintf("%T", err))
+	return err
 }

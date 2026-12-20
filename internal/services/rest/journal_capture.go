@@ -192,10 +192,11 @@ func (l capturedJournalLogger) RecordRestRequest(ctx context.Context, entry mode
 
 func (s *Rest) journalLogger(r *http.Request) (requestLogger, bool) {
 	logger, ok := s.stubProvider.(requestLogger)
-	if data, captured := r.Context().Value(journalCaptureKey{}).(journalCapture); ok && captured {
-		logger = capturedJournalLogger{logger, data}
+	if !ok {
+		return nil, false
 	}
-	return logger, ok
+	data, _ := r.Context().Value(journalCaptureKey{}).(journalCapture)
+	return capturedJournalLogger{logger, data}, true
 }
 
 // Preserve the selected mapping's annotations even if the mapping is later
