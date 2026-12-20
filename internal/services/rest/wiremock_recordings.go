@@ -76,7 +76,7 @@ func (service *Rest) RecordWireMock(w http.ResponseWriter, r *http.Request) {
 
 // Use the same request representation on both sides of a database round trip.
 func normalizeCapture(m wireMapping, project int) (json.RawMessage, error) {
-	if m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" || len(m.Listeners) > 0 || len(m.Metadata) > 0 || m.Request != nil && len(m.Request.CustomMatcher) > 0 || m.Response != nil && len(m.Response.Transformers) > 0 {
+	if m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" || len(m.Listeners) > 0 || len(m.Actions) > 0 || len(m.Metadata) > 0 || m.Request != nil && len(m.Request.CustomMatcher) > 0 || m.Response != nil && len(m.Response.Transformers) > 0 {
 		return nil, errors.New("expected a static recording")
 	}
 	s, err := m.stub(project)

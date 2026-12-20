@@ -124,3 +124,25 @@ Authorization: Bearer <token>
 ## Перенос между проектами
 
 Экспорт `GET /api/v1/projects/7/wiremock` включает `"persistent": false` для временных ответов. При переносе в другой проект загружается только активное описание. Скрытая исходная версия и UUID не переносятся. Если заменяете набор в существующем проекте через PUT, временная заглушка с совпадающим именем подменит местное описание до сброса. Изменение признака постоянства меняет `ETag` выгрузки.
+
+## Вебхуки после ответа
+
+При создании, изменении или импорте заглушки можно передать вебхук в объекте [`postServeActions` из API WireMock Cloud](https://docs.wiremock.io/api-reference/stub-mappings/create-a-new-stub-mapping).
+
+```json
+{
+  "request": {"method":"POST","urlPath":"/checkout"},
+  "response": {"status":202},
+  "postServeActions": {
+    "webhook": {
+      "method":"POST",
+      "url":"https://events.example.test/orders/{{originalRequest.query.id}}",
+      "body":"{{originalRequest.body}}"
+    }
+  }
+}
+```
+
+Для доставки разрешите адрес `https://events.example.test` в `SUPERMOCK_WEBHOOK_ORIGINS`. Шаблоны [вебхука](https://docs.wiremock.io/webhooks) получают исходный запрос через `originalRequest`. В [формате WireMock 2](https://wiremock.org/2.x/docs/webhooks-and-callbacks/) допустим и массив `postServeActions` с полями `name` и `parameters`.
+
+В этом поле поддерживается только действие `webhook`. При совместном использовании первыми в списке идут вебхуки из `serveEventListeners`, затем из `postServeActions`. На заглушку доступно до 16 вебхуков. Отправка асинхронная, порядок прибытия не гарантируется. При чтении и экспорте каждый вебхук попадает в `serveEventListeners` один раз. Неизвестное действие отклоняет весь пакет до сохранения.

@@ -187,18 +187,19 @@ type wireEventListener struct {
 }
 
 type wireMapping struct {
-	Listeners     []wireEventListener `json:"serveEventListeners,omitempty"`
-	ScenarioName  string              `json:"scenarioName,omitempty"`
-	RequiredState string              `json:"requiredScenarioState,omitempty"`
-	NewState      string              `json:"newScenarioState,omitempty"`
-	Priority      *int32              `json:"priority,omitempty"`
-	Name          string              `json:"name,omitempty"`
-	ID            string              `json:"id,omitempty"`
-	UUID          string              `json:"uuid,omitempty"`
-	Metadata      json.RawMessage     `json:"metadata,omitempty"`
-	Persistent    *bool               `json:"persistent,omitempty"`
-	Request       *wireRequest        `json:"request"`
-	Response      *wireResponse       `json:"response"`
+	Actions       wirePostServeActions `json:"postServeActions,omitempty"`
+	Listeners     []wireEventListener  `json:"serveEventListeners,omitempty"`
+	ScenarioName  string               `json:"scenarioName,omitempty"`
+	RequiredState string               `json:"requiredScenarioState,omitempty"`
+	NewState      string               `json:"newScenarioState,omitempty"`
+	Priority      *int32               `json:"priority,omitempty"`
+	Name          string               `json:"name,omitempty"`
+	ID            string               `json:"id,omitempty"`
+	UUID          string               `json:"uuid,omitempty"`
+	Metadata      json.RawMessage      `json:"metadata,omitempty"`
+	Persistent    *bool                `json:"persistent,omitempty"`
+	Request       *wireRequest         `json:"request"`
+	Response      *wireResponse        `json:"response"`
 }
 type wireBundle struct {
 	Mappings []wireMapping `json:"mappings"`
@@ -439,6 +440,10 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	rawBodyRule := metadata["supermockOpenAPIValidBody"]
 	rawError := metadata["supermockOpenAPIRequestError"]
 	rawMedia := metadata["supermockPreferredMedia"]
+	// Decode both webhook representations through the same validation path.
+	if len(m.Actions) > 0 {
+		m.Listeners = append(m.Listeners, m.Actions...)
+	}
 	if userMetadata != nil || req.CustomMatcher != nil || rawBodyRule != nil || rawMedia != nil || rawError != nil || expr != nil || len(m.Listeners) > 0 || req.BasicAuthCredentials != nil || rawRules != nil || rawOps != nil || rawBinding != nil || urlRule != nil || len(req.Headers)+len(req.Cookies)+len(req.BodyPatterns)+len(req.FormParameters)+len(req.MultipartPatterns) > 0 || m.ScenarioName != "" || m.RequiredState != "" || m.NewState != "" {
 		conditions, err := models.NewRequestConditions(req.Headers, req.Cookies, req.BodyPatterns)
 		if err != nil {
