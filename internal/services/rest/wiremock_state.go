@@ -92,3 +92,78 @@ func encodeWireState(rules []models.StateMatcher) (json.RawMessage, error) {
 	}
 	return json.Marshal(m)
 }
+
+type wireChanges struct {
+	Operations []map[string]*string `json:"operations"`
+}
+
+func encodeWireChanges(ops []models.StateOperation) (json.RawMessage, error) {
+	var changes wireChanges
+	for _, op := range ops {
+		fields := map[string]*string{}
+		if op.Operation == "SET_VARIABLE" {
+			op.Operation = "REQUEST_VAR"
+		} else {
+			fields["context"] = &op.Context
+		}
+		fields["operation"] = &op.Operation
+		if op.Operation != "DELETE_CONTEXT" {
+			fields["key"] = &op.Key
+		}
+		if op.Value != nil {
+			fields["value"] = op.Value
+		}
+		changes.Operations = append(changes.Operations, fields)
+	}
+	return json.Marshal(changes)
+}
+
+func decodeWireChanges(raw json.RawMessage) ([]models.StateOperation, error) {
+	var changes wireChanges
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if !uniquePattern(json.NewDecoder(bytes.NewReader(raw)), 0) || dec.Decode(&changes) != nil || len(changes.Operations) == 0 || len(changes.Operations) > 100 {
+		return nil, errors.New("change-state requires 1 to 100 operations")
+	}
+	var ops []models.StateOperation
+	for _, fields := range changes.Operations {
+		// Require an explicit context even for DELETE_CONTEXT. Missing or
+		// misspelled fields must never turn a scoped delete into a default one.
+		if fields["operation"] == nil {
+			return nil, errors.New("missing state operation")
+		}
+		op := models.StateOperation{Operation: *fields["operation"]}
+		expected := 1
+		switch op.Operation {
+		case "REQUEST_VAR":
+			op.Operation = "SET_VARIABLE"
+		case "SET", "DELETE", "DELETE_CONTEXT":
+			if fields["context"] == nil {
+				return nil, errors.New("state change requires a context")
+			}
+			op.Context = *fields["context"]
+			expected++
+		default:
+			return nil, errors.New("unknown change-state operation")
+		}
+		if op.Operation != "DELETE_CONTEXT" {
+			if fields["key"] == nil {
+				return nil, errors.New("state change requires a key")
+			}
+			op.Key = *fields["key"]
+			expected++
+		}
+		if op.Operation == "SET" || op.Operation == "SET_VARIABLE" {
+			if fields["value"] == nil {
+				return nil, errors.New("state change requires a value")
+			}
+			op.Value = fields["value"]
+			expected++
+		}
+		if len(fields) != expected {
+			return nil, errors.New("unexpected state operation field")
+		}
+		ops = append(ops, op)
+	}
+	return ops, nil
+}

@@ -151,8 +151,8 @@ type wireResponse struct {
 	FileName     *string                    `json:"bodyFileName,omitempty"`
 }
 type wireEventListener struct {
-	Name       string         `json:"name"`
-	Parameters models.Webhook `json:"parameters"`
+	Name       string          `json:"name"`
+	Parameters json.RawMessage `json:"parameters"`
 }
 
 type wireMapping struct {
@@ -317,7 +317,11 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		m.Persistent = &persistent
 	}
 	for _, hook := range s.Webhooks() {
-		m.Listeners = append(m.Listeners, wireEventListener{Name: "webhook", Parameters: hook})
+		parameters, err := json.Marshal(hook)
+		if err != nil {
+			return wireMapping{}, err
+		}
+		m.Listeners = append(m.Listeners, wireEventListener{Name: "webhook", Parameters: parameters})
 	}
 	if c := s.RequestConditions; c != nil && c.Expression != nil {
 		metadata["supermockExpression"] = *c.Expression
@@ -357,7 +361,11 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		}
 	}
 	if ops := s.StateOperations(); len(ops) > 0 {
-		metadata["supermockStateOperations"] = ops
+		parameters, err := encodeWireChanges(ops)
+		if err != nil {
+			return wireMapping{}, err
+		}
+		m.Listeners = append(m.Listeners, wireEventListener{Name: "change-state", Parameters: parameters})
 	}
 	if len(metadata) > 0 {
 		m.Metadata, err = json.Marshal(metadata)
@@ -485,10 +493,27 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		s.ResponseStatus = 200
 	}
 	for _, listener := range m.Listeners {
-		if listener.Name != "webhook" {
+		switch listener.Name {
+		case "webhook":
+			var hook models.Webhook
+			decoder := json.NewDecoder(bytes.NewReader(listener.Parameters))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&hook); err != nil {
+				return s, err
+			}
+			s.RequestConditions.Webhooks = append(s.RequestConditions.Webhooks, hook)
+		case "change-state":
+			if rawOps != nil {
+				return s, errors.New("change-state conflicts with supermockStateOperations")
+			}
+			ops, err := decodeWireChanges(listener.Parameters)
+			if err != nil {
+				return s, err
+			}
+			s.RequestConditions.StateOperations = append(s.RequestConditions.StateOperations, ops...)
+		default:
 			return s, errors.New("unsupported serve event listener")
 		}
-		s.RequestConditions.Webhooks = append(s.RequestConditions.Webhooks, listener.Parameters)
 	}
 	query := map[string]string{}
 	for k, matcher := range req.Query {

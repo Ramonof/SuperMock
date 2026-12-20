@@ -99,3 +99,55 @@ func TestWireStateInvalidAndLegacy(t *testing.T) {
 		t.Fatal(restored, err)
 	}
 }
+
+func TestWireStateChangesAndWebhooks(t *testing.T) {
+	const raw = `{"request":{"urlPath":"/change"},"response":{"body":"{{note}}","transformers":["response-template"]},"serveEventListeners":[
+ {"name":"change-state","parameters":{"operations":[{"operation":"REQUEST_VAR","key":"note","value":"hello"}]}},
+ {"name":"webhook","parameters":{"method":"POST","url":"https://example.test/hook","body":"{{note}}"}},
+ {"name":"change-state","parameters":{"operations":[{"operation":"SET","key":"x","context":"","value":"{{note}}"},{"operation":"DELETE","key":"x","context":"a"},{"operation":"DELETE_CONTEXT","context":"b"}]}}
+ ]}`
+	var m wireMapping
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := m.stub(1)
+	if err != nil || len(stub.StateOperations()) != 4 || len(stub.Webhooks()) != 1 {
+		t.Fatal(stub, err)
+	}
+	exported, err := mappingFromStub(stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := exported.stub(1)
+	if err != nil || len(restored.StateOperations()) != 4 || len(restored.Webhooks()) != 1 {
+		t.Fatal(err, restored)
+	}
+	for i, op := range []string{"SET_VARIABLE", "SET", "DELETE", "DELETE_CONTEXT"} {
+		if restored.StateOperations()[i].Operation != op {
+			t.Fatal(restored.StateOperations())
+		}
+	}
+	m.Metadata = json.RawMessage(`{"supermockStateOperations":[{"operation":"DELETE","key":"x"}]}`)
+	if _, err = m.stub(1); err == nil {
+		t.Fatal("ambiguous operations accepted")
+	}
+	m.Listeners = nil
+	m.Response = &wireResponse{}
+	legacy, err := m.stub(1)
+	if err != nil || len(legacy.StateOperations()) != 1 {
+		t.Fatal(legacy, err)
+	}
+}
+
+func TestWireStateRejectsUnsafeChanges(t *testing.T) {
+	for _, op := range []string{`null`, `{}`, `{"operation":"DELETE_CONTEXT"}`, `{"operation":"DELETE_CONTEXT","context":null}`,
+		`{"operation":"DELETE_CONTEXT","context":"a","key":"item"}`, `{"operation":"DELETE","key":"a","context":"x","value":""}`,
+		`{"operation":"SET","key":"a","context":"b","value":null}`, `{"operation":"SET","key":"a","context":"b","value":false}`,
+		`{"operation":"REQUEST_VAR","key":"request","value":"x"}`, `{"operation":"REQUEST_VAR","key":"{{request.body}}","value":"x"}`,
+		`{"operation":"SET_VARIABLE","key":"x","value":"x"}`, `{"operation":"DELETE","key":"a","context":"x","context":"y"}`} {
+		m := wireMapping{Request: &wireRequest{Path: "/test"}, Response: &wireResponse{}, Listeners: []wireEventListener{{Name: "change-state", Parameters: json.RawMessage(`{"operations":[` + op + `]}`)}}}
+		if _, err := m.stub(1); err == nil {
+			t.Fatal(op)
+		}
+	}
+}
