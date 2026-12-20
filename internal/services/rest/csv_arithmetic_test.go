@@ -56,7 +56,7 @@ func TestCSVArithmeticExactNumbersAndNulls(t *testing.T) {
 			t.Errorf("%s: got %q want %q", tc.where, got, tc.want)
 		}
 	}
-	for _, where := range []string{"price + = 2", "price + 'tax' > 1", "price -- tax = 4", "price + 1234567890123456789 = 1", "price + 1; = 2", "price / () > 1", "price * (tax + 1 > 0", "1 = 1", "price /* tax */ = 1", "price - -(tax) = 1", strings.Repeat("price+", 256) + "1 > 2", strings.Repeat("(", 66) + "price" + strings.Repeat(")", 66) + " = 1"} {
+	for _, where := range []string{"price + = 2", "price + 'tax' > 1", "price -- tax = 4", "price + 1234567890123456789 = 1", "price + 1; = 2", "price / () > 1", "price * (tax + 1 > 0", "1 = 1", "price /* tax */ = 1", "price - -() = 1", strings.Repeat("price+", 256) + "1 > 2", strings.Repeat("(", 66) + "price" + strings.Repeat(")", 66) + " = 1"} {
 		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: where}); err == nil {
 			t.Errorf("accepted %s", where)
 		}

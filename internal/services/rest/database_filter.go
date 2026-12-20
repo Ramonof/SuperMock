@@ -109,6 +109,11 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 				writeNumber(arg)
 			}
 			sql.WriteByte(')')
+		case term.right == nil:
+			sql.WriteByte('(')
+			sql.WriteString(term.op)
+			writeNumber(term.left)
+			sql.WriteByte(')')
 		case term.op == "%":
 			// SQL Server spells MOD as %. Oracle returns the dividend for
 			// MOD(x,0), so bind NULL for zero consistently on all drivers.

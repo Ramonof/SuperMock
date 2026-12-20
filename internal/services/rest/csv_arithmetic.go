@@ -38,6 +38,16 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool
 	if depth > 64 || p.nodes > 256 {
 		return nil
 	}
+	// A single prefix sign binds to the next primary, before any product.
+	sign := ""
+	if strings.HasPrefix(p.rest, "-") || strings.HasPrefix(p.rest, "+") {
+		p.nodes++
+		if p.nodes > 256 {
+			return nil
+		}
+		sign = p.rest[:1]
+		p.advance(1)
+	}
 	var left *csvArithmetic
 	if call := csvNumberCall.FindStringSubmatch(p.rest); call != nil {
 		p.advance(len(call[0]))
@@ -85,7 +95,13 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool
 			left.column = csvColumn(atom)
 		}
 	}
+	if sign != "" {
+		left = &csvArithmetic{op: sign, left: left}
+	}
 	for len(p.rest) > 0 {
+		if strings.HasPrefix(p.rest, "--") {
+			return nil // never reinterpret SQL comments as two minus signs
+		}
 		op := p.rest[:1]
 		precedence := 0
 		switch op {
@@ -317,7 +333,19 @@ func (term *csvArithmetic) bind(table models.CSVTable, meta requestMetadata) fun
 			return nil
 		}
 	}
-	left, right := term.left.bind(table, meta), term.right.bind(table, meta)
+	left := term.left.bind(table, meta)
+	if term.right == nil {
+		if term.op == "+" {
+			return left
+		}
+		return func(row []string) *big.Rat {
+			if value := left(row); value != nil {
+				return new(big.Rat).Neg(value)
+			}
+			return nil
+		}
+	}
+	right := term.right.bind(table, meta)
 	return func(row []string) *big.Rat {
 		a, b := left(row), right(row)
 		if a == nil || b == nil {

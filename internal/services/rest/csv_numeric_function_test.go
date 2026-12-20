@@ -235,3 +235,30 @@ func TestNumericIntegerBoundPrecision(t *testing.T) {
 		}
 	}
 }
+
+func TestNumericUnarySigns(t *testing.T) {
+	checkNumericFunctions(t, []numericFilterCase{
+		{"-amount > 5", "b"},
+		{"+amount = -5.75", "b"},
+		{"-(amount + units) < -4", "ac"},
+		{"amount - -(units) > 4", "ac"},
+		{"amount / -units > 0", "b"},
+		{"-2 * units + amount > 1", "ac"},
+		{"amount BETWEEN -units AND +units", "f"},
+		{"amount < -'{{request.query.divisor}}'", "b"},
+		{"-amount IS NULL", "d"},
+		{"ABS(-amount) = 5.75", "ab"},
+		{"amount * -0.1 = 0.575", "b"},
+		{"-(-amount) = amount", "abcef"},
+		{"amount > -ABS(units) * 2", "acf"},
+		{"amount > -2 * units", "acf"},
+	})
+}
+
+func TestNumericUnarySignsRejectMalformedOperands(t *testing.T) {
+	for _, q := range []string{"amount--units > 0", "--amount=1", "amount > --units", "amount * - = 1", "++amount > 1", "amount = -+units", "-()=1", "amount > -SELECT", "-1 < 1", strings.Repeat("-(", 70) + "amount" + strings.Repeat(")", 70) + "=1"} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: q}); err == nil {
+			t.Errorf("accepted %s", q)
+		}
+	}
+}
