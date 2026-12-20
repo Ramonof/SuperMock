@@ -26,6 +26,7 @@ type workspaceHTTP struct {
 // routers are reached exclusively through the revalidated session middleware.
 func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int) *mux.Router {
 	domain := os.Getenv("SUPERMOCK_MOCK_DOMAIN")
+	origin := os.Getenv("SUPERMOCK_MOCK_ORIGIN")
 	primary := rest.New(nil, root, root, root, root)
 	var mu sync.Mutex
 	private := make(map[*postgresql.Storage]workspaceHTTP)
@@ -42,7 +43,7 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 		mocks.RegisterAPITemplates(api, domain)
 		mocks.RegisterMappings(api, store)
 		mocks.RegisterWireSettings(api, store)
-		gateway, err := project.MockRouter(management, api, store, mocks.ServeStub, domain)
+		gateway, err := project.MockRouter(management, api, store, mocks.ServeStub, domain, origin)
 		if err != nil {
 			panic(err)
 		} // already validated on the primary router
@@ -109,7 +110,7 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 	primary.RegisterWireSettings(api, root)
 	serve := public(false)
 	router.PathPrefix("").Subrouter().NotFoundHandler = serve
-	gateway, err := project.MockRouter(router, api, root, serve, domain)
+	gateway, err := project.MockRouter(router, api, root, serve, domain, origin)
 	if err != nil {
 		panic(err)
 	}

@@ -67,11 +67,11 @@ func TestMockHostIsolationAndEscaping(t *testing.T) {
 		w.WriteHeader(202)
 	}
 	for _, domain := range []string{"https://bad", ":80", ".test", "a..b", "127.0.0.1", "bad host", strings.Repeat("a", 64)} {
-		if _, err := MockRouter(management, mux.NewRouter(), &mockHostFixture{}, handler, domain); err == nil {
+		if _, err := MockRouter(management, mux.NewRouter(), &mockHostFixture{}, handler, domain, ""); err == nil {
 			t.Fatal("accepted", domain)
 		}
 	}
-	root, err := MockRouter(management, mux.NewRouter(), &mockHostFixture{}, handler, "")
+	root, err := MockRouter(management, mux.NewRouter(), &mockHostFixture{}, handler, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestCreateAndReadMockHost(t *testing.T) {
 	router := mux.NewRouter()
 	api := router.PathPrefix("/api/v1").Subrouter()
 	api.Use(utils.AuthMiddleware)
-	root, err := MockRouter(router, api, f, nil, "Mocks.Example.Test.")
+	root, err := MockRouter(router, api, f, nil, "Mocks.Example.Test.", "https://api.example.test:8443/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +144,18 @@ func TestCreateAndReadMockHost(t *testing.T) {
 	call("POST", "", valid+"{}", true, 400)
 	call("POST", "", `{"mockApi":{"name":"Shop","hostname":"taken"}}`, true, 409)
 	created := call("POST", "", valid, true, 201)
+	var result struct{ MockAPI mockAPIResource }
+	if err := json.Unmarshal([]byte(created), &result); err != nil {
+		t.Fatal(err)
+	}
+	details := result.MockAPI
+	if !details.AdminSecurityEnabled || details.BaseURL != "https://shop.mocks.example.test:8443" || len(details.Domains) != 1 || details.Domains[0] != details.Host || len(details.DomainNames) != 1 {
+		t.Fatal(details)
+	}
+	domain := details.DomainNames[0]
+	if domain.DomainName != details.Host || domain.Subdomain != "shop" || len(domain.URLs) != 1 || domain.URLs[0].URL != details.BaseURL {
+		t.Fatal(domain)
+	}
 	if f.owner != 7 || f.entry.Name != "Shop" || f.entry.Hostname != "shop" || !strings.Contains(created, `"host":"shop.mocks.example.test"`) {
 		t.Fatal(f, created)
 	}
@@ -177,7 +189,7 @@ func TestCreateAndReadMockHost(t *testing.T) {
 	if f.entry.Description != desc {
 		t.Fatal("lost description")
 	}
-	if plain := call("POST", "", `{"mockApi":{"name":"Simple"}}`, true, 201); strings.Contains(plain, "host") {
+	if plain := call("POST", "", `{"mockApi":{"name":"Simple"}}`, true, 201); strings.Contains(plain, "host") || !strings.Contains(plain, `"baseUrl":"https://api.example.test:8443/projects/42"`) {
 		t.Fatal(plain)
 	}
 }
@@ -196,4 +208,27 @@ func (f *mockHostFixture) UpdateMockAPI(_ context.Context, actor, id int, patch 
 		f.entry.Hostname = *patch.Hostname
 	}
 	return f.entry, nil
+}
+
+func TestMockAPIOrigin(t *testing.T) {
+	for _, bad := range []string{"ftp://main", "https://user:pw@main", "http://mock.test/other", "http://main?", "https://main#frag", "http://main:0", "http://main:70000", "http://main:", "http://bad_host", "http://foo.mock.test", "//main", "http://", "https://main/%2f", "https://main./"} {
+		if _, err := mockOrigin(bad, ".mock.test"); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	for _, origin := range []string{"", "http://[::1]:8080", "https://main.example.test", "http://127.0.0.1:8080"} {
+		parsed, err := mockOrigin(origin, ".mock.test")
+		if err != nil {
+			t.Fatal(origin, err)
+		}
+		h := mockHosts{origin: parsed}
+		entry := models.MockAPI{ID: 12, Host: "orders.mock.test", Hostname: "orders"}
+		resource := h.resource(entry)
+		if origin == "" && (resource.BaseURL != "" || len(resource.DomainNames[0].URLs) != 0) {
+			t.Fatal(resource)
+		}
+		if origin != "" && (h.resource(models.MockAPI{ID: 12}).BaseURL != origin+"/projects/12" || !strings.Contains(resource.BaseURL, "//orders.mock.test")) {
+			t.Fatal(resource)
+		}
+	}
 }

@@ -21,7 +21,7 @@
 Сервер возвращает HTTP 201. Пример ответа для проекта 42 приведён ниже.
 
 ```json
-{"mockApi":{"role":"admin","createdDate":"2026-12-20T12:00:00Z","id":"42","name":"Orders","hostname":"orders","host":"orders.mock.localhost"}}
+{"mockApi":{"role":"admin","createdDate":"2026-12-20T12:00:00Z","id":"42","name":"Orders","hostname":"orders","host":"orders.mock.localhost","adminSecurityEnabled":true,"links":{"self":"/api/v1/mock-apis/42","mappings":"/api/v1/mock-apis/42/mappings","requests":"/api/v1/mock-apis/42/requests","scenarios":"/api/v1/mock-apis/42/scenarios","imports":"/api/v1/mock-apis/42/imports"},"domains":["orders.mock.localhost"],"domainNames":[{"domainName":"orders.mock.localhost","editableSubdomainPart":"orders","urls":[]}]}}
 ```
 
 - Поле `hostname` необязательно. Укажите одну метку DNS длиной до 63 символов из латинских букв, цифр и внутренних дефисов. Регистр не учитывается. Полный домен, URL, порт и путь в этом поле недопустимы.
@@ -55,6 +55,14 @@ curl http://localhost:8080/projects/42/orders/7
 ```
 
 Оба адреса используют одинаковые правила авторизации мока, журнал и настройки проекта. На поддомене проекта все пути, включая `/api/v1` и `/projects`, принадлежат этому моку. Запрос к неизвестному поддомену вернёт HTTP 404. Для управления используйте основной адрес сервера.
+
+## Адреса и ссылки в ответах
+
+POST, GET и PUT возвращают `links` со ссылками на сам проект, его заглушки, запросы, сценарии и импорт. Ссылки начинаются с `/api/v1`. Поле `adminSecurityEnabled` всегда равно `true` и относится к API управления. Доступ к самим мокам настраивается отдельно.
+
+Если известен публичный адрес сервера, задайте `SUPERMOCK_MOCK_ORIGIN`, например `https://api.example.org:8443`. Используйте только протокол HTTP или HTTPS, хост и при необходимости порт. Для проекта без поддомена сервер вернёт `baseUrl` со значением `https://api.example.org:8443/projects/42`. Для проекта с поддоменом `orders` и суффиксом `mocks.example.org` значение будет `https://orders.mocks.example.org:8443`. Настройка предполагает, что протокол и порт совпадают на обоих адресах.
+
+Без этой настройки `baseUrl` отсутствует, `domains` и `domainNames` содержат только назначенные домены, а `urls` пуст. Сервер не берёт адрес из заголовков запроса.
 
 ## Свой домен
 

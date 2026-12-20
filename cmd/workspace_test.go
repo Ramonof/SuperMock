@@ -21,12 +21,18 @@ import (
 	"google.golang.org/grpc/metadata"
 )
 
+type mockAPIInfo struct {
+	BaseURL string            `json:"baseUrl"`
+	Links   map[string]string `json:"links"`
+}
+
 func TestPersonalWorkspaceRoutes(t *testing.T) {
 	dsn := os.Getenv("SUPERMOCK_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set SUPERMOCK_TEST_DATABASE_URL for PostgreSQL integration")
 	}
 	t.Setenv("SUPERMOCK_MOCK_DOMAIN", "mock.localhost")
+	t.Setenv("SUPERMOCK_MOCK_ORIGIN", "http://localhost:9090")
 	ctx := context.Background()
 	must := func(err error) {
 		t.Helper()
@@ -115,7 +121,21 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 			t.Fatal(after)
 		}
 		call("GET", "http://before.mock.localhost/probe", "", "", 404)
-		call("GET", "http://after.mock.localhost/probe", "", "", 202)
+		var result struct{ MockAPI mockAPIInfo }
+		if err := json.Unmarshal([]byte(after), &result); err != nil {
+			t.Fatal(err)
+		}
+		info := result.MockAPI
+		if info.BaseURL != "http://after.mock.localhost:9090" || info.Links["self"] != path || info.Links["imports"] != path+"/imports" {
+			t.Fatal(info)
+		}
+		for _, name := range []string{"mappings", "scenarios", "requests"} {
+			if info.Links[name] != path+"/"+name {
+				t.Fatal(info)
+			}
+			call("GET", info.Links[name], old, "", 200)
+		}
+		call("GET", info.BaseURL+"/probe", "", "", 202)
 		call("PUT", path, admin, `{"mockApi":{"hostname":""}}`, 200)
 		call("GET", "http://after.mock.localhost/probe", "", "", 404)
 		call("PUT", path, admin, `{"mockApi":{"hostname":"before"}}`, 200)
@@ -235,6 +255,9 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 				t.Fatal(raw, err)
 			}
 			return result.MockAPI
+		}
+		if !strings.Contains(data, `"baseUrl":"http://mine.mock.localhost:9090"`) {
+			t.Fatal(data)
 		}
 		initial := read(data)
 		if initial.Description != "Первый макет" {

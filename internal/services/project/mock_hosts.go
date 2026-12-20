@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -28,13 +29,14 @@ type mockHostStore interface {
 
 type mockHosts struct {
 	suffix string
+	origin *url.URL
 	store  mockHostStore
 	serve  http.HandlerFunc
 }
 
 // MockRouter keeps mock hosts outside the management router. Even a request
 // for /api/v1/login or /projects/another-id on a reserved host is mock data.
-func MockRouter(management, api *mux.Router, store mockHostStore, serve http.HandlerFunc, domain string) (*mux.Router, error) {
+func MockRouter(management, api *mux.Router, store mockHostStore, serve http.HandlerFunc, domain, origin string) (*mux.Router, error) {
 	if domain == "" {
 		domain = "mock.localhost"
 	}
@@ -47,7 +49,11 @@ func MockRouter(management, api *mux.Router, store mockHostStore, serve http.Han
 			return nil, errors.New("invalid SUPERMOCK_MOCK_DOMAIN")
 		}
 	}
-	h := mockHosts{"." + domain, store, serve}
+	public, err := mockOrigin(origin, "."+domain)
+	if err != nil {
+		return nil, err
+	}
+	h := mockHosts{suffix: "." + domain, origin: public, store: store, serve: serve}
 	api.HandleFunc("/mock-apis", h.change).Methods("POST", "OPTIONS")
 	api.HandleFunc("/mock-apis/{project_id}", h.change).Methods("PUT")
 	api.Handle("/mock-apis/{project_id}", utils.ProjectReadAccess(store, http.HandlerFunc(h.get))).Methods("GET")
@@ -175,7 +181,7 @@ func (h mockHosts) respond(w http.ResponseWriter, entry models.MockAPI, err erro
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]models.MockAPI{"mockApi": entry})
+	_ = json.NewEncoder(w).Encode(map[string]mockAPIResource{"mockApi": h.resource(entry)})
 }
 
 // Read the small envelope token by token so duplicate keys and null cannot
