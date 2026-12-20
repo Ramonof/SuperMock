@@ -44,7 +44,7 @@ func compileDate(before, after, equal *string, format, language string, adjust D
 			return nil, err
 		}
 		if !rule.now {
-			rule.expected, rule.zoned, err = parseDate(*entry.value)
+			rule.expected, rule.zoned, err = parseMatcherDate(*entry.value)
 			if err != nil {
 				return nil, fmt.Errorf("invalid %s date", entry.op)
 			}
@@ -81,6 +81,22 @@ func compileDate(before, after, equal *string, format, language string, adjust D
 	return rule, nil
 }
 
+// WireMock date matchers try YearMonth and Year after a full date. The
+// unformatted parseDate template helper has a different input grammar.
+func parseMatcherDate(value string) (time.Time, bool, error) {
+	var layout string
+	switch len(value) {
+	case len("2006"):
+		layout = "2006"
+	case len("2006-01"):
+		layout = "2006-01"
+	default:
+		return parseDate(value)
+	}
+	t, err := time.Parse(layout, value)
+	return t, false, err
+}
+
 func parseDate(value string) (time.Time, bool, error) {
 	if len(value) > 10 && (value[10] == 'T' || value[10] == 't') && value[4] == '-' {
 		return parseISODateTime(value)
@@ -114,7 +130,7 @@ func (m *dateComparison) matchesIn(value string, now time.Time, local *time.Loca
 	if m.pattern != nil {
 		actual, actualZoned, err = m.pattern.parse(value)
 	} else {
-		actual, actualZoned, err = parseDate(value)
+		actual, actualZoned, err = parseMatcherDate(value)
 	}
 	if err != nil {
 		return false

@@ -581,7 +581,13 @@ func (p *datePattern) parseFields(match []string) (time.Time, bool, error) {
 	if era.shift != 0 && !hasYear && week.year == 0 && p.template {
 		seen["2006"] = strconv.Itoa(era.shift + 1 - 1970)
 	}
-	if !hasYear || !(hasMonth && hasDay || hasOrdinal) {
+	// An explicit YearMonth or Year is a calendar period. A request matcher
+	// compares midnight on its first day. Go already defaults omitted month
+	// and day fields to January and 1 when parsing the layout below.
+	partial := (p.resolution == localDateMatch || p.resolution == zonedDateMatch) &&
+		hasYear && !hasDay && !hasOrdinal && week.weekday < 0 && week.year == 0 &&
+		week.number == 0 && week.monthWeek < 0 && week.occurrence == 0
+	if !partial && (!hasYear || !(hasMonth && hasDay || hasOrdinal)) {
 		var inferred time.Time
 		var err error
 		if p.template {
@@ -595,7 +601,7 @@ func (p *datePattern) parseFields(match []string) (time.Time, bool, error) {
 		layout.WriteString("2006|01|02|")
 		values.WriteString(inferred.Format("2006|01|02|"))
 	}
-	withoutTime := clock.hour24 < 0 && clock.hour12 < 0
+	withoutTime := partial || clock.hour24 < 0 && clock.hour12 < 0
 	if p.resolution == templateDateValue && hasZone && withoutTime {
 		return time.Time{}, false, errors.New("a region in parseDate requires a time of day")
 	}
@@ -647,6 +653,9 @@ func (p *datePattern) parseFields(match []string) (time.Time, bool, error) {
 	}
 	if era.present && (t.Year() <= 0) != (era.shift != 0) {
 		return time.Time{}, false, errors.New("date conflicts with era")
+	}
+	if partial {
+		return t.Truncate(24 * time.Hour), false, nil
 	}
 	if resolveRegion {
 		if offset == nil {
