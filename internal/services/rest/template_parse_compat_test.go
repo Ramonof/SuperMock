@@ -13,6 +13,16 @@ import (
 
 // These templates are also executed by the optional WireMock reference test.
 var parseDateExamples = []struct{ source, want string }{
+	{`{{parseDate '10/11/2021' format='dd/MM/yyyy'}}`, "2021-11-10T00:00:00Z"},
+	{`{{parseDate '10/11/2021' format='MM/dd/yyyy'}}`, "2021-10-11T00:00:00Z"},
+	{`{{parseDate '2024' format='uuuu'}}`, "2024-01-01T00:00:00Z"},
+	{`{{parseDate '2024-02' format='uuuu-MM'}}`, "2024-02-01T00:00:00Z"},
+	{`{{parseDate 'Feb 2024' format='MMM uuuu'}}`, "2024-02-01T00:00:00Z"},
+	{`{{parseDate '2024' format='yyyy[-MM[-dd]]'}}`, "2024-01-01T00:00:00Z"},
+	{`{{parseDate '2024-02' format='yyyy[-MM[-dd]]'}}`, "2024-02-01T00:00:00Z"},
+	{`{{parseDate '2024-02-29' format='yyyy[-MM[-dd]]'}}`, "2024-02-29T00:00:00Z"},
+	{`{{date (parseDate '2024-02' format='uuuu-MM') offset='1 months' format='yyyy-MM-dd'}}`, "2024-03-01"},
+	{`{{dateFormat (parseDate '2024' format='uuuu') 'full'}}`, "Monday, January 1, 2024"},
 	{`{{parseDate 'Fri, 1 Mar 2024 12:30:00 +0200'}}`, "2024-03-01T12:30:00+02:00"},
 	{`{{parseDate '1 Mar 2024 12:30 GMT'}}`, "2024-03-01T12:30:00Z"},
 	{`{{parseDate 'fri, 1 mar 2024 12:30 gmt'}}`, "2024-03-01T12:30:00Z"},
@@ -360,6 +370,28 @@ func TestParseDateRegionInTextZone(t *testing.T) {
 	} {
 		if got, err := r.render(source, 256); err == nil {
 			t.Errorf("accepted %s as %s", source, got)
+		}
+	}
+}
+
+func TestParseDatePartialCalendar(t *testing.T) {
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Pattern", "uuuu[-MM[-dd]]")
+	req.Header.Set("Stamp", "2024-02")
+	r := templateRenderer{request: newRequestMetadata(req, "/")}
+	got, err := r.render(`{{val (parseDate request.headers.Stamp format=request.headers.Pattern.first) assign='start'}}{{date start format='epoch'}}`, 256)
+	if err != nil || got != "1706745600000" {
+		t.Fatal(got, err)
+	}
+	for _, source := range []string{
+		`{{parseDate '2024-13' format='uuuu-MM'}}`,
+		`{{parseDate '2024-02' format='uuuu-MM-dd'}}`,
+		`{{parseDate '2024-02 16:30' format='uuuu-MM HH:mm'}}`,
+		`{{parseDate '2024-02 Europe/Paris' format='uuuu-MM VV'}}`,
+		`{{parseDate '2024-02' }}`,
+	} {
+		if got, err := r.render(source, 256); err == nil {
+			t.Errorf("accepted %s as %q", source, got)
 		}
 	}
 }

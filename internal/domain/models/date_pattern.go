@@ -584,7 +584,12 @@ func (p *datePattern) parseFields(match []string) (time.Time, bool, error) {
 	// An explicit YearMonth or Year is a calendar period. A request matcher
 	// compares midnight on its first day. Go already defaults omitted month
 	// and day fields to January and 1 when parsing the layout below.
-	partial := (p.resolution == localDateMatch || p.resolution == zonedDateMatch) &&
+	// parseDate accepts a Year or YearMonth with an explicit modern pattern,
+	// but needs a complete date if clock or zone fields are also supplied.
+	periodAllowed := p.resolution == localDateMatch || p.resolution == zonedDateMatch ||
+		(p.resolution == templateDateValue && !p.template && clock == newDateClock() &&
+			!hasZone && offset == nil && len(zoneLabels) == 0)
+	partial := periodAllowed &&
 		hasYear && !hasDay && !hasOrdinal && week.weekday < 0 && week.year == 0 &&
 		week.number == 0 && week.monthWeek < 0 && week.occurrence == 0
 	if !partial && (!hasYear || !(hasMonth && hasDay || hasOrdinal)) {
