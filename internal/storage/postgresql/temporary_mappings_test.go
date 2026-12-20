@@ -2,11 +2,14 @@ package postgresql
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 
+	"SuperStub/internal/audit"
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/storage"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -99,5 +102,48 @@ func TestTemporaryMappingHistory(t *testing.T) {
 	var n int
 	if err = s.db.Get(&n, "SELECT count(*) FROM rest_mapping_defaults"); err != nil || n != 0 {
 		t.Fatal(n, err)
+	}
+}
+
+func TestTemporaryMappingResetAtomic(t *testing.T) {
+	s := auditTestStorage(t, 107)
+	ctx := audit.WithActor(context.Background(), "resetter")
+	if _, err := s.db.Exec("INSERT INTO projects(name) VALUES('other')"); err != nil {
+		t.Fatal(err)
+	}
+	base := temporaryTestStub(t, s, 1, "/base", false)
+	temporaryTestStub(t, s, 1, "/discard", true)
+	other := temporaryTestStub(t, s, 2, "/discard", true)
+	base.MappingTemporary = true
+	base.Path = "/moved"
+	base.Name = "moved"
+	if _, err := s.UpdateStub(context.Background(), base); err != nil {
+		t.Fatal(err)
+	}
+	conflict := temporaryTestStub(t, s, 1, "/base", false)
+	if _, err := s.db.Exec("INSERT INTO rest_request_logs(project_id,stub_id,method,path,status,matched) VALUES(1,$1,'GET','/moved',200,true)", base.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResetMappings(ctx, 1); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := s.db.Get(&ok, `SELECT (SELECT count(*) FROM reststubs WHERE project_id=1 AND mapping_temporary)=2 AND
+    EXISTS(SELECT FROM rest_mapping_defaults WHERE project_id=1) AND NOT EXISTS(SELECT FROM project_versions WHERE actor='resetter')`); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if err := s.DeleteMapping(context.Background(), 1, conflict.MappingUUID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.ResetMappings(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.db.Get(&ok, `SELECT EXISTS(SELECT FROM rest_request_logs l JOIN reststubs r ON l.stub_id=r.id WHERE r.mapping_uuid=$1 AND r.path='/base' AND l.path='/moved')
+    AND EXISTS(SELECT FROM reststubs WHERE mapping_uuid=$2 AND project_id=2 AND mapping_temporary)
+    AND (SELECT count(*) FROM project_versions WHERE actor='resetter')=1
+    AND (SELECT count(*) FROM project_audit_events WHERE actor='resetter')=2`, base.MappingUUID, other.MappingUUID); err != nil || !ok {
+		t.Fatal(ok, err)
 	}
 }

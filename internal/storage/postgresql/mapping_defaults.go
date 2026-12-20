@@ -1,0 +1,74 @@
+package postgresql
+
+import (
+	"context"
+	"errors"
+
+	"SuperStub/internal/storage"
+	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
+)
+
+// Serialize changes to the active rows and their displaced defaults. The
+// project lock also blocks new mappings via their foreign key.
+func lockMappingSet(ctx context.Context, tx *sqlx.Tx, project int) error {
+	if err := lockProjectForWireChange(ctx, tx, project); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "SELECT id FROM reststubs WHERE project_id=$1 ORDER BY id FOR UPDATE", project)
+	return err
+}
+
+func mappingSetError(err error) error {
+	var pg *pq.Error
+	if errors.As(err, &pg) && pg.Code.Class() == "23" {
+		return storage.ErrConflict
+	}
+	return err
+}
+
+// Update in place when possible, retaining journal references. Restoring a
+// removed override recreates the original ID. The AFTER trigger retires each
+// snapshot only when the corresponding write actually happened.
+func (s *Storage) ResetMappings(ctx context.Context, project int) error {
+	tx, err := s.beginAuditedChange(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = lockMappingSet(ctx, tx, project); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "SET CONSTRAINTS reststubs_project_name_unique,reststubs_project_route_unique DEFERRED"); err != nil {
+		return err
+	}
+	const fields = "mapping_temporary," + restVersionFields
+	for _, query := range []string{
+		`DELETE FROM reststubs r WHERE r.project_id=$1 AND r.mapping_temporary
+   AND NOT EXISTS (SELECT FROM rest_mapping_defaults d WHERE d.project_id=$1
+     AND d.mapping_uuid=r.mapping_uuid AND (d.snapshot->>'id')::integer=r.id)`,
+		`UPDATE reststubs r SET (` + fields + `)=(SELECT ` + fields + ` FROM jsonb_populate_record(NULL::reststubs,d.snapshot)),
+     response_sequence_index=0
+   FROM rest_mapping_defaults d
+   WHERE r.project_id=$1 AND r.mapping_temporary AND d.project_id=r.project_id
+     AND d.mapping_uuid=r.mapping_uuid AND (d.snapshot->>'id')::integer=r.id`,
+		`INSERT INTO reststubs(project_id,id,mapping_uuid,` + fields + `)
+    SELECT $1,id,mapping_uuid,` + fields + ` FROM (
+      SELECT saved.* FROM rest_mapping_defaults d
+      CROSS JOIN LATERAL jsonb_populate_record(NULL::reststubs,d.snapshot) AS saved WHERE d.project_id=$1
+    ) AS original`,
+	} {
+		if _, err = tx.ExecContext(ctx, query, project); err != nil {
+			return mappingSetError(err)
+		}
+	}
+	var pending bool
+	if err = tx.GetContext(ctx, &pending, `SELECT EXISTS(SELECT FROM reststubs WHERE project_id=$1 AND mapping_temporary)
+   OR EXISTS(SELECT FROM rest_mapping_defaults WHERE project_id=$1)`, project); err != nil {
+		return err
+	}
+	if pending {
+		return storage.ErrConflict
+	}
+	return mappingSetError(tx.Commit())
+}

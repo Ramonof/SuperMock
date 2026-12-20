@@ -38,3 +38,42 @@ func checkTemporaryMapping(t *testing.T, call mappingCall, owner, reader, projec
 	call("PUT", endpoint, owner, raw, 200)
 	call("DELETE", base, owner, "", 200)
 }
+
+func checkMappingReset(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	base := "/api/v1/mock-apis/" + project + "/mappings"
+	local := "/api/v1/projects/" + project + "/mappings"
+	id := uuid.NewString()
+	original := `{"id":"` + id + `","request":{"urlPath":"/default"},"response":{"body":"original"}}`
+	call("POST", base, owner, original, 201)
+	before := call("GET", local+"/"+id, reader, "", 200)
+	active := `{"persistent":false,"request":{"urlPath":"/default"},"response":{"body":"override"}}`
+	call("PUT", base+"/"+id, owner, active, 200)
+	call("PUT", base+"/"+id, owner, strings.Replace(active, "override", "again", 1), 200)
+	call("POST", base, owner, strings.Replace(active, "/default", "/standalone", 1), 201)
+	call("POST", base+"/reset", reader, "", 403)
+	call("POST", base+"/reset", owner, "{}", 400)
+	call("POST", base+"/reset?limit=1", owner, "", 400)
+	call("POST", "/api/v1/mock-apis/2147483647/mappings/reset", owner, "", 404)
+	if got := call("GET", "/projects/"+project+"/default", "", "", 200); got != "again" {
+		t.Fatal(got)
+	}
+	call("POST", base+"/reset", owner, "", 200)
+	if got := call("GET", local+"/"+id, reader, "", 200); got != before {
+		t.Fatal(got, before)
+	}
+	if got := call("GET", "/projects/"+project+"/default", "", "", 200); got != "original" {
+		t.Fatal(got)
+	}
+	call("GET", "/projects/"+project+"/standalone", "", "", 404)
+	call("PUT", base+"/"+id, owner, active, 200)
+	call("DELETE", base+"/"+id, owner, "", 200)
+	call("GET", base+"/"+id, reader, "", 404)
+	call("POST", local+"/reset", owner, "", 200)
+	if got := call("GET", local+"/"+id, reader, "", 200); got != before {
+		t.Fatal(got, before)
+	}
+	call("DELETE", base+"/"+id, owner, "", 200)
+	call("POST", base+"/reset", owner, "", 200)
+	call("GET", base+"/"+id, reader, "", 404)
+}

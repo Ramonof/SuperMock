@@ -17,14 +17,14 @@ type mappingDeleter interface {
 	DeleteMapping(context.Context, int, string) error
 }
 
-func emptyMappingDelete(w http.ResponseWriter, r *http.Request) bool {
+func emptyMappingRequest(w http.ResponseWriter, r *http.Request) bool {
 	// A body or query might express a filter. Never silently ignore it.
 	if r.URL.RawQuery == "" {
 		if n, err := io.CopyN(io.Discard, r.Body, 1); n == 0 && err == io.EOF {
 			return true
 		}
 	}
-	http.Error(w, "DELETE does not accept filters or a request body", 400)
+	http.Error(w, "this operation does not accept filters or a request body", 400)
 	return false
 }
 
@@ -41,7 +41,7 @@ func mappingDeletionResult(w http.ResponseWriter, r *http.Request, err error) {
 
 func (s *Rest) DeleteMapping(w http.ResponseWriter, r *http.Request) {
 	project, key, ok := mappingTarget(w, r)
-	if !ok || !emptyMappingDelete(w, r) {
+	if !ok || !emptyMappingRequest(w, r) {
 		return
 	}
 	store, ok := s.stubDeleter.(mappingDeleter)
@@ -114,7 +114,7 @@ type mappingClearer interface {
 
 func (s *Rest) DeleteAllMappings(w http.ResponseWriter, r *http.Request) {
 	project, _, ok := mappingTarget(w, r)
-	if !ok || !emptyMappingDelete(w, r) {
+	if !ok || !emptyMappingRequest(w, r) {
 		return
 	}
 	store, ok := s.stubDeleter.(mappingClearer)
