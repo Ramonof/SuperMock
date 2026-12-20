@@ -158,7 +158,7 @@ func (f csvFilter) selectRows(table models.CSVTable, meta requestMetadata) model
 
 func csvCompare(cmp int, op string) bool {
 	switch op {
-	case "=", "==":
+	case "=", "==", csvSame:
 		return cmp == 0
 	case "!=", "<>":
 		return cmp != 0

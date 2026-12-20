@@ -139,12 +139,38 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			sql.WriteByte(')')
 			return
 		}
-		if p.arithmetic != nil {
-			writeNumber(p.arithmetic)
-		} else {
-			sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column))
+		writeLeft := func() {
+			if p.arithmetic != nil {
+				writeNumber(p.arithmetic)
+			} else {
+				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column))
+			}
 		}
+		writeRight := func() {
+			if p.rhs != nil {
+				writeNumber(p.rhs)
+			} else {
+				operand(*p)
+			}
+		}
+		if p.op == csvSame && driver == "oracle" {
+			// DECODE treats two NULLs as equal. Its first search value
+			// determines conversion, so use the typed column in that slot.
+			sql.WriteString("(DECODE(")
+			writeRight()
+			sql.WriteByte(',')
+			writeLeft()
+			sql.WriteString(",1,0) = 1)")
+			return
+		}
+		if p.op == csvSame {
+			sql.WriteByte('(')
+		}
+		writeLeft()
 		op := p.op
+		if op == csvSame && driver == "mysql" {
+			op = "<=>"
+		}
 		if op == "==" {
 			op = "="
 		}
@@ -162,11 +188,10 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			sql.WriteByte(')')
 		default:
 			sql.WriteByte(' ')
-			if p.rhs != nil {
-				writeNumber(p.rhs)
-				return
+			writeRight()
+			if p.op == csvSame {
+				sql.WriteByte(')')
 			}
-			operand(*p)
 			if op == "LIKE" {
 				sql.WriteString(" ESCAPE '!'")
 			}

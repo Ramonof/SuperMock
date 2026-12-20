@@ -102,3 +102,30 @@ func testFilterDB(t *testing.T, driver string) *sql.DB {
 	t.Cleanup(func() { db.Close() })
 	return db
 }
+
+// Execute the same filter over an inline fixture on each supported database.
+// Checking the returned IDs catches differences in three-valued logic and order.
+func checkFilterRows(t *testing.T, db *sql.DB, driver, data string, meta requestMetadata, where, want string) {
+	t.Helper()
+	f, err := parseCSVFilter(&models.CSVBinding{Kind: "database", Name: "stock", Where: where})
+	if err != nil {
+		t.Fatal(where, err)
+	}
+	s := f.databaseSelection(meta, driver, "stock")
+	rows, err := db.Query("SELECT t."+dbsource.QuoteIdentifier(driver, "id")+" FROM "+data+s.Clause, s.Args...)
+	if err != nil {
+		t.Fatal(s.Clause, err)
+	}
+	defer rows.Close()
+	var ids strings.Builder
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids.WriteString(id)
+	}
+	if rows.Err() != nil || ids.String() != want {
+		t.Errorf("%s: got %q, want %q (%v)", s.Clause, ids.String(), want, rows.Err())
+	}
+}

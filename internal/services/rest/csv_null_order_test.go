@@ -1,7 +1,6 @@
 package rest
 
 import (
-	"strings"
 	"testing"
 
 	"SuperStub/internal/dbsource"
@@ -57,28 +56,7 @@ func TestDatabaseNullOrdering(t *testing.T) {
 			}
 			data += ") t"
 			for _, tc := range csvNullOrderCases {
-				f, err := parseCSVFilter(&models.CSVBinding{Kind: "database", Name: "stock", Where: tc.where})
-				if err != nil {
-					t.Fatal(tc.where, err)
-				}
-				s := f.databaseSelection(requestMetadata{}, driver, "stock")
-				rows, err := db.Query("SELECT t."+quote("id")+" FROM "+data+s.Clause, s.Args...)
-				if err != nil {
-					t.Fatal(s.Clause, err)
-				}
-				var ids strings.Builder
-				for rows.Next() {
-					var id string
-					if err := rows.Scan(&id); err != nil {
-						rows.Close()
-						t.Fatal(err)
-					}
-					ids.WriteString(id)
-				}
-				rows.Close()
-				if rows.Err() != nil || ids.String() != tc.want {
-					t.Errorf("%s: got %q, want %q (%v)", tc.where, ids.String(), tc.want, rows.Err())
-				}
+				checkFilterRows(t, db, driver, data, requestMetadata{}, tc.where, tc.want)
 			}
 		})
 	}

@@ -16,7 +16,11 @@ var csvUpperBound = regexp.MustCompile(`(?i)^AND\b\s*`)
 var csvScalar = regexp.MustCompile(`(?i)^` + csvOperand)
 var csvInStart = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+(NOT\s+)?IN\s*\(`)
 var csvInItem = regexp.MustCompile(`(?i)^(?:` + csvOperand + `|(NULL\b))`)
-var csvNullCheck = regexp.MustCompile(`(?i)^(` + csvIdentifier + `)\s+IS\s+(NOT\s+)?NULL\b`)
+var csvNullCheck = regexp.MustCompile(`(?i)^IS\s+(NOT\s+)?NULL\b`)
+var csvDistinct = regexp.MustCompile(`(?i)^IS\s+(NOT\s+)?DISTINCT\s+FROM\b\s*`)
+var csvNullLiteral = regexp.MustCompile(`(?i)^NULL\b`)
+
+const csvSame = "IS NOT DISTINCT FROM"
 
 type csvPredicate struct {
 	op, column, operand string
@@ -82,6 +86,27 @@ func (p *csvPredicateParser) atom(depth int) (*csvPredicate, error) {
 	// Commit the numeric parse only if a comparison follows it.
 	probe := *p
 	if lhs := probe.numberExpression(1, depth, false); lhs != nil && lhs.hasColumn() {
+		if m := csvNullCheck.FindStringSubmatch(probe.rest); m != nil {
+			*p = probe
+			p.advance(len(m[0]))
+			return csvNullPredicate(lhs, m[1] != ""), nil
+		}
+		if m := csvDistinct.FindStringSubmatch(probe.rest); m != nil {
+			*p = probe
+			p.advance(len(m[0]))
+			if lit := csvNullLiteral.FindString(p.rest); lit != "" {
+				p.advance(len(lit))
+				return csvNullPredicate(lhs, m[1] == ""), nil
+			}
+			node, err := p.compareTo(lhs, csvSame, depth)
+			if err != nil {
+				return nil, err
+			}
+			if m[1] == "" {
+				node = &csvPredicate{op: "NOT", left: node}
+			}
+			return node, nil
+		}
 		if m := csvComparison.FindStringSubmatch(probe.rest); m != nil {
 			*p = probe
 			p.advance(len(m[0]))
@@ -111,14 +136,6 @@ func (p *csvPredicateParser) atom(depth int) (*csvPredicate, error) {
 		p.advance(len(start[0]))
 		return p.inList(csvColumn(start[1]), start[2] != "")
 	}
-	if check := csvNullCheck.FindStringSubmatch(p.rest); check != nil {
-		p.advance(len(check[0]))
-		op := "IS NULL"
-		if check[2] != "" {
-			op = "IS NOT NULL"
-		}
-		return &csvPredicate{op: op, column: csvColumn(check[1])}, nil
-	}
 	if col := csvBooleanColumn.FindStringSubmatch(p.rest); col != nil && csvTruthSuffix.MatchString(p.rest[len(col[0]):]) {
 		p.advance(len(col[0]))
 		return &csvPredicate{op: "BOOLEAN", column: csvColumn(col[1])}, nil
@@ -132,6 +149,29 @@ func (p *csvPredicateParser) atom(depth int) (*csvPredicate, error) {
 		return nil, err
 	}
 	return &csvPredicate{op: "NOT", left: child}, nil
+}
+
+func csvNullPredicate(lhs *csvArithmetic, negate bool) *csvPredicate {
+	node := &csvPredicate{op: "IS NULL", column: lhs.column}
+	if negate {
+		node.op = "IS NOT NULL"
+	}
+	if lhs.op != "" {
+		node.arithmetic = lhs
+	}
+	return node
+}
+
+// A missing request operand is bound as NULL, just as it is for external SQL.
+// An invalid literal or incompatible type must not satisfy a negated filter.
+func (p csvPredicate) compareNulls(a, b bool) csvTruth {
+	if p.op != csvSame {
+		return csvUnknown
+	}
+	if a == b {
+		return csvTrue
+	}
+	return csvFalse
 }
 
 func (p *csvPredicateParser) comparison(term *csvArithmetic, op string, depth int) (*csvPredicate, error) {
@@ -318,6 +358,9 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 		}
 		return func(row []string) csvTruth {
 			a, b := table.Cell(column, row[column]), table.Cell(other, row[other])
+			if a.Null() || b.Null() {
+				return p.compareNulls(a.Null(), b.Null())
+			}
 			cmp, ok := a.CompareColumn(b)
 			if !ok {
 				return csvUnknown
@@ -330,12 +373,17 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 	}
 	value, valid := p.boundValue(table, column, meta)
 	if !valid {
+		if p.op == csvSame && p.ref != nil {
+			if _, ok := meta.lookup(*p.ref); !ok {
+				return func(row []string) csvTruth { return p.compareNulls(table.Cell(column, row[column]).Null(), true) }
+			}
+		}
 		return func([]string) csvTruth { return csvUnknown }
 	}
 	return func(row []string) csvTruth {
 		cell := table.Cell(column, row[column])
 		if cell.Null() {
-			return csvUnknown
+			return p.compareNulls(true, false)
 		}
 		if csvCompare(cell.Compare(value), p.op) {
 			return csvTrue

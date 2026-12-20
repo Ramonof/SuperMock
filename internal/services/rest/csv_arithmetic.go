@@ -112,8 +112,36 @@ func arithmeticCell(v models.CSVValue) *big.Rat {
 	return arithmeticValue(number.String())
 }
 
+func (term *csvArithmetic) numericColumns(table models.CSVTable) bool {
+	if term == nil {
+		return true
+	}
+	if term.column != "" {
+		col := slices.Index(table.Columns, term.column)
+		if col < 0 {
+			return false
+		}
+		v, err := table.Operand(col, "0")
+		return err == nil && arithmeticCell(v) != nil
+	}
+	return term.left.numericColumns(table) && term.right.numericColumns(table)
+}
+
 func (p csvPredicate) bindArithmetic(table models.CSVTable, meta requestMetadata) func([]string) csvTruth {
+	// A missing or nonnumeric column is not a database NULL. Do not allow
+	// a typo to match a null test or its negation.
+	if (p.op == csvSame || p.op == "IS NULL" || p.op == "IS NOT NULL") && (!p.arithmetic.numericColumns(table) || !p.rhs.numericColumns(table)) {
+		return func([]string) csvTruth { return csvUnknown }
+	}
 	evaluate := p.arithmetic.bind(table, meta)
+	if p.op == "IS NULL" || p.op == "IS NOT NULL" {
+		return func(row []string) csvTruth {
+			if (evaluate(row) == nil) == (p.op == "IS NULL") {
+				return csvTrue
+			}
+			return csvFalse
+		}
+	}
 	if p.rhs != nil {
 		return p.compareNumbers(evaluate, p.rhs.bind(table, meta))
 	}
@@ -123,6 +151,9 @@ func (p csvPredicate) bindArithmetic(table models.CSVTable, meta requestMetadata
 		var found bool
 		text, found = meta.lookup(*p.ref)
 		if !found {
+			if p.op == csvSame {
+				return p.compareNumbers(evaluate, func([]string) *big.Rat { return nil })
+			}
 			return unknown
 		}
 	}
@@ -137,7 +168,7 @@ func (p csvPredicate) compareNumbers(left, right func([]string) *big.Rat) func([
 	return func(row []string) csvTruth {
 		value, bound := left(row), right(row)
 		if value == nil || bound == nil {
-			return csvUnknown
+			return p.compareNulls(value == nil, bound == nil)
 		}
 		if csvCompare(value.Cmp(bound), p.op) {
 			return csvTrue

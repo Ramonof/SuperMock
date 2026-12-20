@@ -91,28 +91,7 @@ func TestDatabaseTruthPredicates(t *testing.T) {
 			}
 			data := "(SELECT 'a' AS " + quote("id") + "," + yes + " AS " + quote("active") + ",3 AS " + quote("qty") + from + " UNION ALL SELECT 'b'," + no + ",1" + from + " UNION ALL SELECT 'c',NULL,NULL" + from + ") t"
 			for _, tc := range csvTruthCases {
-				f, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Kind: "database", Where: tc.where + " ORDER BY id"})
-				if err != nil {
-					t.Fatal(tc.where, err)
-				}
-				s := f.databaseSelection(meta, driver, "stock")
-				rows, err := db.Query("SELECT t."+quote("id")+" FROM "+data+s.Clause, s.Args...)
-				if err != nil {
-					t.Fatal(s.Clause, err)
-				}
-				var got string
-				for rows.Next() {
-					var id string
-					if err := rows.Scan(&id); err != nil {
-						rows.Close()
-						t.Fatal(err)
-					}
-					got += id
-				}
-				rows.Close()
-				if rows.Err() != nil || got != tc.want {
-					t.Errorf("%s: got %q, want %q (%v)", s.Clause, got, tc.want, rows.Err())
-				}
+				checkFilterRows(t, db, driver, data, meta, tc.where+" ORDER BY id", tc.want)
 			}
 		})
 	}
