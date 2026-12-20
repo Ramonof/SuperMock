@@ -27,6 +27,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026.** Инструмент `create_mock_api_from_template` создаёт проект из [выбранного через MCP шаблона](https://changes.wiremock.io/publications/mcp-now-searches-templates-and-more). Имя инструмента и формат параметров выбраны для SuperMock. При смене версии операция завершается с HTTP 412, а при занятом поддомене с HTTP 409. В режиме `--read-only` создание недоступно.
+
 **20 декабря 2026.** Поиск шаблонов через MCP из [анонса WireMock Cloud](https://changes.wiremock.io/publications/mcp-now-searches-templates-and-more) доступен как `search_api_templates`. В том числе в режиме `--read-only` можно найти шаблон в каталоге SuperMock и получить его `slug` и `digest`.
 
 **20 декабря 2026.** [Проксирование](https://docs.wiremock.io/proxying) и [запись трафика](https://docs.wiremock.io/recording-stubs) передают `QUERY` на разрешённый адрес с телом и параметрами запроса. Проверены фильтрация заголовков и воспроизведение при отключённом сервере. Пересылка `TRACE` и `CONNECT` остаётся запрещённой.

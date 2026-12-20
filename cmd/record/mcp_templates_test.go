@@ -60,3 +60,90 @@ func TestMCPTemplateSearchErrors(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestMCPTemplateCreation(t *testing.T) {
+	const tool = "create_mock_api_from_template"
+	digest := strings.Repeat("a", 64)
+	s := connectMCP(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/api/v1/api-templates/bank_v2/projects" || len(r.URL.Query()) != 1 || r.Header.Get("Content-Type") != "application/json" {
+			t.Error(r.Method, r.URL)
+		}
+		var body map[string]string
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body["digest"] != digest {
+			t.Error(body)
+		}
+		switch r.URL.Query().Get("name") {
+		case "Bank & #1+П":
+			if len(body) != 2 || body["hostname"] != "shop" {
+				t.Error(body)
+			}
+			fmt.Fprint(w, `{"id":11,"name":"Bank & #1+П","imported":2,"extra":"hidden"}`)
+		case "stale":
+			if len(body) != 1 {
+				t.Error(body)
+			}
+			http.Error(w, "sensitive", 412)
+		case "bad":
+			fmt.Fprint(w, `{"id":12,"name":"wrong","imported":1}`)
+		default:
+			t.Error("unexpected request", r.URL)
+		}
+	})
+	args := map[string]any{"slug": "bank_v2", "digest": digest, "name": " Bank & #1+П ", "hostname": "Shop"}
+	if got := s.call(tool, args, false); got != `{"id":"11","imported":2,"name":"Bank \u0026 #1+П"}` {
+		t.Fatal(got)
+	}
+	delete(args, "hostname")
+	args["name"] = "stale"
+	if got := s.call(tool, args, true); !strings.Contains(got, "412") || strings.Contains(got, "sensitive") {
+		t.Fatal(got)
+	}
+	args["name"] = "bad"
+	if got := s.call(tool, args, true); !strings.Contains(got, "check project list") {
+		t.Fatal(got)
+	}
+}
+
+func TestMCPTemplateCreationValidation(t *testing.T) {
+	s := connectMCP(t, func(w http.ResponseWriter, r *http.Request) { t.Error("unexpected API request", r.URL) })
+	for key, values := range map[string][]string{
+		"slug":     {"", "../sync", "one/two", "a%2fb", "a?name=x", strings.Repeat("a", 129)},
+		"name":     {"  ", "A\nB", strings.Repeat("я", 257)},
+		"digest":   {"", strings.Repeat("1", 63), strings.Repeat("x", 64)},
+		"hostname": {"example.org", "-bad", " "},
+	} {
+		for _, bad := range values {
+			args := map[string]any{"slug": "demo", "digest": strings.Repeat("0", 64), "name": "Example"}
+			args[key] = bad
+			s.call("create_mock_api_from_template", args, true)
+		}
+	}
+}
+
+func checkMCPTemplateCreation(t *testing.T, slug string, member *mcpTestSession) {
+	t.Helper()
+	got := member.call("search_api_templates", map[string]any{"query": slug}, false)
+	var catalogue models.TemplateCatalogue
+	if json.Unmarshal([]byte(got), &catalogue) != nil || len(catalogue.Templates) != 1 || catalogue.Templates[0].Slug != slug || catalogue.Templates[0].Count != 1 {
+		t.Fatal(got)
+	}
+	args := map[string]any{"slug": slug, "name": "Copy & " + slug, "digest": strings.Repeat("0", 64), "hostname": slug}
+	if got := member.call("create_mock_api_from_template", args, true); !strings.Contains(got, "412") {
+		t.Fatal(got)
+	}
+	args["digest"] = catalogue.Templates[0].Digest
+	got = member.call("create_mock_api_from_template", args, false)
+	var project mockAPI
+	if json.Unmarshal([]byte(got), &project) != nil || project.ID == "" || project.Name != args["name"] {
+		t.Fatal(got)
+	}
+	target := map[string]any{"mockApiId": project.ID}
+	if got := member.call("search_stub_mappings", target, false); !strings.Contains(got, "revised") {
+		t.Fatal(got)
+	}
+	args["name"] = "Second copy " + slug
+	if got := member.call("create_mock_api_from_template", args, true); !strings.Contains(got, "409") {
+		t.Fatal(got)
+	}
+	member.call("delete_mock_api", target, false)
+}
