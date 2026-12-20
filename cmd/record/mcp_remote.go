@@ -22,6 +22,7 @@ type remoteMCP struct {
 	client   *http.Client
 	readOnly bool
 	disabled map[string]bool
+	oauth    mcpOAuth
 }
 
 func localMCPHost(host string) bool {
@@ -35,6 +36,7 @@ func remoteMCPConfig(args []string, stderr io.Writer) (*remoteMCP, string, error
 	origin := flags.String("public-url", "", "external HTTPS origin without /mcp (required outside loopback)")
 	api := flags.String("api", "http://127.0.0.1:8080", "SuperMock management origin")
 	s := &remoteMCP{client: managementHTTPClient(), disabled: map[string]bool{}}
+	flags.Func("oauth-client", "register trusted client_id=exact_redirect_uri for OAuth with PKCE (repeatable)", s.oauth.register)
 	flags.BoolVar(&s.readOnly, "read-only", false, "provide only read tools")
 	flags.Func("disabled-tools", "comma-separated list of remote tools to disable", func(raw string) error {
 		for _, name := range strings.Split(raw, ",") {
@@ -151,6 +153,9 @@ func (s *remoteMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path != "/mcp" {
+		if len(s.oauth.clients) > 0 && s.serveOAuth(w, r) {
+			return
+		}
 		http.NotFound(w, r)
 		return
 	}
@@ -167,6 +172,14 @@ func (s *remoteMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(r.Header.Values("Authorization")) != 1 || !found || !strings.EqualFold(kind, "Bearer") || !validAPIToken(token) {
 		s.unauthorized(w)
 		return
+	}
+	if strings.HasPrefix(token, mcpOAuthPrefix) {
+		grant, ok := s.oauth.get(token, false)
+		if !ok || grant.session == "" {
+			s.unauthorized(w)
+			return
+		}
+		token = grant.session
 	}
 	client := adminClient{base: s.api, client: s.client, token: token}
 	if _, err := client.identity(r.Context()); err != nil {
@@ -185,5 +198,8 @@ func (s *remoteMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *remoteMCP) unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="SuperMock MCP"`)
+	if len(s.oauth.clients) > 0 {
+		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp", scope="mcp"`, s.public))
+	}
 	http.Error(w, "valid SuperMock bearer token required", 401)
 }
