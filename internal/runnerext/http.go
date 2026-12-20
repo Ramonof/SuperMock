@@ -71,9 +71,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.TLS != nil {
 		scheme = "https"
 	}
-	cookies := map[string]string{}
+	cookies := make(map[string][]string)
 	for _, cookie := range r.Cookies() {
-		cookies[cookie.Name] = cookie.Value
+		cookies[cookie.Name] = append(cookies[cookie.Name], cookie.Value)
 	}
 	requestURI := r.URL.RequestURI()
 	payload, err := json.Marshal(map[string]any{"method": r.Method, "url": requestURI, "absoluteUrl": scheme + "://" + r.Host + requestURI,

@@ -319,6 +319,15 @@ func TestRunnerExtensionsCSV(t *testing.T) {
         name: data-exists
         parameters: {id: stock, query: "sku = '{{request.headers.X-Product}}' AND qty = '{{request.cookies.quantity}}'"}
     response: {body: '{{fixture-label fixture.prefix data.items.[0].sku}}', transformers: [response-template]}
+  - request:
+      method: GET
+      url: /cookies
+      customMatcher:
+        name: data-exists
+        parameters: {id: stock, query: "sku = '{{request.cookies.item.[1]}}'"}
+    response:
+      body: '{{request.cookies.item}}/{{request.cookies.item.[1]}}/{{request.cookies.item.[2]}}/{{data.items.0.sku}}'
+      transformers: [response-template]
   - request: {method: GET, url: /fallback, customMatcher: {name: data-exists, parameters: {id: stock, query: "qty > 500"}}}
     priority: 1
     response: {body: wrong}
@@ -338,6 +347,21 @@ func TestRunnerExtensionsCSV(t *testing.T) {
 		for _, path := range []string{"/stock?sku=small", "/unknown", "/missing", "/remote"} {
 			playbackRequest(t, "GET", routes[name]+path, "", 404)
 		}
+	}
+	req, err := http.NewRequest("GET", base+"/cookies", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Add("Cookie", "item=first; item=box")
+	req.Header.Add("Cookie", "item=last")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotCookies, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != 200 || string(gotCookies) != "first/box/last/box" {
+		t.Fatalf("repeated cookies: %d %.150s %v", resp.StatusCode, gotCookies, err)
 	}
 	if got := playbackRequest(t, "POST", base+"/select/box", `{"count":12}`, 200); got != "changed:box-12" {
 		t.Fatal(got)
