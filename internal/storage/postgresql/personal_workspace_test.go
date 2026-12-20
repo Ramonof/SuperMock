@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"SuperStub/internal/audit"
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
 	"github.com/lib/pq"
 )
 
 func TestPersonalWorkspace(t *testing.T) {
-	s := auditTestStorage(t, 103)
+	s := auditTestStorage(t, 113)
 	ctx := audit.WithActor(context.Background(), "manager")
 	must := func(err error) {
 		t.Helper()
@@ -98,10 +99,10 @@ func TestPersonalWorkspace(t *testing.T) {
 	check(`SELECT count(*)=0 FROM workspace_audit_events WHERE actor='manager'`)
 	check(`SELECT count(*)=0 FROM projects`)
 	check(`SELECT count(*)=0 FROM oidc_links`)
-	if _, err = s.CreateMockAPI(ctx, "demo", "team", id); !errors.Is(err, storage.ErrConflict) {
+	if _, err = s.CreateMockAPI(ctx, models.MockAPI{Name: "demo", Hostname: "team"}, id); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
-	api, err := s.CreateMockAPI(ctx, "demo", "mine", id)
+	api, err := s.CreateMockAPI(ctx, models.MockAPI{Name: "demo", Hostname: "mine"}, id)
 	must(err)
 	if api.ID == 1 {
 		t.Fatal("reused public project ID")
@@ -117,7 +118,7 @@ func TestPersonalWorkspace(t *testing.T) {
 	if got, err := s.WorkspaceForProject(ctx, 1); err != nil || got != "" {
 		t.Fatal(got, err)
 	}
-	if _, err = s.CreateMockAPI(ctx, "other", "mine", manager.ID); !errors.Is(err, storage.ErrConflict) {
+	if _, err = s.CreateMockAPI(ctx, models.MockAPI{Name: "other", Hostname: "mine"}, manager.ID); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
 	directory := s.EnableWorkspaces(os.Getenv("SUPERMOCK_TEST_DATABASE_URL"))

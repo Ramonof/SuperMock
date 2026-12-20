@@ -27,12 +27,13 @@ func (*mockHostFixture) ProjectRole(_ context.Context, user, project int) (strin
 	}
 	return "", nil
 }
-func (f *mockHostFixture) CreateMockAPI(_ context.Context, name, label string, owner int) (models.MockAPI, error) {
-	if label == "taken" {
+func (f *mockHostFixture) CreateMockAPI(_ context.Context, input models.MockAPI, owner int) (models.MockAPI, error) {
+	if input.Hostname == "taken" {
 		return models.MockAPI{}, storage.ErrConflict
 	}
 	f.owner = owner
-	f.entry = models.MockAPI{ID: 42, Name: name, Hostname: label}
+	input.ID = 42
+	f.entry = input
 	return f.entry, nil
 }
 func (f *mockHostFixture) MockAPI(_ context.Context, id int) (models.MockAPI, error) {
@@ -168,6 +169,14 @@ func TestCreateAndReadMockHost(t *testing.T) {
 		t.Fatal(got)
 	}
 	call("GET", "/42", "", false, 401)
+	for _, v := range []string{`null`, `false`, `"first","description":"next"`, `"` + strings.Repeat("я", 4097) + `"`} {
+		call("PUT", "/42", `{"mockApi":{"description":`+v+`}}`, true, 400)
+	}
+	desc := strings.Repeat("я", 4096)
+	call("POST", "", `{"mockApi":{"name":"Docs","description":"`+desc+`"}}`, true, 201)
+	if f.entry.Description != desc {
+		t.Fatal("lost description")
+	}
 	if plain := call("POST", "", `{"mockApi":{"name":"Simple"}}`, true, 201); strings.Contains(plain, "host") {
 		t.Fatal(plain)
 	}
@@ -176,6 +185,9 @@ func TestCreateAndReadMockHost(t *testing.T) {
 func (f *mockHostFixture) UpdateMockAPI(_ context.Context, actor, id int, patch models.MockAPIUpdate) (models.MockAPI, error) {
 	if actor != 7 || id != 42 {
 		return models.MockAPI{}, storage.ErrNotProjectAdmin
+	}
+	if patch.Description != nil {
+		f.entry.Description = *patch.Description
 	}
 	if patch.Name != nil {
 		f.entry.Name = *patch.Name

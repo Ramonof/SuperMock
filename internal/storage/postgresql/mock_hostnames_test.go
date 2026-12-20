@@ -7,16 +7,17 @@ import (
 	"testing"
 
 	"SuperStub/internal/audit"
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
 )
 
 func TestMockHostnameOwnershipAndRollback(t *testing.T) {
-	s := auditTestStorage(t, 102)
+	s := auditTestStorage(t, 113)
 	ctx := audit.WithActor(context.Background(), "author")
 	if _, err := s.db.Exec(`INSERT INTO users(id,username,password_hash,role) VALUES(7,'author','','user')`); err != nil {
 		t.Fatal(err)
 	}
-	api, err := s.CreateMockAPI(ctx, "Orders", "orders", 7)
+	api, err := s.CreateMockAPI(ctx, models.MockAPI{Name: "Orders", Hostname: "orders"}, 7)
 	if err != nil || api.ID <= 1 {
 		t.Fatal(api, err)
 	}
@@ -26,13 +27,13 @@ func TestMockHostnameOwnershipAndRollback(t *testing.T) {
 	if role, err := s.ProjectRole(ctx, 7, api.ID); err != nil || role != "admin" {
 		t.Fatal(role, err)
 	}
-	if _, err := s.CreateMockAPI(ctx, "Other", "orders", 7); !errors.Is(err, storage.ErrConflict) {
+	if _, err := s.CreateMockAPI(ctx, models.MockAPI{Name: "Other", Hostname: "orders"}, 7); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateMockAPI(ctx, "Orders", "other", 7); !errors.Is(err, storage.ErrConflict) {
+	if _, err := s.CreateMockAPI(ctx, models.MockAPI{Name: "Orders", Hostname: "other"}, 7); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateMockAPI(ctx, "Invalid", "bad.host", 7); err == nil {
+	if _, err := s.CreateMockAPI(ctx, models.MockAPI{Name: "Invalid", Hostname: "bad.host"}, 7); err == nil {
 		t.Fatal("database accepted invalid host label")
 	}
 	for _, q := range []string{
@@ -56,7 +57,7 @@ func TestMockHostnameOwnershipAndRollback(t *testing.T) {
 	if _, err := s.MockProjectID(ctx, "orders"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateMockAPI(ctx, "Other", "orders", 7); err != nil {
+	if _, err := s.CreateMockAPI(ctx, models.MockAPI{Name: "Other", Hostname: "orders"}, 7); err != nil {
 		t.Fatal(err)
 	}
 	if legacy, err := s.MockAPI(ctx, 1); err != nil || legacy.Hostname != "" || legacy.Name != "demo" {

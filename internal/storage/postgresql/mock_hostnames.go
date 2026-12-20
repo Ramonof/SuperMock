@@ -13,20 +13,28 @@ import (
 
 // CreateMockAPI reserves the name and optional host in the transaction that
 // grants the creator access. A duplicate host must not leave an orphan project.
-func (s *Storage) CreateMockAPI(ctx context.Context, name, hostname string, owner int) (models.MockAPI, error) {
+func (s *Storage) CreateMockAPI(ctx context.Context, input models.MockAPI, owner int) (models.MockAPI, error) {
 	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return models.MockAPI{}, err
 	}
 	defer tx.Rollback()
-	id, err := insertOwnedProject(ctx, tx, name, owner)
+	id, err := insertOwnedProject(ctx, tx, input.Name, owner)
 	if err != nil {
 		return models.MockAPI{}, err
 	}
-	if err = reserveMockHost(ctx, tx, id, hostname); err != nil {
+	if err = reserveMockHost(ctx, tx, id, input.Hostname); err != nil {
 		return models.MockAPI{}, err
 	}
-	api := models.MockAPI{ID: id, Name: name, Hostname: hostname}
+	if input.Description != "" {
+		if err = writeMockDescription(ctx, tx, id, input.Description); err != nil {
+			return models.MockAPI{}, err
+		}
+	}
+	api, err := readMockAPI(ctx, tx, id)
+	if err != nil {
+		return models.MockAPI{}, err
+	}
 	if err = tx.Commit(); err != nil {
 		return models.MockAPI{}, err
 	}
@@ -53,9 +61,11 @@ func (s *Storage) MockAPI(ctx context.Context, id int) (models.MockAPI, error) {
 
 func readMockAPI(ctx context.Context, db sqlx.QueryerContext, id int) (models.MockAPI, error) {
 	var api models.MockAPI
-	err := db.QueryRowxContext(ctx, `SELECT p.id,p.name,COALESCE(h.hostname,'')
-		FROM projects p LEFT JOIN mock_hostnames h ON p.id=h.project_id WHERE p.id=$1`, id).
-		Scan(&api.ID, &api.Name, &api.Hostname)
+	err := db.QueryRowxContext(ctx, `SELECT p.id,p.name,COALESCE(h.hostname,''),p.created_at,COALESCE(d.description,'')
+  FROM projects p LEFT JOIN mock_hostnames h ON p.id=h.project_id
+  LEFT JOIN mock_api_descriptions d ON d.project_id=p.id WHERE p.id=$1`, id).
+		Scan(&api.ID, &api.Name, &api.Hostname, &api.CreatedDate, &api.Description)
+	api.CreatedDate = api.CreatedDate.UTC()
 	return api, err
 }
 
@@ -100,6 +110,9 @@ func (s *Storage) UpdateMockAPI(ctx context.Context, actor, id int, patch models
 	if patch.Name != nil {
 		_, err = tx.ExecContext(ctx, "UPDATE projects SET name=$2 WHERE id=$1 AND name<>$2", id, *patch.Name)
 	}
+	if err == nil && patch.Description != nil {
+		err = writeMockDescription(ctx, tx, id, *patch.Description)
+	}
 	if err == nil && patch.Hostname != nil {
 		if *patch.Hostname == "" {
 			_, err = tx.ExecContext(ctx, "DELETE FROM mock_hostnames WHERE project_id=$1", id)
@@ -124,4 +137,15 @@ func (s *Storage) UpdateMockAPI(ctx context.Context, actor, id int, patch models
 		return models.MockAPI{}, err
 	}
 	return api, nil
+}
+
+func writeMockDescription(ctx context.Context, tx *sqlx.Tx, id int, value string) error {
+	if value == "" {
+		_, err := tx.ExecContext(ctx, "DELETE FROM mock_api_descriptions WHERE project_id=$1", id)
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO mock_api_descriptions(project_id,description) VALUES($1,$2)
+ ON CONFLICT(project_id) DO UPDATE SET description=EXCLUDED.description
+ WHERE mock_api_descriptions.description<>EXCLUDED.description`, id, value)
+	return err
 }

@@ -65,7 +65,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	must(err)
 	member, err := root.CreateUser(ctx, "peer", "local-password", "user")
 	must(err)
-	original, err := root.CreateMockAPI(ctx, "Shared", "team", manager.ID)
+	original, err := root.CreateMockAPI(ctx, models.MockAPI{Name: "Shared", Hostname: "team"}, manager.ID)
 	must(err)
 	must(root.AddProjectMember(ctx, original.ID, member.ID))
 	router := newWorkspaceHTTP(mux.NewRouter(), root, 0)
@@ -83,7 +83,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "read"))
 	t.Run("MockAPIUpdate", func(t *testing.T) {
 		call := workspaceTestCall(t, router)
-		p, err := root.CreateMockAPI(ctx, "Before", "before", manager.ID)
+		p, err := root.CreateMockAPI(ctx, models.MockAPI{Name: "Before", Hostname: "before"}, manager.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +120,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		call("DELETE", path, old, "", 204)
 	})
 	t.Run("RunnerPull", func(t *testing.T) {
-		project, err := root.CreateMockAPI(ctx, "Runner export", "runner-export", manager.ID)
+		project, err := root.CreateMockAPI(ctx, models.MockAPI{Name: "Runner export", Hostname: "runner-export"}, manager.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +210,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	if body := call("GET", base+"/projects", fresh, "", 200); strings.TrimSpace(body) != "[]" {
 		t.Fatal(body)
 	}
-	data := call("POST", base+"/mock-apis", fresh, `{"mockApi":{"name":"Shared","hostname":"mine"}}`, 201)
+	data := call("POST", base+"/mock-apis", fresh, `{"mockApi":{"name":"Shared","hostname":"mine","description":"Первый макет"}}`, 201)
 	var created struct {
 		MockAPI struct {
 			ID string `json:"id"`
@@ -218,10 +218,39 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	}
 	must(json.Unmarshal([]byte(data), &created))
 	id := created.MockAPI.ID
-	call("PUT", base+"/mock-apis/"+id, fresh, `{"mockApi":{"name":"Rejected","hostname":"team"}}`, 409)
+	call("PUT", base+"/mock-apis/"+id, fresh, `{"mockApi":{"name":"Rejected","hostname":"team","description":"rejected"}}`, 409)
 	if got := call("GET", base+"/mock-apis/"+id, fresh, "", 200); got != data {
 		t.Fatal(got)
 	}
+	t.Run("MockAPIDescription", func(t *testing.T) {
+		call := workspaceTestCall(t, router)
+		path := base + "/mock-apis/" + id
+		read := func(raw string) models.MockAPI {
+			t.Helper()
+			var result struct{ MockAPI models.MockAPI }
+			if err := json.Unmarshal([]byte(raw), &result); err != nil || result.MockAPI.CreatedDate.IsZero() || result.MockAPI.Hostname != "mine" {
+				t.Fatal(raw, err)
+			}
+			return result.MockAPI
+		}
+		initial := read(data)
+		if initial.Description != "Первый макет" {
+			t.Fatal(initial)
+		}
+		updated := read(call("PUT", path, fresh, `{"mockApi":{"description":"Line 1\nLine 2"}}`, 200))
+		if updated.Description != "Line 1\nLine 2" || !updated.CreatedDate.Equal(initial.CreatedDate) || updated.Name != initial.Name {
+			t.Fatal(updated)
+		}
+		if next := read(call("PUT", path, fresh, `{"mockApi":{"hostname":"mine"}}`, 200)); next != updated {
+			t.Fatal(next)
+		}
+		if next := read(call("GET", path, fresh, "", 200)); next != updated {
+			t.Fatal(next)
+		}
+		if cleared := read(call("PUT", path, fresh, `{"mockApi":{"description":""}}`, 200)); cleared.Description != "" {
+			t.Fatal(cleared)
+		}
+	})
 	call("GET", base+"/mock-apis/"+id, admin, "", 404)
 	call("GET", base+"/mock-apis/"+id, fresh, "", 200)
 	stub := `{"name":"hello","request":{"method":"GET","urlPath":"/hello"},"response":{"body":"private reply"}}`

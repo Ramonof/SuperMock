@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
@@ -19,7 +20,7 @@ import (
 
 type mockHostStore interface {
 	utils.ProjectAuthorizer
-	CreateMockAPI(context.Context, string, string, int) (models.MockAPI, error)
+	CreateMockAPI(context.Context, models.MockAPI, int) (models.MockAPI, error)
 	UpdateMockAPI(context.Context, int, int, models.MockAPIUpdate) (models.MockAPI, error)
 	MockAPI(context.Context, int) (models.MockAPI, error)
 	MockProjectID(context.Context, string) (int, error)
@@ -123,15 +124,18 @@ func (h mockHosts) change(w http.ResponseWriter, r *http.Request) {
 		h.respond(w, entry, err, http.StatusOK)
 		return
 	}
-	label := ""
+	input := models.MockAPI{Name: *patch.Name}
 	if patch.Hostname != nil {
-		label = *patch.Hostname
+		input.Hostname = *patch.Hostname
+	}
+	if patch.Description != nil {
+		input.Description = *patch.Description
 	}
 	owner := 0
 	if actor.Role == "user" {
 		owner = actor.UserID
 	}
-	entry, err := h.store.CreateMockAPI(r.Context(), *patch.Name, label, owner)
+	entry, err := h.store.CreateMockAPI(r.Context(), input, owner)
 	h.respond(w, entry, err, http.StatusCreated)
 }
 
@@ -199,6 +203,11 @@ func (h mockHosts) definition(dec *json.Decoder) (models.MockAPIUpdate, bool) {
 				return patch, false
 			}
 			patch.Name = &value
+		case "description":
+			if patch.Description != nil || utf8.RuneCountInString(value) > 4096 {
+				return patch, false
+			}
+			patch.Description = &value
 		case "hostname":
 			value = strings.ToLower(value)
 			if patch.Hostname != nil || value != "" && (!models.ValidMockLabel(value) || len(value)+len(h.suffix) > 253) {
