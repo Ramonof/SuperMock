@@ -60,8 +60,8 @@ app.use('*all', async (req, res) => {
     res.status(200).set({ 'Content-Type': 'text/html' }).send(html)
   } catch (e) {
     vite?.ssrFixStacktrace(e)
-    console.log(e.stack)
-    res.status(500).end(e.stack)
+    console.error('SSR request failed:', e)
+    res.status(500).send('Internal Server Error')
   }
 })
 

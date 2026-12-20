@@ -11,6 +11,29 @@ from urllib.request import Request, urlopen
 
 @unittest.skipUnless(os.environ.get("SUPERMOCK_UI_IMAGE"), "set SUPERMOCK_UI_IMAGE to a built image")
 class ProductionImage(unittest.TestCase):
+    def test_render_failure_does_not_expose_stack(self):
+        # Hide the SSR entrypoint in just this container to force the error path.
+        container = subprocess.check_output([
+            "docker", "run", "--detach", "--read-only", "--publish", "127.0.0.1::5173",
+            "--tmpfs", "/app/dist/server:ro", os.environ["SUPERMOCK_UI_IMAGE"],
+        ], text=True).strip()
+        self.addCleanup(subprocess.run, ["docker", "rm", "--force", container],
+                        stdout=subprocess.DEVNULL, check=True)
+        address = subprocess.check_output(["docker", "port", container, "5173/tcp"], text=True).strip()
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with urlopen("http://" + address + "/login", timeout=2):
+                    self.fail("expected SSR failure")
+            except HTTPError as err:
+                self.assertEqual(err.code, 500)
+                self.assertEqual(err.read(), b"Internal Server Error")
+                return
+            except (URLError, ConnectionError, TimeoutError):
+                if time.monotonic() >= deadline:
+                    self.fail("production UI did not start within 30 seconds")
+                time.sleep(0.2)
+
     def test_production_routes_and_assets(self):
         container = subprocess.check_output([
             "docker", "run", "--detach", "--read-only", "--publish", "127.0.0.1::5173",
