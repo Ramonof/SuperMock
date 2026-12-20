@@ -95,3 +95,45 @@ services:
 		}
 	}
 }
+
+func TestProfileCertificateInheritsHTTPSPort(t *testing.T) {
+	cfg := writeManifest(t, `services:
+  shop: {port: 8080, target: 'https://example.org', out: shop, https: {port: 9443, certificate: {pem: original.pem}}}
+`)
+	for _, tc := range []struct {
+		https string
+		port  int
+		pem   string
+	}{
+		{"certificate: {pem: staging.pem}", 9443, "staging.pem"},
+		{"", 9443, "original.pem"},
+		{"port: 9555", 9555, "original.pem"},
+	} {
+		writeProfile(t, cfg, "services: {shop: {https: {"+tc.https+"}}}")
+		m, err := loadRecorderManifest(cfg, "staging")
+		if err != nil {
+			t.Fatal(err)
+		}
+		opt, err := playbackOptions(cfg, "shop", m.Services["shop"])
+		if err != nil {
+			t.Fatalf("playback %q: %v", tc.https, err)
+		}
+		recording, err := parseServices([]string{"record-many", "--config", cfg, "--profile", "staging"}, io.Discard)
+		if err != nil || len(recording) != 1 {
+			t.Fatal(err)
+		}
+		for _, o := range []options{opt, recording[0]} {
+			if o.httpsPort != tc.port || o.port != 8080 || o.serverPEM != filepath.Join(filepath.Dir(cfg), tc.pem) {
+				t.Fatalf("%q: port %d, HTTPS %d, PEM %q", tc.https, o.port, o.httpsPort, o.serverPEM)
+			}
+		}
+	}
+	writeProfile(t, cfg, "services: {shop: {https: {port: 0}}}")
+	m, err := loadRecorderManifest(cfg, "staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = playbackOptions(cfg, "shop", m.Services["shop"]); err == nil {
+		t.Fatal("explicit zero inherited the base HTTPS port")
+	}
+}

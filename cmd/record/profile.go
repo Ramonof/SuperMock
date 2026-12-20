@@ -80,8 +80,13 @@ type recorderProfile struct {
 	Services map[string]*serviceOverrides `yaml:"services"`
 }
 
+type profileHTTPS struct {
+	Port        *int                 `yaml:"port"`
+	Certificate *listenerCertificate `yaml:"certificate"`
+}
+
 type serviceOverrides struct {
-	HTTPS                 *recordingHTTPS   `yaml:"https"`
+	HTTPS                 *profileHTTPS     `yaml:"https"`
 	Target                *string           `yaml:"target"`
 	Originals             map[string]string `yaml:"originals"`
 	Port                  *int              `yaml:"port"`
@@ -224,10 +229,15 @@ func (p serviceOverrides) apply(s *recorderService) error {
 		s.Originals["default"] = *p.Target
 	}
 	if p.HTTPS != nil {
+		var merged recordingHTTPS
 		if s.HTTPS != nil {
-			p.HTTPS.Certificate = inheritListenerCertificate(p.HTTPS.Certificate, s.HTTPS.Certificate)
+			merged = *s.HTTPS
 		}
-		s.HTTPS = p.HTTPS
+		if p.HTTPS.Port != nil {
+			merged.Port = *p.HTTPS.Port
+		}
+		merged.Certificate = inheritListenerCertificate(p.HTTPS.Certificate, merged.Certificate)
+		s.HTTPS = &merged
 	}
 	if p.Port != nil {
 		s.Port = *p.Port
