@@ -25,6 +25,7 @@ type playbackSnapshot struct {
 }
 
 type playbackService struct {
+	webhooks                *rest.PlaybackWebhooks
 	proxyOrigins            runnerproxy.Origins
 	useExtensions           bool
 	initial                 []byte
@@ -106,7 +107,7 @@ func (s *playbackService) reload() (bool, error) {
 	if s.catalog != nil {
 		sources = s.catalog.byID
 	}
-	handler, err := rest.NewPlaybackWithProxy(data, sources, s.missingSource, s.proxyOrigins)
+	handler, err := rest.NewPlaybackWithWebhooks(data, sources, s.missingSource, s.proxyOrigins, s.webhooks)
 	if err != nil {
 		return false, err
 	}
@@ -115,6 +116,7 @@ func (s *playbackService) reload() (bool, error) {
 }
 
 type playbackGroup struct {
+	webhooks   *rest.PlaybackWebhooks
 	extensions *runnerext.Config
 	catalog    *playbackCatalog
 	logger     *log.Logger

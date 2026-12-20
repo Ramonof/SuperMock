@@ -24,6 +24,9 @@ type runnerPlan struct {
 }
 
 func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recordingAdmin, ready func()) error {
+	if p.group != nil {
+		defer p.group.webhooks.Close()
+	}
 	if p.group != nil && p.group.extensions != nil {
 		for _, service := range p.group.services {
 			if !service.useExtensions {

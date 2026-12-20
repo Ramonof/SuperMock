@@ -175,9 +175,14 @@ func CanForwardMethod(method string) bool {
 	}
 }
 
+// AllowsURL validates the full destination and compares its normalized origin.
+func (o Origins) AllowsURL(raw string) bool {
+	_, key, err := target(raw)
+	return err == nil && o[key]
+}
+
 func (o Origins) Forward(ctx context.Context, q Request) Response {
-	_, key, err := target(q.URL)
-	if err != nil || !o[key] {
+	if !o.AllowsURL(q.URL) {
 		return Failure(http.StatusForbidden)
 	}
 	if !CanForwardMethod(q.Method) {

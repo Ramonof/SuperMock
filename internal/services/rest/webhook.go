@@ -18,10 +18,11 @@ import (
 const webhookHop = "X-Supermock-Webhook-Hop"
 
 type webhookDispatcher struct {
-	history webhookHistory
-	origins map[string]bool
-	slots   chan struct{}
-	log     *slog.Logger
+	history  webhookHistory
+	lifetime context.Context
+	allows   func(string) bool
+	slots    chan struct{}
+	log      *slog.Logger
 }
 
 type webhookHistory interface {
@@ -65,7 +66,12 @@ func newWebhookDispatcher(log *slog.Logger, provider StubProvider) webhookDispat
 		log = slog.Default()
 	}
 	history, _ := provider.(webhookHistory)
-	return webhookDispatcher{origins: configuredOrigins(os.Getenv("SUPERMOCK_WEBHOOK_ORIGINS")), slots: make(chan struct{}, 64), log: log, history: history}
+	origins := configuredOrigins(os.Getenv("SUPERMOCK_WEBHOOK_ORIGINS"))
+	allowed := func(raw string) bool {
+		u, ok := webhookURL(raw)
+		return ok && origins[recordingOrigin(u)]
+	}
+	return webhookDispatcher{lifetime: context.Background(), allows: allowed, slots: make(chan struct{}, 64), log: log, history: history}
 }
 
 func webhookURL(raw string) (*url.URL, bool) {
@@ -136,7 +142,7 @@ func (d *webhookDispatcher) prepare(hook models.Webhook, source *templateRendere
 	r.plainText = true
 	raw, err := r.render(hook.URL, 8192)
 	u, ok := webhookURL(raw)
-	if err != nil || !ok || !d.origins[recordingOrigin(u)] {
+	if err != nil || !ok || !d.allows(raw) {
 		return delivery, errors.New("invalid or unconfigured webhook origin")
 	}
 	body, err := r.render(hook.Body, 256<<10)
@@ -147,7 +153,7 @@ func (d *webhookDispatcher) prepare(hook models.Webhook, source *templateRendere
 	if err != nil || !validHTTPMethod(method) {
 		return delivery, errors.New("invalid rendered webhook method")
 	}
-	req, err := http.NewRequest(method, u.String(), strings.NewReader(body))
+	req, err := http.NewRequestWithContext(d.lifetime, method, u.String(), strings.NewReader(body))
 	if err != nil {
 		return delivery, errors.New("invalid webhook request")
 	}
@@ -200,7 +206,16 @@ func (d *webhookDispatcher) dispatch(batch webhookBatch, project, stub int) {
 		case d.slots <- struct{}{}:
 			go func(item webhookDelivery, event models.WebhookEvent) {
 				defer func() { <-d.slots }()
-				time.Sleep(item.delay)
+				if item.delay > 0 {
+					select {
+					case <-d.lifetime.Done():
+						return
+					case <-time.After(item.delay):
+					}
+				}
+				if d.lifetime.Err() != nil {
+					return
+				}
 				start := time.Now().UTC()
 				event.Started, event.Result = &start, "sending"
 				d.persist(project, trace, item.index, event)

@@ -39,6 +39,10 @@ func NewPlaybackWithSources(data []byte, sources PlaybackSources, missing func(s
 }
 
 func NewPlaybackWithProxy(data []byte, sources PlaybackSources, missing func(stub, ref string), origins runnerproxy.Origins) (http.Handler, error) {
+	return NewPlaybackWithWebhooks(data, sources, missing, origins, nil)
+}
+
+func NewPlaybackWithWebhooks(data []byte, sources PlaybackSources, missing func(stub, ref string), origins runnerproxy.Origins, hooks *PlaybackWebhooks) (http.Handler, error) {
 	var bundle wireBundle
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -60,9 +64,13 @@ func NewPlaybackWithProxy(data []byte, sources PlaybackSources, missing func(stu
 		if binding := stub.CSVBinding(); binding != nil && missing != nil && (sources[binding.Name] == nil || binding.SourceProjectID != 0 || binding.Kind == "database") {
 			missing(stub.Name, binding.Name)
 		}
-		c := stub.RequestConditions
-		if stub.RateLimitName != nil || c != nil && len(c.Webhooks) > 0 {
-			return nil, fmt.Errorf("mapping %d requires server-side rate limits or webhooks", i+1)
+		if stub.RateLimitName != nil {
+			return nil, fmt.Errorf("mapping %d requires server-side rate limits", i+1)
+		}
+		for _, hook := range stub.Webhooks() {
+			if err := hooks.validate(hook.URL); err != nil {
+				return nil, fmt.Errorf("mapping %d: %w", i+1, err)
+			}
 		}
 		if rule := stub.ScenarioRule(); rule != nil {
 			store.states[rule.Name] = "Started"
@@ -70,6 +78,9 @@ func NewPlaybackWithProxy(data []byte, sources PlaybackSources, missing func(stu
 	}
 	service := New(slog.Default(), nil, store, nil, nil)
 	service.proxyOrigins = projectProxyOrigins{1: origins}
+	if hooks != nil {
+		service.webhooks = hooks.dispatcher
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Adapt a project-relative URL without changing the client's escaped path.
 		local := r.Clone(r.Context())

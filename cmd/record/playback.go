@@ -14,10 +14,12 @@ import (
 
 	"SuperStub/internal/runnerext"
 	"SuperStub/internal/runnerproxy"
+	"SuperStub/internal/services/rest"
 )
 
 type playbackConfig struct {
 	proxyOrigins    runnerproxy.Origins
+	webhookOrigins  runnerproxy.Origins
 	coreJar         string
 	requestLogLevel string
 	manifest        string
@@ -40,6 +42,12 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	fs.BoolVar(&cfg.watch, "watch", false, "reload changed mapping files while serving")
 	fs.BoolVar(&cfg.watch, "w", false, "short form of --watch")
 	fs.Func("allow-proxy-origin", "allow stub proxy requests to this HTTP(S) origin (repeatable)", cfg.proxyOrigins.Add)
+	fs.Func("allow-webhook-origin", "allow asynchronous webhooks to this HTTP(S) origin (repeatable)", func(raw string) error {
+		if err := cfg.webhookOrigins.Add(raw); err != nil {
+			return errors.New("expected an HTTP(S) webhook origin without a path, query, credentials or fragment")
+		}
+		return nil
+	})
 	defaultPort := 0
 	if serve {
 		defaultPort = -1
@@ -65,6 +73,9 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 		if err := runnerDefaults(fs, "WMC_", "admin-port"); err != nil {
 			return cfg, err
 		}
+	}
+	if cfg.coreJar != "" && len(cfg.webhookOrigins) > 0 {
+		return cfg, errors.New("--allow-webhook-origin requires the built-in Runner, incompatible with --wiremock-jar")
 	}
 	if cfg.adminPort < -1 || cfg.adminPort > 65535 {
 		return cfg, errors.New("invalid admin port")
@@ -125,14 +136,14 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 	}
 	sort.Strings(names)
 	services := make([]options, 0, len(names)+1)
-	group := playbackGroup{catalog: sources, logger: logger, extensions: extensions}
+	group := playbackGroup{catalog: sources, logger: logger, extensions: extensions, webhooks: rest.NewPlaybackWebhooks(cfg.webhookOrigins)}
 	for _, key := range names {
 		svc := manifest.Services[key]
 		opt, err := playbackOptions(cfg.manifest, key, svc)
 		if err != nil {
 			return nil, fmt.Errorf("service %q: %w", key, err)
 		}
-		instance := &playbackService{proxyOrigins: cfg.proxyOrigins, rpc: opt.grpcPlayback, config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
+		instance := &playbackService{proxyOrigins: cfg.proxyOrigins, webhooks: group.webhooks, rpc: opt.grpcPlayback, config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
 		instance.useExtensions = extensions != nil && opt.grpcPlayback == nil
 		if _, err := instance.reload(); err != nil {
 			return nil, fmt.Errorf("service %q: %w", key, err)
