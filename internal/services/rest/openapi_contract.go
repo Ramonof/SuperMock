@@ -148,7 +148,7 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 		if mode == "" {
 			mode = "hard"
 		}
-		if mode != "hard" && mode != "soft" && mode != "hard-spec" {
+		if mode != "none" && mode != "hard" && mode != "soft" && mode != "hard-spec" {
 			http.Error(w, "unknown validation mode", 400)
 			return
 		}
@@ -235,6 +235,13 @@ func (s *Rest) projectContract(ctx context.Context, project int) (*cachedContrac
 	}
 	if err != nil {
 		return nil, err
+	}
+	if contract.Mode == "none" {
+		// Retain only the revision so storage can omit the document on subsequent requests.
+		if known != contract.Revision {
+			slot.Store(&cachedContract{project: project, revision: contract.Revision})
+		}
+		return nil, nil
 	}
 	if known == contract.Revision && cached != nil {
 		return cached, nil

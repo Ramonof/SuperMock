@@ -6,7 +6,7 @@ import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import OpenAPIGitPanel from "./OpenAPIGitPanel";
 
-type ValidationMode = "hard" | "soft" | "hard-spec";
+type ValidationMode = "none" | "hard" | "soft" | "hard-spec";
 
 type SavedContract = { enabled: boolean; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; mode: "off" | ValidationMode; document: string; revision: string };
 type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; document: string | File };
@@ -57,7 +57,8 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
     return <Box className="request-log" aria-label="OpenAPI request validation">
         {contract.isLoading && <Text>Loading contract…</Text>}
         {contract.isError && <Text role="alert">Could not load the project contract.</Text>}
-        {contract.isSuccess && <Text>{!contract.data.enabled ? "Request validation is off." : contract.data.mode === "soft"
+        {contract.isSuccess && <Text>{!contract.data.enabled ? "Request validation is off." : contract.data.mode === "none"
+            ? "Validation is off. The OpenAPI document is saved." : contract.data.mode === "soft"
             ? "Contract violations are logged as warnings." : contract.data.mode === "hard-spec"
             ? "Contract violations return errors defined in the OpenAPI document." : contract.data.validateResponses
             ? "Requests and stub responses must match the project contract." : "Requests must match the project contract."}</Text>}
@@ -76,6 +77,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
                 }}>Edit saved document</Button>
             </>}
             <label>Validation mode <select value={current?.mode ?? "hard"} onChange={e => edit({mode: e.target.value as ValidationMode})}>
+                <option value="none">Keep document without validation</option>
                 <option value="hard">Reject violations</option>
                 <option value="hard-spec">Reject with contract error response</option>
                 <option value="soft">Log warnings</option>
@@ -101,7 +103,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
             <Button disabled={!draft || !draft.document || conflict} onClick={() => draft && change.mutate({value: draft})}>
                 {editingText ? "Save document" : "Apply contract"}
             </Button>
-            {saved?.enabled && <Button disabled={conflict} onClick={() => current && change.mutate({value: current, remove: true})}>Disable request validation</Button>}
+            {saved?.enabled && <Button disabled={conflict} onClick={() => current && change.mutate({value: current, remove: true})}>Delete saved contract</Button>}
         </fieldset>
         {conflict && <Button disabled={contract.isFetching} onClick={async () => {
             const updated = await contract.refetch();

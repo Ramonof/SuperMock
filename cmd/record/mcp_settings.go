@@ -147,7 +147,7 @@ func (t *mcpTools) updateContractSettings(ctx context.Context, path string, chan
 				return nil, errors.New("cannot delete a contract through settings")
 			}
 		case "mode":
-			if value != "soft" && value != "hard" && value != "hard-spec" {
+			if value != "none" && value != "soft" && value != "hard" && value != "hard-spec" {
 				return nil, errors.New("invalid validation mode")
 			}
 			options[key] = value

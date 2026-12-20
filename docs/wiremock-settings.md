@@ -31,3 +31,7 @@ PUT заменяет настройку целиком. Непустой `httpEr
 Настройки общие с `/projects/{project_id}/rate-limits`. При удалении лимита привязка к нему снимается со всех правил. Пустой объект `{"rateLimits":{}}` удаляет все лимиты проекта.
 
 [POST /settings/rateLimits](https://docs.wiremock.io/api-reference/settings/create-a-rate-limit) создаёт отдельный лимит, например `{"rateLimit":{"id":"main","rate":10,"unit":"seconds","burst":5}}`. Ответ 201 содержит одинаковые адреса в `Location` и `links.self`. По этому адресу доступны GET, PUT и DELETE. Повторное создание имени возвращает 409. Для имён с `/` и имён `.` и `..` используйте ссылку из ответа. Она указывает на маршрут SuperMock с параметром `id`, чтобы имя не меняло путь.
+
+## Валидация OpenAPI
+
+С миграции 109 режим `none` в `/projects/{project_id}/openapi-contract?mode=none` отключает проверку запросов и ответов, сохраняя документ. В редакторе выберите **Keep document without validation** и сохраните изменения. Настройки генерации и публикации остаются доступны. Кнопка **Delete saved contract** удаляет документ. При откате миграции режим `none` заменяется на `soft`.

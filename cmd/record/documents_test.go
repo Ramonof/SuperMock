@@ -18,6 +18,7 @@ func TestDocumentPushPullPreserveSettingsAndBytes(t *testing.T) {
 	t.Setenv("SUPERMOCK_TOKEN", "private-token")
 	for _, tc := range []struct{ kind, path, media, document, view, settings, query string }{
 		{"open-api", "openapi-contract", "application/yaml", "openapi: 3.0.0\n# keep комментарий\n", "editor", `{"enabled":true,"revision":"37","mode":"soft","validateResponses":true,"generateStubs":true}`, "mode=soft&revision=37&scope=requests-and-responses"},
+		{"open-api", "openapi-contract", "application/yaml", "openapi: 3.0.3\n", "editor", `{"enabled":true,"revision":"38","mode":"none","validateResponses":false}`, "mode=none&revision=38"},
 		{"open-api", "openapi-contract", "application/yaml", "openapi: 3.0.1\n", "editor", `{"enabled":false,"revision":"0","mode":"off","validateResponses":false}`, "revision=0"},
 		{"graphql", "graphql-schema", "application/graphql", "type Query { ping: Int }\n", "configuration", `{"federated":true,"revision":"7"}`, "federation=true&revision=7"},
 		{"graphql", "graphql-schema", "application/graphql", "type Query { ping: String }\n", "configuration", "", "revision=0"},

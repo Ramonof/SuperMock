@@ -183,7 +183,7 @@ func (c *adminClient) documentSettings(ctx context.Context, doc apiDocument, pre
 	q.Set("revision", settings.Revision)
 	if *settings.Enabled {
 		switch settings.Mode {
-		case "hard", "soft", "hard-spec":
+		case "none", "hard", "soft", "hard-spec":
 			q.Set("mode", settings.Mode)
 		default:
 			return nil, errors.New("invalid OpenAPI validation mode")

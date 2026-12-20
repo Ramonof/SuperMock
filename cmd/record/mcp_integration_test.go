@@ -379,6 +379,13 @@ func checkMCPSettings(t *testing.T, id string, admin, member *mcpTestSession, ma
 		t.Fatal(got)
 	}
 	admin.call("update_mock_api_settings", change, true)
+	if err := json.Unmarshal([]byte(admin.call("get_mock_api_settings", query, false)), &settings); err != nil {
+		t.Fatal(err)
+	}
+	settings["mode"] = "none"
+	if got := admin.call("update_mock_api_settings", change, false); !strings.Contains(got, `"mode":"none"`) {
+		t.Fatal(got)
+	}
 	raw, err := management.admin.download(context.Background(), path, 2<<20, false)
 	if err != nil || string(raw) != string(doc) {
 		t.Fatal(err, string(raw))
