@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { fetchOperations, operationKey, stubMethods, type ContractOperation } from './openapiOperations'
+import { fetchOperations, operationKey, type ContractOperation } from './openapiOperations'
+import { stubMethods } from '@/utils/httpMethods'
 import type { RestStub } from './RestStubList'
 import { readUrlMatch } from './UrlMatchMode'
 

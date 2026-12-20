@@ -82,3 +82,18 @@ it('aborts pending requests on cancel and when leaving a project', async () => {
   view.unmount()
   await waitFor(() => expect(request.mock.calls[1][0].signal.aborted).toBe(true))
 })
+
+it.each(['TRACE', 'QUERY'])('dispatches %s through the project requester, excluding wildcard methods', async method => {
+  request.mockResolvedValueOnce({ data: { status: 200, headers: {}, body: 'received', elapsedMs: 2 } })
+  panel()
+  const select = screen.getByLabelText('Test method') as HTMLSelectElement
+  expect(Array.from(select.options, option => option.value)).not.toContain('ANY')
+  change('Test method', method)
+  change('Test path', '/lookup')
+  if (method === 'QUERY') change('Test body', 'region=west')
+  fireEvent.click(screen.getByText('Send request'))
+  await screen.findByText('received')
+  const [input] = request.mock.calls[0]
+  expect(input.method).toBe('POST')
+  expect(JSON.parse(input.data)).toMatchObject({ method, path: '/lookup', body: method === 'QUERY' ? 'region=west' : '' })
+})

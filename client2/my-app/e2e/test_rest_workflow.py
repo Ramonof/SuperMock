@@ -2982,6 +2982,63 @@ class RestWorkflow(unittest.TestCase):
                         proc.terminate()
                     proc.wait(timeout=10)
 
+    def test_http_method_stubs(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                name = "methods-" + uuid.uuid4().hex[:8]
+                page.get_by_label("Project name").fill(name)
+                page.get_by_label("Create project").click()
+                page.get_by_role("link").filter(has_text=name).click()
+                project = re.search(r"/project/(\d+)", page.url).group(1)
+                auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+                root = f"{api}/api/v1/projects/{project}"
+                contract = {"openapi": "3.0.3", "info": {"title": "Lab", "version": "1"}, "paths": {
+                    "/lookup": {"trace": {"operationId": "inspectLookup", "responses": {"200": {"description": "OK"}}}}
+                }}
+                saved = page.request.put(root + "/openapi-contract", params={"mode": "none"}, headers=auth, data=contract)
+                self.assertEqual(saved.status, 204, saved.text())
+                page.get_by_role("link").filter(has_text="REST API").click()
+                listing = page.get_by_role("region", name="REST stubs")
+                listing.get_by_role("button", name="Tree view").click()
+                listing.get_by_role("link", name="Add stub for TRACE /lookup").click()
+                for method, payload in [("TRACE", ""), ("QUERY", "city=Omsk")]:
+                    if method == "QUERY":
+                        page.goto(f"{ui}/project/{project}/rest/stubs")
+                        page.get_by_role("link", name="Add stub", exact=True).click()
+                        page.get_by_label("Stub name", exact=True).fill("lookupByCity")
+                        page.get_by_label("HTTP method", exact=True).select_option(method)
+                        page.get_by_label("Request path", exact=True).fill("/lookup")
+                    expect(page.get_by_label("HTTP method", exact=True)).to_have_value(method)
+                    page.get_by_label("Response type", exact=True).select_option("template")
+                    page.get_by_label("Response body", exact=True).fill("mock:{{request.method}}|{{{request.body}}}")
+                    page.get_by_role("button", name="Create stub", exact=True).click()
+                    page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
+                    expect(page.get_by_label("HTTP method", exact=True)).to_have_value(method)
+                    page.get_by_role("button", name="Test request", exact=True).click()
+                    form = page.get_by_role("form", name="Test HTTP request")
+                    form.get_by_label("Test method").select_option(method)
+                    form.get_by_label("Test path").fill("/lookup")
+                    form.get_by_label("Test body").fill(payload)
+                    form.get_by_role("button", name="Send request").click()
+                    expected = f"mock:{method}|{payload}"
+                    expect(page.get_by_role("region", name="HTTP test result")).to_contain_text(expected)
+                    direct = Request(f"{api}/projects/{project}/lookup", method=method,
+                                     data=payload.encode() if payload else None)
+                    with urlopen(direct, timeout=10) as response:
+                        self.assertEqual(response.read().decode(), expected)
+                    logs = page.request.get(root + "/stub-requests", params={"method": method}, headers=auth).json()
+                    self.assertEqual([(row["method"], row["matched"]) for row in logs], [(method, True)] * 2)
+            finally:
+                browser.close()
+
     def test_openapi_operation_tree(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"

@@ -1,4 +1,5 @@
-import { stubMethods, type operationDraft } from "./openapiOperations";
+import type { operationDraft } from "./openapiOperations";
+import { stubMethods } from "@/utils/httpMethods";
 import StubSectionHeading from "./StubSectionHeading";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ExpressionMatcherField from "./ExpressionMatcherField";

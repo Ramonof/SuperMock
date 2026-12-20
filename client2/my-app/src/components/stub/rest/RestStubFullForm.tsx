@@ -1,3 +1,4 @@
+import { stubMethods } from "@/utils/httpMethods";
 import StubSectionHeading from "./StubSectionHeading";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ExpressionMatcherField from "./ExpressionMatcherField";
@@ -160,15 +161,8 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 </Text>
                 <UrlMatchMode mode={urlMode} onChange={setUrlMode} />
                 <HStack>
-                    <Select value={newRestStubMethod} onChange={(e) => setNewRestStubMethod(e.target.value)} color={color} width={'fit-content'}>
-                        <option value='ANY'>ANY</option>
-                        <option value='GET'>GET</option>
-                        <option value='POST'>POST</option>
-                        <option value='PUT'>PUT</option>
-                        <option value='PATCH'>PATCH</option>
-                        <option value='DELETE'>DELETE</option>
-                        <option value='HEAD'>HEAD</option>
-                        <option value='OPTIONS'>OPTIONS</option>
+                    <Select aria-label="HTTP method" value={newRestStubMethod} onChange={(e) => setNewRestStubMethod(e.target.value)} color={color} width={'fit-content'}>
+                        {stubMethods.map(method => <option key={method} value={method}>{method}</option>)}
                     </Select>
                     <Input
                         type='text'

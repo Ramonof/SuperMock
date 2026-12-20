@@ -4,6 +4,7 @@ import { isAxiosError } from 'axios'
 import { LuSend, LuX } from 'react-icons/lu'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
+import { requestMethods } from '@/utils/httpMethods'
 import { focusSection, useShortcut } from '@/components/generic/Shortcuts'
 import RunViaCLI from './RunViaCLI'
 import './httpRequester.css'
@@ -109,7 +110,7 @@ export default function HttpRequester({ project }: { project: string }) {
         <fieldset disabled={pending}>
           <div className="http-target">
             <select aria-label="Test method" value={method} onChange={e => setMethod(e.target.value)}>
-              {['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'].map(m => <option key={m}>{m}</option>)}
+              {requestMethods.map(m => <option key={m}>{m}</option>)}
             </select>
             <input aria-label="Test path" required maxLength={16384} value={path}
               placeholder="/orders?limit=5" onChange={e => setPath(e.target.value)} />

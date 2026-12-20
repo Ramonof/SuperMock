@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { fetchOperations, operationDraft, operationKey, stubMethods } from './openapiOperations'
+import { fetchOperations, operationDraft, operationKey } from './openapiOperations'
+import { stubMethods } from '@/utils/httpMethods'
 import RestStubForm from './RestStubForm'
 
 // Resolve deep links against this project's current contract once, before

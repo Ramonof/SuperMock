@@ -38,8 +38,8 @@ it('prefers explicit success codes, then ranges, and falls back to the method an
   expect(operationDraft({ ...op, responses: ['default'] }).status).toBe(200)
 })
 
-it.each(['POST /removed', 'GET /orders/{id}', 'TRACE /orders/{id}'])('rejects an unavailable operation %s', async key => {
-  request.mockResolvedValue({ data: { operations: [op, { ...op, method: 'TRACE' }] } })
+it.each(['POST /removed', 'GET /orders/{id}', 'CONNECT /orders/{id}'])('rejects an unavailable operation %s', async key => {
+  request.mockResolvedValue({ data: { operations: [op, { ...op, method: 'CONNECT' }] } })
   setup(key)
   expect((await screen.findByRole('alert')).textContent).toContain('operation is unavailable')
   expect(screen.queryByText(/placeOrder/)).toBeNull()
@@ -50,4 +50,10 @@ it('retries a failed read before showing the form', async () => {
   setup('POST /orders/{id}')
   fireEvent.click(await screen.findByText('Retry'))
   await screen.findByText(/placeOrder/)
+})
+
+it('opens a TRACE operation as an editable draft', async () => {
+  request.mockResolvedValue({ data: { operations: [{ ...op, method: 'TRACE', operationId: 'diagnose' }] } })
+  setup('TRACE /orders/{id}')
+  expect(JSON.parse((await screen.findByText(/diagnose/)).textContent!)).toMatchObject({ method: 'TRACE', path: op.path })
 })

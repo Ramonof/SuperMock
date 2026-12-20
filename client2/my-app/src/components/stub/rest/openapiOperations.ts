@@ -20,8 +20,6 @@ export async function fetchOperations(project: string, signal: AbortSignal): Pro
   })).data
 }
 
-export const stubMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'ANY']
-
 export function operationKey(op: ContractOperation) {
   return op.method + ' ' + op.path
 }
