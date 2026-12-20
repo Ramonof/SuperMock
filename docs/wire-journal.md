@@ -4,7 +4,7 @@
 
 ## IP-адрес клиента
 
-После миграции 111 в настройках проекта `/projects/{project_id}/journal-settings` можно включить `{"recordClientIp":true}`. По умолчанию адрес не записывается, даже если включён `recordOrigin`. Новые HTTP-события получают `request.clientIp`, а в деталях `stub-requests` адрес доступен в `request_fields.clientIp`. При работе за прокси это адрес прокси. Значения `Forwarded` и `X-Forwarded-For` не используются. Отключение записи не удаляет уже сохранённые адреса. Если адрес не записан, ключ отсутствует.
+После миграции 111 откройте **Show request log** и включите **Record client IP addresses**. Нажмите **Recorded request data** у нового события, чтобы увидеть адрес. Через API в настройках проекта `/projects/{project_id}/journal-settings` можно включить `{"recordClientIp":true}`. По умолчанию адрес не записывается, даже если включён `recordOrigin`. Новые HTTP-события получают `request.clientIp`, а в деталях `stub-requests` адрес доступен в `request_fields.clientIp`. При работе за прокси это адрес прокси. Значения `Forwarded` и `X-Forwarded-For` не используются. Отключение записи не удаляет уже сохранённые адреса. Если адрес не записан, ключ отсутствует.
 
 Для `/find`, `/count` и `/remove` передайте, например, `{"clientIp":{"equalTo":"192.0.2.7"}}` или `{"clientIp":{"matches":"2001:db8:.*"}}`. В `stub-requests` параметр `clientIp` принимает тот же JSON-объект сопоставления в URL-кодировке. Если адрес не записан, запрос не подходит под фильтр по IP, в том числе с отрицанием.
 

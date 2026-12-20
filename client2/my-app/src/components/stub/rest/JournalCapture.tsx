@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
-type Settings = { recordBodies: boolean; recordWebhookTraffic?: boolean; recordExpressionOutput?: boolean; includeBinaryBodies?: boolean; recordUrl?: boolean; recordOrigin?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
+type Settings = { recordBodies: boolean; recordWebhookTraffic?: boolean; recordExpressionOutput?: boolean; includeBinaryBodies?: boolean; recordUrl?: boolean; recordOrigin?: boolean; recordClientIp?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
 
 export function JournalCaptureSettings({project}: {project: string}) {
     const client = useQueryClient();
@@ -57,6 +57,13 @@ export function JournalCaptureSettings({project}: {project: string}) {
                 setPending({recordOrigin: e.target.checked});
                 save.mutate({recordOrigin: e.target.checked});
             }} />Record scheme, host and port</label>
+        <label><input type="checkbox" checked={pending?.recordClientIp ?? settings.data?.recordClientIp ?? false}
+            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
+                const update = {recordClientIp: e.target.checked};
+                setPending(update);
+                save.mutate(update);
+            }} />Record client IP addresses</label>
+        <small>Stores the direct connection address for new HTTP requests. Behind a proxy this is the proxy’s IP address.</small>
         <details>
             <summary>Choose request fields to record</summary>
             <fieldset disabled={!settings.data || save.isPending}>
@@ -81,16 +88,17 @@ type ExpressionDiagnostics = {
 
 export function RecordedRequestData({project, id, hasFields}: {project: string; id: string; hasFields?: boolean}) {
     const [open, setOpen] = useState(false);
-    const query = useQuery<{request_body?: string; request_body_base64?: string; request_fields?: {expressionDiagnostics?: ExpressionDiagnostics; url?: string; scheme?: string; host?: string; port?: number; headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>; cookies?: Record<string,string[]>}}>({
+    const query = useQuery<{request_body?: string; request_body_base64?: string; request_fields?: {clientIp?: string; expressionDiagnostics?: ExpressionDiagnostics; url?: string; scheme?: string; host?: string; port?: number; headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>; cookies?: Record<string,string[]>}}>({
         queryKey: ["restRequestLogs", project, "entry", id],
         enabled: open,
         queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/stub-requests/${id}`})).data,
     });
-    const {expressionDiagnostics, ...fields} = query.data?.request_fields ?? {};
+    const {clientIp, expressionDiagnostics, ...fields} = query.data?.request_fields ?? {};
     return <details onToggle={event => setOpen(event.currentTarget.open)}>
         <summary>{hasFields ? "Recorded request data" : "Request body"}</summary>
         {open && (query.isPending ? "Loading request…" : query.isError ? <span role="alert">Could not load request data.</span> :
             <div style={{overflowWrap: "anywhere"}}>
+                {clientIp && <div>Client IP <code>{clientIp}</code></div>}
                 {expressionDiagnostics && <section aria-label="Request expression output">
                     <strong>Request expression output</strong>
                     <ol>{expressionDiagnostics.outputs.map(item => <li key={item.stubId}>
