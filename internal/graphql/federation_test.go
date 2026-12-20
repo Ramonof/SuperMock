@@ -195,3 +195,44 @@ func TestSubgraphAuthorizationMetadata(t *testing.T) {
 		t.Error("authorization metadata enabled outside federation")
 	}
 }
+
+func TestSubgraphFieldSetNames(t *testing.T) {
+	for _, tc := range []struct{ link, prefix, scalar string }{
+		{"", "", "_FieldSet"},
+		{`@link(url:"https://specs.apollo.dev/federation/v2.0")`, "federation__", "federation__FieldSet"},
+		{`@link(url:"https://specs.apollo.dev/federation/v2.3", as:"fed")`, "fed__", "fed__FieldSet"},
+		{`@link(url:"https://specs.apollo.dev/federation/v2.3", import:["@key","@provides","@requires","FieldSet"])`, "", "FieldSet"},
+		{`@link(url:"https://specs.apollo.dev/federation/v2.9", import:[{name:"FieldSet",as:"Selection"}])`, "federation__", "Selection"},
+	} {
+		t.Run(tc.scalar, func(t *testing.T) {
+			doc := "type Product @" + tc.prefix + `key(fields:"id"){id:ID!}`
+			if tc.link != "" {
+				doc = "extend schema " + tc.link + "\n" + doc
+			}
+			schema, err := CompileProjectSchema(doc, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"key", "provides", "requires"} {
+				arg := schema.Directives[tc.prefix+name].Arguments.ForName("fields")
+				if got := arg.Type.String(); got != tc.scalar+"!" {
+					t.Errorf("@%s fields type = %s, want %s!", name, got, tc.scalar)
+				}
+			}
+			if tc.link != "" && schema.Types["_FieldSet"] != nil {
+				t.Error("unexpected legacy scalar")
+			}
+			query := `{_entities(representations:[{__typename:"Product",id:42}]){... on Product{id}} _service{sdl}}`
+			body, _ := json.Marshal(map[string]string{"query": query})
+			got, err := Generate(schema, httptest.NewRequest("POST", "/", nil), body, nil)
+			if err != nil || !reflect.DeepEqual(got["_entities"], []any{map[string]any{"id": "42"}}) || got["_service"].(map[string]any)["sdl"] != doc {
+				t.Fatal(got, err)
+			}
+		})
+	}
+	for _, imp := range []string{`"@FieldSet"`, `{name:"FieldSet",as:"@set"}`, `"FieldSet","FieldSet"`, `{name:"FieldSet",as:"Scope"},"Scope"`} {
+		if _, err := CompileProjectSchema(`extend schema @link(url:"https://specs.apollo.dev/federation/v2.9", import:[`+imp+`]) type Query {ok:Boolean}`, true); err == nil {
+			t.Errorf("accepted %s", imp)
+		}
+	}
+}

@@ -37,10 +37,10 @@ var federationDirectives = map[string]string{
 	"policy":           "(policies: [[%s!]!]!) on FIELD_DEFINITION | OBJECT | INTERFACE | SCALAR | ENUM",
 	"cost":             "(weight: Int!) on ARGUMENT_DEFINITION | ENUM | FIELD_DEFINITION | INPUT_FIELD_DEFINITION | OBJECT | SCALAR",
 	"listSize":         "(assumedSize: Int, slicingArguments: [String!], sizedFields: [String!], requireOneSlicingArgument: Boolean = true) on FIELD_DEFINITION",
-	"key":              "(fields: _FieldSet!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE",
+	"key":              "(fields: %s!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE",
 	"external":         "(reason: String) on OBJECT | FIELD_DEFINITION",
-	"requires":         "(fields: _FieldSet!) on FIELD_DEFINITION",
-	"provides":         "(fields: _FieldSet!) on FIELD_DEFINITION",
+	"requires":         "(fields: %s!) on FIELD_DEFINITION",
+	"provides":         "(fields: %s!) on FIELD_DEFINITION",
 	"extends":          "on OBJECT | INTERFACE",
 	"shareable":        "repeatable on OBJECT | FIELD_DEFINITION",
 	"override":         "(from: String!, label: String) on FIELD_DEFINITION",
@@ -52,15 +52,20 @@ var federationDirectives = map[string]string{
 
 // Federation helper scalars use the same @link namespace and import rules
 // as directives, but their names and aliases have no @ prefix.
-var federationScalars = map[string]string{"Scope": "requiresScopes", "Policy": "policy", "ContextFieldValue": "fromContext"}
+var federationScalars = map[string][]string{
+	"FieldSet":          {"key", "provides", "requires"},
+	"Scope":             {"requiresScopes"},
+	"Policy":            {"policy"},
+	"ContextFieldValue": {"fromContext"},
+}
 
 func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error) {
 	names := map[string]string{}
 	namespace := ""
 	minor := -1 // No federation link indicates Federation 1.
 	available := func(name string) bool {
-		if owner := federationScalars[name]; owner != "" {
-			name = owner
+		if owners := federationScalars[name]; len(owners) > 0 {
+			name = owners[0]
 		}
 		switch name {
 		case "authenticated", "requiresScopes":
@@ -133,7 +138,7 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 						if federationDirectives[name] == "" {
 							return nil, "", fmt.Errorf("unknown federation directive %q", name)
 						}
-					} else if federationScalars[name] == "" {
+					} else if federationScalars[name] == nil {
 						return nil, "", errors.New("expected a federation directive or scalar import")
 					}
 					if !available(name) || !graphName.MatchString(alias) || names[name] != "" {
@@ -143,6 +148,9 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 				}
 			}
 		}
+	}
+	if namespace == "" {
+		names["FieldSet"] = "_FieldSet"
 	}
 	for name := range federationScalars {
 		if available(name) && names[name] == "" {
@@ -215,7 +223,7 @@ func prepareSubgraph(sdl *ast.SchemaDocument, document string) (*subgraph, error
 		}
 	}
 	var extra strings.Builder
-	extra.WriteString("scalar _Any\nscalar _FieldSet\nscalar link__Import\nenum link__Purpose { SECURITY EXECUTION }\ntype _Service { sdl: String! }\ndirective @link(url: String!, as: String, for: link__Purpose, import: [link__Import]) repeatable on SCHEMA\n")
+	extra.WriteString("scalar _Any\nscalar link__Import\nenum link__Purpose { SECURITY EXECUTION }\ntype _Service { sdl: String! }\ndirective @link(url: String!, as: String, for: link__Purpose, import: [link__Import]) repeatable on SCHEMA\n")
 	var directives []string
 	for scalar := range federationScalars {
 		if alias := names[scalar]; alias != "" {
@@ -227,8 +235,8 @@ func prepareSubgraph(sdl *ast.SchemaDocument, document string) (*subgraph, error
 		if alias == "" {
 			continue
 		}
-		for scalar, owner := range federationScalars {
-			if owner == name {
+		for scalar, owners := range federationScalars {
+			if slices.Contains(owners, name) {
 				signature = fmt.Sprintf(signature, names[scalar])
 			}
 		}
