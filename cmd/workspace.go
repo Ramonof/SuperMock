@@ -28,6 +28,7 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 	domain := os.Getenv("SUPERMOCK_MOCK_DOMAIN")
 	origin := os.Getenv("SUPERMOCK_MOCK_ORIGIN")
 	primary := rest.New(nil, root, root, root, root)
+	rest.RegisterSandboxes(router)
 	var mu sync.Mutex
 	private := make(map[*postgresql.Storage]workspaceHTTP)
 	services := func(store *postgresql.Storage) workspaceHTTP {

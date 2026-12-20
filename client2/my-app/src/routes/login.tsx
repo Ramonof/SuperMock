@@ -113,6 +113,7 @@ function LoginComponent() {
           </label>
           <button type="submit" disabled={isLoading || signingIn}>{isLoading ? 'Signing in…' : 'Sign in'}</button>
         </form>
+        <a href={BASE_URL.replace(/\/api\/v1\/?$/, '') + '/sandboxes'}>Try public API sandboxes</a>
         {enabled && <button type="button" className="sso-action" onClick={() => begin()} disabled={isLoading || signingIn}>
           {signingIn ? 'Continuing…' : 'Sign in with SSO'}
         </button>}
