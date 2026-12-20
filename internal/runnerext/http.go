@@ -5,8 +5,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+
+	"SuperStub/internal/httpdelivery"
 )
 
 const maxBody = 20 << 20
@@ -51,6 +54,10 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "WireMock extension processing failed", 502)
 		return
 	}
+	reply.writeTo(w, r)
+}
+
+func (reply response) writeTo(w http.ResponseWriter, r *http.Request) {
 	if reply.Delay > 0 {
 		if reply.Delay > int64((24*time.Hour)/time.Millisecond) {
 			http.Error(w, "invalid extension delay", 502)
@@ -76,7 +83,18 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Add(k, v)
 		}
 	}
+	hasBody := reply.Status != http.StatusNoContent && reply.Status != http.StatusNotModified
+	if r.Method == http.MethodHead && hasBody {
+		w.Header().Set("Content-Length", strconv.Itoa(len(reply.Body)))
+	}
 	w.WriteHeader(reply.Status)
+	if !hasBody || r.Method == http.MethodHead {
+		return
+	}
+	if reply.Chunks != nil {
+		httpdelivery.WritePacedBody(r.Context(), w, reply.Body, *reply.Chunks)
+		return
+	}
 	_, _ = w.Write(reply.Body)
 }
 

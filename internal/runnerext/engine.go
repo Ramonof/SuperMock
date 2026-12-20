@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"SuperStub/internal/domain/models"
 )
 
 //go:embed ExtensionHost.java
@@ -94,6 +96,7 @@ type response struct {
 	Headers http.Header
 	Body    []byte
 	Delay   int64
+	Chunks  *models.ChunkedDelay
 	Fault   string
 }
 
@@ -205,7 +208,6 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte) (response, e
 	}
 	var reply response
 	if err := json.Unmarshal(e.output.Bytes(), &reply); err != nil {
-		_ = e.cmd.Process.Kill()
 		return response{}, errors.New("invalid extension host reply")
 	}
 	if reply.Error != "" {

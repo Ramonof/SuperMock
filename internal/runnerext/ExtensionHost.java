@@ -88,6 +88,12 @@ class ExtensionHost implements Container {
         var mappings = Json.read(json, StubMapping[].class);
         for (var mapping : mappings) {
             var response = mapping.getResponse();
+            if (response != null && response.getChunkedDribbleDelay() != null) {
+                var chunks = response.getChunkedDribbleDelay();
+                if (chunks.getNumberOfChunks() < 1 || chunks.getNumberOfChunks() > 10000
+                        || chunks.getTotalDuration() < 1 || chunks.getTotalDuration() > 60000)
+                    throw new IllegalArgumentException();
+            }
             if (mapping.getRequest() == null || response == null || response.isProxyResponse()
                     || response.specifiesBodyFile()) throw new IllegalArgumentException();
         }
@@ -113,6 +119,7 @@ class ExtensionHost implements Container {
             output.put("body", res.getBody());
             output.put("status", res.getStatus());
             output.put("delay", res.getInitialDelay());
+            output.put("chunks", res.getChunkedDribbleDelay());
             if (res.getFault() != null) output.put("fault", res.getFault().name());
         }, null);
         return output;

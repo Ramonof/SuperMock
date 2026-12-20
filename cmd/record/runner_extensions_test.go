@@ -84,6 +84,11 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
       queryParameters: {q: {equalTo: one}}
       cookies: {session: {equalTo: two}}
     response: {status: 201, base64Body: AP8B}
+  - request: {method: ANY, url: /paced}
+    response:
+      status: 200
+      body: abcdef
+      chunkedDribbleDelay: {numberOfChunks: 3, totalDuration: 90}
   - request: {method: GET, url: /plain}
     response: {status: 200, body: first}
 `
@@ -137,6 +142,24 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
 	if json.Unmarshal([]byte(other), &counts) != nil || counts.Served != 0 {
 		t.Fatal("shared extension state between services", other)
 	}
+	start := time.Now()
+	paced, err := http.Get(base + "/paced")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunked, err := io.ReadAll(paced.Body)
+	paced.Body.Close()
+	if err != nil || string(chunked) != "abcdef" || len(paced.TransferEncoding) != 1 || paced.TransferEncoding[0] != "chunked" || time.Since(start) < 90*time.Millisecond {
+		t.Fatal(paced.StatusCode, paced.TransferEncoding, string(chunked), err)
+	}
+	head, err := http.Head(base + "/paced")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head.Body.Close()
+	if head.ContentLength != 6 {
+		t.Fatal(head.ContentLength)
+	}
 	binary, err := http.NewRequestWithContext(ctx, "POST", base+"/binary?q=one", strings.NewReader("payload"))
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +192,7 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
 	if err != nil || res.StatusCode != 200 || string(data) != "changed:first" {
 		t.Fatal(res.StatusCode, string(data), err)
 	}
-	for _, invalid := range []string{"mappings: [{request: {method: GET}}]", "mappings: [{request: {method: GET}, response: {proxyBaseUrl: 'http://127.0.0.1'}}]", "mappings: [{request: {method: GET}, response: {status: invalid}}]"} {
+	for _, invalid := range []string{strings.Replace(bundle, "numberOfChunks: 3", "numberOfChunks: 0", 1), "mappings: [{request: {method: GET}}]", "mappings: [{request: {method: GET}, response: {proxyBaseUrl: 'http://127.0.0.1'}}]", "mappings: [{request: {method: GET}, response: {status: invalid}}]"} {
 		writePlayback(t, dir, "orders/stub-mappings.yaml", invalid)
 		playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 500)
 		if got := playbackRequest(t, "GET", base+"/plain", "", 200); got != "first" {
