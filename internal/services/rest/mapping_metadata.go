@@ -27,6 +27,7 @@ func (s *Rest) RegisterMappings(api *mux.Router, auth utils.ProjectAuthorizer) {
 	api.Handle(mappingsPath+"/find-by-metadata", utils.ProjectReadAccess(auth, http.HandlerFunc(s.FindMappingsByMetadata))).Methods("POST", "OPTIONS")
 	read := utils.ProjectAccess(auth, http.HandlerFunc(s.ReadMappings))
 	api.Handle(mappingsPath, read).Methods("GET", "OPTIONS")
+	api.Handle(mappingsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.CreateMapping))).Methods("POST")
 	api.Handle(mappingPath, read).Methods("GET", "OPTIONS")
 }
 

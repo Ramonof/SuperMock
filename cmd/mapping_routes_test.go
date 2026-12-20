@@ -71,3 +71,41 @@ func checkMappingRead(t *testing.T, call mappingCall, owner, reader, id string) 
 	call("GET", cloud+"/"+first.ID, reader, "", 404)
 	page(native, 0, 0)
 }
+
+func checkMappingCreate(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	base := "/api/v1/mock-apis/" + project + "/mappings"
+	id := uuid.NewString()
+	raw := `{"name":"created","metadata":{"test":"create"},"request":{"urlPath":"/created","method":"GET"},"response":{"body":"from mapping","status":202}}`
+	withID := `{"uuid":"` + id + `","persistent":true,` + raw[1:]
+	call("POST", base, reader, raw, 403)
+	call("POST", base+"?limit=1", owner, raw, 400)
+	for _, bad := range []string{
+		raw + raw, `{"mappings":[` + raw + `]}`, `{"id":"1",` + raw[1:],
+		`{"id":"` + uuid.NewString() + `",` + withID[1:],
+		`{"persistent":false,` + raw[1:], `{"unknown":1,` + raw[1:],
+		strings.Replace(raw, `"status":202`, `"status":202,"status":200`, 1),
+		`{"request":{"urlPath":"/out"},"response":{"proxyBaseUrl":"https://example.invalid"}}`,
+	} {
+		call("POST", base, owner, bad, 400)
+	}
+	call("POST", "/api/v1/mock-apis/2147483647/mappings", owner, raw, 404)
+	created := call("POST", base, owner, withID, 201)
+	var got testMapping
+	if err := json.Unmarshal([]byte(created), &got); err != nil || got.ID != id || got.UUID != id || got.Response.Status != 202 || !strings.Contains(created, `"persistent":true`) {
+		t.Fatal(created, err)
+	}
+	if body := call("GET", "/projects/"+project+"/created", "", "", 202); body != "from mapping" {
+		t.Fatal(body)
+	}
+	call("POST", base, owner, raw, 409)
+	second := strings.ReplaceAll(withID, "created", "other")
+	call("POST", base, owner, second, 409)
+	created = call("POST", base, owner, strings.ReplaceAll(raw, "created", "other"), 201)
+	if err := json.Unmarshal([]byte(created), &got); err != nil || got.ID == id || uuid.Validate(got.ID) != nil {
+		t.Fatal(created, err)
+	}
+	if cleanup := call("POST", base+"/remove-by-metadata", owner, `{"equalToJson":{"test":"create"}}`, 200); !strings.Contains(cleanup, `"deleted":2`) {
+		t.Fatal(cleanup)
+	}
+}

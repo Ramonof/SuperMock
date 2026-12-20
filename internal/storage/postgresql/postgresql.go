@@ -60,6 +60,12 @@ func (storage *Storage) SaveStub(ctx context.Context, stub models.RestStub) (mod
 
 func (storage *Storage) WriteRestStubWithContract(ctx context.Context, stub models.RestStub, update bool, projectDocument models.OpenAPIProjector) (models.RestStub, error) {
 	statement := insertRestStub + " RETURNING *"
+	if !update && stub.MappingUUID != "" {
+		// A mapping may supply its own UUID. Return sql.ErrNoRows for a
+		// missing project, including requests made by workspace admins.
+		statement = "INSERT INTO reststubs (mapping_uuid," + restStubColumns +
+			") SELECT :mapping_uuid," + restStubValues + " FROM projects WHERE id=:project_id RETURNING *"
+	}
 	if update {
 		statement = updateRestStub + `, response_sequence_index=0
         WHERE id=:id AND project_id=:project_id RETURNING *`
