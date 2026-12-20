@@ -23,13 +23,15 @@ type Predicates struct {
 }
 type check func(*input) bool
 type input struct {
-	request     *http.Request
-	path        string
-	query, form url.Values
-	readBody    func() ([]byte, error)
-	body        string
-	loaded      bool
-	err         error
+	request               *http.Request
+	path                  string
+	query, form           url.Values
+	readBody              func() ([]byte, error)
+	body                  string
+	jsonParsed, jsonValid bool
+	jsonBody              any
+	loaded                bool
+	err                   error
 }
 
 func Compile(nodes []json.RawMessage) (*Predicates, error) {
@@ -248,6 +250,21 @@ func (c *compiler) fields(op string, raw json.RawMessage, opts options) (check, 
 		for name, want := range names {
 			if field == "headers" && !httpguts.ValidHeaderFieldName(name) || (field == "query" || field == "form") && name == "" {
 				return nil, errors.New("invalid predicate field name")
+			}
+			if (field == "body" || name != "") && (want[0] == '{' || field == "body" && want[0] == '[') {
+				test, err := c.jsonPredicate(op, want, opts, 0)
+				if err != nil {
+					return nil, err
+				}
+				checks = append(checks, func(in *input) bool {
+					for _, value := range in.values(field, name, opts.sensitive) {
+						if doc, ok := in.document(field, value); ok && test(doc) {
+							return true
+						}
+					}
+					return false
+				})
+				continue
 			}
 			targets := []json.RawMessage{want}
 			if name != "" && op != "exists" && want[0] == '[' {

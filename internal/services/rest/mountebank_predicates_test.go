@@ -94,3 +94,31 @@ func TestMountebankExcept(t *testing.T) {
 	checkMBPredicate(t, `{"exists":{"body":false},"except":"[0-9]"}`, []mbPredicateCase{{"", "123", 201}, {"", "ab", 404}})
 	rejectMBPredicates(t, `{"equals":{"body":"x"},"except":"["}`, `{"matches":{"body":"."},"except":1}`, `{"not":{"equals":{"body":"x"}},"except":"x"}`, `{"equals":{"body":"x"},"comment":{"unsupported":true}}`)
 }
+
+func TestMountebankNestedJSON(t *testing.T) {
+	checkMBPredicate(t, `{"equals":{"body":{"title":"Harry Potter"}},"caseSensitive":true,"comment":"key and value"},
+	{"equals":{"body":{"title":"POTTER"}},"except":"HARRY "},
+	{"matches":{"body":{"TITLE":"^Harry"}}},
+	{"exists":{"body":{"title":true,"name":false}}}`, []mbPredicateCase{
+		{"", `{"title":"Harry Potter","other":1}`, 201},
+		{"", `{"Title":"Harry Potter"}`, 404},
+		{"", `{"title":"Harry Potter","name":"taken"}`, 404},
+		{"", "not json", 404},
+	})
+	checkMBPredicate(t, `{"equals":{"body":{"books":[{"title":"The Hobbit","qty":2},{"title":"Dune"}],"ready":false}}}`, []mbPredicateCase{
+		{"", `{"READY":false,"books":[{"title":"dune"},{"title":"THE HOBBIT","qty":"2","extra":1},{}]}`, 201},
+		{"", `{"ready":false,"books":[{"title":"dune","qty":2},{"title":"The Hobbit"}]}`, 404},
+		{"", `{"ready":false,"books":[{"title":"The Hobbit","qty":2}]}`, 404},
+	})
+	checkMBPredicate(t, `{"contains":{"body":{"books":{"tags":"war"}}}}`, []mbPredicateCase{
+		{"", `{"books":[{"tags":["tea"]},{"tags":["postWar","abc"]}]}`, 201},
+		{"", `{"books":[{"tags":["water"]}]}`, 404},
+	})
+	checkMBPredicate(t, `{"equals":{"query":{"filter":{"mode":"fast"}}}}`, []mbPredicateCase{
+		{"?filter=bad&filter=%7B%22mode%22%3A%22FAST%22%7D", "", 201}, {"?filter=fast", "", 404},
+	})
+	checkMBPredicate(t, `{"equals":{"body":[{"a":1},{"b":true}]}}`, []mbPredicateCase{
+		{"", `[{"b":true},{"a":1,"c":2}]`, 201}, {"", `[{"a":2},{"b":true}]`, 404},
+	})
+	rejectMBPredicates(t, `{"matches":{"body":{"items":[{"id":"["}]}}}`, `{"exists":{"body":{"name":"false"}}}`, `{"equals":{"body":{"x":`+strings.Repeat("[", 20)+`1`+strings.Repeat("]", 20)+`}}}`)
+}

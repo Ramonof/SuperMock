@@ -70,7 +70,8 @@ func (c *compiler) deepEquals(raw json.RawMessage, opts options) (check, error) 
 				in.loadBody(false)
 				switch want.(type) {
 				case map[string]any, []any:
-					if json.Unmarshal([]byte(in.body), &actual) != nil {
+					var valid bool
+					if actual, valid = in.document(field, in.body); !valid {
 						return false
 					}
 				default:
