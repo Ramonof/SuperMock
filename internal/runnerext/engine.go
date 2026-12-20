@@ -103,6 +103,7 @@ type Engine struct {
 }
 
 type response struct {
+	BodyFile  bool
 	Matched   bool
 	callbacks func()
 	Error     string
@@ -138,6 +139,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, opts rest.PlaybackO
 		fmt.Sprintf("-Dsupermock.runner.proxy=%t", len(opts.ProxyOrigins) > 0),
 		fmt.Sprintf("-Dsupermock.runner.openapi=%t", opts.OpenAPI != nil),
 		fmt.Sprintf("-Dsupermock.runner.graphql=%t", opts.GraphQL != nil),
+		fmt.Sprintf("-Dsupermock.runner.bodyFiles=%t", opts.BodyFiles != nil),
 		"--class-path", cfg.core, src}
 	e.cmd = exec.Command(cfg.java, append(args, cfg.jars...)...)
 	e.cmd.Dir = dir
@@ -205,7 +207,17 @@ func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, opts rest.Play
 	if err != nil {
 		return err
 	}
-	_, err = e.send(ctx, 'L', data.Mappings, &pendingLoad{queries: queries, limits: opts.RateLimits, openAPI: opts.OpenAPI, graphQL: opts.GraphQL})
+	payload := data.Mappings
+	if len(opts.BodyFiles) > 0 {
+		payload, err = json.Marshal(struct {
+			Mappings  json.RawMessage `json:"mappings"`
+			BodyFiles []int           `json:"bodyFiles"`
+		}{data.Mappings, opts.BodyFiles})
+		if err != nil {
+			return err
+		}
+	}
+	_, err = e.send(ctx, 'L', payload, &pendingLoad{queries: queries, limits: opts.RateLimits, openAPI: opts.OpenAPI, graphQL: opts.GraphQL})
 	return err
 }
 

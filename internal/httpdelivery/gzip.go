@@ -65,10 +65,15 @@ func ServeGzip(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	out := &gzipResponse{ResponseWriter: w, enabled: acceptsGzip(r.Header) && r.Header.Get("Range") == "" &&
 		!httpguts.HeaderValuesContainsToken(r.Header.Values("Cache-Control"), "no-transform")}
 	next.ServeHTTP(out, r)
+	out.finish()
+}
+
+func (out *gzipResponse) finish() {
 	if out.status != 0 && !out.started {
 		out.start(nil)
 	}
 	if z := out.writer; z != nil {
+		out.writer = nil
 		err := z.Close()
 		z.Reset(io.Discard)
 		compressors.Put(z)

@@ -21,6 +21,7 @@ import (
 )
 
 type playbackSnapshot struct {
+	bodyFiles        []int
 	schema           playbackSchemaFile
 	implicitMappings bool
 	contract         playbackContractFile
@@ -31,6 +32,7 @@ type playbackSnapshot struct {
 }
 
 type playbackService struct {
+	chunked                 string
 	disableGzip             bool
 	graphQL                 bool
 	validationMode          string
@@ -67,11 +69,11 @@ func (s *playbackService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
-	if s.disableGzip || r.URL.Path == "/__admin" || strings.HasPrefix(r.URL.Path, "/__admin/") {
+	if r.URL.Path == "/__admin" || strings.HasPrefix(r.URL.Path, "/__admin/") {
 		snapshot.handler.ServeHTTP(w, request)
 		return
 	}
-	httpdelivery.ServeGzip(w, request, snapshot.handler)
+	httpdelivery.ServeHTTP(w, request, snapshot.handler, s.chunked, s.disableGzip)
 }
 
 // Called at startup, then under the group's reload lock. Recheck directory
@@ -123,17 +125,23 @@ func (s *playbackService) reload() (bool, error) {
 	if err != nil {
 		return false, errors.New("invalid stub-mappings.yaml bundle")
 	}
-	data, files, err := inlineBodyFiles(dir, data)
+	var indexes []int
+	var track *[]int
+	if s.chunked == "body_file" {
+		indexes = []int{}
+		track = &indexes
+	}
+	data, files, err := expandBodyFiles(dir, data, track)
 	if err != nil {
 		return false, err
 	}
 	if s.useExtensions {
 		if s.engine == nil {
 			s.initial = data
-		} else if err := s.engine.LoadSnapshot(context.Background(), data, rest.PlaybackOptions{RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL}); err != nil {
+		} else if err := s.engine.LoadSnapshot(context.Background(), data, rest.PlaybackOptions{BodyFiles: indexes, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL}); err != nil {
 			return false, err
 		}
-		s.current.Store(&playbackSnapshot{schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
+		s.current.Store(&playbackSnapshot{bodyFiles: indexes, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
 		return true, nil
 	}
 	var sources rest.PlaybackSources
@@ -141,12 +149,12 @@ func (s *playbackService) reload() (bool, error) {
 		sources = s.catalog.byID
 	}
 	handler, err := rest.NewPlaybackWithOptions(data, rest.PlaybackOptions{
-		Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL,
+		BodyFiles: indexes, Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL,
 	})
 	if err != nil {
 		return false, err
 	}
-	s.current.Store(&playbackSnapshot{schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: handler, limits: limits})
+	s.current.Store(&playbackSnapshot{bodyFiles: indexes, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: handler, limits: limits})
 	return true, nil
 }
 

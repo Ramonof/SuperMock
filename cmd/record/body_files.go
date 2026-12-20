@@ -84,6 +84,10 @@ type rawObject map[string]json.RawMessage
 // Inline only the response body. Keep unknown extension fields and numeric
 // values as raw JSON so a round trip cannot change parameters or identifiers.
 func inlineBodyFiles(dir string, data []byte) ([]byte, bodyFileHashes, error) {
+	return expandBodyFiles(dir, data, nil)
+}
+
+func expandBodyFiles(dir string, data []byte, fileMappings *[]int) ([]byte, bodyFileHashes, error) {
 	var bundle struct {
 		Mappings []json.RawMessage `json:"mappings"`
 	}
@@ -131,6 +135,9 @@ func inlineBodyFiles(dir string, data []byte) ([]byte, bodyFileHashes, error) {
 		remaining -= len(file.value)
 		if remaining < 0 {
 			return nil, nil, errors.New("expanded responses exceed 20 MiB")
+		}
+		if fileMappings != nil {
+			*fileMappings = append(*fileMappings, index)
 		}
 		delete(res, "bodyFileName")
 		res[file.key] = file.value

@@ -132,7 +132,11 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if reply.callbacks != nil {
 		defer reply.callbacks()
 	}
+	if reply.BodyFile {
+		httpdelivery.MarkBodyFile(w)
+	}
 	reply.writeTo(w, r)
+	httpdelivery.Finish(w)
 }
 
 func (reply response) writeTo(w http.ResponseWriter, r *http.Request) {

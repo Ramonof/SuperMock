@@ -18,6 +18,7 @@ import (
 )
 
 type playbackConfig struct {
+	chunked         string
 	disableGzip     bool
 	proxyOrigins    runnerproxy.Origins
 	webhookOrigins  runnerproxy.Origins
@@ -39,6 +40,7 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	requestLogFlags(fs, &cfg.requestLogLevel)
+	fs.StringVar(&cfg.chunked, "use-chunked-encoding", "always", "HTTP/1.1 transfer policy: always, never, or body_file")
 	fs.BoolVar(&cfg.disableGzip, "disable-gzip", false, "disable gzip compression of HTTP responses")
 	fs.StringVar(&cfg.tlsCertOut, "tls-cert-out", "", "write the generated public localhost certificate to a new PEM file")
 	fs.BoolVar(&cfg.watch, "watch", false, "reload changed mapping files while serving")
@@ -75,6 +77,11 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 		if err := runnerDefaults(fs, "WMC_", "admin-port"); err != nil {
 			return cfg, err
 		}
+	}
+	switch cfg.chunked {
+	case "always", "never", "body_file":
+	default:
+		return cfg, errors.New("expected --use-chunked-encoding always, never, or body_file")
 	}
 	if cfg.adminPort < -1 || cfg.adminPort > 65535 {
 		return cfg, errors.New("invalid admin port")
@@ -144,6 +151,7 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 		}
 		instance := &playbackService{proxyOrigins: cfg.proxyOrigins, webhooks: group.webhooks, rpc: opt.grpcPlayback, config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
 		instance.disableGzip = cfg.disableGzip
+		instance.chunked = cfg.chunked
 		instance.graphQL = strings.EqualFold(svc.Type, "graphql")
 		if svc.OpenAPI != nil && svc.OpenAPI.ValidationMode != nil {
 			instance.validationMode = *svc.OpenAPI.ValidationMode

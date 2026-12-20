@@ -364,6 +364,7 @@ class ExtensionHost implements Container {
         var extensions = app.getExtensions();
         delivery = !Boolean.getBoolean("supermock.runner.openapi")
                 && !Boolean.getBoolean("supermock.runner.graphql")
+                && !Boolean.getBoolean("supermock.runner.bodyFiles")
                 && extensions.ofType(ServeEventListener.class).isEmpty()
                 && extensions.ofType(PostServeAction.class).isEmpty()
             ? null : new DeliveryHandler(app, config, extensions, in, out);
@@ -483,6 +484,8 @@ class ExtensionHost implements Container {
     }
 
     private boolean loaded;
+    private Set<UUID> fileMappings = Set.of();
+    private record Bundle(StubMapping[] mappings, int[] bodyFiles) {}
 
     private static void checkChunks(ChunkedDribbleDelay chunks) {
         if (chunks != null && (chunks.getNumberOfChunks() < 1 || chunks.getNumberOfChunks() > 10000
@@ -519,7 +522,9 @@ class ExtensionHost implements Container {
     }
 
     private void reload(String json) {
-        var mappings = Json.read(json, StubMapping[].class);
+        var bundle = json.startsWith("{") ? Json.read(json, Bundle.class)
+                : new Bundle(Json.read(json, StubMapping[].class), new int[0]);
+        var mappings = bundle.mappings();
         for (var mapping : mappings) prepare(mapping);
 
         // WireMockApp already ran MappingsLoaderExtension on startup. On a
@@ -544,7 +549,10 @@ class ExtensionHost implements Container {
             app.resetScenarios();
             boolean active = limits.validate(mappings, defaults);
             var webhookIDs = callbacks.validate(app.listAllStubMappings().getMappings());
+            var files = new HashSet<UUID>();
+            for (int index : bundle.bodyFiles()) files.add(mappings[index].getId());
             csv.register(mappings, defaults);
+            fileMappings = files;
             callbacks.ids = webhookIDs;
             limits.active = active;
             loaded = true;
@@ -641,7 +649,12 @@ class ExtensionHost implements Container {
         if (!isAdmin && delivery != null) {
             output.put("delivery", delivery.sequence);
             var sent = delivery.pending.get(delivery.sequence);
-            if (sent != null) output.put("matched", sent.event().getWasMatched());
+            if (sent != null) {
+                output.put("matched", sent.event().getWasMatched());
+                var mapping = sent.event().getStubMapping();
+                if (mapping != null && mapping.getId() != null && fileMappings.contains(mapping.getId()))
+                    output.put("bodyFile", true);
+            }
         }
         return output;
     }

@@ -12,6 +12,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/graphql"
+	"SuperStub/internal/httpdelivery"
 )
 
 type scenarioSelector interface {
@@ -46,6 +47,14 @@ func (s *Rest) chooseCandidate(ctx context.Context, project int, candidates []mo
 }
 
 func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string, candidates []models.RestStub, guards *stateGuards) (models.RestStub, bool, map[int]string, error) {
+	selected, found, rejected, err := s.selectCandidate(w, r, project, path, escapedPath, candidates, guards)
+	if store, ok := s.stubProvider.(*playbackStore); ok && found && err == nil && store.bodyFiles[selected.ID] {
+		httpdelivery.MarkBodyFile(w)
+	}
+	return selected, found, rejected, err
+}
+
+func (s *Rest) selectCandidate(w http.ResponseWriter, r *http.Request, project int, path, escapedPath string, candidates []models.RestStub, guards *stateGuards) (models.RestStub, bool, map[int]string, error) {
 	selected, found, err := s.chooseCandidate(r.Context(), project, candidates, false)
 	if err != nil || !found || !selected.HasBodyPatterns() {
 		return selected, found, nil, err

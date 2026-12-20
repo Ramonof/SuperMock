@@ -16,6 +16,9 @@ func WritePacedBody(ctx context.Context, w http.ResponseWriter, body []byte, d m
 	if count == 0 {
 		return
 	}
+	if frame := transfer(w); frame != nil {
+		frame.scheduled = len(body)
+	}
 	ctrl := http.NewResponseController(w)
 	if err := ctrl.Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return
