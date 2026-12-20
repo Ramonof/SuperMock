@@ -130,7 +130,7 @@ func (term *csvArithmetic) bindStringNumber(table models.CSVTable, meta requestM
 func (term *csvArithmetic) writeStringNumber(sql *strings.Builder, driver string, operand func(csvPredicate)) {
 	writeArg := func(index int) {
 		arg := term.textArgs[index]
-		arg.valueOps.write(sql, driver, func() {
+		arg.valueOps.write(sql, driver, operand, func() {
 			if arg.column != "" {
 				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, arg.column.name()))
 			} else {

@@ -14,6 +14,7 @@ var csvTextColumn = regexp.MustCompile(`(?i)^` + csvIdentifier)
 
 type csvTextOp struct {
 	name      string
+	trimChar  string
 	substring *csvSubstring
 }
 
@@ -30,8 +31,14 @@ func (p *csvPredicateParser) textCalls(depth int) (csvTextOps, error) {
 		if p.nodes > 256 || depth+len(ops) >= 64 {
 			return nil, errors.New("text expression too complex")
 		}
-		ops = append(ops, csvTextOp{name: strings.ToUpper(m[1])})
+		op := csvTextOp{name: strings.ToUpper(m[1])}
 		p.advance(len(m[0]))
+		if op.name == "TRIM" {
+			if err := p.trimPrefix(&op); err != nil {
+				return nil, err
+			}
+		}
+		ops = append(ops, op)
 	}
 }
 
@@ -81,6 +88,10 @@ func (p *csvPredicateParser) textValue(column csvColumn, op string, depth int) (
 
 func (ops csvTextOps) apply(value string) string {
 	for i := len(ops) - 1; i >= 0; i-- {
+		char := ops[i].trimChar
+		if char == "" {
+			char = " "
+		}
 		switch ops[i].name {
 		case "SUBSTRING":
 			value = ops[i].substring.apply(value)
@@ -89,11 +100,11 @@ func (ops csvTextOps) apply(value string) string {
 		case "UPPER":
 			value = strings.ToUpper(value)
 		case "TRIM":
-			value = strings.Trim(value, " ")
+			value = strings.Trim(value, char)
 		case "LTRIM":
-			value = strings.TrimLeft(value, " ")
+			value = strings.TrimLeft(value, char)
 		case "RTRIM":
-			value = strings.TrimRight(value, " ")
+			value = strings.TrimRight(value, char)
 		}
 	}
 	return value
@@ -109,8 +120,12 @@ func (ops csvTextOps) cell(table models.CSVTable, column int, row []string) mode
 	return result
 }
 
-func (ops csvTextOps) write(sql *strings.Builder, driver string, writeArg func()) {
+func (ops csvTextOps) write(sql *strings.Builder, driver string, operand func(csvPredicate), writeArg func()) {
 	for _, op := range ops {
+		if op.trimChar != "" {
+			op.openTrim(sql, driver, operand)
+			continue
+		}
 		if op.substring != nil {
 			op.substring.open(sql, driver)
 			continue
