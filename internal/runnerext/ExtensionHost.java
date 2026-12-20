@@ -516,7 +516,8 @@ class ExtensionHost implements Container {
 
     private boolean loaded;
     private Set<UUID> fileMappings = Set.of();
-    private record Bundle(StubMapping[] mappings, int[] bodyFiles, Map<String,byte[]> files) {}
+    private static final class MissingLoaderMappings extends IllegalArgumentException {}
+    private record Bundle(StubMapping[] mappings, int[] bodyFiles, Map<String,byte[]> files, boolean requireLoaderMappings) {}
 
     private static void checkChunks(ChunkedDribbleDelay chunks) {
         if (chunks != null && (chunks.getNumberOfChunks() < 1 || chunks.getNumberOfChunks() > 10000
@@ -624,7 +625,7 @@ class ExtensionHost implements Container {
 
     private void reload(String json, BufferedReader in, PrintStream out) {
         var bundle = json.startsWith("{") ? Json.read(json, Bundle.class)
-                : new Bundle(Json.read(json, StubMapping[].class), new int[0], Map.of());
+                : new Bundle(Json.read(json, StubMapping[].class), new int[0], Map.of(), false);
         var mappings = bundle.mappings();
         var nextFiles = new HashMap<String,byte[]>();
         var templates = app.getExtensions().getTemplateEngine();
@@ -657,6 +658,7 @@ class ExtensionHost implements Container {
         try {
             if (loaded) app.resetToDefaultMappings();
             var defaults = app.listAllStubMappings().getMappings();
+            if (bundle.requireLoaderMappings() && defaults.isEmpty()) throw new MissingLoaderMappings();
             var files = new HashSet<UUID>();
             for (var mapping : defaults) prepare(mapping, true);
             loadDefaultFiles(defaults, nextFiles, files, in, out);

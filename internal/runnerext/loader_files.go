@@ -19,7 +19,8 @@ type LoaderFiles func([]FileRequest) ([]map[string][]byte, error)
 
 type SnapshotOptions struct {
 	rest.PlaybackOptions
-	LoaderFiles LoaderFiles
+	LoaderFiles           LoaderFiles
+	RequireLoaderMappings bool
 }
 
 func (load *pendingLoad) resolveFiles(raw []byte) ([]byte, error) {

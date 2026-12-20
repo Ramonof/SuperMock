@@ -98,8 +98,10 @@ func (s *playbackService) reload() (bool, error) {
 	if err != nil {
 		// During initial setup the editor may not have created a bundle yet.
 		// Deletion after a successful load must never clear existing stubs.
-		schemaOnly := schema.hash != [sha256.Size]byte{} && (old == nil || old.implicitMappings)
-		if _, statErr := os.Lstat(file); (schemaOnly || s.allowMissing && old == nil) && os.IsNotExist(statErr) {
+		// An extension may be the only source of mappings. The JVM must
+		// confirm that it actually loaded rules before accepting this case.
+		noBundle := (schema.hash != [sha256.Size]byte{} || s.useExtensions) && (old == nil || old.implicitMappings)
+		if _, statErr := os.Lstat(file); (noBundle || s.allowMissing && old == nil) && os.IsNotExist(statErr) {
 			implicit = true
 			raw = []byte("mappings: []")
 		} else {
@@ -151,7 +153,8 @@ func (s *playbackService) reload() (bool, error) {
 				OpenAPI: contract.validator, GraphQL: schema.graphQL, Sources: s.catalog.byID,
 				Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks,
 			},
-			LoaderFiles: catalog.loaderFiles(dir, files, len(data)),
+			LoaderFiles:           catalog.loaderFiles(dir, files, len(data)),
+			RequireLoaderMappings: implicit && schema.hash == [sha256.Size]byte{} && !s.allowMissing,
 		}
 		if s.engine == nil {
 			s.initial = data

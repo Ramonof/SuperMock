@@ -54,7 +54,7 @@ func startExtensionFixture(t *testing.T, dir string, extra ...string) (context.C
 	return startExtensionFixtureWith(t, dir, nil, extra...)
 }
 
-func startExtensionFixtureWith(t *testing.T, dir string, plugins []string, extra ...string) (context.Context, map[string]string) {
+func buildExtensionFixture(t *testing.T, dir string, plugins []string, withFactory bool) string {
 	t.Helper()
 	jar := os.Getenv("SUPERMOCK_TEST_WIREMOCK_JAR")
 	if jar == "" {
@@ -64,7 +64,9 @@ func startExtensionFixtureWith(t *testing.T, dir string, plugins []string, extra
 	classes := filepath.Join(dir, "classes")
 	const service = "META-INF/services/com.github.tomakehurst.wiremock.extension."
 	writePlayback(t, classes, service+"Extension", strings.Join(append([]string{"fixture.Fixture$Filter"}, plugins...), "\n")+"\n")
-	writePlayback(t, classes, service+"ExtensionFactory", "fixture.Fixture\n")
+	if withFactory {
+		writePlayback(t, classes, service+"ExtensionFactory", "fixture.Fixture\n")
+	}
 	build := func(tool string, args ...string) {
 		t.Helper()
 		cmd := exec.Command(filepath.Join(os.Getenv("JAVA_HOME"), "bin", tool), args...)
@@ -77,6 +79,12 @@ func startExtensionFixtureWith(t *testing.T, dir string, plugins []string, extra
 		t.Fatal(err)
 	}
 	build("jar", "cf", filepath.Join(dir, "extensions", "trusted.jar"), "-C", classes, ".")
+	return jar
+}
+
+func startExtensionFixtureWith(t *testing.T, dir string, plugins []string, extra ...string) (context.Context, map[string]string) {
+	t.Helper()
+	jar := buildExtensionFixture(t, dir, plugins, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)

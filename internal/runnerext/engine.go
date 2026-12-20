@@ -209,7 +209,7 @@ func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, opts SnapshotO
 		return err
 	}
 	payload := data.Mappings
-	if len(opts.BodyFiles) > 0 || len(opts.FileTemplates) > 0 {
+	if opts.RequireLoaderMappings || len(opts.BodyFiles) > 0 || len(opts.FileTemplates) > 0 {
 		files := make(map[string][]byte)
 		for i, set := range opts.FileTemplates {
 			for path, body := range set.Files {
@@ -217,10 +217,11 @@ func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, opts SnapshotO
 			}
 		}
 		payload, err = json.Marshal(struct {
-			Mappings  json.RawMessage   `json:"mappings"`
-			BodyFiles []int             `json:"bodyFiles"`
-			Files     map[string][]byte `json:"files"`
-		}{data.Mappings, opts.BodyFiles, files})
+			Mappings              json.RawMessage   `json:"mappings"`
+			BodyFiles             []int             `json:"bodyFiles"`
+			Files                 map[string][]byte `json:"files"`
+			RequireLoaderMappings bool              `json:"requireLoaderMappings,omitempty"`
+		}{data.Mappings, opts.BodyFiles, files, opts.RequireLoaderMappings})
 		if err != nil {
 			return err
 		}
@@ -418,6 +419,9 @@ func decodeReply(line []byte) (response, error) {
 	var reply response
 	if err := json.Unmarshal(line, &reply); err != nil {
 		return response{}, errors.New("invalid extension host reply")
+	}
+	if reply.Error == "MissingLoaderMappings" {
+		return response{}, errors.New("missing stub-mappings.yaml and no rules from MappingsLoaderExtension")
 	}
 	if reply.Error != "" {
 		return response{}, fmt.Errorf("WireMock extension processing failed (%s)", reply.Error)

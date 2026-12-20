@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"SuperStub/internal/runnerext"
 )
@@ -16,7 +18,9 @@ func TestRunnerExtensionsLoaderFiles(t *testing.T) {
 	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
 	const binary = "\x00\xff{{#if}}"
 	for _, name := range []string{"shop", "other"} {
-		writePlayback(t, dir, name+"/stub-mappings.yaml", "mappings: []")
+		if name == "other" {
+			writePlayback(t, dir, name+"/stub-mappings.yaml", "mappings: []")
+		}
 		writePlayback(t, dir, name+"/__files/loader/greet.txt", name+" {{request.query.name}}")
 		writePlayback(t, dir, name+"/__files/loader/data.bin", binary)
 	}
@@ -64,6 +68,17 @@ func TestRunnerExtensionsLoaderFiles(t *testing.T) {
 	check(base, "changed Jo")
 	writePlayback(t, dir, message, "restored {{request.query.name}}")
 	playbackRequest(t, "POST", reload, "", 200)
+	check(base, "restored Jo")
+	const yaml = "shop/stub-mappings.yaml"
+	writePlayback(t, dir, yaml, "mappings: [{request: {method: GET, url: /local}, response: {body: local}}]")
+	playbackRequest(t, "POST", reload, "", 200)
+	if err := os.Remove(filepath.Join(dir, yaml)); err != nil {
+		t.Fatal(err)
+	}
+	playbackRequest(t, "POST", reload, "", 500)
+	if got := playbackRequest(t, "GET", base+"/local", "", 200); got != "local" {
+		t.Fatal(got)
+	}
 	check(base, "restored Jo")
 }
 
@@ -196,5 +211,40 @@ func TestLoaderTemplateFilesStayWithinSelection(t *testing.T) {
 		if _, err := catalog.loaderFiles(dir, bodyFileHashes{}, 0)([]runnerext.FileRequest{{Name: invalid, Templated: true}}); err == nil {
 			t.Error("accepted", invalid)
 		}
+	}
+}
+
+func TestRunnerExtensionsLoaderWatchWithoutBundle(t *testing.T) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+	for _, name := range []string{"shop", "other"} {
+		writePlayback(t, dir, name+"/__files/docs/en/index.txt", name)
+		writePlayback(t, dir, name+"/__files/media/box.bin", "static")
+	}
+	_, urls := startExtensionFixtureWith(t, dir, []string{"fixture.Fixture$FileTemplateLoader"}, "--watch")
+	url := urls["Serving shop"] + "/loaded-page?lang=en"
+	if got := playbackRequest(t, "GET", url, "", 200); got != "shop" {
+		t.Fatal(got)
+	}
+	writePlayback(t, dir, "shop/__files/docs/en/index.txt", "updated")
+	for until := time.Now().Add(5 * time.Second); time.Now().Before(until); {
+		if playbackRequest(t, "GET", url, "", 200) == "updated" {
+			return
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	t.Fatal("watch missed a loader file change without a YAML bundle")
+}
+
+func TestRunnerExtensionsMissingBundleRequiresMappings(t *testing.T) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n")
+	// A valid request filter alone must not hide an accidentally missing bundle.
+	jar := buildExtensionFixture(t, dir, nil, false)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	err := runPlaybackMode(ctx, []string{"--wiremock-jar", jar, "--wiremock-dir", dir}, io.Discard, io.Discard, true)
+	if err == nil || !strings.Contains(err.Error(), "stub-mappings.yaml") || !strings.Contains(err.Error(), "MappingsLoaderExtension") {
+		t.Fatal(err)
 	}
 }
