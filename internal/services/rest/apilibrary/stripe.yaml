@@ -111,6 +111,22 @@ paths:
         '200': {description: Captured payment}
         '400': {description: Invalid amount or payment state}
         '404': {$ref: '#/components/responses/Missing'}
+  /v1/payment_intents/{intent}/cancel:
+    parameters:
+      - {name: intent, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Cancel an uncompleted payment
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                cancellation_reason: {type: string, enum: [duplicate, fraudulent, requested_by_customer, abandoned]}
+      responses:
+        '200': {description: Canceled payment}
+        '400': {description: Invalid reason or current payment state}
+        '404': {$ref: '#/components/responses/Missing'}
 components:
   requestBodies:
     CustomerFields:
@@ -455,4 +471,64 @@ x-supermock-mappings:
   - name: Cannot capture unknown intent
     priority: 10
     request: *capture
+    response: *missingIntent
+
+  - name: Cancel a pending payment
+    priority: 1
+    request: &cancelRequest
+      method: POST
+      urlPathTemplate: /v1/payment_intents/{intent}/cancel
+      formParameters:
+        cancellation_reason: {or: [{absent: true}, {matches: 'duplicate|fraudulent|requested_by_customer|abandoned'}]}
+    metadata:
+      supermockStateMatchers:
+        - key: "{{request.path.intent}}"
+          context: stripe.intents
+          matcher: {matchesJsonPath: {expression: '$.status', matches: 'requires_confirmation|requires_payment_method|requires_action'}}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *existingId
+            - &cancelIntent
+              operation: SET
+              context: stripe.intents
+              key: "{{intentId}}"
+              value: >-
+                {{formData request.body 'cancel' nested=true urlDecode=true}}
+                {{#jsonMerge previousValue}}
+                {"status":"canceled","amount_capturable":0,"canceled_at":{{now format='unix'}},
+                "cancellation_reason":{{cancel.cancellation_reason.first}}}
+                {{/jsonMerge}}
+    response: *intentResult
+  - name: Release an uncaptured payment
+    priority: 1
+    request: *cancelRequest
+    metadata:
+      supermockStateMatchers:
+        - key: "{{request.path.intent}}"
+          context: stripe.intents
+          matcher: {matchesJsonPath: {expression: '$.status', equalTo: requires_capture}}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *existingId
+            - *cancelIntent
+            - operation: SET
+              context: stripe.charges
+              key: "{{jsonPath (state intentId context='stripe.intents') '$.latest_charge'}}"
+              value: >-
+                {{#jsonMerge previousValue}}
+                {"refunded":true,"amount_refunded":{{jsonPath previousValue '$.amount'}}}
+                {{/jsonMerge}}
+    response: *intentResult
+  - name: Invalid cancellation reason or state
+    priority: 5
+    request: &cancel {method: POST, urlPathTemplate: '/v1/payment_intents/{intent}/cancel'}
+    metadata: *existingIntent
+    response: *invalidTransition
+  - name: Cannot cancel unknown intent
+    priority: 10
+    request: *cancel
     response: *missingIntent

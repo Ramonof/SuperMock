@@ -166,3 +166,38 @@ func TestBuiltinStripeManualCapture(t *testing.T) {
 		}
 	}
 }
+
+func TestBuiltinStripeCancel(t *testing.T) {
+	c := newStripeClient(t)
+	c.call("POST", "payment_intents/pi_unknown/cancel", "", 404)
+	for _, params := range []string{"", "&payment_method=pm_card_visa", "&payment_method=pm_card_visa&confirm=true&capture_method=manual"} {
+		payment := c.call("POST", "payment_intents", "amount=3200&currency=gbp"+params, 200)
+		path := "payment_intents/" + payment["id"].(string)
+		c.call("POST", path+"/cancel", "cancellation_reason=invalid", 400)
+		form := ""
+		if params != "" {
+			form = "cancellation_reason=requested_by_customer"
+		}
+		got := c.call("POST", path+"/cancel", form, 200)
+		if got["status"] != "canceled" || got["amount_capturable"] != 0.0 || got["canceled_at"] == nil {
+			t.Fatal(got)
+		}
+		if params == "" && got["cancellation_reason"] != nil || params != "" && got["cancellation_reason"] != "requested_by_customer" {
+			t.Fatal(got)
+		}
+		for _, action := range []string{"confirm", "capture", "cancel"} {
+			c.call("POST", path+"/"+action, "", 400)
+		}
+		if latest := c.call("GET", path, "", 200); latest["status"] != "canceled" {
+			t.Fatal(latest)
+		}
+		if id, ok := payment["latest_charge"].(string); ok {
+			charge := c.call("GET", "charges/"+id, "", 200)
+			if charge["amount_captured"] != 0.0 || charge["captured"] != false || charge["refunded"] != true || charge["amount_refunded"] != 3200.0 {
+				t.Fatal(charge)
+			}
+		}
+	}
+	paid := c.call("POST", "payment_intents", "amount=800&currency=eur&confirm=true&payment_method=pm_card_visa", 200)
+	c.call("POST", "payment_intents/"+paid["id"].(string)+"/cancel", "", 400)
+}

@@ -265,6 +265,12 @@ func checkStripePayments(t *testing.T, router http.Handler, base string) {
 		}
 		return result
 	}
+	pending := call("POST", "payment_intents", "amount=1234&currency=usd", 200)
+	cancel := "payment_intents/" + pending["id"].(string) + "/cancel"
+	if got := call("POST", cancel, "cancellation_reason=duplicate", 200); got["status"] != "canceled" || got["cancellation_reason"] != "duplicate" {
+		t.Fatal(got)
+	}
+	call("POST", cancel, "", 400)
 	manual := call("POST", "payment_intents", "amount=1099&currency=usd&capture_method=manual&payment_method=pm_card_visa&confirm=true", 200)
 	capture := "payment_intents/" + manual["id"].(string) + "/capture"
 	call("POST", capture, "amount_to_capture=1100", 400)
