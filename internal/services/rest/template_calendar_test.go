@@ -227,3 +227,11 @@ func TestParseTimeWithoutDateInResponse(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestParseDateReadsPaddedMilliseconds(t *testing.T) {
+	r := templateRenderer{}
+	got, err := r.render(`{{date (parseDate (dateFormat (parseDate '2024-02-29T00:07:08.009Z') format='yyyyy-MM-dd HHH:mm:ss.SSSSSS') format='yyyyy-MM-dd HHH:mm:ss.SSSSSS')}}`, 256)
+	if err != nil || got != "2024-02-29T00:07:08.009Z" {
+		t.Fatal(got, err)
+	}
+}

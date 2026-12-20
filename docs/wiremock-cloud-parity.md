@@ -26,6 +26,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026.** В [шаблонах дат](rest-templates.md) `parseDate` читает числовые поля с дополнительными ведущими нулями, включая миллисекунды, календарный год и неделю. Проверен обратный разбор результатов `dateFormat`. [Справочник WireMock Cloud](https://docs.wiremock.io/response-templating/dates-and-times) · [Числовые поля SimpleDateFormat](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/text/SimpleDateFormat.html)
+
 **20 декабря 2026.** CLI распознаёт Mountebank JSON. Пример команды для второго imposter — `go run ./cmd/record import imposters.json --to 42 --imposter 2`. Для одного imposter номер можно пропустить. CLI проверяет документ локально и отправляет только выбранную конфигурацию без истории запросов и совпадений. Параметр `--import-config-file` с этим форматом несовместим.
 
 **20 декабря 2026.** Импорт Mountebank отклоняет повторяющиеся ключи JSON, совмещение одиночного imposter с массивом `imposters` и некорректный или повторный номер `imposter` до записи заглушек.

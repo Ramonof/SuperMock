@@ -116,6 +116,19 @@ func compileLocalePattern(pattern string, template bool, locale *datelocale.Loca
 					field = ""
 				}
 			}
+			if template {
+				if digits := templateNumberDigits(c); digits > 0 && len(token) > digits {
+					padded := strings.Repeat("0", len(token)-digits) + fmt.Sprintf("[0-9]{%d}", digits)
+					// Keep accepting short forms already supported by parseDate.
+					if field != "" {
+						padded = "(?:" + padded + "|" + field + ")"
+					}
+					field = padded
+				}
+				if token == "yyy" || token == "YYY" {
+					field = "[0-9]{3,4}"
+				}
+			}
 			if field == "" {
 				return nil, fmt.Errorf("unsupported date field %q", token)
 			}
@@ -150,6 +163,20 @@ func compileLocalePattern(pattern string, template bool, locale *datelocale.Loca
 	var err error
 	p.match, err = regexp.Compile(expr.String())
 	return p, err
+}
+
+// SimpleDateFormat repeats numeric letters to set the minimum display
+// width. Extra positions are padding, not additional precision.
+func templateNumberDigits(field byte) int {
+	switch field {
+	case 'y', 'Y':
+		return 4
+	case 'D', 'S':
+		return 3
+	case 'd', 'H', 'h', 'k', 'K', 'm', 's', 'F', 'W', 'w', 'u':
+		return 2
+	}
+	return 0
 }
 
 func dateFieldExpression(token string) string {
@@ -318,6 +345,12 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		if v == "" {
 			continue
 		}
+		if p.template {
+			if digits := templateNumberDigits(token[0]); digits > 0 && len(v) > digits {
+				// The pattern above admits only zeros in these positions.
+				v = v[len(v)-digits:]
+			}
+		}
 		field := ""
 		switch token[0] {
 		case 'G':
@@ -347,7 +380,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			}
 			field = "2006"
 			hasYear = true
-			if len(token) == 1 {
+			if len(token) == 1 || len(token) == 3 {
 				v = strings.Repeat("0", 4-len(v)) + v
 			} else if len(v) == 2 {
 				v = "20" + v

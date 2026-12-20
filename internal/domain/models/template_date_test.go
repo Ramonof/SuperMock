@@ -137,3 +137,53 @@ func TestTemplateDateDefaults(t *testing.T) {
 		t.Error("matcher accepted an incomplete date")
 	}
 }
+
+func TestTemplatePaddedNumericFieldsRoundTrip(t *testing.T) {
+	instant := time.Date(2024, 2, 29, 0, 7, 8, 9000000, time.UTC)
+	for _, format := range []string{
+		"yyyyyy-MM-ddd HHH:mmm:sss.SSSSSS",
+		"yyy-DDDDD kkk KKK hhh a mmm sss SSSS",
+		"YYYYY-'W'www-uuu HHHmmmsssSSSSSS",
+		"yyyy-MM-dd WWW FFF uuu HH:mm:ss.SSSSS",
+	} {
+		rendered, err := FormatTemplateDate(instant, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := NewTemplateDateParser(format)
+		if err != nil {
+			t.Fatal(format, err)
+		}
+		got, err := p.Parse(rendered)
+		if err != nil || !got.Equal(instant) {
+			t.Errorf("%s: %s => %v (%v)", format, rendered, got, err)
+		}
+	}
+	p, err := NewTemplateDateParser("yyy-MM-dd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Parse("044-03-15"); err != nil || got.Year() != 44 {
+		t.Fatal(got, err)
+	}
+}
+
+func TestTemplatePaddingNeverDiscardsSignificantDigits(t *testing.T) {
+	for format, value := range map[string]string{"yyyyy-MM-dd": "12024-02-29", "HHH:mm": "124:00", "DDD": "367", "ss.SSSSSS": "02.001000", "yyyy-DDDD": "2024-1366"} {
+		p, err := NewTemplateDateParser(format)
+		if err != nil {
+			t.Fatal(format, err)
+		}
+		if got, err := p.Parse(value); err == nil {
+			t.Errorf("accepted %s as %v", value, got)
+		}
+	}
+	p, err := compileDatePattern("uuuu-MM-dd HH:mm:ss.SSSSSS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := p.parse("2024-02-29 00:00:00.000009")
+	if err != nil || got.Nanosecond() != 9000 {
+		t.Fatal(got, err)
+	}
+}
