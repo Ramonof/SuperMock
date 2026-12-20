@@ -165,3 +165,57 @@ func TestCSVSecondOffsetsAndLegacyZones(t *testing.T) {
 		}
 	}
 }
+
+func TestNumericTimeFields(t *testing.T) {
+	for _, tc := range []struct{ pattern, value, want string }{
+		{"A", "0", "00:00:00"}, {"A", "86399999", "23:59:59.999"}, {"AAAA", "0123", "00:00:00.123"},
+		{"N", "86399999999999", "23:59:59.999999999"}, {"N", "1", "00:00:00.000000001"},
+		{"HH:mm:ss n", "12:34:56 45", "12:34:56.000000045"}, {"HH:mm:ss.S n", "12:34:56.4 400000000", "12:34:56.4"},
+		{"A n", "123 123000001", "00:00:00.123000001"}, {"N A", "123000001 123", "00:00:00.123000001"},
+		{"A HH:mm:ss.SSSSSS", "43200123 12:00:00.123001", "12:00:00.123001"},
+		{"A hh:mm:ss a", "43200123 12:00:00 PM", "12:00:00.123"},
+		{"A", "86400000", ""}, {"N", "86400000000000", ""}, {"N", "9999999999999999999", ""}, {"n", "1000000000", ""},
+		{"AAAA", "123", ""}, {"AAA", "-10", ""}, {"NN", "1", ""}, {"N n", "1000000001 2", ""},
+		{"N SSS", "123000001 123", ""}, {"A N", "124 123000001", ""}, {"A mm", "123 01", ""},
+		{"A hh a", "43200000 12 AM", ""}, {"A HH", "43200000 00", ""}, {"N ss", "1 59", ""},
+		{"A n", "123 999999999", ""}, {"S n", "4 4", ""}, {"HH:mm:ss", "23:60:00", ""}, {"HH:mm:ss", "23:59:60", ""},
+	} {
+		p, err := compileDatePattern("uuuu-MM-dd " + tc.pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := p.parse("2024-02-29 " + tc.value)
+		if tc.want == "" {
+			if err == nil {
+				t.Errorf("accepted %v as %v", tc, got)
+			}
+			continue
+		}
+		if err != nil || got.Format("15:04:05.999999999") != tc.want {
+			t.Errorf("%v got %v %v", tc, got, err)
+		}
+	}
+	for _, pattern := range []string{"A", "N", "n"} {
+		if _, err := NewTemplateDateParser(pattern); err == nil {
+			t.Errorf("template accepted %s", pattern)
+		}
+	}
+	if _, err := compileDatePattern("uuuu-MM-dd NNNNNNNNNNNNNNNNNNNN"); err == nil {
+		t.Error("accepted 20 digits")
+	}
+}
+
+func TestCSVNanoOfDayOrder(t *testing.T) {
+	src := CSVSourceData{Contents: "clock\n43200000000001\n43200000000000", ColumnTypes: CSVColumnTypes{"clock": {Type: "TIME", Format: "N"}}}
+	table, err := src.Table()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := table.Cell(0, table.Rows[0][0]), table.Cell(0, table.Rows[1][0])
+	if first.Compare(second) <= 0 || first.instant.Sub(second.instant) != time.Nanosecond {
+		t.Fatal(first, second)
+	}
+	if _, err = table.Operand(0, "86400000000000"); err == nil {
+		t.Fatal("accepted overflow")
+	}
+}

@@ -3,11 +3,69 @@ package models
 import (
 	"errors"
 	"strconv"
+	"time"
 )
 
 type dateClock struct {
-	hour24, hour12 int // -1 when absent
+	// -1 marks fields not supplied by any part of the pattern.
+	hour24, hour12 int
+	minute, second int
+	milli, nano    int
 	period         string
+}
+
+func newDateClock() dateClock {
+	return dateClock{hour24: -1, hour12: -1, minute: -1, second: -1, milli: -1, nano: -1}
+}
+
+func setClockNumber(dst *int, n int) error {
+	if *dst >= 0 && *dst != n {
+		return errors.New("conflicting clock fields")
+	}
+	*dst = n
+	return nil
+}
+
+// A carries only millisecond precision. Keep that constraint separate so
+// an accompanying n, N or S can supply the remaining fractional digits.
+func (c *dateClock) setDayTime(field byte, value string) error {
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || n < 0 {
+		return errors.New("invalid time of day")
+	}
+	if field == 'A' {
+		if n >= 86400000 {
+			return errors.New("millisecond of day out of range")
+		}
+		n *= int64(time.Millisecond)
+	}
+	if n >= int64(24*time.Hour) {
+		return errors.New("nanosecond of day out of range")
+	}
+	t := time.Duration(n)
+	if err := setClockNumber(&c.hour24, int(t/time.Hour)); err != nil {
+		return err
+	}
+	if err := setClockNumber(&c.minute, int(t/time.Minute%60)); err != nil {
+		return err
+	}
+	if err := setClockNumber(&c.second, int(t/time.Second%60)); err != nil {
+		return err
+	}
+	if field == 'A' {
+		return setClockNumber(&c.milli, int(t/time.Millisecond%1000))
+	}
+	return setClockNumber(&c.nano, int(t%time.Second))
+}
+
+func (c dateClock) fraction() (time.Duration, error) {
+	if c.nano < 0 {
+		return time.Duration(max(c.milli, 0)) * time.Millisecond, nil
+	}
+	if c.milli >= 0 && c.nano/1000000 != c.milli {
+		return 0, errors.New("conflicting fractions of a second")
+	}
+	return time.Duration(c.nano), nil
 }
 
 func (c *dateClock) set(field byte, value string) error {
@@ -18,9 +76,24 @@ func (c *dateClock) set(field byte, value string) error {
 		c.period = value
 		return nil
 	}
-	n, _ := strconv.Atoi(value)
+	if field == 'A' || field == 'N' {
+		return c.setDayTime(field, value)
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		return errors.New("invalid clock field")
+	}
 	slot := &c.hour24
 	switch field {
+	case 'm':
+		slot = &c.minute
+	case 's':
+		slot = &c.second
+	case 'n', 'S':
+		if n >= 1000000000 {
+			return errors.New("nanosecond out of range")
+		}
+		slot = &c.nano
 	case 'k':
 		if n < 1 || n > 24 {
 			return errors.New("clock hour must be 1 to 24")
@@ -42,11 +115,7 @@ func (c *dateClock) set(field byte, value string) error {
 		n %= 12
 		slot = &c.hour12
 	}
-	if *slot >= 0 && *slot != n {
-		return errors.New("conflicting clock hours")
-	}
-	*slot = n
-	return nil
+	return setClockNumber(slot, n)
 }
 
 func (c dateClock) resolve(template bool) (int, error) {

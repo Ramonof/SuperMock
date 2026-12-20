@@ -185,6 +185,9 @@ func templateNumberDigits(field byte) int {
 // Additional DateTimeFormatter syntax must not change the response
 // template parser, which uses SimpleDateFormat.
 func matcherDateField(token string) string {
+	if len(token) <= 19 && strings.ContainsRune("AnN", rune(token[0])) {
+		return fmt.Sprintf("[0-9]{%d,19}", len(token))
+	}
 	switch token {
 	case "k", "K":
 		return "[0-9]{1,2}"
@@ -362,7 +365,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	loc := time.UTC
 	var offset *int
 	var zoneLabels []string
-	clock := dateClock{hour24: -1, hour12: -1}
+	clock := newDateClock()
 	week := templateWeekDate{locale: p.locale, weekday: -1, monthWeek: -1}
 	seen := map[string]string{}
 	var hasYear, hasMonth, hasDay, hasOrdinal, hasZone bool
@@ -445,7 +448,13 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			field = "002"
 			hasOrdinal = true
 			v = strings.Repeat("0", 3-len(v)) + v
-		case 'H', 'h', 'k', 'K', 'a':
+		case 'H', 'h', 'k', 'K', 'a', 'm', 's', 'S', 'n', 'N', 'A':
+			if token[0] == 'S' {
+				if p.template {
+					v = strings.Repeat("0", 3-len(v)) + v
+				}
+				v += strings.Repeat("0", 9-len(v))
+			}
 			// DateTimeFormatter's SMART resolver also accepts zero for
 			// clock-hour-of-day. SimpleDateFormat CSV fields stay strict.
 			if !p.template && token[0] == 'k' && (v == "0" || v == "00") {
@@ -455,16 +464,6 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 				return time.Time{}, false, err
 			}
 			continue
-		case 'm':
-			field = "4"
-		case 's':
-			field = "5"
-		case 'S':
-			if p.template {
-				v = strings.Repeat("0", 3-len(v)) + v
-			}
-			field = "." + strings.Repeat("0", len(v))
-			v = "." + v
 		case 'e', 'c', 'E':
 			if token[0] != 'E' && len(token) <= 2 {
 				n, _ := strconv.Atoi(v)
@@ -555,8 +554,12 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	layout.WriteString("15|")
-	values.WriteString(strconv.Itoa(hour) + "|")
+	fraction, err := clock.fraction()
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	layout.WriteString("15|4|5|")
+	values.WriteString(strconv.Itoa(hour) + "|" + strconv.Itoa(max(clock.minute, 0)) + "|" + strconv.Itoa(max(clock.second, 0)) + "|")
 	if len(zoneLabels) > 0 {
 		id := ""
 		if hasZone {
@@ -576,6 +579,7 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	if err != nil {
 		return time.Time{}, false, err
 	}
+	t = t.Add(fraction)
 	if err := week.validate(t); err != nil {
 		return time.Time{}, false, err
 	}

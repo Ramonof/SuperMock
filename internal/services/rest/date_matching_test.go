@@ -214,3 +214,23 @@ func TestDateMappingSecondPrecisionOffset(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchNanoOfDayInJSONBody(t *testing.T) {
+	var m wireMapping
+	if err := json.Unmarshal([]byte(`{"request":{"method":"POST","urlPath":"/samples","bodyPatterns":[{"matchesJsonPath":{"expression":"$.stamp","equalToDateTime":"2024-02-29T12:00:00.000000001Z","actualFormat":"uuuu-MM-dd N XXX"}}]},"response":{"status":201}}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := m.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newTestService(&testStore{stubs: []models.RestStub{stub}})
+	for stamp, status := range map[string]int{"43200000000001 Z": 201, "46800000000001 +01:00": 201, "43200000000000 Z": 404, "43200000000002 Z": 404, "86400000000000 Z": 404} {
+		req := httptest.NewRequest("POST", "/projects/1/samples", strings.NewReader(`{"stamp":"2024-02-29 `+stamp+`"}`))
+		w := httptest.NewRecorder()
+		service.ServeStub(w, req)
+		if w.Code != status {
+			t.Errorf("%s got %d", stamp, w.Code)
+		}
+	}
+}
