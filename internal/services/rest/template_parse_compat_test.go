@@ -47,6 +47,14 @@ var parseDateExamples = []struct{ source, want string }{
 	{`{{parseDate '2024-03-01 00:05 +053015' format='yyyy-MM-dd HH:mm XXXX'}}`, "2024-02-29T18:34:45Z"},
 	{`{{parseDate '2024-03-01 00:05 -00:00:45' format='yyyy-MM-dd HH:mm XXXXX'}}`, "2024-03-01T00:05:45Z"},
 	{`{{parseDate '2024-03-01 00:05 +02:00' format='yyyy-MM-dd HH:mm XXXXX'}}`, "2024-03-01T00:05:00+02:00"},
+	{`{{parseDate '2024-02-29 43200000' format='yyyy-MM-dd A'}}`, "2024-02-29T12:00:00Z"},
+	{`{{parseDate '2024-02-29 86399999999999' format='yyyy-MM-dd N'}}`, "2024-02-29T23:59:59Z"},
+	{`{{date (parseDate '2024-02-29 43200123' format='yyyy-MM-dd A') format='HH:mm:ss.SSS'}}`, "12:00:00.123"},
+	{`{{date (parseDate '2024-02-29 43200123456789' format='yyyy-MM-dd N') format='HH:mm:ss.SSS'}}`, "12:00:00.123"},
+	{`{{date (parseDate '2024-02-29 12:34:56 456000000' format='yyyy-MM-dd HH:mm:ss n') format='HH:mm:ss.SSS'}}`, "12:34:56.456"},
+	{`{{parseDate '2024-02-29 12:34:56 1' format='yyyy-MM-dd HH:mm:ss n'}}`, "2024-02-29T12:34:56Z"},
+	{`{{parseDate '2024-02-29 0 -02:30' format='yyyy-MM-dd A xxx'}}`, "2024-02-29T00:00:00-02:30"},
+	{`{{parseDate '2024-02-29 1' format='yyyy-MM-dd n'}}`, "2024-02-29T00:00:00Z"},
 }
 
 func TestParseDateReferenceCases(t *testing.T) {
@@ -204,5 +212,22 @@ func TestParseDateExtendedOffsetLimits(t *testing.T) {
 	}
 	if got, err := r.render(`{{parseDate '2024-02-29 00:00:00.2 xxxx' format="yyyy-MM-dd HH:mm:ss.S 'xxxx'"}}`, 256); err != nil || got != "2024-02-29T00:00:00.002Z" {
 		t.Fatal(got, err)
+	}
+}
+
+func TestParseDateNumericTime(t *testing.T) {
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Pattern", "yyyy-MM-dd N")
+	req.Header.Set("Stamp", "2024-02-29 43200123456789")
+	r := templateRenderer{request: newRequestMetadata(req, "/")}
+	got, err := r.render(`{{date (parseDate request.headers.Stamp format=request.headers.Pattern.first) format='epoch'}}`, 256)
+	if err != nil || got != "1709208000123" {
+		t.Fatal(got, err)
+	}
+	for _, tc := range []struct{ pattern, clock string }{{"A", "86400000"}, {"N", "86400000000000"}, {"n", "1000000000"}, {"A HH:mm", "100 12:00"}, {"A N", "1 999999"}, {"A", "-1"}, {"n", "9999999999999999999"}} {
+		source := "{{parseDate '2024-02-29 " + tc.clock + "' format='yyyy-MM-dd " + tc.pattern + "'}}"
+		if _, err := r.render(source, 256); err == nil {
+			t.Errorf("accepted %s", source)
+		}
 	}
 }
