@@ -42,24 +42,30 @@ export default function TemplatePicker({ slug, choose, preview, disabled }: Prop
     const [search, setSearch] = useState("");
     const catalogue = useQuery<Summary[]>({
         queryKey: ["api-templates", "list"], retry: false, gcTime: 0,
-        queryFn: async ({ signal }) => (await apiClient({ url: root, signal })).data.templates,
+        queryFn: async ({ signal }) => (await apiClient({ url: root, params: { includeBuiltins: true }, signal })).data.templates,
     });
     const selected = preview.data;
     const query = search.trim().toLowerCase();
-    const entries = catalogue.data?.filter(item =>
-        [item.slug, item.name, ...(item.tags ?? [])].some(value => value.toLowerCase().includes(query)));
+    const entries = (catalogue.data ?? []).filter(item =>
+        [item.slug, item.name, item.description ?? "", ...(item.tags ?? [])].some(value => value.toLowerCase().includes(query)));
+    const groups = [
+        { label: "Workspace", items: entries.filter(item => !item.slug.startsWith("builtin.")) },
+        { label: "Built-in examples", items: entries.filter(item => item.slug.startsWith("builtin.")) },
+    ];
     return <section className="template-picker" aria-label="Template catalogue">
         {catalogue.isPending ? <p role="status">Loading templates…</p>
             : catalogue.isError ? <p role="alert">Could not load templates. <button type="button" onClick={() => catalogue.refetch()}>Retry</button></p>
             : !catalogue.data.length ? <p>No templates yet. Publish one with <code>templates sync</code>.</p>
             : <>
                 <div className="template-picker__filters">
-                    <input type="search" aria-label="Search templates" placeholder="Search by name or tag"
+                    <input type="search" aria-label="Search templates" placeholder="Search by name, description or tag"
                         disabled={disabled} value={search} onChange={event => { setSearch(event.target.value); choose(""); }} />
-                    <select value={slug} disabled={disabled || !entries?.length} aria-label="API template"
+                    <select value={slug} disabled={disabled || !entries.length} aria-label="API template"
                         onChange={event => choose(event.target.value)}>
-                        <option value="">{entries?.length ? "Choose a template" : "No matching templates"}</option>
-                        {entries?.map(item => <option key={item.slug} value={item.slug}>{item.name} ({item.slug})</option>)}
+                        <option value="">{entries.length ? "Choose a template" : "No matching templates"}</option>
+                        {groups.map(group => group.items.length > 0 && <optgroup key={group.label} label={group.label}>
+                            {group.items.map(item => <option key={item.slug} value={item.slug}>{item.name} ({item.slug})</option>)}
+                        </optgroup>)}
                     </select>
                 </div>
                 {slug && (preview.isError ? <p role="alert">Could not load the preview. <button type="button"

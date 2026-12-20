@@ -138,3 +138,23 @@ it("retries a failed catalogue and supports returning to blank creation", async 
     fireEvent.submit(form);
     await waitFor(() => expect(request.mock.calls[2][0].url).toBe("/api/v1/projects"));
 });
+
+it("distinguishes a built-in example from a workspace template with the same name", async () => {
+    const builtin = {...template, slug: "builtin.orders", description: "Offline sample", digest: "version2"};
+    request.mockResolvedValueOnce({data: {templates: [template, builtin]}})
+        .mockResolvedValueOnce({data: builtin}).mockResolvedValueOnce({data: {id: 10}});
+    const form = setup();
+    fireEvent.click(screen.getByText("Start from a template"));
+    const select = await screen.findByLabelText("API template");
+    expect(request.mock.calls[0][0]).toMatchObject({params: {includeBuiltins: true}});
+    expect(screen.getByText("Orders (orders)").parentElement?.getAttribute("label")).toBe("Workspace");
+    expect(screen.getByText("Orders (builtin.orders)").parentElement?.getAttribute("label")).toBe("Built-in examples");
+    fireEvent.change(screen.getByLabelText("Search templates"), {target: {value: "OFFLINE"}});
+    expect(screen.queryByText("Orders (orders)")).toBeNull();
+    fireEvent.change(select, {target: {value: builtin.slug}});
+    await screen.findByText("Offline sample");
+    fireEvent.submit(form);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    expect(request.mock.calls[2][0]).toMatchObject({url: "/api/v1/api-templates/builtin.orders/projects",
+        params: {name: "catalog"}, data: {digest: "version2"}});
+});

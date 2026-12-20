@@ -2767,6 +2767,39 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_builtin_template_catalogue(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        name = "Helpdesk " + uuid.uuid4().hex[:12]
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page(viewport={"width": 390, "height": 844})
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                page.get_by_label("Project name").fill(name)
+                page.get_by_role("button", name="Start from a template").click()
+                options = page.locator('optgroup[label="Built-in examples"] option')
+                expect(options.first).to_be_attached()
+                self.assertTrue({"jira-cloud", "resend", "discord", "hugging-face", "perplexity",
+                                 "snowflake", "elevenlabs", "tavily", "whatsapp-business"}.issubset(
+                    {value.removeprefix("builtin.") for value in options.evaluate_all("items => items.map(i => i.value)")}))
+                page.get_by_label("Search templates").fill("Atlassian")
+                page.get_by_label("API template", exact=True).select_option("builtin.jira-cloud")
+                expect(page.get_by_text("/rest/api/3/issue/{issueIdOrKey}", exact=True)).to_be_visible()
+                self.assertTrue(page.locator(".project-create").evaluate("e => e.scrollWidth <= e.clientWidth"))
+                with page.expect_response(lambda r: "builtin.jira-cloud/projects?" in r.url and r.request.method == "POST") as response:
+                    page.get_by_label("Create project").click()
+                self.assertEqual(response.value.status, 201)
+                project = response.value.json()["id"]
+                expect(page.get_by_role("link").filter(has_text=name)).to_be_visible()
+                issue = page.request.get(f"{api}/projects/{project}/rest/api/3/issue/DEMO-1")
+                self.assertEqual(issue.json()["fields"]["status"]["name"], "In Progress")
+            finally:
+                browser.close()
+
     def test_template_catalogue(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
