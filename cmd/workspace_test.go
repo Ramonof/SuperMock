@@ -152,6 +152,11 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		}
 		checkRunnerDelivery(t, router, workspaceTestCall(t, router), admin, old, strconv.Itoa(project.ID))
 	})
+	t.Run("MountebankCORS", func(t *testing.T) {
+		project, err := root.CreateMockAPI(ctx, models.MockAPI{Name: "Imported CORS", Hostname: "mb-cors"}, manager.ID)
+		must(err)
+		checkMountebankCORS(t, router, admin, strconv.Itoa(project.ID))
+	})
 	t.Run("WireRecording", func(t *testing.T) {
 		checkWireRecording(t, root, admin, old, manager.ID, member.ID)
 	})

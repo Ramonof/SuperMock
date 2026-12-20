@@ -756,6 +756,9 @@ func (service *Rest) writeHTTPResponse(w http.ResponseWriter, r *http.Request, s
 	for name, values := range headers {
 		targetHeaders[http.CanonicalHeaderKey(name)] = values
 	}
+	if stub.RequestConditions != nil && stub.RequestConditions.MountebankCORS {
+		applyMountebankCORS(targetHeaders, r)
+	}
 	if stub.OpenAPISourceKey != nil && stub.Type == "text" && len(body) == 0 {
 		defaultContentType = ""
 	}

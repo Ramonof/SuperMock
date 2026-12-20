@@ -178,9 +178,6 @@ func parseMB(raw []byte, index int) (mbImposter, error) {
 }
 
 func (imp mbImposter) convert(project int) ([]models.RestStub, error) {
-	if imp.AllowCORS {
-		return nil, errors.New("automatic Mountebank CORS preflight responses are unsupported")
-	}
 	if imp.Protocol != "http" && imp.Protocol != "https" {
 		return nil, errors.New("expected an HTTP or HTTPS imposter")
 	}
@@ -225,6 +222,16 @@ func (imp mbImposter) convert(project int) ([]models.RestStub, error) {
 			return nil, err
 		}
 		stubs = append(stubs, s)
+	}
+	// This is response behavior, including for the default response.
+	// A separate OPTIONS route would bypass predicates and response cycles.
+	if imp.AllowCORS {
+		for i := range stubs {
+			if stubs[i].RequestConditions == nil {
+				stubs[i].RequestConditions = &models.RequestConditions{}
+			}
+			stubs[i].RequestConditions.MountebankCORS = true
+		}
 	}
 	return stubs, nil
 }

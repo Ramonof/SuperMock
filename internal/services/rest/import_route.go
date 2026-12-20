@@ -14,6 +14,7 @@ func importRouteKey(s models.RestStub) string {
 		route := *s.RequestConditions
 		route.Metadata = nil
 		route.RecordedBodyFile = false
+		route.MountebankCORS = false
 		conditions, _ = json.Marshal(route)
 	}
 	return strings.Join([]string{s.Path, s.Method, s.QueryParams, strconv.FormatInt(int64(s.EffectivePriority()), 10), string(conditions)}, "\x00")

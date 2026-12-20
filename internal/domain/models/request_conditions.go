@@ -265,6 +265,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 
 type RequestConditions struct {
 	ClientIP              *StringMatcher           `json:"clientIp,omitempty"`
+	MountebankCORS        bool                     `json:"mountebankAllowCORS,omitempty"`
 	RecordedBodyFile      bool                     `json:"recordedBodyFile,omitempty"`
 	Metadata              StubMetadata             `json:"metadata,omitempty"`
 	PreferredMedia        *PreferredMedia          `json:"preferredMedia,omitempty"`
@@ -326,6 +327,7 @@ func (c *RequestConditions) UnmarshalJSON(data []byte) error {
 	normalized.OpenAPIRequestError = parsed.OpenAPIRequestError
 	normalized.OpenAPIValidBody = parsed.OpenAPIValidBody
 	normalized.Mountebank = parsed.Mountebank
+	normalized.MountebankCORS = parsed.MountebankCORS
 	normalized.Expression = parsed.Expression
 	normalized.StateMatchers = parsed.StateMatchers
 	normalized.StateOperations = parsed.StateOperations
