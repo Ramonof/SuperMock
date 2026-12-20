@@ -179,6 +179,9 @@ func NewLocalizedDateParser(format string, locale *datelocale.Locale) (TemplateD
 		return TemplateDateParser{}, nil
 	}
 	pattern, err := compileLocalePattern(format, !useDateTimeFormatter(format), locale)
+	if err == nil && !pattern.template {
+		pattern.resolveLocalZone = true
+	}
 	return TemplateDateParser{pattern: pattern}, err
 }
 
@@ -201,7 +204,7 @@ func useDateTimeFormatter(format string) bool {
 			i++
 		}
 		switch c {
-		case '[', ']':
+		case '[', ']', 'V':
 			return true
 		case 'y', 'Y':
 			year = true
@@ -225,4 +228,24 @@ func (p TemplateDateParser) Parse(input string) (time.Time, error) {
 	}
 	t, _, err := p.pattern.parse(input)
 	return t, err
+}
+
+// Resolve a local wall clock encoded in UTC. Try the earlier offset first:
+// an overlap chooses the first occurrence, and a gap moves forward by the
+// transition duration (which can be different from one hour).
+func resolveLocalDateTime(wall time.Time, loc *time.Location) time.Time {
+	probe := wall.Add(-24 * time.Hour).In(loc)
+	for {
+		_, offset := probe.Zone()
+		candidate := wall.Add(-time.Duration(offset) * time.Second).In(loc)
+		_, end := probe.ZoneBounds()
+		if end.IsZero() || !end.After(probe) || candidate.Before(end) {
+			return candidate
+		}
+		_, after := end.Zone()
+		if wall.Add(-time.Duration(after) * time.Second).Before(end) {
+			return candidate // missing local time
+		}
+		probe = end
+	}
 }

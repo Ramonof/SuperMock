@@ -27,6 +27,16 @@ var parseDateExamples = []struct{ source, want string }{
 	{`{{parseDate '2024-02-29T23:45+05:30' format="yyyy-MM-dd['T'HH:mm[:ss][XXX]]"}}`, "2024-02-29T23:45:00+05:30"},
 	{`{{parseDate '2024-02-29' format="yyyy-MM-dd['T'HH:mm[:ss][XXX]]"}}`, "2024-02-29T00:00:00Z"},
 	{`{{date (parseDate '2024-02-29 12:12:12+05:30' format='uuuu-MM-dd HH:mm:ssXXX') format='yyyy-MM-dd HH:mm:ss Z'}}`, "2024-02-29 12:12:12 +0530"},
+	{`{{parseDate '2024-03-31 02:30 Europe/Paris' format='yyyy-MM-dd HH:mm VV'}}`, "2024-03-31T03:30:00+02:00"},
+	{`{{parseDate '2024-10-27 02:30 Europe/Paris' format='yyyy-MM-dd HH:mm VV'}}`, "2024-10-27T02:30:00+02:00"},
+	{`{{parseDate '2024-03-10 02:30 America/New_York' format='uuuu-MM-dd HH:mm VV'}}`, "2024-03-10T03:30:00-04:00"},
+	{`{{parseDate '2024-11-03 01:30 America/New_York' format='uuuu-MM-dd HH:mm VV'}}`, "2024-11-03T01:30:00-04:00"},
+	{`{{parseDate '2024-10-06 02:15 Australia/Lord_Howe' format='yyyy-MM-dd HH:mm VV'}}`, "2024-10-06T02:45:00+11:00"},
+	{`{{parseDate '2024-02-29 12:12 Asia/Kathmandu' format='yyyy-MM-dd HH:mm VV'}}`, "2024-02-29T12:12:00+05:45"},
+	{`{{date (parseDate '2024-02-29 12:12 Europe/Paris' format='yyyy-MM-dd HH:mm VV') format='yyyy-MM-dd HH:mm Z'}}`, "2024-02-29 12:12 +0100"},
+	{`{{dateFormat (parseDate '2024-02-29 12:12 Europe/Paris' format='yyyy-MM-dd HH:mm VV') 'yyyy-MM-dd HH:mm Z'}}`, "2024-02-29 11:12 +0000"},
+	{`{{parseDate '2024-03-31 12:30 +01:00 Europe/Paris' format='yyyy-MM-dd HH:mm XXX VV'}}`, "2024-03-31T13:30:00+02:00"},
+	{`{{parseDate '2024-10-27 02:30 +01:00 Europe/Paris' format='yyyy-MM-dd HH:mm XXX VV'}}`, "2024-10-27T02:30:00+01:00"},
 }
 
 func TestParseDateReferenceCases(t *testing.T) {
@@ -143,6 +153,28 @@ func TestParseDateOptionalSections(t *testing.T) {
 	for _, input := range []string{"", "2024-02-29 11:", "2024-02-29 11:12:", "2024-02-29 11:12:60", "2024-02-29 11:12:13+"} {
 		if _, err := r.render("{{parseDate '"+input+"' format='yyyy-MM-dd[ HH:mm[:ss]]'}}", 256); err == nil {
 			t.Errorf("accepted %q", input)
+		}
+	}
+}
+
+func TestParseDateZoneID(t *testing.T) {
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Pattern", "yyyy-MM-dd HH:mm VV")
+	req.Header.Set("Stamp", "2024-12-31 23:30 America/New_York")
+	r := templateRenderer{request: newRequestMetadata(req, "/")}
+	for source, want := range map[string]string{
+		`{{date (parseDate request.headers.Stamp format=request.headers.Pattern.first) timezone='UTC' format='yyyy-MM-dd HH:mm'}}`: "2025-01-01 04:30",
+		`{{parseDate '2024-12-31 VV' format="yyyy-MM-dd 'VV'"}}`:                                                                   "2024-12-31T00:00:00Z",
+		`{{parseDate '2024-10-27 03:00 Europe/Paris' format='yyyy-MM-dd HH:mm VV'}}`:                                               "2024-10-27T03:00:00+01:00",
+		`{{parseDate '2024-03-31 03:00 Europe/Paris' format='yyyy-MM-dd HH:mm VV'}}`:                                               "2024-03-31T03:00:00+02:00",
+	} {
+		if got, err := r.render(source, 256); err != nil || got != want {
+			t.Errorf("%s: got %q (%v), want %q", source, got, err, want)
+		}
+	}
+	for _, zone := range []string{"Local", "Missing/Zone", "../etc", "Europe/Paris trailing"} {
+		if _, err := r.render("{{parseDate '2024-02-29 12:30 "+zone+"' format='yyyy-MM-dd HH:mm VV'}}", 256); err == nil {
+			t.Errorf("accepted %s", zone)
 		}
 	}
 }

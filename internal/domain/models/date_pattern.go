@@ -16,14 +16,15 @@ import (
 // Keep literals out of Go's reference-time layout: quoted Java text such as
 // 'Jan 2006' must match verbatim, even though it has special meaning to Go.
 type datePattern struct {
-	locale        *datelocale.Locale
-	template      bool
-	hasEra        bool
-	timestampUnit string
-	match         *regexp.Regexp
-	fields        []string
-	legacy        string
-	legacyZoned   bool
+	locale           *datelocale.Locale
+	template         bool
+	resolveLocalZone bool // parseDate resolves VV using ZonedDateTime rules
+	hasEra           bool
+	timestampUnit    string
+	match            *regexp.Regexp
+	fields           []string
+	legacy           string
+	legacyZoned      bool
 }
 
 func compileDatePattern(pattern string) (*datePattern, error) {
@@ -574,6 +575,9 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	zone := loc
 	if offset != nil {
 		zone = time.FixedZone("", *offset)
+	} else if p.resolveLocalZone && hasZone {
+		// Validate the original wall clock before resolving gaps or overlaps.
+		zone = time.UTC
 	}
 	t, err := time.ParseInLocation(layout.String(), values.String(), zone)
 	if err != nil {
@@ -589,7 +593,14 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	if era.present && (t.Year() <= 0) != (era.shift != 0) {
 		return time.Time{}, false, errors.New("date conflicts with era")
 	}
-	if hasZone && offset != nil {
+	if hasZone && p.resolveLocalZone {
+		if offset == nil {
+			t = resolveLocalDateTime(t, loc)
+		} else {
+			// An explicit offset identifies the instant, even in an overlap.
+			t = t.In(loc)
+		}
+	} else if hasZone && offset != nil {
 		t = t.In(loc)
 		if _, actual := t.Zone(); actual != *offset {
 			return time.Time{}, false, errors.New("offset does not match named zone")
