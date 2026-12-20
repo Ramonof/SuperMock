@@ -9,6 +9,7 @@ import (
 	"log"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -18,18 +19,19 @@ import (
 )
 
 type playbackConfig struct {
-	chunked         string
-	disableGzip     bool
-	journalEntries  int
-	proxyOrigins    runnerproxy.Origins
-	webhookOrigins  runnerproxy.Origins
-	coreJar         string
-	requestLogLevel string
-	manifest        string
-	tlsCertOut      string
-	profile         string
-	adminPort       int
-	watch           bool
+	loggedResponseLimit *int
+	chunked             string
+	disableGzip         bool
+	journalEntries      int
+	proxyOrigins        runnerproxy.Origins
+	webhookOrigins      runnerproxy.Origins
+	coreJar             string
+	requestLogLevel     string
+	manifest            string
+	tlsCertOut          string
+	profile             string
+	adminPort           int
+	watch               bool
 }
 
 func parsePlayback(args []string, stderr io.Writer) (playbackConfig, error) {
@@ -57,6 +59,15 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	if serve {
 		defaultPort = -1
 		fs.IntVar(&cfg.journalEntries, "max-request-journal-entries", 0, "keep up to 1–1000 recent requests in memory per service for trusted Java extensions (0 disables)")
+		fs.Func("logged-response-body-size-limit", "limit the logged response body in Java serve events to this many bytes", func(value string) error {
+			n, err := strconv.ParseInt(value, 10, 32)
+			if err != nil || n < 0 {
+				return errors.New("expected a nonnegative byte limit up to 2147483647")
+			}
+			size := int(n)
+			cfg.loggedResponseLimit = &size
+			return nil
+		})
 		fs.Func("wiremock-jar", "use WireMock Standalone with trusted JARs from extensions/ for HTTP services", func(value string) error {
 			if strings.TrimSpace(value) == "" || cfg.coreJar != "" {
 				return errors.New("expected one WireMock Standalone JAR path")
@@ -79,6 +90,9 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 		if err := runnerDefaults(fs, "WMC_", "admin-port"); err != nil {
 			return cfg, err
 		}
+	}
+	if cfg.loggedResponseLimit != nil && cfg.coreJar == "" {
+		return cfg, errors.New("--logged-response-body-size-limit requires --wiremock-jar")
 	}
 	if cfg.journalEntries < 0 || cfg.journalEntries > 1000 || cfg.journalEntries > 0 && cfg.coreJar == "" {
 		return cfg, errors.New("expected --max-request-journal-entries 1..1000 with --wiremock-jar or 0 to disable")
@@ -136,6 +150,7 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 			return nil, err
 		}
 		extensions.JournalEntries = cfg.journalEntries
+		extensions.LoggedResponseLimit = cfg.loggedResponseLimit
 	}
 	logger := log.New(stderr, "", 0)
 	sources, err := loadPlaybackSources(cfg.manifest, manifest.DataSources, logger)

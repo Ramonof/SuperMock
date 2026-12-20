@@ -31,9 +31,9 @@ type fixtureHistory struct {
 	Disabled bool
 	Stored   int
 	Rows     []struct {
-		URL, Body string
-		Matched   bool
-		Status    int
+		URL, Body, Prefix string
+		Matched           bool
+		Status            int
 	}
 }
 
@@ -99,5 +99,50 @@ func TestRunnerExtensionsJournal(t *testing.T) {
 	playbackRequest(t, "GET", base+"/item", "", 201)
 	if readFixtureHistory(t, base, 1).Rows[0].Body != "changed:new" {
 		t.Fatal("stale response")
+	}
+}
+
+func TestRunnerJournalLimitFlags(t *testing.T) {
+	const limit = "--logged-response-body-size-limit"
+	for _, args := range [][]string{{limit, "12"}, {"--wiremock-jar", "x", limit, "-1"}, {"--wiremock-jar", "x", limit, "2147483648"}, {"--wiremock-jar", "x", limit, "1kb"}} {
+		if _, err := playbackFlags(args, io.Discard, true); err == nil {
+			t.Fatal(args)
+		}
+	}
+	cfg, err := playbackFlags([]string{"--wiremock-jar", "x", limit, "0"}, io.Discard, true)
+	if err != nil || cfg.loggedResponseLimit == nil || *cfg.loggedResponseLimit != 0 || cfg.journalEntries != 0 {
+		t.Fatal(cfg, err)
+	}
+}
+
+func TestRunnerExtensionsJournalBodyLimit(t *testing.T) {
+	for _, limit := range []string{"0", "3"} {
+		t.Run(limit, func(t *testing.T) {
+			dir := t.TempDir()
+			writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+			writePlayback(t, dir, "other/stub-mappings.yaml", "mappings: []")
+			writePlayback(t, dir, "shop/stub-mappings.yaml", `mappings:
+  - request: {method: GET, url: /item}
+    response: {status: 201, body: hello, transformers: [fixture-transform]}
+  - request: {method: GET, url: /binary}
+    response: {status: 200, base64Body: AP9BAgM=}
+`)
+			_, routes := startExtensionFixture(t, dir, "--max-request-journal-entries", "2", "--logged-response-body-size-limit", limit)
+			base := routes["Serving shop"]
+			if got := playbackRequest(t, "GET", base+"/item", "", 201); got != "changed:hello" {
+				t.Fatal(got)
+			}
+			if got := playbackRequest(t, "GET", base+"/binary", "", 200); got != "\x00\xffA\x02\x03" {
+				t.Fatal(got)
+			}
+			rows := readFixtureHistory(t, base, 2).Rows
+			text, binary := "cha", "AP9B"
+			if limit == "0" {
+				text, binary = "", ""
+			}
+			if rows[0].Prefix != binary || rows[1].Body != text || rows[1].Status != 201 {
+				t.Fatal(rows)
+			}
+		})
 	}
 }

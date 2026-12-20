@@ -29,9 +29,10 @@ import (
 var hostSource []byte
 
 type Config struct {
-	JournalEntries int
-	java, core     string
-	jars           []string
+	JournalEntries      int
+	LoggedResponseLimit *int
+	java, core          string
+	jars                []string
 }
 
 // Discover never executes code. The core path must be supplied explicitly
@@ -142,7 +143,11 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, opts SnapshotOption
 		fmt.Sprintf("-Dsupermock.runner.openapi=%t", opts.OpenAPI != nil),
 		fmt.Sprintf("-Dsupermock.runner.graphql=%t", opts.GraphQL != nil),
 		fmt.Sprintf("-Dsupermock.runner.bodyFiles=%t", opts.BodyFiles != nil),
-		"--class-path", cfg.core, src}
+	}
+	if cfg.LoggedResponseLimit != nil {
+		args = append(args, fmt.Sprintf("-Dsupermock.runner.loggedResponseLimit=%d", *cfg.LoggedResponseLimit))
+	}
+	args = append(args, "--class-path", cfg.core, src)
 	e.cmd = exec.Command(cfg.java, append(args, cfg.jars...)...)
 	e.cmd.Dir = dir
 	// Do not inherit API tokens, JVM injection options or a user classpath.

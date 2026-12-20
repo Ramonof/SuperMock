@@ -422,6 +422,11 @@ class ExtensionHost implements Container {
             .withPermittedSystemKeys("(?!)");
         int journalLimit = Integer.getInteger("supermock.runner.journal", 0);
         if (journalLimit < 0 || journalLimit > 1000) throw new IllegalArgumentException("invalid journal size");
+        Integer loggedResponseLimit = Integer.getInteger("supermock.runner.loggedResponseLimit");
+        if (loggedResponseLimit != null) {
+            if (loggedResponseLimit < 0) throw new IllegalArgumentException("invalid response limit");
+            config.maxLoggedResponseSize(loggedResponseLimit);
+        }
         if (journalLimit == 0) config.disableRequestJournal();
         else config.maxRequestJournalEntries(journalLimit);
         // A transformer can turn a static response into a proxy after mapping validation.

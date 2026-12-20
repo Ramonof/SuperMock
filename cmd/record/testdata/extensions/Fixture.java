@@ -99,6 +99,7 @@ public class Fixture implements ExtensionFactory {
                                 "url", row.getRequest().getUrl(),
                                 "matched", row.getWasMatched(),
                                 "status", row.getResponse().getStatus(),
+                                "prefix", row.getResponse().getBody().length > 1024 ? "" : row.getResponse().getBodyAsBase64(),
                                 "body", row.getResponse().getBody().length > 1024 ? "large" : row.getResponse().getBodyAsString())).toList();
                         return ResponseDefinition.okForJson(Map.of("disabled", history.isRequestJournalDisabled(),
                             "stored", services.getStores().getRequestJournalStore().getAllKeys().count(), "rows", rows));
