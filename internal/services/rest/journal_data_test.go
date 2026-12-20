@@ -101,13 +101,15 @@ func TestJournalDatabaseRequiresAdministratorBeforeReadingSource(t *testing.T) {
 		handler http.HandlerFunc
 		path    string
 	}{{service.GetRestRequestLogs, "/"}, {service.GetRestRequestLogs, "/?view=count"}, {service.DeleteFilteredRestRequests, "/remove"}} {
-		req := mux.SetURLVars(httptest.NewRequest("POST", tc.path, strings.NewReader(`{"customMatcher":{"name":"data-exists","parameters":{"id":"database:stock"}}}`)), map[string]string{"project_id": "7"})
-		req.Header.Set("Role", "admin")
-		req.Header.Set("Authorization", "Bearer "+auth.AccessToken)
-		out := httptest.NewRecorder()
-		utils.AuthMiddleware(tc.handler).ServeHTTP(out, req)
-		if out.Code != 403 || store.name != "" {
-			t.Fatal(out.Code, out.Body.String(), store.name)
+		for _, id := range []string{"database:stock", "project:8:database:stock"} {
+			req := mux.SetURLVars(httptest.NewRequest("POST", tc.path, strings.NewReader(`{"customMatcher":{"name":"data-exists","parameters":{"id":"`+id+`"}}}`)), map[string]string{"project_id": "7"})
+			req.Header.Set("Role", "admin")
+			req.Header.Set("Authorization", "Bearer "+auth.AccessToken)
+			out := httptest.NewRecorder()
+			utils.AuthMiddleware(tc.handler).ServeHTTP(out, req)
+			if out.Code != 403 || store.name != "" {
+				t.Fatal(out.Code, out.Body.String(), store.name)
+			}
 		}
 	}
 }

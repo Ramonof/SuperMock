@@ -54,6 +54,12 @@ func TestRunnerExtensionsDataLookup(t *testing.T) {
 	}
 	e.queries[1] = remote
 	lookup("", false)
+	shared, err := rest.CompilePlaybackDataQuery([]byte(`{"name":"data-exists","parameters":{"id":"project:7:stock","matcherEnabled":false}}`))
+	if err != nil || shared.Source() != "project:7:stock" {
+		t.Fatal(err, shared)
+	}
+	e.queries[1] = shared
+	lookup("", false)
 	e.queries[1] = q
 	request["body"] = make([]byte, 1<<20+1)
 	lookup("", true)

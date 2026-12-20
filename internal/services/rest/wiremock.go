@@ -106,12 +106,23 @@ type wireSourceQuery struct {
 	Query          wireDataQuery   `json:"query"`
 }
 
+func wireDataID(binding *models.CSVBinding) string {
+	id := binding.Name
+	if binding.Kind == "database" {
+		id = "database:" + id
+	}
+	if binding.SourceProjectID != 0 {
+		id = "project:" + strconv.Itoa(binding.SourceProjectID) + ":" + id
+	}
+	return id
+}
+
 func decodeWireDataExists(raw json.RawMessage, binding *models.CSVBinding) (*models.CSVBinding, error) {
 	var matcher wireDataExists
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&matcher) != nil || matcher.Name != "data-exists" {
-		return nil, errors.New("expected a data-exists customMatcher with a local source ID and optional query")
+	if !uniqueJSONValue(json.NewDecoder(bytes.NewReader(raw)), 0, false) || decoder.Decode(&matcher) != nil || matcher.Name != "data-exists" {
+		return nil, errors.New("expected a data-exists customMatcher with a source ID and optional query")
 	}
 	params := matcher.Parameters
 	allowEmpty := false
@@ -122,19 +133,30 @@ func decodeWireDataExists(raw json.RawMessage, binding *models.CSVBinding) (*mod
 	default:
 		return nil, errors.New("matcherEnabled must be a boolean")
 	}
-	name, database := strings.CutPrefix(params.ID, "database:")
+	id := params.ID
+	owner := 0
+	if rest, qualified := strings.CutPrefix(id, "project:"); qualified {
+		rawProject, local, found := strings.Cut(rest, ":")
+		n, err := strconv.ParseInt(rawProject, 10, 32)
+		if !found || err != nil || n < 1 || strconv.FormatInt(n, 10) != rawProject {
+			return nil, errors.New("expected project:<positive project ID>:<source ID>")
+		}
+		owner, id = int(n), local
+	}
+	name, database := strings.CutPrefix(id, "database:")
 	if !models.ValidCSVSourceName(name) {
-		return nil, errors.New("expected a valid local data source ID")
+		return nil, errors.New("expected a valid data source ID")
 	}
 	if binding == nil {
-		binding = &models.CSVBinding{Name: name, Where: string(params.Query), AllowEmpty: allowEmpty}
+		binding = &models.CSVBinding{SourceProjectID: owner, Name: name, Where: string(params.Query), AllowEmpty: allowEmpty}
 		if database {
 			binding.Kind = "database"
 		}
 		return binding, nil
 	}
 	// Older exports supply an unqualified ID and the engine in metadata.
-	if database && binding.Kind != "database" || binding.Name != name || binding.Where != string(params.Query) || binding.SourceProjectID != 0 || binding.AllowEmpty != allowEmpty {
+	legacyDatabase := owner == 0 && !database && binding.Kind == "database"
+	if (!legacyDatabase && database != (binding.Kind == "database")) || binding.Name != name || binding.Where != string(params.Query) || binding.SourceProjectID != owner || binding.AllowEmpty != allowEmpty {
 		return nil, errors.New("data-exists conflicts with the SuperMock data source binding")
 	}
 	return binding, nil
@@ -347,19 +369,13 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if binding := s.CSVBinding(); binding != nil {
 		// Preserve the native binding for older readers and engine selection.
 		metadata["supermockDataSource"] = binding
-		if binding.SourceProjectID == 0 {
-			id := binding.Name
-			if binding.Kind == "database" {
-				id = "database:" + id
-			}
-			params := wireSourceQuery{ID: id, Query: wireDataQuery(binding.Where)}
-			if binding.AllowEmpty {
-				params.MatcherEnabled = json.RawMessage("false")
-			}
-			req.CustomMatcher, err = json.Marshal(wireDataExists{Name: "data-exists", Parameters: params})
-			if err != nil {
-				return wireMapping{}, err
-			}
+		params := wireSourceQuery{ID: wireDataID(binding), Query: wireDataQuery(binding.Where)}
+		if binding.AllowEmpty {
+			params.MatcherEnabled = json.RawMessage("false")
+		}
+		req.CustomMatcher, err = json.Marshal(wireDataExists{Name: "data-exists", Parameters: params})
+		if err != nil {
+			return wireMapping{}, err
 		}
 	}
 	if rules := s.StateMatchers(); len(rules) > 0 {

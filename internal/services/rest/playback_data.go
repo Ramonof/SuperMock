@@ -10,7 +10,7 @@ import (
 type PlaybackDataQuery struct {
 	source     string
 	allowEmpty bool
-	database   bool
+	remote     bool
 	filter     csvFilter
 }
 
@@ -23,7 +23,7 @@ func CompilePlaybackDataQuery(matcher json.RawMessage) (*PlaybackDataQuery, erro
 	if err != nil {
 		return nil, err
 	}
-	return &PlaybackDataQuery{source: binding.Name, filter: filter, allowEmpty: binding.AllowEmpty, database: binding.Kind == "database"}, nil
+	return &PlaybackDataQuery{source: wireDataID(binding), filter: filter, allowEmpty: binding.AllowEmpty, remote: binding.Kind == "database" || binding.SourceProjectID != 0}, nil
 }
 
 func (q *PlaybackDataQuery) Source() string { return q.source }
@@ -32,7 +32,7 @@ func (q *PlaybackDataQuery) Source() string { return q.source }
 // for an accepted candidate, including [] when matching is disabled.
 func (q *PlaybackDataQuery) Rows(sources PlaybackSources, r *http.Request, params map[string]string, cookies map[string][]string) (string, error) {
 	lookup := sources[q.source]
-	if q.database || lookup == nil {
+	if q.remote || lookup == nil {
 		return "", nil
 	}
 	table, ok := lookup()

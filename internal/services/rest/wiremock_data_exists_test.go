@@ -68,13 +68,13 @@ func TestWireDataExistsRejectsAmbiguousOrUnsupportedMatchers(t *testing.T) {
 }
 
 func TestWireDataExistsNativeBindingsRoundTrip(t *testing.T) {
-	for _, binding := range []models.CSVBinding{{Name: "catalog", Kind: "database"}, {Name: "catalog", AllowEmpty: true}, {Name: "catalog", SourceProjectID: 2}} {
+	for _, binding := range []models.CSVBinding{{Name: "catalog", Kind: "database"}, {Name: "catalog", AllowEmpty: true}, {Name: "catalog", SourceProjectID: 2}, {Name: "catalog", SourceProjectID: 3, Kind: "database", AllowEmpty: true}} {
 		stub := models.RestStub{Name: "stock", Method: "GET", Path: "/stock", Type: "text", ResponseBody: "ok", ResponseStatus: 200, RequestConditions: &models.RequestConditions{DataSource: &binding}}
 		m, err := mappingFromStub(stub)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (m.Request.CustomMatcher != nil) != (binding.SourceProjectID == 0) {
+		if m.Request.CustomMatcher == nil {
 			t.Fatal(binding)
 		}
 		restored, err := m.stub(1)
@@ -167,5 +167,56 @@ func TestWireDataExistsOptionalResults(t *testing.T) {
 	}
 	if _, err = decodeWireDataExists(opt, &models.CSVBinding{Name: "stock", Kind: "database"}); err == nil {
 		t.Fatal("accepted conflicting allowEmpty")
+	}
+}
+
+func TestWireProjectSourceKeepsOwnerWithoutMetadata(t *testing.T) {
+	const mapping = `{"request":{"method":"GET","urlPath":"/stock","customMatcher":{"name":"data-exists","parameters":{"id":"project:1:catalog","query":"label = '{{request.query.item}}'"}}},"response":{"body":"{{data.items.0.label}}","transformers":["response-template"]}}`
+	var m wireMapping
+	if err := json.Unmarshal([]byte(mapping), &m); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := m.stub(2)
+	if err != nil || stub.CSVBinding() == nil || stub.CSVBinding().SourceProjectID != 1 {
+		t.Fatal(err, stub.CSVBinding())
+	}
+	exported, err := mappingFromStub(stub)
+	if err != nil || !strings.Contains(string(exported.Request.CustomMatcher), `"id":"project:1:catalog"`) {
+		t.Fatal(err, string(exported.Request.CustomMatcher))
+	}
+	exported.Metadata = nil
+	stub, err = exported.stub(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub.ID = 1
+	store := &sharedBindingTestStore{bindingTestStore: &bindingTestStore{testStore: &testStore{stubs: []models.RestStub{stub}}, data: "label\nlocal"}, shared: models.CSVSourceData{Contents: "label\nshared"}}
+	service := New(nil, store, store, store, store)
+	for item, want := range map[string]int{"shared": 200, "local": 404} {
+		w := httptest.NewRecorder()
+		service.ServeStub(w, httptest.NewRequest("GET", "/projects/2/stock?item="+item, nil))
+		if w.Code != want || want == 200 && w.Body.String() != "shared" || store.reads != 0 {
+			t.Fatal(item, w.Code, w.Body.String(), store.reads)
+		}
+	}
+}
+
+func TestWireProjectSourceRejectsAmbiguousIDs(t *testing.T) {
+	for _, id := range []string{"project:", "project:0:stock", "project:01:stock", "project:+2:stock", "project:2147483648:stock", "project:2:", "project:2:database:", "project:2:project:3:stock", "project:3:csv:stock", "project:2:database:../stock"} {
+		raw, _ := json.Marshal(wireDataExists{Name: "data-exists", Parameters: wireSourceQuery{ID: id}})
+		if _, err := decodeWireDataExists(raw, nil); err == nil {
+			t.Error(id)
+		}
+	}
+	for _, params := range []string{`"id":"project:2:stock","id":"stock"`, `"id":"project:2:stock","query":"a=1","query":"a=2"`} {
+		if _, err := decodeWireDataExists(json.RawMessage(`{"name":"data-exists","parameters":{`+params+`}}`), nil); err == nil {
+			t.Error(params)
+		}
+	}
+	raw := json.RawMessage(`{"name":"data-exists","parameters":{"id":"project:2:stock"}}`)
+	for _, binding := range []models.CSVBinding{{Name: "stock"}, {Name: "stock", SourceProjectID: 1}, {Name: "stock", Kind: "database", SourceProjectID: 2}} {
+		if _, err := decodeWireDataExists(raw, &binding); err == nil {
+			t.Fatal("accepted conflicting metadata", binding)
+		}
 	}
 }

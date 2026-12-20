@@ -34,6 +34,10 @@ func (s *Rest) journalDataExists(r *http.Request, binding *models.CSVBinding, ru
 	if err != nil {
 		return nil, err
 	}
+	owner := binding.SourceProjectID
+	if owner == 0 {
+		owner = project
+	}
 	var table models.CSVTable
 	if binding.Kind == "database" {
 		// Use the same permission as a project database source preview.
@@ -46,18 +50,18 @@ func (s *Rest) journalDataExists(r *http.Request, binding *models.CSVBinding, ru
 		}
 		// Fetch the entire bounded selection once. The request predicate is
 		// evaluated locally and cannot turn into one database query per entry.
-		table, err = store.SelectDatabaseRows(r.Context(), project, project, binding.Name, exportSelection)
+		table, err = store.SelectDatabaseRows(r.Context(), project, owner, binding.Name, exportSelection)
 		if err != nil {
-			return nil, errors.New("local database source unavailable or exceeds snapshot limits")
+			return nil, errors.New("database source unavailable or exceeds snapshot limits")
 		}
 		table, err = table.ForLocalFilter()
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		data, err := s.readBoundCSV(r.Context(), project, project, binding.Name)
+		data, err := s.readBoundCSV(r.Context(), project, owner, binding.Name)
 		if err != nil {
-			return nil, errors.New("local CSV source unavailable")
+			return nil, errors.New("CSV source unavailable")
 		}
 		table, err = data.Table()
 		if err != nil {
