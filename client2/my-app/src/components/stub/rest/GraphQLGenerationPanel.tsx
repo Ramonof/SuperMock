@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { Button, Text } from "@chakra-ui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import apiClient from "@/utils/request";
 
 type TextRule = { fixed?: string; pattern?: string; minLength?: number; maxLength?: number };
 type Range = { min?: number; max?: number };
 type Settings = { string?: TextRule; id?: TextRule; int?: Range; float?: Range & {scale?: number}; boolean?: boolean; listSize?: number };
+type Configuration = {revision: string; settings: Settings};
+
 function TextFields({ name, rule }: {name: string; rule?: TextRule}) {
     const [mode, setMode] = useState(rule?.fixed != null ? "fixed" : rule?.pattern != null ? "pattern" : rule ? "length" : "random");
     return <fieldset><legend>{name}</legend>
@@ -25,16 +27,41 @@ function TextFields({ name, rule }: {name: string; rule?: TextRule}) {
 
 export default function GraphQLGenerationPanel({url, onSaved}: {url: string; onSaved: () => void}) {
     const key = ["graphqlGeneration", url];
-    const client = useQueryClient();
-    const [saved, setSaved] = useState(0);
-    const params = { view: "generation" };
-    const query = useQuery<Settings>({queryKey: key, queryFn: async () => (await apiClient({ url, params })).data});
-    const save = useMutation({mutationFn: async (settings: Settings) => {
-        await apiClient({ url, params, method: "PUT", data: settings });
-        return settings;
-    }, onSuccess: value => { client.setQueryData(key, value); setSaved(s => s + 1); onSaved(); }});
+    const [draft, setDraft] = useState<Configuration>();
+    const query = useQuery<Configuration>({queryKey: key, queryFn: async () => {
+        const {data} = await apiClient({url, params: {view: "generation-configuration"}});
+        if (typeof data.revision !== "string" || !/^[1-9][0-9]*$/.test(data.revision) || !data.settings) {
+            throw new Error("Invalid generation configuration");
+        }
+        return data;
+    }});
+    const current = draft ?? query.data;
+    const save = useMutation({
+        mutationFn: async (settings: Settings) => {
+            if (!current) throw new Error("Missing generation settings");
+            await apiClient({url, params: {view: "generation", revision: current.revision}, method: "PUT", data: settings});
+        },
+        onSuccess: async () => {
+            onSaved();
+            const result = await query.refetch();
+            if (result.isSuccess) setDraft(undefined);
+        },
+    });
+    const conflict = (isAxiosError(save.error) && save.error.response?.status === 409) ||
+        (draft !== undefined && query.data !== undefined && draft.revision !== query.data.revision);
+    const busy = save.isPending || query.isFetching;
+    const blocked = busy || conflict || query.isError;
+    async function reload() {
+        if (draft && !window.confirm("Discard your draft and load the saved generation settings?")) return;
+        const result = await query.refetch();
+        if (result.isSuccess) {
+            setDraft(undefined);
+            save.reset();
+        }
+    }
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
+        if (blocked || !current) return;
         const data = new FormData(event.currentTarget);
         const number = (key: string) => data.get(key) ? Number(data.get(key)) : undefined;
         const textRule = (name: string): TextRule | undefined => {
@@ -50,10 +77,13 @@ export default function GraphQLGenerationPanel({url, onSaved}: {url: string; onS
             float: { min: number("FloatMin"), max: number("FloatMax"), scale: number("scale") },
             boolean: boolean === "random" ? undefined : boolean === "true", listSize: number("size")});
     }
-    const settings = query.data;
+    const settings = current?.settings;
     return <details><summary>Generated values</summary>
         {query.isError && <Text role="alert">Could not load generation settings.</Text>}
-        {settings && <form key={saved + JSON.stringify(settings)} onSubmit={submit}>
+        {settings && <form key={current?.revision} onSubmit={submit} onChange={() => {
+            if (!draft) setDraft(current);
+            if (save.isSuccess) save.reset();
+        }}>
             <fieldset disabled={save.isPending}>
                 <TextFields name="String" rule={settings.string} /><TextFields name="ID" rule={settings.id} />
                 {(["Int", "Float"] as const).map(type => {
@@ -68,12 +98,14 @@ export default function GraphQLGenerationPanel({url, onSaved}: {url: string; onS
                     <option value="random">Random</option><option>true</option><option>false</option>
                 </select></label>
                 <label>Items per list <input type="number" min="0" max="1000" name="size" defaultValue={settings.listSize} placeholder="3" /></label>
-                <Button type="submit">Save generation settings</Button>
-                <Button type="button" onClick={() => save.mutate({})}>Restore defaults</Button>
+                <Button disabled={blocked} type="submit">Save generation settings</Button>
+                <Button disabled={blocked} type="button" onClick={() => save.mutate({})}>Restore defaults</Button>
             </fieldset>
         </form>}
-        {save.isSuccess && <Text role="status">Generation settings saved.</Text>}
-        {save.isError && <Text role="alert">{isAxiosError(save.error) && typeof save.error.response?.data === "string"
+        {conflict && <Text role="alert">The saved generation settings changed. Copy any edits you want to keep before reloading.</Text>}
+        {(conflict || query.isError) && <Button disabled={busy} onClick={() => void reload()}>Reload saved settings</Button>}
+        {save.isSuccess && !conflict && <Text role="status">Generation settings saved.</Text>}
+        {save.isError && !conflict && <Text role="alert">{isAxiosError(save.error) && typeof save.error.response?.data === "string"
             ? save.error.response.data.trim() : "Could not update generation settings."}</Text>}
     </details>;
 }
