@@ -5,6 +5,7 @@ import { LuSend, LuX } from 'react-icons/lu'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
 import { focusSection, useShortcut } from '@/components/generic/Shortcuts'
+import RunViaCLI from './RunViaCLI'
 import './httpRequester.css'
 
 type Result = {
@@ -102,6 +103,7 @@ export default function HttpRequester({ project }: { project: string }) {
       aria-controls="http-test-panel" aria-keyshortcuts="Shift+T" onClick={togglePanel}>
       {open ? <LuX /> : <LuSend />} Test request
     </button>
+    <RunViaCLI project={project} />
     <div id="http-test-panel" className="http-panel" hidden={!open} tabIndex={-1} ref={panel}>
       <form aria-label="Test HTTP request" onSubmit={send} autoComplete="off">
         <fieldset disabled={pending}>

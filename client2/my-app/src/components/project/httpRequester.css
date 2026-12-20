@@ -4,6 +4,10 @@
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel-solid);
   font-weight: 650; color: var(--ink);
 }
+.http-toggle + .http-toggle { margin-inline-start: 8px; }
+#cli-launch p { margin-block: 8px 12px; }
+#cli-launch pre { background: var(--page); padding: 12px; margin-bottom: 8px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 ui-monospace, monospace; }
+#cli-launch button + p { margin-top: 20px; }
 .http-toggle svg { color: var(--primary); }
 .http-toggle:hover, .http-toggle[aria-expanded="true"] { background: var(--primary-soft); }
 .http-panel { margin-top: 12px; padding: clamp(14px, 3vw, 24px); border-radius: 18px; border: 1px solid var(--line); background: var(--panel-solid); }

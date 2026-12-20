@@ -2942,6 +2942,46 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 client.dispose()
 
+    def check_run_via_cli(self, page, api, project, auth):
+        page.get_by_role("button", name="Run via CLI").click()
+        command = page.get_by_label("CLI run command").inner_text()
+        directory = ".wiremock-" + project
+        pull, run = (shlex.split(part) for part in command.split(" && "))
+        self.assertEqual(pull, ["supermock", "mock-apis", "pull", project, "--api",
+                                api.removesuffix("/api/v1"), "--wiremock-dir", directory])
+        self.assertEqual(run, ["supermock", "run", "--wiremock-dir", directory])
+        page.get_by_role("button", name="Run via CLI").click()
+        cli = os.environ.get("SUPERMOCK_E2E_RECORD_CLI")
+        if not cli:
+            return
+        with tempfile.TemporaryDirectory() as folder:
+            env = {**os.environ, "WMC_CONFIG_DIR": folder, "WMC_RUN_PROFILE": ""}
+            subprocess.run([cli, *pull[1:]], cwd=folder, check=True, timeout=30,
+                           env={**env, "SUPERMOCK_TOKEN": auth["Authorization"].removeprefix("Bearer ")})
+            # Read the actual listening address. A valid manifest may use
+            # either flow or block YAML for the generated services map.
+            log = Path(folder) / "runner.log"
+            with log.open("wb") as output:
+                proc = subprocess.Popen([cli, *run[1:]], cwd=folder, env=env, stdout=output)
+                try:
+                    for _ in range(100):
+                        self.assertIsNone(proc.poll(), "CLI runner stopped before serving a request")
+                        ready = re.search(r"(?m)^Serving .+ at http://127\.0\.0\.1:(\d+)$", log.read_text(encoding="utf-8"))
+                        if ready:
+                            break
+                        time.sleep(0.1)
+                    else:
+                        self.fail("CLI runner did not report a local HTTP listener")
+                    req = Request(f"http://127.0.0.1:{ready.group(1)}/echo?q=local",
+                                  data=b"42", headers={"X-Mode":"cli"})
+                    with urlopen(req, timeout=5) as response:
+                        self.assertEqual(response.status, 201)
+                        self.assertEqual(response.read(), b"local cli 42")
+                finally:
+                    if proc.poll() is None:
+                        proc.terminate()
+                    proc.wait(timeout=10)
+
     def test_http_requester_ui(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"
@@ -2965,6 +3005,7 @@ class RestWorkflow(unittest.TestCase):
                         "response_body": "{{request.query.q}} {{request.headers.X-Mode}} {{request.body}}"}
                 created = page.request.post(f"{api}/projects/{project}/stub", headers=auth, data=stub)
                 self.assertTrue(created.ok, created.text())
+                self.check_run_via_cli(page, api, project, auth)
                 page.get_by_role("link").filter(has_text="REST API").click()
                 page.get_by_role("button", name="Show request log").click()
                 expect(page.get_by_text("No requests recorded yet.")).to_be_visible()
@@ -3007,7 +3048,7 @@ class RestWorkflow(unittest.TestCase):
                 name.press("Shift+M")
                 expect(name).to_have_value("draftM")
                 page.get_by_role("link", name="My profile").click()
-                page.wait_for_url("**/dashboard")
+                expect(page.get_by_role("heading", name="Continue building")).to_be_visible()
                 page.keyboard.press("Shift+/")
                 guide = page.get_by_role("dialog", name="Keyboard shortcuts")
                 expect(guide).to_be_visible()
