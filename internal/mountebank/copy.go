@@ -15,21 +15,34 @@ import (
 // Copy is stored as data in the imported response. Request values are never
 // parsed as templates or interpreted as regular expression replacements.
 type Copy struct {
-	From  json.RawMessage `json:"from"`
-	Into  string          `json:"into"`
-	Using struct {
-		Method   string            `json:"method"`
-		Selector string            `json:"selector"`
-		NS       map[string]string `json:"ns,omitempty"`
-		Options  *struct {
-			IgnoreCase bool `json:"ignoreCase,omitempty"`
-			Multiline  bool `json:"multiline,omitempty"`
-		} `json:"options,omitempty"`
-	} `json:"using"`
+	From   json.RawMessage `json:"from"`
+	Into   string          `json:"into"`
+	Using  SelectorConfig  `json:"using"`
+	Lookup *CSVLookup      `json:"lookup,omitempty"`
 }
+
+type SelectorConfig struct {
+	Method   string            `json:"method"`
+	Selector string            `json:"selector"`
+	NS       map[string]string `json:"ns,omitempty"`
+	Options  *struct {
+		IgnoreCase bool `json:"ignoreCase,omitempty"`
+		Multiline  bool `json:"multiline,omitempty"`
+	} `json:"options,omitempty"`
+}
+
+type CSVLookup struct {
+	Source    string `json:"source"`
+	KeyColumn string `json:"keyColumn"`
+	Index     int    `json:"index,omitempty"`
+}
+
+// LookupRow obtains one project-scoped row. A missing key leaves tokens intact.
+type LookupRow func(source, column, key string) (map[string]string, error)
 
 type copyRule struct {
 	field, name, token string
+	lookup             *CSVLookup
 	selectValues       func(*input, string, string) []string
 }
 type CopyPlan struct{ rules []copyRule }
@@ -50,7 +63,10 @@ func CompileCopies(copies []Copy) (CopyPlan, error) {
 }
 
 func (c Copy) compile() (copyRule, error) {
-	rule := copyRule{token: c.Into}
+	rule := copyRule{token: c.Into, lookup: c.Lookup}
+	if l := rule.lookup; l != nil && (l.Index < 0 || l.Index >= 65536 || l.Source == "" || strings.TrimSpace(l.KeyColumn) == "" || len(l.KeyColumn) > 512) {
+		return rule, errors.New("invalid CSV lookup source, key column or index")
+	}
 	if rule.token == "" || len(rule.token) > 1024 || c.Using.Selector == "" || len(c.Using.Selector) > 4096 {
 		return rule, errors.New("invalid copy token or selector")
 	}
@@ -180,8 +196,9 @@ func copyValue(value any, depth int) string {
 }
 
 type replacement struct {
-	token  string
-	values []string
+	token   string
+	values  []string
+	columns map[string]string
 }
 type Replacements struct{ items []replacement }
 
@@ -202,7 +219,7 @@ func firstCopyParam(raw, name string) []string {
 	return nil
 }
 
-func (p CopyPlan) Select(req *http.Request, path string, readBody func() ([]byte, error)) (Replacements, error) {
+func (p CopyPlan) Select(req *http.Request, path string, readBody func() ([]byte, error), lookup LookupRow) (Replacements, error) {
 	in := input{request: req, path: path, readBody: readBody}
 	var result Replacements
 	for _, rule := range p.rules {
@@ -228,7 +245,21 @@ func (p CopyPlan) Select(req *http.Request, path string, readBody func() ([]byte
 		if in.err != nil {
 			return Replacements{}, in.err
 		}
-		if len(values) > 0 {
+		if l := rule.lookup; l != nil {
+			if l.Index >= len(values) {
+				continue
+			}
+			if lookup == nil {
+				return Replacements{}, errors.New("missing CSV lookup provider")
+			}
+			row, err := lookup(l.Source, l.KeyColumn, values[l.Index])
+			if err != nil {
+				return Replacements{}, err
+			}
+			if len(row) > 0 {
+				result.items = append(result.items, replacement{token: rule.token, columns: row})
+			}
+		} else if len(values) > 0 {
 			result.items = append(result.items, replacement{token: rule.token, values: values})
 		}
 	}
@@ -252,8 +283,15 @@ func (r Replacements) Apply(value string, remaining *int) (string, error) {
 			if !ok {
 				break
 			}
-			replacement := sub.values[0]
-			if len(tail) > 2 && tail[0] == '[' {
+			replacement := sub.token
+			if sub.columns != nil {
+				if value, n, found := columnValue(sub.columns, tail); found {
+					replacement, tail = value, tail[n:]
+				}
+			} else {
+				replacement = sub.values[0]
+			}
+			if sub.columns == nil && len(tail) > 2 && tail[0] == '[' {
 				i := 1
 				for i < len(tail) && tail[i] >= '0' && tail[i] <= '9' {
 					i++
@@ -279,4 +317,25 @@ func (r Replacements) Apply(value string, remaining *int) (string, error) {
 	}
 	*remaining -= len(value)
 	return value, nil
+}
+
+// Check only a bounded column suffix. In particular a long run of
+// unmatched opening brackets must not rescan the response for every token.
+func columnValue(row map[string]string, tail string) (string, int, bool) {
+	if len(tail) < 3 || tail[0] != '[' {
+		return "", 0, false
+	}
+	end := "]"
+	start := 1
+	if tail[1] == '\'' || tail[1] == '"' {
+		end = tail[1:2] + "]"
+		start++
+	}
+	limit := min(len(tail), start+512+len(end))
+	i := strings.Index(tail[start:limit], end)
+	if i < 0 {
+		return "", 0, false
+	}
+	value, ok := row[tail[start:start+i]]
+	return value, start + i + len(end), ok
 }

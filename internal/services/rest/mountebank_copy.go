@@ -67,6 +67,11 @@ func parseMBCopy(source string) (mbCopyResponse, mountebank.CopyPlan, error) {
 	default:
 		return cfg, plan, errors.New("unsupported Mountebank copy response type")
 	}
+	for _, rule := range cfg.Copies {
+		if rule.Lookup != nil && !models.ValidCSVSourceName(rule.Lookup.Source) {
+			return cfg, plan, errors.New("expected a project CSV source name")
+		}
+	}
 	plan, err := mountebank.CompileCopies(cfg.Copies)
 	if err != nil {
 		return cfg, plan, err
@@ -91,12 +96,12 @@ func (cfg mbCopyResponse) containsToken(value string) bool {
 	return false
 }
 
-func renderMBCopy(stub *models.RestStub, req *http.Request, path string) error {
+func (s *Rest) renderMBCopy(stub *models.RestStub, req *http.Request, path string, project int) error {
 	cfg, plan, err := parseMBCopy(stub.ResponseBody)
 	if err != nil {
 		return err
 	}
-	copies, err := plan.Select(req, path, func() ([]byte, error) { return peekRequestBody(req, 1<<20) })
+	copies, err := plan.Select(req, path, func() ([]byte, error) { return peekRequestBody(req, 1<<20) }, s.mbLookupRows(req.Context(), project))
 	if err != nil {
 		return err
 	}

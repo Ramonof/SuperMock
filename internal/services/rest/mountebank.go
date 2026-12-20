@@ -46,8 +46,9 @@ type mbResponseEntry struct {
 }
 
 type mbBehavior struct {
-	Wait *int             `json:"wait,omitempty"`
-	Copy *mountebank.Copy `json:"copy,omitempty"`
+	Wait   *int             `json:"wait,omitempty"`
+	Copy   *mountebank.Copy `json:"copy,omitempty"`
+	Lookup *mbLookup        `json:"lookup,omitempty"`
 }
 
 func (r mbResponseEntry) behaviors() (*int, []mountebank.Copy, error) {
@@ -62,8 +63,19 @@ func (r mbResponseEntry) behaviors() (*int, []mountebank.Copy, error) {
 	var copies []mountebank.Copy
 	total := 0
 	for _, b := range behaviors {
-		if (b.Copy == nil) == (b.Wait == nil) {
-			return nil, nil, errors.New("expected exactly one wait or copy per behavior")
+		if b.Lookup != nil {
+			if b.Wait != nil || b.Copy != nil {
+				return nil, nil, errors.New("lookup must be a separate behavior")
+			}
+			rule, err := b.Lookup.rule()
+			if err != nil {
+				return nil, nil, err
+			}
+			copies = append(copies, rule)
+			continue
+		}
+		if (b.Copy == nil) == (b.Wait == nil) || b.Copy != nil && b.Copy.Lookup != nil {
+			return nil, nil, errors.New("expected exactly one wait, copy or lookup per behavior")
 		}
 		if b.Copy != nil {
 			copies = append(copies, *b.Copy)
