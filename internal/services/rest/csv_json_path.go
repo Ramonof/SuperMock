@@ -30,6 +30,11 @@ func (term *csvArithmetic) needsJSONBody() bool {
 	if term == nil {
 		return false
 	}
+	for _, arg := range term.args {
+		if arg.needsJSONBody() {
+			return true
+		}
+	}
 	return term.ref != nil && term.ref.field == "dataJSONPath" ||
 		term.left.needsJSONBody() || term.right.needsJSONBody()
 }

@@ -14,13 +14,22 @@ type csvArithmetic struct {
 	op, column, literal string
 	ref                 *templatePart
 	left, right         *csvArithmetic
+	args                []*csvArithmetic
 }
 
-var csvNumberCall = regexp.MustCompile(`(?i)^(MOD)\s*\(`)
+var csvNumberCall = regexp.MustCompile(`(?i)^(MOD|COALESCE)\s*\(`)
 var csvNumericAtom = regexp.MustCompile(`(?i)^(?:` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?)`)
 
 func (expr *csvArithmetic) hasColumn() bool {
-	return expr.column != "" || expr.op != "" && (expr.left.hasColumn() || expr.right.hasColumn())
+	if expr == nil {
+		return false
+	}
+	for _, arg := range expr.args {
+		if arg.hasColumn() {
+			return true
+		}
+	}
+	return expr.column != "" || expr.left.hasColumn() || expr.right.hasColumn()
 }
 
 // Parse only known numeric functions, identifiers, decimal constants,
@@ -32,18 +41,10 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool
 	var left *csvArithmetic
 	if call := csvNumberCall.FindStringSubmatch(p.rest); call != nil {
 		p.advance(len(call[0]))
-		p.nodes++
-		first := p.numberExpression(1, depth+1, rhs)
-		if first == nil || !strings.HasPrefix(p.rest, ",") {
+		left = p.numberFunction(strings.ToUpper(call[1]), depth, rhs)
+		if left == nil {
 			return nil
 		}
-		p.advance(1)
-		second := p.numberExpression(1, depth+1, rhs)
-		if second == nil || !strings.HasPrefix(p.rest, ")") {
-			return nil
-		}
-		p.advance(1)
-		left = &csvArithmetic{op: "%", left: first, right: second}
 	} else if strings.HasPrefix(p.rest, "(") {
 		p.advance(1)
 		left = p.numberExpression(1, depth+1, rhs)
@@ -107,6 +108,37 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool
 	return left
 }
 
+func (p *csvPredicateParser) numberFunction(name string, depth int, rhs bool) *csvArithmetic {
+	var args []*csvArithmetic
+	for {
+		p.nodes++
+		arg := p.numberExpression(1, depth+1, rhs)
+		if arg == nil {
+			return nil
+		}
+		args = append(args, arg)
+		if !strings.HasPrefix(p.rest, ",") {
+			break
+		}
+		p.advance(1)
+	}
+	if !strings.HasPrefix(p.rest, ")") {
+		return nil
+	}
+	p.advance(1)
+	switch name {
+	case "MOD":
+		if len(args) == 2 {
+			return &csvArithmetic{op: "%", left: args[0], right: args[1]}
+		}
+	case "COALESCE":
+		if len(args) >= 2 {
+			return &csvArithmetic{op: name, args: args}
+		}
+	}
+	return nil
+}
+
 // Do not let an exponent from a request or a CSV cell allocate an unbounded
 // integer. Rat.SetString alone would also accept fractions and base prefixes.
 var arithmeticDecimal = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]{1,3})?$`)
@@ -139,13 +171,18 @@ func (term *csvArithmetic) numericColumns(table models.CSVTable) bool {
 		v, err := table.Operand(col, "0")
 		return err == nil && arithmeticCell(v) != nil
 	}
+	for _, arg := range term.args {
+		if !arg.numericColumns(table) {
+			return false
+		}
+	}
 	return term.left.numericColumns(table) && term.right.numericColumns(table)
 }
 
 func (p csvPredicate) bindArithmetic(table models.CSVTable, meta requestMetadata) func([]string) csvTruth {
-	// A missing or nonnumeric column is not a database NULL. Do not allow
-	// a typo to match a null test or its negation.
-	if (p.op == csvSame || p.op == "IS NULL" || p.op == "IS NOT NULL") && (!p.arithmetic.numericColumns(table) || !p.rhs.numericColumns(table)) {
+	// A typo or incompatible column is not a database NULL and must
+	// never activate a fallback, a null test or its negation.
+	if !p.arithmetic.numericColumns(table) || !p.rhs.numericColumns(table) {
 		return func([]string) csvTruth { return csvUnknown }
 	}
 	evaluate := p.arithmetic.bind(table, meta)
@@ -208,6 +245,20 @@ func (term *csvArithmetic) bind(table models.CSVTable, meta requestMetadata) fun
 		}
 		return func(row []string) *big.Rat {
 			return arithmeticCell(table.Cell(column, row[column]))
+		}
+	}
+	if term.op == "COALESCE" {
+		args := make([]func([]string) *big.Rat, len(term.args))
+		for i, arg := range term.args {
+			args[i] = arg.bind(table, meta)
+		}
+		return func(row []string) *big.Rat {
+			for _, eval := range args {
+				if v := eval(row); v != nil {
+					return v
+				}
+			}
+			return nil
 		}
 	}
 	left, right := term.left.bind(table, meta), term.right.bind(table, meta)

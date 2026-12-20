@@ -90,6 +90,15 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			sql.WriteString(" AS DECIMAL(" + strconv.Itoa(precision) + "," + strconv.Itoa(scale) + "))")
 		case term.op == "":
 			sql.WriteString("t." + dbsource.QuoteIdentifier(driver, term.column))
+		case term.op == "COALESCE":
+			sql.WriteString("COALESCE(")
+			for i, arg := range term.args {
+				if i > 0 {
+					sql.WriteString(", ")
+				}
+				writeNumber(arg)
+			}
+			sql.WriteByte(')')
 		case term.op == "%":
 			// SQL Server spells MOD as %. Oracle returns the dividend for
 			// MOD(x,0), so bind NULL for zero consistently on all drivers.

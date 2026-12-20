@@ -88,3 +88,60 @@ func TestRemainderParametersAndLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestNumericCoalesce(t *testing.T) {
+	checkNumericFunctions(t, []numericFilterCase{
+		{"COALESCE(amount,0) = 0", "d"},
+		{"COALESCE(units,0) = 0", "ce"},
+		{"COALESCE(amount,units,0) = 3", "d"},
+		{"Coalesce(amount % units,units,amount) = 3.25", "e"},
+		{"COALESCE(amount, '{{request.query.divisor}}') = 2", "d"},
+		{"COALESCE('{{request.query.missing}}',amount,units) = 3", "d"},
+		{"amount > COALESCE(units,0) + 1", "ace"},
+		{"COALESCE(amount,units) IS NULL", ""},
+		{"COALESCE(amount,units) BETWEEN 3 AND 4", "de"},
+		{"COALESCE(amount % units, amount % units) IS NULL", "cde"},
+	})
+}
+
+func TestNumericCoalesceGuardrails(t *testing.T) {
+	for _, q := range []string{"COALESCE()=1", "COALESCE(price)=1", "COALESCE(price,)=1", "COALESCE(price,,qty)=1", "COALESCE(price,qty 0)=1", "COALESCE(price,'abc')=1", "COALESCE(1,2)=1", "COALESCE(price,1) = 2; SELECT 3"} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: q}); err == nil {
+			t.Errorf("accepted %s", q)
+		}
+	}
+	table, err := models.ParseCSVTable("text\n12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"COALESCE(typo,0) = 0", "COALESCE(text,0) = 0", "NOT (COALESCE(text,0) > 0)", "COALESCE(typo,0) IS NOT NULL"} {
+		f, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(f.selectRows(table, requestMetadata{}).Rows) != 0 {
+			t.Errorf("matched invalid column %s", q)
+		}
+	}
+}
+
+func TestNumericCoalesceJSONFallback(t *testing.T) {
+	f, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: `COALESCE('{{jsonPath request.body "$.qty"}}', units, 0) = 2`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := (models.CSVSourceData{Contents: "units\n1\n2\n", ColumnTypes: models.CSVColumnTypes{"units": {Type: "INTEGER"}}}).Table()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for raw, count := range map[string]int{`{"qty":2}`: 2, `{"qty":0}`: 0, `{}`: 1, `{"qty":null}`: 1} {
+		req := httptest.NewRequest("POST", "/", strings.NewReader(raw))
+		meta := newRequestMetadata(req, "/")
+		if err := f.prepareRequest(&meta, req); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(f.selectRows(table, meta).Rows); got != count {
+			t.Errorf("%s got %d", raw, got)
+		}
+	}
+}
