@@ -593,3 +593,45 @@ func TestRunnerExtensionsDeliveryEvents(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestRunnerExtensionsGlobalSettingsListener(t *testing.T) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+	const bundle = `mappings:
+  - request: {method: GET, url: /mode}
+    response: {status: 200, body: "{{request.headers.X-Mode}}", transformers: [response-template]}
+`
+	for _, service := range []string{"shop", "other"} {
+		writePlayback(t, dir, service+"/stub-mappings.yaml", bundle)
+	}
+	_, urls := startExtensionFixtureWith(t, dir, []string{"fixture.Fixture$Settings"})
+	base, other := urls["Serving shop"], urls["Serving other"]
+	check := func(url, want string) {
+		t.Helper()
+		if got := playbackRequest(t, "GET", url+"/mode", "", 200); got != want {
+			t.Fatalf("mode: got %q, want %q", got, want)
+		}
+	}
+	set := func(old, next string) {
+		t.Helper()
+		raw := playbackRequest(t, "PUT", base+"/__admin/fixture-mode", next, 200)
+		var changes struct{ Before, After string }
+		if json.Unmarshal([]byte(raw), &changes) != nil || changes.Before != old || changes.After != next {
+			t.Fatalf("settings events: %s", raw)
+		}
+		check(base, next)
+		check(other, "default")
+	}
+	check(base, "default")
+	set("default", "red")
+	playbackRequest(t, "GET", base+"/__admin/settings", "", 404)
+	playbackRequest(t, "PUT", base+"/__admin/settings", `{"extended":{"mode":"blue"}}`, 404)
+	check(base, "red")
+	writePlayback(t, dir, "shop/stub-mappings.yaml", bundle+"# updated mapping\n")
+	playbackRequest(t, "POST", urls["Serving Runner admin"]+"/v1/serve/reload", "", 200)
+	if got := playbackRequest(t, "GET", base+"/from-loader", "", 200); got != "loaded-2" {
+		t.Fatal("bundle did not reload", got)
+	}
+	check(base, "red")
+	set("red", "blue")
+}

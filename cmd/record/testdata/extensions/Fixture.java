@@ -4,6 +4,7 @@ import com.github.tomakehurst.wiremock.admin.Router;
 import com.github.tomakehurst.wiremock.extension.*;
 import com.github.tomakehurst.wiremock.extension.requestfilter.*;
 import com.github.tomakehurst.wiremock.http.*;
+import com.github.tomakehurst.wiremock.global.GlobalSettings;
 import com.github.tomakehurst.wiremock.matching.*;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
@@ -186,6 +187,35 @@ public class Fixture implements ExtensionFactory {
                  "customMatcher":{"name":"data-exists","parameters":{"id":"cloudStock","query":"%s"}}},
                  "response":{"body":"{{data.items.0.sku}}-{{data.items.0.qty}}","transformers":["response-template"]}}
                 """.formatted(query)));
+        }
+    }
+
+    // Publish only this extension's setting, not WireMock's global admin API.
+    public static class Settings implements AdminApiExtension, GlobalSettingsListener, StubRequestFilterV2 {
+        private volatile String mode = "default";
+        private String before = "";
+        private String after = "";
+        public String getName() { return "fixture-settings"; }
+        public void contributeAdminApiRoutes(Router router) {
+            router.add(RequestMethod.PUT, "/fixture-mode", (admin, event, params) -> {
+                String value = event.getRequest().getBodyAsString();
+                if (!List.of("red", "blue").contains(value)) return ResponseDefinition.notFound();
+                var current = admin.getGlobalSettings().getSettings();
+                admin.updateGlobalSettings(current.copy().extended(Parameters.one("mode", value)).build());
+                return ResponseDefinition.okForJson(Map.of("before", before, "after", after));
+            });
+        }
+        public void beforeGlobalSettingsUpdated(GlobalSettings old, GlobalSettings next) {
+            before = mode;
+            after = "";
+        }
+        public void afterGlobalSettingsUpdated(GlobalSettings old, GlobalSettings next) {
+            mode = next.getExtended().getString("mode");
+            after = mode;
+        }
+        public RequestFilterAction filter(Request req, ServeEvent event) {
+            return RequestFilterAction.continueWith(RequestWrapper.create()
+                .addHeader("X-Mode", mode).wrap(req));
         }
     }
 
