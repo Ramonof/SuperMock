@@ -107,6 +107,10 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 	}
 	var write func(*csvPredicate)
 	write = func(p *csvPredicate) {
+		if p.op == "IS TRUE" || p.op == "IS FALSE" || p.op == "IS UNKNOWN" {
+			writeSQLTruth(&sql, p, driver, write)
+			return
+		}
 		if p.op == "EXISTS" {
 			sql.WriteString("EXISTS (SELECT 1")
 			if p.source {

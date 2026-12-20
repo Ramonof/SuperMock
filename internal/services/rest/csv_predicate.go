@@ -73,7 +73,7 @@ func (p *csvPredicateParser) expression(minPrecedence, depth int) (*csvPredicate
 	}
 }
 
-func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
+func (p *csvPredicateParser) atom(depth int) (*csvPredicate, error) {
 	p.nodes++
 	if depth > 64 || p.nodes > 256 {
 		return nil, errors.New("CSV filter exceeds expression complexity limit")
@@ -118,6 +118,10 @@ func (p *csvPredicateParser) primary(depth int) (*csvPredicate, error) {
 			op = "IS NOT NULL"
 		}
 		return &csvPredicate{op: op, column: csvColumn(check[1])}, nil
+	}
+	if col := csvBooleanColumn.FindStringSubmatch(p.rest); col != nil && csvTruthSuffix.MatchString(p.rest[len(col[0]):]) {
+		p.advance(len(col[0]))
+		return &csvPredicate{op: "BOOLEAN", column: csvColumn(col[1])}, nil
 	}
 	if !p.keyword("NOT") {
 		return nil, errors.New("expected a CSV column comparison")
@@ -256,6 +260,9 @@ const (
 )
 
 func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]string) csvTruth {
+	if p.op == "IS TRUE" || p.op == "IS FALSE" || p.op == "IS UNKNOWN" {
+		return p.bindTruth(table, meta)
+	}
 	if p.op == "EXISTS" {
 		return p.bindExists(table, meta)
 	}

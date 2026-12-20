@@ -26,6 +26,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026.** В фильтрах CSV, внешних таблиц и журнала добавлены [проверки логических результатов SQL](https://www.postgresql.org/docs/current/functions-comparison.html) `IS TRUE`, `IS FALSE`, `IS UNKNOWN` и отрицания. Например, `active IS NOT FALSE` позволяет найти флаги `true` и пустые значения.
+
 **20 декабря 2026.** Для сортировки в [фильтрах источников данных](rest-templates.md) добавлены `NULLS FIRST` и `NULLS LAST`. Положение пустых значений типизированных столбцов задаётся независимо для каждого ключа до применения `LIMIT` и `OFFSET`. [Синтаксис сортировки](https://www.postgresql.org/docs/current/queries-order.html)
 
 **20 декабря 2026.** [Инструменты MCP](mcp.md) принимают одиночные и повторяющиеся заголовки. Результат `make_http_request` можно передать как `response` в `capture_record_event` без преобразования массивов в строки.
