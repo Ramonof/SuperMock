@@ -23,6 +23,7 @@ type playbackStore struct {
 	sources PlaybackSources
 	mu      sync.Mutex
 	states  map[string]string
+	dynamic playbackValues
 }
 
 // PlaybackSources resolves source keys and Cloud IDs to immutable tables.
@@ -60,8 +61,8 @@ func NewPlaybackWithProxy(data []byte, sources PlaybackSources, missing func(stu
 			missing(stub.Name, binding.Name)
 		}
 		c := stub.RequestConditions
-		if stub.RateLimitName != nil || c != nil && (len(c.Webhooks) > 0 || len(c.StateMatchers) > 0 || len(c.StateOperations) > 0) {
-			return nil, fmt.Errorf("mapping %d requires server-side rate limits, webhooks or dynamic state", i+1)
+		if stub.RateLimitName != nil || c != nil && len(c.Webhooks) > 0 {
+			return nil, fmt.Errorf("mapping %d requires server-side rate limits or webhooks", i+1)
 		}
 		if rule := stub.ScenarioRule(); rule != nil {
 			store.states[rule.Name] = "Started"
