@@ -31,6 +31,8 @@ func (s *Rest) RegisterWireSettings(api *mux.Router, auth utils.ProjectAuthorize
 	certificate := wireSettingsRequest(64<<10, s.TemplateSigningSettings)
 	api.Handle(wireAPIPath+"/settings/certificate", utils.AdminOnly(s.wireProject(certificate))).Methods("GET", "PUT", "OPTIONS")
 	route("/scenarios", s.wireScenarios, "GET")
+	// Allow up to six encoded bytes per character of the 2 MiB document.
+	route("/open-api", wireSettingsRequest((12<<20)+1024, s.wireContractDocument), "GET", "PUT")
 	route("/settings/openapi", wireSettingsRequest(16<<10, s.wireOpenAPISettings), "GET", "PUT")
 	limits := wireSettingsRequest(1<<20, s.ManageRateLimits)
 	route("/settings/rateLimits", limits, "GET", "POST", "PUT")

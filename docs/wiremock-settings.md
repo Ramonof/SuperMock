@@ -61,3 +61,11 @@ PUT заменяет настройку целиком. Непустой `httpEr
 `GET` и [PUT /settings/certificate](https://docs.wiremock.io/api-reference/settings/set-mock-api-certificate-settings) доступны только администратору. Для записи укажите все четыре поля объекта `certificate` — `rsa256PublicKey`, `rsa256PrivateKey`, `x509Certificate` и `hmacSecret`. Сервер проверяет пару ключей и сертификат и использует настроенный `SUPERMOCK_DB_CONNECTION_KEY` для шифрования.
 
 В отличие от формата ответа Cloud, SuperMock возвращает только открытый ключ, сертификат и признак `hasHmacSecret`. Для удаления и частичных наборов ключей доступен исходный маршрут `/projects/{project_id}/settings/certificate`.
+
+## Исходный документ OpenAPI
+
+[GET](https://docs.wiremock.io/api-reference/openapi/get-openapi-document-for-mock-api) и [PUT /open-api](https://docs.wiremock.io/api-reference/openapi/update-openapi-document-for-mock-api) используют объект `{"openApi":{"doc":"..."}}`. В поле `doc` передайте исходный YAML или JSON OpenAPI 3.0 размером до 2 МиБ. Чтение отсутствующего контракта возвращает пустую строку. Сохранение возвращает 204.
+
+Первое сохранение через этот маршрут включает мягкую проверку и генерацию заглушек. При замене сохраняются действующие параметры генерации, проверки и доступа к порталу. Документ и его заглушки обновляются одной транзакцией. Если во время записи контракт изменился, сервер возвращает 409.
+
+[Правила обновления WireMock Cloud](https://docs.wiremock.io/openAPI/openapi) сохраняют ранее созданные заглушки при удалении пути из документа. SuperMock следует этому правилу. Чтобы убрать маршрут из работающего мока, удалите его заглушку отдельно.

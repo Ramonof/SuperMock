@@ -73,6 +73,7 @@ func checkWireSettings(t *testing.T, call mappingCall, owner, reader, id string)
 	checkWireNamedLimit(t, call, owner, reader, base, id)
 	checkWireContract(t, call, owner, reader, base, id)
 	checkWireCertificate(t, call, owner, reader, base, id)
+	checkWireDocument(t, call, owner, reader, base, public, id)
 	for _, key := range keys {
 		call("DELETE", base+"/mappings/"+key, owner, "", 200)
 	}
@@ -301,6 +302,83 @@ func checkWireContract(t *testing.T, call mappingCall, owner, reader, base, id s
 		t.Fatal(got)
 	}
 	if got := call("GET", local, reader, "", 200); got != document {
+		t.Fatal(got)
+	}
+}
+
+func checkWireDocument(t *testing.T, call mappingCall, owner, reader, base, public, id string) {
+	t.Helper()
+	path := base + "/open-api"
+	local := "/api/v1/projects/" + id + "/openapi-contract"
+	doc := `# preserve comments
+openapi: 3.0.3
+info: {title: Sample, version: '1'}
+paths:
+  /stock:
+    get:
+      responses:
+        '200':
+          description: available
+          content:
+            text/plain:
+              example: tea
+`
+	encode := func(value string) string {
+		raw, err := json.Marshal(map[string]any{"openApi": map[string]string{"doc": value}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	read := func(expected string) {
+		t.Helper()
+		got := call("GET", path, reader, "", 200)
+		if strings.TrimSpace(got) != encode(expected) {
+			t.Fatal(got)
+		}
+	}
+	read("")
+	call("PUT", path, reader, encode(doc), 403)
+	call("PUT", path, owner, encode(doc), 204)
+	defer call("DELETE", local, owner, "", 204)
+	read(doc)
+	generated := func() string {
+		t.Helper()
+		var rows struct{ Mappings []testMapping }
+		if err := json.Unmarshal([]byte(call("GET", base+"/mappings", reader, "", 200)), &rows); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range rows.Mappings {
+			if m.Response.Body == "tea" || m.Response.Body == "coffee" {
+				return m.ID
+			}
+		}
+		t.Fatal("missing generated stock mapping")
+		return ""
+	}
+	key := generated()
+	defer call("DELETE", base+"/mappings/"+key, owner, "", 200)
+	if got := call("GET", public+"/stock", "", "", 200); got != "tea" {
+		t.Fatal(got)
+	}
+	for _, bad := range []string{`{}`, `{"openApi":{"doc":"x","doc":"y"}}`, encode("bad"), encode(""), `{"openApi":{"doc":true}}`, `{"openApi":{"unknown":"secret"}}`} {
+		call("PUT", path, owner, bad, 400)
+	}
+	call("PUT", path, owner, encode(strings.Repeat("x", 2<<20+1)), 413)
+	read(doc)
+	call("PUT", local+"?mode=soft&publicDocumentation=true&portalSecurity=OIDC", owner, doc, 204)
+	next := strings.Replace(doc, "tea", "coffee", 1)
+	call("PUT", path, owner, encode(next), 204)
+	if got := call("GET", local, reader, "", 200); got != next {
+		t.Fatal(got)
+	}
+	if got := call("GET", public+"/stock", "", "", 200); got != "coffee" {
+		t.Fatal(got)
+	}
+	call("GET", "/api/v1/public/openapi/"+id, "", "", 401)
+	call("PUT", path, owner, encode(`{"openapi":"3.0.3","info":{"title":"Blank","version":"1"},"paths":{}}`), 204)
+	// Removing a path from a document must retain its previously generated stub.
+	if got := call("GET", public+"/stock", "", "", 200); got != "coffee" || generated() != key {
 		t.Fatal(got)
 	}
 }
