@@ -179,3 +179,65 @@ func TestPrototypeOpenAPI30UsesNullable(t *testing.T) {
 		t.Fatal(doc)
 	}
 }
+
+func TestPrototypeDocumentsParameterNamesWithoutRequestValues(t *testing.T) {
+	const original = `openapi: 3.1.0
+info: {title: Trips, version: '1'}
+paths:
+  /trips/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+      - {$ref: '#/components/parameters/Region'}
+    get:
+      parameters:
+        - {$ref: '#/components/parameters/Count'}
+      responses:
+        404: {description: Missing}
+components:
+  parameters:
+    Id: {in: path, name: id, required: true, schema: {type: integer}}
+    Region: {in: header, name: x-region, required: true, schema: {type: string}}
+    Count: {in: query, name: limit, schema: {type: integer, minimum: 1}}
+`
+	private := "private-matcher-value"
+	m := models.StringMatcher{EqualTo: &private}
+	absent := true
+	stub := models.RestStub{ID: 2, Name: "item", Method: "GET", Path: "/trips/{id}", Type: "text", ResponseBody: "ready", ResponseStatus: 200, QueryParams: `{"limit":"1","sort":"private-sort-value"}`,
+		RequestConditions: &models.RequestConditions{
+			QueryParameters: map[string]models.StringMatcher{"tag": {Includes: []models.StringMatcher{m}}, "sort": m, "omitted": {Absent: &absent}},
+			Headers:         map[string]models.StringMatcher{"X-Region": m, "X-Mode": m, "Authorization": m, "Content-Type": m, "Accept": m, "Cookie": m},
+			Cookies:         map[string]models.StringMatcher{"tier": m, "Tier": m},
+		},
+	}
+	doc := projectExample(t, original, stub)
+	if strings.Contains(doc, "private-") || strings.Contains(doc, "omitted") || doc != projectExample(t, doc, stub) {
+		t.Fatal(doc)
+	}
+	var root specObject
+	if err := json.Unmarshal([]byte(doc), &root); err != nil {
+		t.Fatal(err)
+	}
+	op := specChild(specChild(specChild(root, "paths"), stub.Path), "get")
+	params := op["parameters"].([]any)
+	if len(params) != 6 || params[0].(specObject)["$ref"] != "#/components/parameters/Count" {
+		t.Fatal(params)
+	}
+	got := map[string]bool{}
+	for _, raw := range params[1:] {
+		p := raw.(specObject)
+		if p["required"] != false || specChild(p, "schema")["type"] != "string" {
+			t.Fatal(p)
+		}
+		got[p["in"].(string)+"/"+p["name"].(string)] = true
+	}
+	w := httptest.NewRecorder()
+	renderOpenAPIDocumentation(w, httptest.NewRequest("GET", "/", nil), doc)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "private-") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	for _, key := range []string{"query/tag", "query/sort", "header/X-Mode", "cookie/Tier", "cookie/tier"} {
+		if !got[key] || !strings.Contains(w.Body.String(), strings.SplitN(key, "/", 2)[1]) {
+			t.Errorf("missing %s in %v or documentation", key, got)
+		}
+	}
+}

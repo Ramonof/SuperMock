@@ -27,6 +27,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026. [Параметры в документации OpenAPI](https://docs.wiremock.io/openAPI/openapi#prototyping-generating-openapi-from-stubs).** При обновлении контракта из статической заглушки SuperMock добавляет имена query-параметров, заголовков и cookie из условий запроса. Новые параметры необязательны. Значения условий в документ не переносятся. Существующие параметры, в том числе ссылки на `components/parameters`, сохраняют тип и ограничения без дубликатов.
+
 **20 декабря 2026. [Обновление OpenAPI из заглушек](https://docs.wiremock.io/openAPI/openapi#prototyping-generating-openapi-from-stubs) с разными типами ответа.** В [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.1.html#data-types) SuperMock объединяет встреченные типы, включая `null`, в поле `type`. Проверка сохраняется для свойств объектов и элементов массивов. Изменение примера убирает исчезнувший тип. В OpenAPI 3.0 по-прежнему используется `nullable`.
 
 **20 декабря 2026. [Генераторы `x-faker`](https://docs.wiremock.io/openAPI/swagger#controlling-data-generation-from-schemas) в OpenAPI 3.1.** Если тип допускает строку, например `type: [string, "null"]`, генератор работает и для параметров, и для полей ответа. Проверены приоритет явного примера, ограничения длины и отклонение типов без строк до записи заглушек.

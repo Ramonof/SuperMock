@@ -9,6 +9,7 @@ import (
 	"maps"
 	"mime"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -124,7 +125,7 @@ func addPrototype(doc specObject, stub models.RestStub) error {
 		return errors.New("edit x-supermock-variants in the contract editor")
 	}
 	if !generated {
-		addPrototypeParameters(item, op, stub)
+		addPrototypeParameters(doc, item, op, stub)
 	}
 	r := specChild(specChild(op, "responses"), code)
 	if r["$ref"] != nil {
@@ -245,21 +246,50 @@ func prototypeSource(paths specObject, stub models.RestStub, code, media string)
 
 var prototypePathParam = regexp.MustCompile(`\{([^/{}]+)\}`)
 
-func addPrototypeParameters(item, op specObject, stub models.RestStub) {
+// Keep authored parameters, including constraints behind a local component
+// reference. Adding a second parameter may either shadow or invalidate them.
+func prototypeParameter(doc, p specObject) specObject {
+	components, _ := doc["components"].(specObject)
+	parameters, _ := components["parameters"].(specObject)
+	for hops := 0; hops < len(parameters); hops++ {
+		ref, _ := p["$ref"].(string)
+		name, ok := strings.CutPrefix(ref, "#/components/parameters/")
+		if !ok {
+			break
+		}
+		name, err := url.PathUnescape(name)
+		if err != nil {
+			break
+		}
+		p, _ = parameters[name].(specObject)
+	}
+	return p
+}
+
+func addPrototypeParameters(doc, item, op specObject, stub models.RestStub) {
+	key := func(in, name string) string {
+		if in == "header" {
+			name = http.CanonicalHeaderKey(name)
+		}
+		return in + "/" + name
+	}
 	params, _ := op["parameters"].([]any)
 	seen := map[string]bool{}
 	for _, source := range []specObject{item, op} {
 		entries, _ := source["parameters"].([]any)
 		for _, entry := range entries {
 			p, _ := entry.(specObject)
-			seen[fmt.Sprint(p["in"], "/", p["name"])] = true
+			p = prototypeParameter(doc, p)
+			in, _ := p["in"].(string)
+			name, _ := p["name"].(string)
+			seen[key(in, name)] = true
 		}
 	}
 	add := func(in, name string) {
-		if name == "" || seen[in+"/"+name] {
+		if name == "" || seen[key(in, name)] {
 			return
 		}
-		seen[in+"/"+name] = true
+		seen[key(in, name)] = true
 		params = append(params, specObject{"name": name, "in": in, "required": in == "path", "schema": specObject{"type": "string"}})
 	}
 	for _, m := range prototypePathParam.FindAllStringSubmatch(stub.Path, -1) {
@@ -269,6 +299,28 @@ func addPrototypeParameters(item, op specObject, stub models.RestStub) {
 	_ = json.Unmarshal([]byte(stub.QueryParams), &query)
 	for _, name := range slices.Sorted(maps.Keys(query)) {
 		add("query", name)
+	}
+	// Only names belong in published documentation. Another stub for this
+	// operation may accept requests without these fields.
+	if c := stub.RequestConditions; c != nil {
+		addFields := func(in string, fields map[string]models.StringMatcher) {
+			for _, name := range slices.Sorted(maps.Keys(fields)) {
+				if absent := fields[name].Absent; absent != nil && *absent {
+					continue
+				}
+				if in == "header" {
+					switch http.CanonicalHeaderKey(name) {
+					case "Accept", "Content-Type", "Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie":
+						continue
+					}
+				}
+				add(in, name)
+			}
+		}
+		addFields("query", c.QueryParameters)
+		addFields("query", c.FoldedQueryParameters)
+		addFields("header", c.Headers)
+		addFields("cookie", c.Cookies)
 	}
 	if len(params) > 0 {
 		op["parameters"] = params
