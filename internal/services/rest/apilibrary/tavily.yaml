@@ -1,0 +1,55 @@
+openapi: 3.0.3
+info:
+  title: "Tavily"
+  version: '1.0'
+  description: "Search a sample knowledge base, extract a page and map a documentation site."
+  x-tags: ["ai","search","extract","web"]
+paths:
+  /search:
+    post:
+      summary: "Search for documents"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"query":"How do I enable offline mode?","include_answer":true}
+      responses:
+        '200':
+          description: "Search for documents"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"query":"How do I enable offline mode?","answer":"Enable offline mode in Settings, then download your workspace.","results":[{"url":"https://guide.example.invalid/offline","title":"Offline mode","content":"Enable offline mode in Settings, then download your workspace.","score":0.98,"raw_content":null}],"images":[],"response_time":0.08,"request_id":"00000000-0000-4000-8000-000000000011"}
+  /extract:
+    post:
+      summary: "Extract page content"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"urls":["https://guide.example.invalid/offline"]}
+      responses:
+        '200':
+          description: "Extract page content"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"results":[{"url":"https://guide.example.invalid/offline","raw_content":"# Offline mode\n\nEnable offline mode in Settings, then download your workspace.","images":[]}],"failed_results":[],"response_time":0.1,"request_id":"00000000-0000-4000-8000-000000000012"}
+  /map:
+    post:
+      summary: "Map a website"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"url":"https://guide.example.invalid"}
+      responses:
+        '200':
+          description: "Map a website"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"base_url":"https://guide.example.invalid","results":["https://guide.example.invalid","https://guide.example.invalid/offline","https://guide.example.invalid/settings"],"response_time":0.18,"request_id":"00000000-0000-4000-8000-000000000013"}

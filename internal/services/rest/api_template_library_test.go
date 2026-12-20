@@ -105,3 +105,11 @@ func TestBuiltinElevenlabs(t *testing.T) {
 		{"GET", "/v1/models", 200, "eleven_multilingual_v2"},
 	})
 }
+
+func TestBuiltinTavily(t *testing.T) {
+	checkLibraryRoutes(t, "tavily", []libraryRequest{
+		{"POST", "/search", 200, "Offline mode"},
+		{"POST", "/extract", 200, "download your workspace"},
+		{"POST", "/map", 200, "/settings"},
+	})
+}
