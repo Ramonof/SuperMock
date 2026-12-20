@@ -235,13 +235,14 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 	case s.Type.Is("boolean"):
 		return rand.IntN(2) == 1, nil
 	case s.Type.Is("string"):
-		value := sampleString(s.Format)
-		if s.Format == "" && (field == "date_of_birth" || field == "dateOfBirth") {
-			birthday := openAPIFakers["date_and_time.birthday"]()
-			if s.VisitJSON(birthday) == nil {
-				value = birthday
+		if candidate, ok := inferOpenAPIString(s, field); ok {
+			b.bytes -= len(candidate)
+			if b.bytes < 0 {
+				return nil, errSampleLimit
 			}
+			return candidate, nil
 		}
+		value := sampleString(s.Format)
 		if s.MinLength > uint64(b.bytes) {
 			return nil, errSampleLimit
 		}
