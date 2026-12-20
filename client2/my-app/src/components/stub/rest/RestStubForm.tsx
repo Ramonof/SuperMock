@@ -131,7 +131,7 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					<option value="mountebank">Mountebank copy</option>
 				</Select>
 				{isProxy ? <ProxyResponseFields draft={proxy} onChange={setProxy} /> :
-					isCopy ? <MountebankCopyFields draft={copy} onChange={setCopy} /> : <Textarea
+					isCopy ? <MountebankCopyFields project={ProjectId} draft={copy} onChange={setCopy} /> : <Textarea
 					aria-label="Response body"
 					placeholder='{"id":"cust_1042","active":true}'
 					value={newRestStubResponseBody}

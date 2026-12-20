@@ -223,7 +223,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 </RadioGroup>
                 {newRestStubType === "template" && <Text fontSize="sm">Use {'{{request.method}}'}, {'{{request.path.[0]}}'} or {'{{request.query.name}}'}. Triple braces insert the raw value.</Text>}
                 {isProxy && <ProxyResponseFields draft={proxy} onChange={setProxy} />}
-                {isCopy && <MountebankCopyFields draft={copy} onChange={setCopy} />}
+                {isCopy && <MountebankCopyFields project={ProjectId} draft={copy} onChange={setCopy} />}
                 <div ref={editor} hidden={isProxy || isCopy} />
                 <WebhookFields conditions={conditions} onChange={setConditions} />
                 <Button
