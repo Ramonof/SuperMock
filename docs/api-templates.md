@@ -13,6 +13,7 @@
 | Сервис | Идентификатор | Примеры |
 | --- | --- | --- |
 | [Jira Cloud Platform](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/) | `builtin.jira-cloud` | Профиль пользователя, создание и чтение задачи |
+| [Resend](https://resend.com/docs/api-reference/emails/send-email) | `builtin.resend` | Отправка, статус доставки и список писем |
 
 ## Выбор шаблона в интерфейсе
 

@@ -1,0 +1,44 @@
+openapi: 3.0.3
+info:
+  title: "Resend"
+  version: '1.0'
+  description: "Send a sample email, inspect its delivery status and list recent messages."
+  x-tags: ["email","notifications","delivery"]
+paths:
+  /emails:
+    post:
+      summary: "Send an email"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"from":"Demo <hello@example.invalid>","to":["alex@example.invalid"],"subject":"Your order is ready","text":"Your order is ready for collection."}
+      responses:
+        '200':
+          description: "Send an email"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"id":"c95242bf-d9e6-4de1-924d-eaecbc6026da"}
+    get:
+      summary: "List sent emails"
+      responses:
+        '200':
+          description: "List sent emails"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"object":"list","has_more":false,"data":[{"id":"c95242bf-d9e6-4de1-924d-eaecbc6026da","created_at":"2026-02-01T10:00:00.000Z","from":"Demo <hello@example.invalid>","to":["alex@example.invalid"],"subject":"Your order is ready","bcc":[],"cc":[],"reply_to":[],"last_event":"delivered"}]}
+  /emails/{email_id}:
+    parameters:
+      - {name: email_id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: "Email delivery status"
+      responses:
+        '200':
+          description: "Email delivery status"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"object":"email","id":"c95242bf-d9e6-4de1-924d-eaecbc6026da","created_at":"2026-02-01T10:00:00.000Z","from":"Demo <hello@example.invalid>","to":["alex@example.invalid"],"subject":"Your order is ready","bcc":[],"cc":[],"reply_to":[],"last_event":"delivered","text":"Your order is ready for collection.","html":"<p>Your order is ready for collection.</p>"}

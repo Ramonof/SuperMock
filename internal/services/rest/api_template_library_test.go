@@ -89,3 +89,11 @@ func TestBuiltinJiraCloud(t *testing.T) {
 		{"GET", "/rest/api/3/issue/DEMO-1?fields=status", 200, "In Progress"},
 	})
 }
+
+func TestBuiltinResend(t *testing.T) {
+	checkLibraryRoutes(t, "resend", []libraryRequest{
+		{"POST", "/emails", 200, "c95242bf-d9e6-4de1-924d-eaecbc6026da"},
+		{"GET", "/emails/c95242bf-d9e6-4de1-924d-eaecbc6026da", 200, "delivered"},
+		{"GET", "/emails?limit=10", 200, "Your order is ready"},
+	})
+}
