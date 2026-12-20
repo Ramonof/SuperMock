@@ -106,7 +106,7 @@ func (p *csvPredicateParser) atom(depth int) (*csvPredicate, error) {
 		lhs = probe.numberExpression(1, depth, false)
 	}
 	if lhs != nil && lhs.hasColumn() {
-		node, err := probe.afterColumn(lhs, depth)
+		node, err := probe.afterColumn(lhs, depth, probe.nodes-p.nodes)
 		if err != nil {
 			return nil, err
 		}
@@ -151,7 +151,7 @@ func (p *csvPredicateParser) atom(depth int) (*csvPredicate, error) {
 	return &csvPredicate{op: "NOT", left: child}, nil
 }
 
-func (p *csvPredicateParser) afterColumn(lhs *csvArithmetic, depth int) (*csvPredicate, error) {
+func (p *csvPredicateParser) afterColumn(lhs *csvArithmetic, depth, lhsCost int) (*csvPredicate, error) {
 	if m := csvNullCheck.FindStringSubmatch(p.rest); m != nil {
 		p.advance(len(m[0]))
 		return csvNullPredicate(lhs, m[1] != ""), nil
@@ -173,7 +173,7 @@ func (p *csvPredicateParser) afterColumn(lhs *csvArithmetic, depth int) (*csvPre
 	}
 	if m := csvComparison.FindStringSubmatch(p.rest); m != nil {
 		p.advance(len(m[0]))
-		return p.comparison(lhs, strings.ToUpper(m[1]), depth)
+		return p.comparison(lhs, strings.ToUpper(m[1]), depth, lhsCost)
 	}
 	if lhs.column != "" {
 		if m := csvLikeStart.FindStringSubmatch(p.rest); m != nil {
@@ -210,10 +210,24 @@ func (p csvPredicate) compareNulls(a, b bool) csvTruth {
 	return csvFalse
 }
 
-func (p *csvPredicateParser) comparison(term *csvArithmetic, op string, depth int) (*csvPredicate, error) {
+func (p *csvPredicateParser) comparison(term *csvArithmetic, op string, depth, lhsCost int) (*csvPredicate, error) {
 	if !strings.HasSuffix(op, "BETWEEN") {
 		return p.compareTo(term, op, depth)
 	}
+	symmetric := false
+	for _, modifier := range []string{"SYMMETRIC", "ASYMMETRIC"} {
+		if p.keyword(modifier) {
+			probe := *p
+			probe.advance(len(modifier))
+			// Preserve a column named symmetric or asymmetric as the lower bound.
+			if !probe.keyword("AND") {
+				*p = probe
+				symmetric = modifier == "SYMMETRIC"
+			}
+			break
+		}
+	}
+	start := p.nodes
 	lo, err := p.compareTo(term, ">=", depth)
 	if err != nil {
 		return nil, err
@@ -228,6 +242,19 @@ func (p *csvPredicateParser) comparison(term *csvArithmetic, op string, depth in
 		return nil, err
 	}
 	node := &csvPredicate{op: "AND", left: lo, right: hi}
+	if symmetric {
+		// Expand both inclusive orderings before applying NOT. Unlike sorting
+		// bounds in Go, this also preserves SQL UNKNOWN and column coercions.
+		// Charge the additional pair of comparisons and both operand trees.
+		p.nodes += 2*lhsCost + (p.nodes - start) + 3
+		if p.nodes > 256 {
+			return nil, errors.New("CSV filter exceeds expression complexity limit")
+		}
+		reverseLo, reverseHi := *hi, *lo
+		reverseLo.op, reverseHi.op = ">=", "<="
+		reverse := &csvPredicate{op: "AND", left: &reverseLo, right: &reverseHi}
+		node = &csvPredicate{op: "OR", left: node, right: reverse}
+	}
 	if strings.HasPrefix(op, "NOT") {
 		return &csvPredicate{op: "NOT", left: node}, nil
 	}
