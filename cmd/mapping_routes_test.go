@@ -148,3 +148,26 @@ func checkMappingUpdate(t *testing.T, call mappingCall, owner, reader, project s
 	}
 	call("POST", base+"/remove-by-metadata", owner, `{"matchesJsonPath":{"expression":"$.test","equalTo":"edit"}}`, 200)
 }
+
+func checkMappingDelete(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	cloud := "/api/v1/mock-apis/" + project + "/mappings"
+	local := "/api/v1/projects/" + project + "/mappings"
+	for _, base := range []string{cloud, local} {
+		var mapping testMapping
+		created := call("POST", base, owner, `{"request":{"urlPath":"/delete-me"},"response":{"body":"ok"}}`, 201)
+		if err := json.Unmarshal([]byte(created), &mapping); err != nil || mapping.ID == "" {
+			t.Fatal(created, err)
+		}
+		path := base + "/" + mapping.ID
+		call("DELETE", path, "", "", 401)
+		call("DELETE", path, reader, "", 403)
+		call("DELETE", path+"?other=1", owner, "", 400)
+		call("DELETE", path, owner, "{}", 400)
+		call("DELETE", "/api/v1/mock-apis/2147483647/mappings/"+mapping.ID, owner, "", 404)
+		call("GET", path, reader, "", 200)
+		call("DELETE", path, owner, "", 200)
+		call("GET", path, reader, "", 404)
+		call("DELETE", path, owner, "", 404)
+	}
+}

@@ -25,6 +25,7 @@ func (s *Rest) RegisterMappings(api *mux.Router, auth utils.ProjectAuthorizer) {
 	api.Handle("/{scope:projects|mock-apis}/{project_id}/requests/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveRequestsByMetadata))).Methods("POST", "OPTIONS")
 	api.Handle(mappingsPath+"/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveMappingsByMetadata))).Methods("POST", "OPTIONS")
 	api.Handle(mappingsPath+"/find-by-metadata", utils.ProjectReadAccess(auth, http.HandlerFunc(s.FindMappingsByMetadata))).Methods("POST", "OPTIONS")
+	api.Handle(mappingPath, utils.ProjectAccess(auth, http.HandlerFunc(s.DeleteMapping))).Methods("DELETE")
 	read := utils.ProjectAccess(auth, http.HandlerFunc(s.ReadMappings))
 	api.Handle(mappingsPath, read).Methods("GET", "OPTIONS")
 	api.Handle(mappingsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.CreateMapping))).Methods("POST")
