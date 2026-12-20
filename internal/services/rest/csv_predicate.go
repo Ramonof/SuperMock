@@ -29,6 +29,7 @@ type csvPredicate struct {
 	escape              rune
 	ref                 *templatePart
 	list                []csvPredicate
+	parts               []csvValuePart
 	left, right         *csvPredicate
 }
 
@@ -205,7 +206,7 @@ func (p *csvPredicateParser) compareTo(lhs *csvArithmetic, op string, depth int)
 		tail := strings.TrimLeft(p.rest[len(m[0]):], " \t\r\n")
 		if tail == "" || !strings.ContainsAny(tail[:1], "+-*/%") {
 			p.advance(len(m[0]))
-			node, err := csvOperandPredicate(lhs.column, op, m[1], m[2])
+			node, err := p.scalarOperand(lhs.column, op, m[1], m[2])
 			if err != nil {
 				return nil, err
 			}
@@ -242,7 +243,7 @@ func (p *csvPredicateParser) inList(column string, negate bool) (*csvPredicate, 
 		if m[3] != "" {
 			value.op = "NULL"
 		} else {
-			operand, err := csvOperandPredicate(column, "=", m[1], m[2])
+			operand, err := p.scalarOperand(column, "=", m[1], m[2])
 			if err != nil {
 				return nil, err
 			}
@@ -260,31 +261,6 @@ func (p *csvPredicateParser) inList(column string, negate bool) (*csvPredicate, 
 	}
 	if negate {
 		return &csvPredicate{op: "NOT", left: node}, nil
-	}
-	return node, nil
-}
-
-func csvOperandPredicate(column, op, quoted, literal string) (*csvPredicate, error) {
-	node := &csvPredicate{column: column, op: op, operand: literal}
-	if literal == "" {
-		node.operand = strings.ReplaceAll(quoted, "''", "'")
-	}
-	if strings.Contains(node.operand, "{{") {
-		raw, ok := strings.CutPrefix(node.operand, "{{")
-		raw, closed := strings.CutSuffix(raw, "}}")
-		if args, found := cutTemplateWord(raw, "jsonPath"); ok && closed && found {
-			field, err := csvJSONPath(args)
-			if err != nil {
-				return nil, err
-			}
-			node.ref = field
-			return node, nil
-		}
-		var field templatePart
-		if !ok || !closed || field.parseRequestField(raw) != nil {
-			return nil, errors.New("data lookup expects a request field, a scalar JSONPath or a literal")
-		}
-		node.ref = &field
 	}
 	return node, nil
 }
@@ -373,8 +349,8 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 	}
 	value, valid := p.boundValue(table, column, meta)
 	if !valid {
-		if p.op == csvSame && p.ref != nil {
-			if _, ok := meta.lookup(*p.ref); !ok {
+		if p.op == csvSame && p.dynamicOperand() {
+			if _, ok := p.operandValue(meta); !ok {
 				return func(row []string) csvTruth { return p.compareNulls(table.Cell(column, row[column]).Null(), true) }
 			}
 		}
@@ -393,10 +369,7 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 }
 
 func (p csvPredicate) boundValue(table models.CSVTable, column int, meta requestMetadata) (models.CSVValue, bool) {
-	operand, present := p.operand, true
-	if p.ref != nil {
-		operand, present = meta.lookup(*p.ref)
-	}
+	operand, present := p.operandValue(meta)
 	if !present || p.op == "NULL" {
 		return models.CSVValue{}, false
 	}

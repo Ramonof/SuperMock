@@ -54,6 +54,9 @@ func (p *csvPredicate) bodyFields() csvBodyFields {
 		return 0
 	}
 	fields := csvFieldBody(p.ref) | p.arithmetic.bodyFields() | p.rhs.bodyFields() | p.left.bodyFields() | p.right.bodyFields()
+	for _, part := range p.parts {
+		fields |= csvFieldBody(part.ref)
+	}
 	for i := range p.list {
 		fields |= p.list[i].bodyFields()
 	}

@@ -33,7 +33,7 @@ func TestCSVInUsesTypedValuesAndSQLNulls(t *testing.T) {
 }
 
 func TestCSVInRejectsMalformedAndUnboundedLists(t *testing.T) {
-	for _, q := range []string{"id IN ()", "id IN ('a',)", "id IN ('a' 'b')", "id IN (true", "id IN (SELECT id)", "id IN ('bad{{request.path}}')", "id IN (" + strings.Repeat("1,", 300) + "2)"} {
+	for _, q := range []string{"id IN ()", "id IN ('a',)", "id IN ('a' 'b')", "id IN (true", "id IN (SELECT id)", "id IN ('bad{{request.path}')", "id IN (" + strings.Repeat("1,", 300) + "2)"} {
 		if _, err := parseCSVFilter(&models.CSVBinding{Name: "source", Where: q}); err == nil {
 			t.Errorf("accepted %.50q", q)
 		}

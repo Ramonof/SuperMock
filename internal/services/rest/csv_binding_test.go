@@ -120,7 +120,7 @@ func TestCSVBetweenWithTypedBounds(t *testing.T) {
 			t.Fatalf("%s: got %q want %q", tc.where, got, tc.want)
 		}
 	}
-	for _, bad := range []string{"qty BETWEEN 1", "qty BETWEEN 1 OR 2", "qty BETWEEN 1 AND", "qty BETWEEN 1 AND 'bad{{request.query.x}}'"} {
+	for _, bad := range []string{"qty BETWEEN 1", "qty BETWEEN 1 OR 2", "qty BETWEEN 1 AND", "qty BETWEEN 1 AND 'bad{{request.query.x}'"} {
 		if _, err := parseCSVFilter(&models.CSVBinding{Name: "source", Where: bad}); err == nil {
 			t.Fatal(bad)
 		}

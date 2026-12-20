@@ -48,8 +48,8 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			}
 		} else if p.op == "NULL" {
 			v = nil
-		} else if p.ref != nil {
-			if s, ok := meta.lookup(*p.ref); ok {
+		} else if p.dynamicOperand() {
+			if s, ok := p.operandValue(meta); ok {
 				v = s
 			} else {
 				v = nil

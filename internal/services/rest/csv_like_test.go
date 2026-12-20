@@ -151,6 +151,11 @@ func TestCombinedLikeLimitsAndParameters(t *testing.T) {
 }
 
 func TestDatabaseCombinedLike(t *testing.T) {
+	checkCombinedNameFilters(t, combinedLikeCases)
+}
+
+func checkCombinedNameFilters(t *testing.T, cases []struct{ where, want string }) {
+	t.Helper()
 	meta := combinedLikeRequest(t)
 	for _, driver := range []string{"postgresql", "mysql", "sqlserver", "oracle"} {
 		t.Run(driver, func(t *testing.T) {
@@ -164,7 +169,7 @@ func TestDatabaseCombinedLike(t *testing.T) {
 				data += " UNION ALL SELECT " + row + from
 			}
 			data += ") t"
-			for _, tc := range combinedLikeCases {
+			for _, tc := range cases {
 				checkFilterRows(t, db, driver, data, meta, tc.where+" ORDER BY id", tc.want)
 			}
 		})

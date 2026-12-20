@@ -69,7 +69,7 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool
 		if m == nil {
 			return nil
 		}
-		value, err := csvOperandPredicate("", "", m[1], "")
+		value, err := p.scalarOperand("", "", m[1], "")
 		if err != nil || value.ref == nil {
 			return nil
 		}
@@ -258,16 +258,12 @@ func (p csvPredicate) bindArithmetic(table models.CSVTable, meta requestMetadata
 		return p.compareNumbers(evaluate, p.rhs.bind(table, meta))
 	}
 	unknown := func([]string) csvTruth { return csvUnknown }
-	text := p.operand
-	if p.ref != nil {
-		var found bool
-		text, found = meta.lookup(*p.ref)
-		if !found {
-			if p.op == csvSame {
-				return p.compareNumbers(evaluate, func([]string) *big.Rat { return nil })
-			}
-			return unknown
+	text, found := p.operandValue(meta)
+	if !found {
+		if p.op == csvSame {
+			return p.compareNumbers(evaluate, func([]string) *big.Rat { return nil })
 		}
+		return unknown
 	}
 	bound := arithmeticValue(text)
 	if bound == nil {
