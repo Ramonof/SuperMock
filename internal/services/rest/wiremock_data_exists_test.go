@@ -74,7 +74,7 @@ func TestWireDataExistsNativeBindingsRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (m.Request.CustomMatcher != nil) != (binding.Kind == "database") {
+		if (m.Request.CustomMatcher != nil) != (binding.SourceProjectID == 0) {
 			t.Fatal(binding)
 		}
 		restored, err := m.stub(1)
@@ -112,5 +112,60 @@ func TestWireDatabaseIDWithoutMetadata(t *testing.T) {
 		if _, err := decodeWireDataExists(json.RawMessage(strings.Replace(string(raw), "database:stock", id, 1)), nil); err == nil {
 			t.Fatal(id)
 		}
+	}
+}
+
+func TestWireDataExistsOptionalResults(t *testing.T) {
+	const raw = `{"request":{"method":"GET","urlPath":"/stock","customMatcher":{"name":"data-exists","parameters":{"id":"catalog","query":"sku = '{{request.query.sku}}'","matcherEnabled":false}}},"response":{"body":"item={{data.items.0.name}}","transformers":["response-template"]}}`
+	for _, flag := range []string{"true", "false", "null", "1", `"false"`} {
+		var m wireMapping
+		if err := json.Unmarshal([]byte(strings.Replace(raw, "false", flag, 1)), &m); err != nil {
+			t.Fatal(err)
+		}
+		stub, err := m.stub(1)
+		if flag != "true" && flag != "false" {
+			if err == nil {
+				t.Fatal(flag)
+			}
+			continue
+		}
+		if err != nil || stub.CSVBinding().AllowEmpty != (flag == "false") {
+			t.Fatal(stub, err)
+		}
+		exported, err := mappingFromStub(stub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exported.Metadata = nil
+		restored, err := exported.stub(1)
+		if err != nil || *restored.CSVBinding() != *stub.CSVBinding() {
+			t.Fatal(restored, err)
+		}
+		restored.ID = 1
+		store := &bindingTestStore{testStore: &testStore{stubs: []models.RestStub{restored}}, data: "sku,name\n42,Paper\n"}
+		service := New(nil, store, store, store, store)
+		for _, sku := range []string{"42", "99"} {
+			w := httptest.NewRecorder()
+			service.ServeStub(w, httptest.NewRequest("GET", "/projects/1/stock?sku="+sku, nil))
+			if sku == "42" {
+				if w.Code != 200 || w.Body.String() != "item=Paper" {
+					t.Fatal(flag, w.Code, w.Body.String())
+				}
+			} else if flag == "false" {
+				if w.Code != 200 || w.Body.String() != "item=" {
+					t.Fatal(w.Code, w.Body.String())
+				}
+			} else if w.Code != 404 {
+				t.Fatal(w.Code, w.Body.String())
+			}
+		}
+	}
+	opt := json.RawMessage(`{"name":"data-exists","parameters":{"id":"database:stock","matcherEnabled":false}}`)
+	binding, err := decodeWireDataExists(opt, nil)
+	if err != nil || !binding.AllowEmpty || binding.Kind != "database" {
+		t.Fatal(binding, err)
+	}
+	if _, err = decodeWireDataExists(opt, &models.CSVBinding{Name: "stock", Kind: "database"}); err == nil {
+		t.Fatal("accepted conflicting allowEmpty")
 	}
 }

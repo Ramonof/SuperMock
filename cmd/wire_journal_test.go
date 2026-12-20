@@ -175,6 +175,11 @@ func checkJournalRemoval(t *testing.T, call mappingCall, root, alias, owner, rea
 	t.Helper()
 	const filter = `{"method":"GET","urlPathPattern":"/journal-.+"}`
 	call("POST", root+"/remove", reader, filter, 403)
+	const optional = `"customMatcher":{"name":"data-exists","parameters":{"id":"catalog","matcherEnabled":false}}`
+	call("POST", root+"/remove", owner, "{"+optional+"}", 400)
+	if got := call("POST", root+"/count", reader, `{"urlPath":"/journal-two",`+optional+"}", 200); strings.TrimSpace(got) != `{"count":1}` {
+		t.Fatal(got)
+	}
 	for _, bad := range []string{"", "{}", `{"method":"ANY"}`, `{"method":"POST","method":"GET"}`, `{"headers":{"X":{"equalTo":"a","equalTo":"b"}}}`, `{"urls":"/journal-one"}`} {
 		call("POST", root+"/remove", owner, bad, 400)
 	}

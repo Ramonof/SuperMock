@@ -128,7 +128,13 @@ func (s *Rest) requestJournalOptions(w http.ResponseWriter, r *http.Request, fil
 		options.filter.Rules.BasicAuthCredentials = credentials
 	}
 	if err == nil && binding != nil {
-		options.filter.Custom, err = s.journalDataExists(r, binding, options.filter.Rules)
+		if binding.AllowEmpty {
+			// A disabled existence check adds no restriction and must not
+			// satisfy the nonempty filter guard on a journal deletion.
+			_, err = parseCSVFilter(binding)
+		} else {
+			options.filter.Custom, err = s.journalDataExists(r, binding, options.filter.Rules)
+		}
 	}
 	if err == nil && (route.method != nil || route.path != nil) {
 		route.next = options.filter.Custom
