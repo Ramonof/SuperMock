@@ -100,6 +100,10 @@ func (m *dateComparison) matches(value string) bool {
 }
 
 func (m *dateComparison) matchesAt(value string, now time.Time) bool {
+	return m.matchesIn(value, now, time.Local)
+}
+
+func (m *dateComparison) matchesIn(value string, now time.Time, local *time.Location) bool {
 	var actual time.Time
 	var actualZoned bool
 	var err error
@@ -120,7 +124,9 @@ func (m *dateComparison) matchesAt(value string, now time.Time) bool {
 	if !zoned {
 		actual = wallClock(actual, time.UTC)
 	} else if !actualZoned {
-		actual = wallClock(actual, time.Local)
+		// Local parsers encode the wall clock in UTC. Resolve it once using
+		// the system zone, including skipped and repeated local times.
+		actual = resolveLocalDateTime(actual, local)
 	}
 	switch m.operator {
 	case "before":
