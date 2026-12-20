@@ -33,7 +33,7 @@ func TestRateLimitAdmissionProtocol(t *testing.T) {
 	}
 	ctx := context.Background()
 	bundle := []byte(`{"mappings":[]}`)
-	if err = e.LoadWithLimits(ctx, bundle, limits); err != nil {
+	if err = e.LoadSnapshot(ctx, bundle, limits, nil); err != nil {
 		t.Fatal(err)
 	}
 	request := func(want string, fail bool) {

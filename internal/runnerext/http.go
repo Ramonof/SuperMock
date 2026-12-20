@@ -16,6 +16,7 @@ import (
 
 	"SuperStub/internal/httpdelivery"
 	"SuperStub/internal/runnerproxy"
+	"SuperStub/internal/services/rest"
 )
 
 const maxBody = 20 << 20
@@ -84,7 +85,25 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid extension request", 400)
 		return
 	}
-	reply, err := e.send(runnerproxy.ListenerContext(r), op, payload, nil)
+	// Admission and evaluation must observe the same mapping bundle. The
+	// validator uses its own body reader so filters still see the original.
+	ctx := runnerproxy.ListenerContext(r)
+	var validate rest.PlaybackResponseCheck
+	accepted := true
+	reply, err := e.withWorker(ctx, func() (response, error) {
+		if op == 'R' && e.openAPI != nil {
+			req := r.Clone(ctx)
+			req.Body = io.NopCloser(bytes.NewReader(body))
+			validate, accepted = e.openAPI.CheckRequest(w, req)
+			if !accepted {
+				return response{}, nil
+			}
+		}
+		return e.exchange(ctx, op, payload, nil)
+	})
+	if !accepted {
+		return
+	}
 	if err != nil {
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
@@ -106,6 +125,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			receipt, _ := json.Marshal([2]uint64{reply.Delivery, uint64(elapsed)})
 			_, _ = e.send(context.WithoutCancel(r.Context()), 'C', receipt, nil)
 		}()
+	}
+	if validate != nil && reply.Matched && reply.Fault == "" && !validate(reply.Status, reply.Headers, reply.Body) {
+		return
 	}
 	if reply.callbacks != nil {
 		defer reply.callbacks()

@@ -141,6 +141,9 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 			return nil, fmt.Errorf("service %q: %w", key, err)
 		}
 		instance := &playbackService{proxyOrigins: cfg.proxyOrigins, webhooks: group.webhooks, rpc: opt.grpcPlayback, config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
+		if svc.OpenAPI != nil && svc.OpenAPI.ValidationMode != nil {
+			instance.validationMode = *svc.OpenAPI.ValidationMode
+		}
 		instance.useExtensions = extensions != nil && opt.grpcPlayback == nil
 		if _, err := instance.reload(); err != nil {
 			return nil, fmt.Errorf("service %q: %w", key, err)

@@ -362,7 +362,8 @@ class ExtensionHost implements Container {
         if (proxyEnabled && !app.getExtensions().ofType(com.github.tomakehurst.wiremock.http.client.HttpClientFactory.class).isEmpty())
             throw new IllegalArgumentException("Runner manages the proxy HTTP client");
         var extensions = app.getExtensions();
-        delivery = extensions.ofType(ServeEventListener.class).isEmpty()
+        delivery = !Boolean.getBoolean("supermock.runner.openapi")
+                && extensions.ofType(ServeEventListener.class).isEmpty()
                 && extensions.ofType(PostServeAction.class).isEmpty()
             ? null : new DeliveryHandler(app, config, extensions);
         stubs = delivery == null ? app.buildStubRequestHandler() : delivery;
@@ -609,7 +610,11 @@ class ExtensionHost implements Container {
             output.put("chunks", res.getChunkedDribbleDelay());
             if (res.getFault() != null) output.put("fault", res.getFault().name());
         }, null);
-        if (!isAdmin && delivery != null) output.put("delivery", delivery.sequence);
+        if (!isAdmin && delivery != null) {
+            output.put("delivery", delivery.sequence);
+            var sent = delivery.pending.get(delivery.sequence);
+            if (sent != null) output.put("matched", sent.event().getWasMatched());
+        }
         return output;
     }
 

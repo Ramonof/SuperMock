@@ -53,7 +53,12 @@ type listenerCertificate struct {
 	Alias    string  `yaml:"alias"`
 }
 
+type serviceOpenAPI struct {
+	ValidationMode *string `yaml:"validation_mode,omitempty"`
+}
+
 type recorderService struct {
+	OpenAPI               *serviceOpenAPI   `yaml:"open_api,omitempty"`
 	Slug                  string            `yaml:"slug,omitempty"`
 	Description           string            `yaml:"description,omitempty"`
 	Tags                  []string          `yaml:"tags,omitempty"`
@@ -86,6 +91,7 @@ type profileHTTPS struct {
 }
 
 type serviceOverrides struct {
+	OpenAPI               *serviceOpenAPI   `yaml:"open_api"`
 	HTTPS                 *profileHTTPS     `yaml:"https"`
 	Target                *string           `yaml:"target"`
 	Originals             map[string]string `yaml:"originals"`
@@ -211,6 +217,17 @@ func parseRecorderManifest(config, profile string, raw []byte) (recorderManifest
 				return m, fmt.Errorf("service %s: %w", name, err)
 			}
 		}
+		if s.OpenAPI != nil && s.OpenAPI.ValidationMode != nil {
+			switch *s.OpenAPI.ValidationMode {
+			case "none":
+			case "soft", "hard":
+				if strings.EqualFold(s.Type, "grpc") {
+					return m, fmt.Errorf("service %s: open_api validation requires HTTP", name)
+				}
+			default:
+				return m, fmt.Errorf("service %s: expected open_api.validation_mode none, soft or hard", name)
+			}
+		}
 		if s.HTTPS != nil {
 			s.HTTPS.Certificate = inheritListenerCertificate(s.HTTPS.Certificate, m.Global.HTTPS.Certificate)
 		}
@@ -225,6 +242,9 @@ func (p serviceOverrides) apply(s *recorderService) error {
 		return errors.New("choose target or originals.default in profile")
 	}
 	maps.Copy(s.Originals, p.Originals)
+	if p.OpenAPI != nil && p.OpenAPI.ValidationMode != nil {
+		s.OpenAPI = p.OpenAPI
+	}
 	if p.Target != nil {
 		s.Originals["default"] = *p.Target
 	}

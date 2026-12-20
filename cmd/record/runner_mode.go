@@ -37,7 +37,7 @@ func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recor
 			snapshot := *service.current.Load()
 			engine, err := p.group.extensions.Start(ctx, service.initial, rest.PlaybackOptions{
 				Sources: service.catalog.byID, Missing: service.missingSource, ProxyOrigins: service.proxyOrigins, RateLimits: snapshot.limits.limits,
-				Webhooks: service.webhooks,
+				Webhooks: service.webhooks, OpenAPI: snapshot.contract.validator,
 			})
 			if err != nil {
 				return fmt.Errorf("service %q: %w", service.name, err)

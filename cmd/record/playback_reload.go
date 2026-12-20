@@ -19,13 +19,15 @@ import (
 )
 
 type playbackSnapshot struct {
-	limits  playbackLimitFile
-	files   bodyFileHashes
-	hash    [sha256.Size]byte
-	handler http.Handler
+	contract playbackContractFile
+	limits   playbackLimitFile
+	files    bodyFileHashes
+	hash     [sha256.Size]byte
+	handler  http.Handler
 }
 
 type playbackService struct {
+	validationMode          string
 	webhooks                *rest.PlaybackWebhooks
 	proxyOrigins            runnerproxy.Origins
 	useExtensions           bool
@@ -93,7 +95,11 @@ func (s *playbackService) reload() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if old != nil && old.hash == hash && old.limits.hash == limits.hash && old.files.unchanged(dir) {
+	contract, err := s.readContract(dir, old)
+	if err != nil {
+		return false, err
+	}
+	if old != nil && old.hash == hash && old.limits.hash == limits.hash && old.contract.hash == contract.hash && old.files.unchanged(dir) {
 		return false, nil
 	}
 	data, err := parseMappingBundle(raw, true)
@@ -107,10 +113,10 @@ func (s *playbackService) reload() (bool, error) {
 	if s.useExtensions {
 		if s.engine == nil {
 			s.initial = data
-		} else if err := s.engine.LoadWithLimits(context.Background(), data, limits.limits); err != nil {
+		} else if err := s.engine.LoadSnapshot(context.Background(), data, limits.limits, contract.validator); err != nil {
 			return false, err
 		}
-		s.current.Store(&playbackSnapshot{hash: hash, files: files, handler: s.engine, limits: limits})
+		s.current.Store(&playbackSnapshot{hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
 		return true, nil
 	}
 	var sources rest.PlaybackSources
@@ -118,12 +124,12 @@ func (s *playbackService) reload() (bool, error) {
 		sources = s.catalog.byID
 	}
 	handler, err := rest.NewPlaybackWithOptions(data, rest.PlaybackOptions{
-		Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits,
+		Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits, OpenAPI: contract.validator,
 	})
 	if err != nil {
 		return false, err
 	}
-	s.current.Store(&playbackSnapshot{hash: hash, files: files, handler: handler, limits: limits})
+	s.current.Store(&playbackSnapshot{hash: hash, files: files, contract: contract, handler: handler, limits: limits})
 	return true, nil
 }
 

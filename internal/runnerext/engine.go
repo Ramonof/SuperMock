@@ -85,6 +85,7 @@ func regularJar(path string) bool {
 }
 
 type Engine struct {
+	openAPI      *rest.PlaybackOpenAPI
 	webhooks     *rest.PlaybackWebhooks
 	groups       callbackGroups
 	proxyOrigins runnerproxy.Origins
@@ -101,6 +102,7 @@ type Engine struct {
 }
 
 type response struct {
+	Matched   bool
 	callbacks func()
 	Error     string
 	Delivery  uint64
@@ -131,7 +133,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, opts rest.PlaybackO
 	if err = os.WriteFile(src, hostSource, 0600); err != nil {
 		return nil, err
 	}
-	args := []string{"-Xmx256m", "-Dfile.encoding=UTF-8", fmt.Sprintf("-Dsupermock.runner.proxy=%t", len(opts.ProxyOrigins) > 0), "--class-path", cfg.core, src}
+	args := []string{"-Xmx256m", "-Dfile.encoding=UTF-8", fmt.Sprintf("-Dsupermock.runner.proxy=%t", len(opts.ProxyOrigins) > 0), fmt.Sprintf("-Dsupermock.runner.openapi=%t", opts.OpenAPI != nil), "--class-path", cfg.core, src}
 	e.cmd = exec.Command(cfg.java, append(args, cfg.jars...)...)
 	e.cmd.Dir = dir
 	// Do not inherit API tokens, JVM injection options or a user classpath.
@@ -154,7 +156,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, opts rest.PlaybackO
 	if err = e.cmd.Start(); err != nil {
 		return nil, err
 	}
-	if err = e.LoadWithLimits(ctx, bundle, opts.RateLimits); err != nil {
+	if err = e.LoadSnapshot(ctx, bundle, opts.RateLimits, opts.OpenAPI); err != nil {
 		return nil, fmt.Errorf("start extension host with JDK 17+, WireMock Standalone and registered extensions: %w", err)
 	}
 	started = true
@@ -176,16 +178,17 @@ func (e *Engine) Close() {
 }
 
 type pendingLoad struct {
+	openAPI *rest.PlaybackOpenAPI
 	groups  callbackGroups
 	queries map[int]*rest.PlaybackDataQuery
 	limits  *rest.PlaybackRateLimits
 }
 
 func (e *Engine) Load(ctx context.Context, bundle []byte) error {
-	return e.LoadWithLimits(ctx, bundle, nil)
+	return e.LoadSnapshot(ctx, bundle, nil, nil)
 }
 
-func (e *Engine) LoadWithLimits(ctx context.Context, bundle []byte, limits *rest.PlaybackRateLimits) error {
+func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, limits *rest.PlaybackRateLimits, openAPI *rest.PlaybackOpenAPI) error {
 	var data struct {
 		Mappings json.RawMessage `json:"mappings"`
 	}
@@ -196,7 +199,7 @@ func (e *Engine) LoadWithLimits(ctx context.Context, bundle []byte, limits *rest
 	if err != nil {
 		return err
 	}
-	_, err = e.send(ctx, 'L', data.Mappings, &pendingLoad{queries: queries, limits: limits})
+	_, err = e.send(ctx, 'L', data.Mappings, &pendingLoad{queries: queries, limits: limits, openAPI: openAPI})
 	return err
 }
 
@@ -244,12 +247,21 @@ func (e *Engine) compileMappings(rawMappings json.RawMessage) (map[int]*rest.Pla
 // Serialize updates with requests so no call can see half-loaded mappings.
 // Delays are applied in Go after the worker has returned its result.
 func (e *Engine) send(ctx context.Context, op byte, payload []byte, pending *pendingLoad) (response, error) {
+	return e.withWorker(ctx, func() (response, error) { return e.exchange(ctx, op, payload, pending) })
+}
+
+func (e *Engine) withWorker(ctx context.Context, run func() (response, error)) (response, error) {
 	select {
 	case <-ctx.Done():
 		return response{}, ctx.Err()
 	case e.gate <- struct{}{}:
 	}
 	defer func() { <-e.gate }()
+	return run()
+}
+
+// Call only while holding the worker gate.
+func (e *Engine) exchange(ctx context.Context, op byte, payload []byte, pending *pendingLoad) (response, error) {
 	var request bytes.Buffer
 	request.WriteByte(op)
 	if err := json.Compact(&request, payload); err != nil {
@@ -353,6 +365,7 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, pending *pen
 		if err == nil && op == 'L' {
 			// Commit predicates and budgets together after JVM validation.
 			e.queries, e.limits, e.groups = pending.queries, pending.limits, pending.groups
+			e.openAPI = pending.openAPI
 		}
 		return reply, err
 	}

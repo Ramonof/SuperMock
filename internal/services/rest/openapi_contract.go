@@ -32,6 +32,7 @@ type contractStore interface {
 }
 
 type cachedContract struct {
+	warn              func(string)
 	project           int
 	revision          int64
 	router            routers.Router
@@ -274,6 +275,9 @@ func contractWriteOK(w http.ResponseWriter, err error) bool {
 }
 
 func (s *Rest) projectContract(ctx context.Context, project int) (*cachedContract, error) {
+	if local, ok := s.stubProvider.(*playbackStore); ok && local.openAPI != nil {
+		return &local.openAPI.contract, nil
+	}
 	store, ok := s.stubProvider.(contractStore)
 	if !ok {
 		return nil, nil
@@ -324,6 +328,7 @@ func contractReadError(w http.ResponseWriter, err error) int {
 }
 
 type contractCheck struct {
+	warn       func(string)
 	graph      graphValidation
 	response   *openapi3filter.RequestValidationInput
 	errorInput *openapi3filter.RequestValidationInput
@@ -367,6 +372,17 @@ func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, pro
 	if contract == nil {
 		return check, true
 	}
+	check, status := contract.checkRequest(w, r, path, escapedPath)
+	if status != 0 {
+		s.logUnservedContractIssues(r, project, path, status, check.issues)
+	}
+	return check, status == 0
+}
+
+// A nonzero status means the validation error has already been written.
+func (contract *cachedContract) checkRequest(w http.ResponseWriter, r *http.Request, path, escapedPath string) (contractCheck, int) {
+	var check contractCheck
+	check.warn = contract.warn
 	check.soft = contract.soft
 	check.errorMedia = contract.errorMedia
 	req := r.Clone(r.Context())
@@ -391,11 +407,11 @@ func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, pro
 		}
 	}
 	if err == nil {
-		return check, true
+		return check, 0
 	}
 	check.addIssues("request", err)
 	if check.soft {
-		return check, true
+		return check, 0
 	}
 	status := http.StatusBadRequest
 	var size *http.MaxBytesError
@@ -409,8 +425,7 @@ func (s *Rest) acceptContractRequest(w http.ResponseWriter, r *http.Request, pro
 	} else {
 		writeContractError(w, status, err)
 	}
-	s.logUnservedContractIssues(r, project, path, status, check.issues)
-	return check, false
+	return check, status
 }
 
 func writeContractError(w http.ResponseWriter, status int, err error) {
@@ -431,6 +446,9 @@ func contractFailures(err error) []error {
 }
 
 func (check *contractCheck) addIssues(direction string, err error) {
+	if check.warn != nil {
+		check.warn(direction)
+	}
 	for _, failure := range contractFailures(err) {
 		check.issues = append(check.issues, contractIssue(direction, failure))
 	}
