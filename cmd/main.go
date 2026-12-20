@@ -60,7 +60,7 @@ func App() {
 		panic(err)
 	}
 
-	srvRest := startRestServer(storage, logger, cfg.GRPC.Port)
+	srvRest := startRestServer(storage, logger, cfg.GRPC.Port, cfg.CORS.AllowedOrigins)
 	srvGrpc := startGrpcServer(storage, logger, cfg.GRPC)
 
 	gracefulShutdown(srvRest, srvGrpc, logger)
@@ -222,28 +222,8 @@ func parseRPCMethod(fullMethod string) (service, method string, err error) {
 	return service, method, nil
 }
 
-type MyServer struct {
-	r *mux.Router
-}
-
-func (s *MyServer) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
-	fmt.Println("fasda")
-	if origin := req.Header.Get("Origin"); origin != "" {
-		rw.Header().Set("Access-Control-Allow-Origin", origin)
-		rw.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS, PUT, DELETE")
-		rw.Header().Set("Access-Control-Allow-Headers",
-			"Accept, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization")
-	}
-
-	if req.Method == "OPTIONS" {
-		return
-	}
-
-	s.r.ServeHTTP(rw, req)
-}
-
-func startRestServer(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *http.Server {
-	router := setupRouter(storage, log, grpcPort)
+func startRestServer(storage *postgresql.Storage, log *slog.Logger, grpcPort int, allowedOrigins []string) *http.Server {
+	router := setupRouter(storage, log, grpcPort, allowedOrigins)
 
 	srv := newRESTHTTPServer(router)
 
@@ -257,10 +237,9 @@ func startRestServer(storage *postgresql.Storage, log *slog.Logger, grpcPort int
 	return srv
 }
 
-func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int) *mux.Router {
+func setupRouter(storage *postgresql.Storage, log *slog.Logger, grpcPort int, allowedOrigins []string) *mux.Router {
 	router := mux.NewRouter()
-	router.Use(CORSMiddleware(log))
-	router.Use(ContentTypeMiddleware())
+	router.Use(CORSMiddleware(log, allowedOrigins))
 	router.HandleFunc("/api/v1/login", utils.Authenticate).Methods("POST", "OPTIONS")
 	usersvc.RegisterSSO(router, storage)
 	usersvc.RegisterInvitations(router, storage)
@@ -375,29 +354,27 @@ func registerWorkspaceAPI(subRouter *mux.Router, storage *postgresql.Storage, gr
 
 }
 
-func CORSMiddleware(log *slog.Logger) func(next http.Handler) http.Handler {
+func CORSMiddleware(log *slog.Logger, allowedOrigins []string) func(next http.Handler) http.Handler {
+	allowed := make(map[string]struct{}, len(allowedOrigins))
+	for _, origin := range allowedOrigins {
+		allowed[strings.TrimSpace(origin)] = struct{}{}
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Add("Vary", "Origin")
 			if origin := r.Header.Get("Origin"); origin != "" {
-				w.Header().Set("Access-Control-Allow-Credentials", "true")
-				w.Header().Set("Access-Control-Allow-Origin", origin)
-				w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS, PUT, PATCH, DELETE")
-				w.Header().Set("Access-Control-Allow-Headers",
-					"Accept, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization")
-				log.Debug(origin)
+				if _, ok := allowed[origin]; ok {
+					w.Header().Set("Access-Control-Allow-Credentials", "true")
+					w.Header().Set("Access-Control-Allow-Origin", origin)
+					w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS, PUT, PATCH, DELETE")
+					w.Header().Set("Access-Control-Allow-Headers",
+						"Accept, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization")
+					log.Debug("CORS origin allowed", "origin", origin)
+				}
 			}
 			if r.Method == "OPTIONS" {
 				return
 			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-func ContentTypeMiddleware() func(next http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
 			next.ServeHTTP(w, r)
 		})
 	}

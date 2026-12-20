@@ -13,6 +13,11 @@ type Config struct {
 	DB   DBConfig   `yaml:"db"`
 	GRPC GRPCConfig `yaml:"grpc" env-prefix:"GRPC_"`
 	Auth AuthConfig `yaml:"auth" env-prefix:"AUTH_"`
+	CORS CORSConfig `yaml:"cors" env-prefix:"CORS_"`
+}
+
+type CORSConfig struct {
+	AllowedOrigins []string `yaml:"allowed_origins" env:"ALLOWED_ORIGINS" env-separator:"," env-default:"http://localhost:5173,http://127.0.0.1:5173"`
 }
 
 type AuthConfig struct {
@@ -35,7 +40,7 @@ type DBConfig struct {
 }
 
 func MustLoad() *Config {
-	cfg := funcName()
+	cfg := readEnv()
 	if cfg.Env != "local" {
 		return &cfg
 	}
@@ -49,8 +54,6 @@ func MustLoad() *Config {
 		panic("config file does not exist: " + configPath)
 	}
 
-	//var cfg Config
-
 	if err := cleanenv.ReadConfig(configPath, &cfg); err != nil {
 		panic("config path is empty: " + err.Error())
 	}
@@ -58,7 +61,7 @@ func MustLoad() *Config {
 	return &cfg
 }
 
-func funcName() Config {
+func readEnv() Config {
 	var cfg Config
 
 	err := cleanenv.ReadEnv(&cfg)
