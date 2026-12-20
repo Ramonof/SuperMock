@@ -12,7 +12,7 @@ import (
 )
 
 // Cloud's response-template keys use different names from OpenAPI x-faker.
-var templateFakers = stringFakers(baseFakers, commerceFakers, technologyFakers, textFakers, natureFakers, foodFakers, transportFakers, educationFakers, sportsFakers, geographyFakers, measurementFakers, hardwareFakers, mediaFakers, cloudFakers, hashingFakers, dictionaryFakers)
+var templateFakers = stringFakers(baseFakers, commerceFakers, technologyFakers, textFakers, natureFakers, foodFakers, transportFakers, educationFakers, sportsFakers, geographyFakers, measurementFakers, hardwareFakers, mediaFakers, cloudFakers, hashingFakers, dictionaryFakers, codeFakers)
 
 func stringFakers(groups ...map[string]func() string) map[string]func() string {
 	result := make(map[string]func() string)
@@ -135,6 +135,12 @@ func fakerNationalPhone() string {
 }
 
 var templateIntegerFakers = map[string]func() int64{
+	"Barcode.ean8":              fakerBarcode(8),
+	"Barcode.gtin8":             fakerBarcode(8),
+	"Barcode.gtin13":            fakerBarcode(13),
+	"Barcode.ean13":             fakerBarcode(13),
+	"Barcode.gtin14":            fakerBarcode(14),
+	"Barcode.gtin12":            fakerBarcode(12),
 	"Internet.port":             func() int64 { return int64(gofakeit.Number(0, 65535)) },
 	"Number.randomDigit":        func() int64 { return int64(gofakeit.Number(0, 9)) },
 	"Number.randomDigitNotZero": func() int64 { return int64(gofakeit.Number(1, 9)) },

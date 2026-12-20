@@ -25,6 +25,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026. [Штрихкоды и идентификаторы](https://docs.wiremock.io/response-templating/random-faker).** Добавлены 16 полей `Barcode` и `Code` с контрольными цифрами GTIN, ISBN и IMEI и отдельными составляющими ISBN.
+
 **20 декабря 2026. Словари [Faker](https://docs.wiremock.io/response-templating/random-faker).** В шаблоны ответов добавлено 441 строковое поле на основе английских словарей Datafaker 2.5.3. Сборка и выполнение сервера не требуют Java или загрузки данных из сети.
 
 **20 декабря 2026. Тестовые значения [Hashing](https://docs.wiremock.io/response-templating/random-faker).** В шаблонах доступны случайные строки форматов `md2`, `md5`, `sha1`, `sha256`, `sha384` и `sha512`.
