@@ -4,6 +4,10 @@
 
 Для маршрута `/users/{id}` шаблон `{{request.method}} user={{request.path.[1]}} view={{request.query.view}}` при вызове `GET /projects/7/users/42?view=short` вернёт `GET user=42 view=short`.
 
+## Генерация тестовых данных
+
+Вызов `{{random 'Name.firstName'}}` выбирает новое значение при каждом выполнении. [Полный список ключей](../internal/services/rest/testdata/faker-keys.txt) содержит 910 имён из 189 категорий [справочника WireMock Cloud](https://docs.wiremock.io/response-templating/random-faker). Регистр важен. Набор относится к шаблонам ответов REST. Расширение OpenAPI `x-faker` использует отдельный список.
+
 Для тестового ответа облачного API используйте `{{random 'Aws.albARN'}}`, `{{random 'Azure.resourceGroup'}}` или `{{random 'Azure.tenantId'}}`. Как в Datafaker, `Aws.accountId` выдаёт десять цифр с начальным нулём. Идентификаторы синтетические, каждый вызов выбирает значения независимо.
 
 Для имитации контрольной суммы `{{random 'Hashing.sha256'}}` возвращает 64 случайных шестнадцатеричных символа в нижнем регистре. Поля `Hashing` не зависят от содержимого запроса и не предназначены для проверки целостности.
@@ -29,6 +33,8 @@
 ```handlebars
 {"model":"{{random 'Vehicle.makeAndModel'}}","vin":"{{random 'Vehicle.vin'}}","options":{{random 'Vehicle.carOptions'}}}
 ```
+
+## Справочник выражений
 
 | Выражение | Значение |
 |---|---|
