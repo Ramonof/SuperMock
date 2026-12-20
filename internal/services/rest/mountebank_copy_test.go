@@ -47,8 +47,8 @@ const mbRegexDoc = `{"protocol":"http","stubs":[{"responses":[{"is":{
  ]}]}]}`
 
 func TestMountebankCopyRegex(t *testing.T) {
-	out := serveMBCopy(t, mbRegexDoc, "/http/202?name=Ab-Cd", "first\nid=42\nlast", map[string]string{"X-Ref": "abc"})
-	want := "Ab-Cd / Ab-Cd / Ab / Cd / NAME[3] / id=42 / POST / {{request.method}}"
+	out := serveMBCopy(t, mbRegexDoc, "/http/202?NaMe=Ab-Cd&name=wrong", "first\nid=42\nlast", map[string]string{"X-Ref": "abc"})
+	want := "Ab-Cd / Ab-Cd / Ab / Cd / Ab-Cd[3] / id=42 / POST / {{request.method}}"
 	if out.Code != 202 || out.Body.String() != want || out.Header().Get("X-Ref") != "abc" || strings.Join(out.Header().Values("Set-Cookie"), ";") != "a=Ab;b=Cd" || out.Header().Get("Content-Length") != fmt.Sprint(len(want)) {
 		t.Fatal(out.Code, out.Body.String(), out.Header())
 	}
@@ -68,7 +68,7 @@ func TestMountebankCopyOrderAndSequence(t *testing.T) {
 	store.stubs = store.saved
 	service := newTestService(store)
 	for i := 0; i < 4; i++ {
-		req := httptest.NewRequest("POST", "/projects/1/run?v=%22%24%7B1%7D", strings.NewReader("name=B"))
+		req := httptest.NewRequest("POST", "/projects/1/run?v=%22%24%7B1%7D", strings.NewReader("NaMe=B"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		out := httptest.NewRecorder()
 		service.ServeStub(out, req)
@@ -124,7 +124,7 @@ func TestMountebankCopyJSONAndSize(t *testing.T) {
 	want := `{
     "z": "\"\\",
     "a": "a\"\"\\",
-    "Q": "Q[3]",
+    "\"\\": "\"\\[3]",
     "n": 1.00
 }`
 	if out.Code != 200 || out.Body.String() != want {
@@ -134,5 +134,15 @@ func TestMountebankCopyJSONAndSize(t *testing.T) {
 	src = `{"protocol":"http","stubs":[{"responses":[{"is":{"body":"QQQQQ"},"behaviors":[{"copy":{"from":"body","into":"Q","using":{"method":"regex","selector":".+"}}}]}]}]}`
 	if out = serveMBCopy(t, src, "/ok", body, nil); out.Code != 500 || out.Body.Len() > 100 {
 		t.Error(out.Code, out.Body.Len())
+	}
+}
+
+func TestMountebankCopyKeyCollision(t *testing.T) {
+	src := `{"protocol":"http","stubs":[{"responses":[{"is":{"body":{"outer":{"key":"a","existing":"b"}}},"behaviors":[{"copy":{"from":{"query":"key"},"into":"key","using":{"method":"regex","selector":".+"}}}]}]}]}`
+	for key, want := range map[string]int{"existing": 500, "new": 200} {
+		out := serveMBCopy(t, src, "/ok?kEy="+key, "", nil)
+		if out.Code != want || want == 200 && !strings.Contains(out.Body.String(), `"new": "a"`) {
+			t.Errorf("%s: %d %s", key, out.Code, out.Body.String())
+		}
 	}
 }

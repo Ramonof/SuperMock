@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -108,11 +109,38 @@ type replacement struct {
 }
 type Replacements struct{ items []replacement }
 
+// URL values are normally grouped in a map. Preserve the original order
+// when keys differ only in case, including percent-encoded field names.
+func firstCopyParam(raw, name string) []string {
+	for pair := range strings.SplitSeq(raw, "&") {
+		key, value, _ := strings.Cut(pair, "=")
+		decoded, err := url.QueryUnescape(key)
+		if err != nil || !strings.EqualFold(decoded, name) {
+			continue
+		}
+		v, err := url.QueryUnescape(value)
+		if err == nil {
+			return []string{v}
+		}
+	}
+	return nil
+}
 func (p CopyPlan) Select(req *http.Request, path string, readBody func() ([]byte, error)) (Replacements, error) {
-	in := input{request: req, path: path, query: req.URL.Query(), readBody: readBody}
+	in := input{request: req, path: path, readBody: readBody}
 	var result Replacements
 	for _, rule := range p.rules {
-		candidates := in.values(rule.field, rule.name, true)
+		var candidates []string
+		switch rule.field {
+		case "query":
+			candidates = firstCopyParam(req.URL.RawQuery, rule.name)
+		case "form":
+			in.loadBody(true)
+			if in.form != nil {
+				candidates = firstCopyParam(in.body, rule.name)
+			}
+		default:
+			candidates = in.values(rule.field, rule.name, true)
+		}
 		if in.err != nil {
 			return Replacements{}, in.err
 		}
@@ -152,11 +180,9 @@ func (r Replacements) Apply(value string, remaining *int) (string, error) {
 				}
 				if i > 1 && i < len(tail) && tail[i] == ']' {
 					n, err := strconv.Atoi(tail[1:i])
-					if err == nil && n < len(sub.values) {
+					if err == nil && n < len(sub.values) && strconv.Itoa(n) == tail[1:i] {
 						replacement = sub.values[n]
 						tail = tail[i+1:]
-					} else {
-						replacement = sub.token
 					}
 				}
 			}

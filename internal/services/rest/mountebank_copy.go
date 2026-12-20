@@ -174,9 +174,6 @@ func (cfg mbCopyResponse) renderBody(copies mountebank.Replacements) (string, er
 			continue
 		}
 		end := int(dec.InputOffset())
-		if strings.HasPrefix(strings.TrimLeft(cfg.Body[end:], " \t\r\n"), ":") {
-			continue
-		}
 		updated, err := copies.Apply(original, &remaining)
 		if err != nil {
 			return "", err
@@ -204,5 +201,10 @@ func (cfg mbCopyResponse) renderBody(copies mountebank.Replacements) (string, er
 		return "", errors.New("copied JSON response exceeds size limit")
 	}
 	out.WriteString(cfg.Body[start:])
+	check := json.NewDecoder(strings.NewReader(out.String()))
+	check.UseNumber()
+	if !uniquePattern(check, 0) {
+		return "", errors.New("copy produced duplicate JSON keys")
+	}
 	return out.String(), nil
 }
