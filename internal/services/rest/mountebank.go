@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/mountebank"
 	"github.com/gorilla/mux"
 )
 
@@ -331,7 +332,7 @@ func (entry mbStub) applyPredicates(stub *models.RestStub) error {
 		}
 		for op, rawFields := range p {
 			switch op {
-			case "equals", "contains", "startsWith", "endsWith":
+			case "equals", "contains", "startsWith", "endsWith", "matches":
 			default:
 				return fmt.Errorf("unsupported predicate %q", op)
 			}
@@ -365,11 +366,14 @@ func applyMBField(stub *models.RestStub, cond *models.RequestConditions, field, 
 		}
 		stub.Method = strings.ToUpper(method)
 	case "path":
-		var path string
-		if json.Unmarshal(v, &path) != nil || path == "" || cond.URL != nil {
+		var path *string
+		if json.Unmarshal(v, &path) != nil || path == nil || (*path == "" && op != "matches") || cond.URL != nil {
 			return errors.New("expected a single string path predicate")
 		}
-		pattern := mbLiteralPattern(op, path, sensitive)
+		pattern, err := mbPattern(op, *path, sensitive)
+		if err != nil {
+			return err
+		}
 		rule, err := models.NewURLPattern(pattern, true)
 		if err != nil {
 			return err
@@ -435,7 +439,10 @@ func mbNamedFields(cond *models.RequestConditions, field, op string, v json.RawM
 	return nil
 }
 
-func mbLiteralPattern(op, text string, sensitive bool) string {
+func mbPattern(op, text string, sensitive bool) (string, error) {
+	if op == "matches" {
+		return mountebank.SearchPattern(text, sensitive)
+	}
 	pattern := regexp.QuoteMeta(text)
 	if op == "contains" || op == "endsWith" {
 		pattern = ".*" + pattern
@@ -444,9 +451,9 @@ func mbLiteralPattern(op, text string, sensitive bool) string {
 		pattern += ".*"
 	}
 	if !sensitive {
-		return "(?is)" + pattern
+		return "(?is)" + pattern, nil
 	}
-	return "(?s)" + pattern
+	return "(?s)" + pattern, nil
 }
 
 func mbMatcher(op string, raw json.RawMessage, sensitive bool) ([]byte, error) {
@@ -463,5 +470,21 @@ func mbMatcher(op string, raw json.RawMessage, sensitive bool) ([]byte, error) {
 	if op == "equals" {
 		return json.Marshal(models.StringMatcher{EqualTo: value, CaseInsensitive: !sensitive})
 	}
-	return json.Marshal(map[string]string{"matches": mbLiteralPattern(op, *value, sensitive)})
+	pattern, err := mbPattern(op, *value, sensitive)
+	if err != nil {
+		return nil, err
+	}
+	matcher := models.StringMatcher{Matches: &pattern}
+	// Mountebank tests absent fields as the empty string.
+	if op == "matches" {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil, err
+		}
+		if re.MatchString("") {
+			yes := true
+			matcher = models.StringMatcher{Or: []models.StringMatcher{{Absent: &yes}, matcher}}
+		}
+	}
+	return json.Marshal(matcher)
 }

@@ -118,3 +118,59 @@ func TestMountebankSelectsImposterAndRejectsUnsupportedBatch(t *testing.T) {
 		t.Fatal(r.Code)
 	}
 }
+
+func TestMountebankMatchesSearchAndAnchors(t *testing.T) {
+	const doc = `{"protocol":"http","defaultResponse":{"statusCode":404},"stubs":[{"predicates":[
+ {"matches":{"path":"^/v[0-9]+/(items|parts)$","headers":{"X-Ref":"SKU[.]\\d+"},"query":{"tag":"^fresh","skip":"^$"}}},
+ {"matches":{"body":"item.\\S+\\.end"},"caseSensitive":true}
+ ],"responses":[{"is":{"statusCode":200,"body":"found"}}]}]}`
+	store := &testStore{}
+	if w := importMB(store, doc, ""); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	// Use a decoded copy to exercise persisted expressions as well as import.
+	data, err := store.saved[0].RequestConditions.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conditions models.RequestConditions
+	if err := conditions.Scan(data); err != nil {
+		t.Fatal(err)
+	}
+	store.saved[0].RequestConditions = &conditions
+	store.stubs = store.saved
+	service := newTestService(store)
+	const good = "before\nitem-A.end\nafter"
+	for _, tc := range []struct {
+		path, body string
+		want       int
+	}{
+		{"/V2/PARTS?TAG=old&TAG=Freshly", good, 200},
+		{"/v2/items?tag=fresh&skip=", good, 200},
+		{"/v2/items?tag=fresh&skip=1", good, 404},
+		{"/v2/items/other?tag=fresh", good, 404},
+		{"/v2/items?tag=unfresh", good, 404},
+		{"/v2/items?tag=fresh", "Item-A.end", 404},
+		{"/v2/items?tag=fresh", "item\nA.end", 404},
+		{"/v2/items?tag=fresh", "item\rA.end", 404},
+		{"/v2/items?tag=fresh", "item\u2028A.end", 404},
+	} {
+		req := httptest.NewRequest("POST", "/projects/1"+tc.path, strings.NewReader(tc.body))
+		req.Header.Set("X-Ref", "ref: sku.73 !")
+		w := httptest.NewRecorder()
+		service.ServeStub(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%+v: got %d %q", tc, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestMountebankRejectsInvalidExpressionsBeforeSaving(t *testing.T) {
+	for _, raw := range []string{`"["`, `"a)(b"`, `"(a)\\1"`, `"(?=abc)"`, `"(?i)abc"`, `null`, `4`} {
+		store := &testStore{}
+		doc := fmt.Sprintf(`{"protocol":"http","stubs":[{"responses":[{"is":{}}]},{"predicates":[{"matches":{"path":%s}}],"responses":[{"is":{}}]}]}`, raw)
+		if w := importMB(store, doc, ""); w.Code != 400 || store.batchCalls != 0 {
+			t.Fatal(raw, w.Code, w.Body.String())
+		}
+	}
+}
