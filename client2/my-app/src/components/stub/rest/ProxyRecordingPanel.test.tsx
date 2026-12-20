@@ -148,3 +148,55 @@ it.each(["all", "selected"])("validates %s header matching and submits only the 
     expect(request).toHaveBeenCalledWith({url: "/api/v1/mock-apis/7/recordings/start", method: "POST",
         data: {targetBaseUrl: target, persist: true, repeatsAsScenarios: true, ...option}});
 });
+
+it("validates independent text and binary thresholds and keeps zero", async () => {
+    panel();
+    const deferred = {persist: true, repeatsAsScenarios: true};
+    request.mockResolvedValueOnce({data: ""}).mockResolvedValueOnce({data: {id, target, deferred}});
+    fireEvent.change(screen.getByLabelText("Target API base URL"), {target: {value: target}});
+    fireEvent.click(screen.getByLabelText("Collect mappings until stopped"));
+    fireEvent.click(screen.getByText("Response file thresholds"));
+    const start = screen.getByText("Start recording") as HTMLButtonElement;
+    for (const value of ["-1", "3tb", "1,2 MB", "1e10", "10000000000 GB"]) {
+        fireEvent.change(screen.getByLabelText("Extract text above"), {target: {value}});
+        expect(start.disabled).toBe(true);
+        expect(screen.getByRole("alert")).toBeTruthy();
+    }
+    fireEvent.change(screen.getByLabelText("Extract text above"), {target: {value: " 1.5 KB "}});
+    fireEvent.change(screen.getByLabelText("Extract binary above"), {target: {value: "0"}});
+    fireEvent.click(start);
+    await screen.findByText("Stop and save");
+    expect(request).toHaveBeenCalledWith({url: "/api/v1/mock-apis/7/recordings/start", method: "POST",
+        data: {targetBaseUrl: target, ...deferred, extractBodyCriteria: {textSizeThreshold: "1.5 KB", binarySizeThreshold: "0"}}});
+});
+
+it("offers authorized downloads for external response files and retries without stopping twice", async () => {
+    const file = "recorded-01020304-1234-4aac-8888-000000000000.bin";
+    const inline = "recorded-01020304-1234-4aac-8888-000000000001.txt";
+    const create = vi.fn(() => "blob:recording");
+    vi.stubGlobal("URL", class extends URL {
+        static createObjectURL = create;
+        static revokeObjectURL = vi.fn();
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    panel({id, target, deferred: {persist: true, repeatsAsScenarios: true}});
+    request.mockResolvedValueOnce({data: {mappings: [
+        {response: {bodyFileName: file}},
+        {response: {bodyFileName: inline, transformerParameters: {supermockBodyFiles: {[inline]: "YQ=="}}}},
+        {response: {bodyFileName: "../other"}},
+    ]}});
+    fireEvent.click(screen.getByText("Stop and save"));
+    fireEvent.click(await screen.findByText("Response files (1)"));
+    const button = screen.getByText("Download " + file);
+    request.mockRejectedValueOnce(new Error("unavailable"));
+    fireEvent.click(button);
+    await screen.findByText(/Could not download the response file/);
+    expect(request).toHaveBeenLastCalledWith({url: "/api/v1/mock-apis/7/files/" + file, responseType: "blob"});
+    const data = new Blob([new Uint8Array([0, 255])]);
+    request.mockResolvedValueOnce({data});
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(click).toHaveBeenCalledOnce());
+    expect(create).toHaveBeenLastCalledWith(data);
+    expect((click.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe(file);
+    expect(request).toHaveBeenCalledTimes(3);
+});

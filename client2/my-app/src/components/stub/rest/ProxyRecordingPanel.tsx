@@ -30,6 +30,44 @@ function headerOptions(mode: HeaderMode, raw: string, ignoreCase: boolean) {
     return {value: {captureHeaders: Object.fromEntries(names.map(name => [name, ignoreCase ? {caseInsensitive: true} : {}]))}};
 }
 
+type RecordedMapping = {response?: {bodyFileName?: string; transformerParameters?: {supermockBodyFiles?: Record<string, string>}}};
+
+function externalFiles(mappings: RecordedMapping[] = []) {
+    return mappings.flatMap(({response}) => {
+        const name = response?.bodyFileName;
+        return name && /^recorded-[0-9a-f-]{36}\.(txt|bin)$/.test(name) && !response?.transformerParameters?.supermockBodyFiles?.[name] ? [name] : [];
+    });
+}
+
+function RecordingFiles({project, names}: {project: string; names: string[]}) {
+    const download = useMutation({
+        mutationFn: async (name: string) => {
+            const {data} = await apiClient({url: BASE_URL + `/mock-apis/${project}/files/${encodeURIComponent(name)}`, responseType: "blob"});
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(data);
+            link.download = name;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 0);
+        }
+    });
+    return <details className="recording-options">
+        <summary>Response files ({names.length})</summary>
+        <p>Save these files in __files beside the downloaded mappings. Deleting a mapping also deletes its file.</p>
+        {names.map(name => <button key={name} type="button" disabled={download.isPending}
+            onClick={() => download.mutate(name)}>Download {name}</button>)}
+        {download.isError && <p role="alert">Could not download the response file. Check access and try again.</p>}
+    </details>;
+}
+
+function validThreshold(raw: string) {
+    const value = raw.trim();
+    if (!value) return true;
+    const match = /^([0-9]+(?:\.[0-9]+)?)\s*(b|kb|mb|gb)?$/i.exec(value);
+    if (!match || value.length > 64) return false;
+    const power = ["b", "kb", "mb", "gb"].indexOf(match[2]?.toLowerCase() ?? "b");
+    return Number(match[1]) * 1024 ** power < 2 ** 63;
+}
+
 const example = '[{"template":{"request":{"headers":{"X-Plan":{"equalTo":"{{ recordedValue }}"}}}}}]';
 
 function parseRules(raw: string): { value?: unknown[]; error?: string } {
@@ -60,7 +98,10 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const [excludedHeaders, setExcludedHeaders] = useState("");
     const [ignoreCase, setIgnoreCase] = useState(false);
     const headers = headerOptions(headerMode, headerMode === "all" ? excludedHeaders : selectedHeaders, ignoreCase);
-    const [result, setResult] = useState<{id: string; count: number; href: string; ids: boolean}>();
+    const [textSize, setTextSize] = useState("");
+    const [binarySize, setBinarySize] = useState("");
+    const invalidSize = !validThreshold(textSize) || !validThreshold(binarySize);
+    const [result, setResult] = useState<{id: string; count: number; href: string; ids: boolean; files: string[]}>();
     useEffect(() => () => { if (result) URL.revokeObjectURL(result.href); }, [result]);
     const [target, setTarget] = useState("");
     const [policy, setPolicy] = useState<Policy>("");
@@ -75,13 +116,18 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
                 } else {
                     const {data} = await apiClient({url: recordingURL + "/stop", method: "POST", params: {sessionId: session.id}});
                     const blob = new Blob([JSON.stringify(data)], {type: "application/json"});
-                    setResult({id: session.id, count: (data.mappings ?? data.ids).length, ids: !!data.ids, href: URL.createObjectURL(blob)});
+                    setResult({id: session.id, count: (data.mappings ?? data.ids).length, ids: !!data.ids, files: externalFiles(data.mappings), href: URL.createObjectURL(blob)});
                 }
                 return {};
             }
             if (!session.id && deferred) {
                 await apiClient({url: recordingURL + "/start", method: "POST",
-                    data: {targetBaseUrl: target.trim(), persist, repeatsAsScenarios: repeats, ...headers.value}});
+                    data: {targetBaseUrl: target.trim(), persist, repeatsAsScenarios: repeats, ...headers.value,
+                        ...((textSize.trim() || binarySize.trim()) && {extractBodyCriteria: {
+                            ...(textSize.trim() && {textSizeThreshold: textSize.trim()}),
+                            ...(binarySize.trim() && {binarySizeThreshold: binarySize.trim()}),
+                        }}),
+                    }});
                 return (await apiClient({url})).data;
             }
             return (await apiClient(session.id
@@ -103,6 +149,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     return <section aria-label="Traffic recording" className="request-log">
         {result && <p role="status"><a download={`recording-${result.id}.json`} href={result.href}>
             Download recording ({result.count} {result.ids ? "IDs" : "mappings"})</a> · Save this file before leaving or starting another recording.</p>}
+        {!!result?.files.length && <RecordingFiles key={result.id} project={project} names={result.files} />}
         {current.data?.id ? <>
             <p>Recording to {current.data.target}</p>
             {!!current.data.ruleCount && <p>Active recording rules · {current.data.ruleCount}</p>}
@@ -157,6 +204,24 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
                     </select>
                 </label>}
             </div>
+            {deferred && <details className="recording-options">
+                <summary>Response file thresholds</summary>
+                <p>Leave a field blank to keep that type inline. Use 0 to extract every non-empty body.
+                    Text counts UTF-16 units. Binary data counts bytes.</p>
+                <div className="recording-options">
+                    <label>Extract text above
+                        <input value={textSize} placeholder="2 KB" disabled={change.isPending} aria-invalid={!validThreshold(textSize)}
+                            onChange={e => { setTextSize(e.target.value); change.reset(); }} />
+                    </label>
+                    <label>Extract binary above
+                        <input value={binarySize} placeholder="1 MB" disabled={change.isPending} aria-invalid={!validThreshold(binarySize)}
+                            onChange={e => { setBinarySize(e.target.value); change.reset(); }} />
+                    </label>
+                </div>
+                {(textSize.trim() || binarySize.trim()) && <p>{persist ? "Download response files separately after stopping." :
+                    "The download includes response files encoded in Base64."}</p>}
+            </details>}
+            {deferred && invalidSize && <p role="alert">Use a non-negative size, such as 512, 1.5 KB, 2 MB or 1 GB.</p>}
             {!deferred && <><details className="recording-options">
                 <summary>Request matching rules</summary>
                 <p>Optional JSON array. Use {"{{ recordedValue }}"} to match a recorded value. Only capture non-sensitive fields.</p>
@@ -172,7 +237,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
             {policy === "overwrite" && <p>Matching static responses will be replaced, including manually created ones.</p>}
             {policy === "create_scenarios" && <p>Each request pattern gets its own sequence. The last response repeats.</p>}</>}
         </>}
-        <button type="button" disabled={!current.data || change.isPending || (!current.data.id && (!target.trim() || (deferred ? !!headers.error : !!rules.error)))}
+        <button type="button" disabled={!current.data || change.isPending || (!current.data.id && (!target.trim() || (deferred ? !!headers.error || invalidSize : !!rules.error)))}
             onClick={() => current.data && change.mutate(current.data)}>{current.data?.deferred ? (current.data.deferred.persist ? "Stop and save" : "Stop and prepare download") :
                 current.data?.id ? "Stop recording" : "Start recording"}</button>
         {current.isError && <p role="alert">Could not load recording session.</p>}
