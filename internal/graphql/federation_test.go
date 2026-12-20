@@ -151,3 +151,47 @@ func TestSubgraphImportWithoutAlias(t *testing.T) {
 		}
 	}
 }
+
+func TestSubgraphAuthorizationMetadata(t *testing.T) {
+	const source = `extend schema @link(url:"https://specs.apollo.dev/federation/v2.6", as:"fed", import:["@key","@authenticated",{name:"@requiresScopes",as:"@allow"}])
+ type Query { item: Item @allow(scopes:[["read","listed"],["all"]]) }
+ type Item @key(fields:"id") @authenticated { id:ID! name:String @fed__policy(policies:[["visible"]]) }`
+	for _, doc := range []string{source, strings.Replace(source, "v2.6", "v2.9", 1)} {
+		schema, err := CompileProjectSchema(doc, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := schema.Directives["allow"].Arguments.ForName("scopes").Type.String(); got != "[[fed__Scope!]!]!" {
+			t.Fatalf("scope type = %s", got)
+		}
+		if got := schema.Directives["fed__policy"].Arguments.ForName("policies").Type.String(); got != "[[fed__Policy!]!]!" {
+			t.Fatalf("policy type = %s", got)
+		}
+		got, err := Generate(schema, httptest.NewRequest("POST", "/", nil), []byte(`{"query":"{_service{sdl} _entities(representations:[{__typename:\"Item\",id:\"A\"}]){... on Item{id}}}"}`), nil)
+		if err != nil || got["_service"].(map[string]any)["sdl"] != doc || !reflect.DeepEqual(got["_entities"], []any{map[string]any{"id": "A"}}) {
+			t.Fatal(got, err)
+		}
+	}
+	const first = `extend schema @link(url:"https://specs.apollo.dev/federation/v2.5", import:["@authenticated","@requiresScopes",{name:"Scope",as:"Access"}])
+ type Query @authenticated { id:ID @requiresScopes(scopes:[["read"]]) }`
+	schema, err := CompileProjectSchema(first, true)
+	if err != nil || schema.Types["Access"] == nil || schema.Directives["requiresScopes"].Arguments[0].Type.String() != "[[Access!]!]!" {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		strings.Replace(source, "v2.6", "v2.5", 1), strings.Replace(first, "v2.5", "v2.4", 1),
+		strings.Replace(first, `"Scope"`, `"@Scope"`, 1), strings.Replace(first, `"Access"`, `"@read"`, 1),
+		strings.Replace(first, `[["read"]]`, `[[null]]`, 1), strings.Replace(first, `[["read"]]`, `[[42]]`, 1),
+		strings.Replace(first, `[["read"]]`, `null`, 1), strings.Replace(first, `@authenticated {`, `@authenticated(reason:"no") {`, 1),
+		strings.Replace(first, `type Query @authenticated`, `type Query @authenticated @authenticated`, 1),
+		`type Query @authenticated {hello:String}`,
+		`extend schema @link(url:"https://specs.apollo.dev/federation/v2.9") interface I {id:ID @federation__authenticated} type Query {x:I}`,
+	} {
+		if _, err := CompileProjectSchema(bad, true); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	if _, err := CompileSchema(source); err == nil {
+		t.Error("authorization metadata enabled outside federation")
+	}
+}

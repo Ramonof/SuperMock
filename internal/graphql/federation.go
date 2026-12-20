@@ -29,6 +29,9 @@ var federationURL = regexp.MustCompile(`^https://specs\.apollo\.dev/federation/v
 // Each signature is installed under the name imported by @link, or the
 // specification namespace when the directive is not imported.
 var federationDirectives = map[string]string{
+	"authenticated":    "on FIELD_DEFINITION | OBJECT | INTERFACE | SCALAR | ENUM",
+	"requiresScopes":   "(scopes: [[%s!]!]!) on FIELD_DEFINITION | OBJECT | INTERFACE | SCALAR | ENUM",
+	"policy":           "(policies: [[%s!]!]!) on FIELD_DEFINITION | OBJECT | INTERFACE | SCALAR | ENUM",
 	"cost":             "(weight: Int!) on ARGUMENT_DEFINITION | ENUM | FIELD_DEFINITION | INPUT_FIELD_DEFINITION | OBJECT | SCALAR",
 	"listSize":         "(assumedSize: Int, slicingArguments: [String!], sizedFields: [String!], requireOneSlicingArgument: Boolean = true) on FIELD_DEFINITION",
 	"key":              "(fields: _FieldSet!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE",
@@ -44,12 +47,24 @@ var federationDirectives = map[string]string{
 	"composeDirective": "(name: String!) repeatable on SCHEMA",
 }
 
+// Federation helper scalars use the same @link namespace and import rules
+// as directives, but their names and aliases have no @ prefix.
+var federationScalars = map[string]string{"Scope": "requiresScopes", "Policy": "policy"}
+
 func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error) {
 	names := map[string]string{}
 	namespace := ""
 	minor := -1 // No federation link indicates Federation 1.
 	available := func(name string) bool {
-		if name == "cost" || name == "listSize" {
+		if owner := federationScalars[name]; owner != "" {
+			name = owner
+		}
+		switch name {
+		case "authenticated", "requiresScopes":
+			return minor >= 5
+		case "policy":
+			return minor >= 6
+		case "cost", "listSize":
 			return minor >= 9
 		}
 		return federationDirectives[name] != ""
@@ -108,16 +123,25 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 							alias, _ = as.(string)
 						}
 					}
-					if !strings.HasPrefix(name, "@") || !strings.HasPrefix(alias, "@") {
-						return nil, "", errors.New("expected a federation directive import")
+					if strings.HasPrefix(name, "@") && strings.HasPrefix(alias, "@") {
+						name, alias = name[1:], alias[1:]
+						if federationDirectives[name] == "" {
+							return nil, "", fmt.Errorf("unknown federation directive %q", name)
+						}
+					} else if federationScalars[name] == "" {
+						return nil, "", errors.New("expected a federation directive or scalar import")
 					}
-					name, alias = name[1:], alias[1:]
 					if !available(name) || !graphName.MatchString(alias) || names[name] != "" {
 						return nil, "", fmt.Errorf("invalid or unsupported federation import %q", name)
 					}
 					names[name] = alias
 				}
 			}
+		}
+	}
+	for name := range federationScalars {
+		if available(name) && names[name] == "" {
+			names[name] = namespace + "__" + name
 		}
 	}
 	for name := range federationDirectives {
@@ -129,6 +153,11 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 			if namespace != "" {
 				names[name] = namespace + "__" + name
 			}
+		}
+	}
+	if minor >= 5 {
+		if err := validateAuthorization(sdl, names, minor); err != nil {
+			return nil, "", err
 		}
 	}
 	return names, root, nil
@@ -183,8 +212,21 @@ func prepareSubgraph(sdl *ast.SchemaDocument, document string) (*subgraph, error
 	var extra strings.Builder
 	extra.WriteString("scalar _Any\nscalar _FieldSet\nscalar link__Import\nenum link__Purpose { SECURITY EXECUTION }\ntype _Service { sdl: String! }\ndirective @link(url: String!, as: String, for: link__Purpose, import: [link__Import]) repeatable on SCHEMA\n")
 	var directives []string
-	for name, alias := range names {
-		signature := federationDirectives[name]
+	for scalar := range federationScalars {
+		if alias := names[scalar]; alias != "" {
+			directives = append(directives, "scalar "+alias+"\n")
+		}
+	}
+	for name, signature := range federationDirectives {
+		alias := names[name]
+		if alias == "" {
+			continue
+		}
+		for scalar, owner := range federationScalars {
+			if owner == name {
+				signature = fmt.Sprintf(signature, names[scalar])
+			}
+		}
 		directives = append(directives, "directive @"+alias+" "+signature+"\n")
 	}
 	sort.Strings(directives)
