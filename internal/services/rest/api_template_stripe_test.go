@@ -201,3 +201,32 @@ func TestBuiltinStripeCancel(t *testing.T) {
 	paid := c.call("POST", "payment_intents", "amount=800&currency=eur&confirm=true&payment_method=pm_card_visa", 200)
 	c.call("POST", "payment_intents/"+paid["id"].(string)+"/cancel", "", 400)
 }
+
+func TestBuiltinStripeDeclineAndRetry(t *testing.T) {
+	c := newStripeClient(t)
+	for suffix, code := range map[string]string{"": "generic_decline", "InsufficientFunds": "insufficient_funds", "LostCard": "lost_card", "StolenCard": "stolen_card"} {
+		method := "payment_method=pm_card_chargeDeclined" + suffix
+		failed := c.call("POST", "payment_intents", "amount=555&currency=usd&confirm=true&"+method, 402)
+		issue := failed["error"].(map[string]any)
+		if issue["type"] != "card_error" || issue["code"] != "card_declined" || issue["decline_code"] != code {
+			t.Fatal(issue)
+		}
+		payment := issue["payment_intent"].(map[string]any)
+		if payment["status"] != "requires_payment_method" || payment["latest_charge"] != nil || payment["amount_received"] != 0.0 {
+			t.Fatal(payment)
+		}
+		path := "payment_intents/" + payment["id"].(string)
+		if got := c.call("GET", path, "", 200); got["last_payment_error"].(map[string]any)["decline_code"] != code {
+			t.Fatal(got)
+		}
+		retry := c.call("POST", path+"/confirm", method, 402)
+		if retry["error"].(map[string]any)["payment_intent"].(map[string]any)["id"] != payment["id"] {
+			t.Fatal(retry)
+		}
+		paid := c.call("POST", path+"/confirm", "payment_method=pm_card_visa", 200)
+		if paid["status"] != "succeeded" || paid["id"] != payment["id"] || paid["last_payment_error"] != nil || paid["amount_received"] != 555.0 {
+			t.Fatal(paid)
+		}
+		c.call("POST", path+"/confirm", method, 400)
+	}
+}

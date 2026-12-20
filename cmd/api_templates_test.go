@@ -265,6 +265,15 @@ func checkStripePayments(t *testing.T, router http.Handler, base string) {
 		}
 		return result
 	}
+	declined := call("POST", "payment_intents", "amount=1000&currency=usd&payment_method=pm_card_chargeDeclinedInsufficientFunds&confirm=true", 402)
+	issue := declined["error"].(map[string]any)
+	if issue["decline_code"] != "insufficient_funds" {
+		t.Fatal(issue)
+	}
+	retryID := issue["payment_intent"].(map[string]any)["id"].(string)
+	if got := call("POST", "payment_intents/"+retryID+"/confirm", "payment_method=pm_card_visa", 200); got["status"] != "succeeded" || got["last_payment_error"] != nil {
+		t.Fatal(got)
+	}
 	pending := call("POST", "payment_intents", "amount=1234&currency=usd", 200)
 	cancel := "payment_intents/" + pending["id"].(string) + "/cancel"
 	if got := call("POST", cancel, "cancellation_reason=duplicate", 200); got["status"] != "canceled" || got["cancellation_reason"] != "duplicate" {

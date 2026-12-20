@@ -141,3 +141,7 @@ services:
 ### Отмена платежа
 
 `POST /v1/payment_intents/{id}/cancel` переводит незавершённый платёж в `canceled`. Можно передать `cancellation_reason=duplicate`. При ручном списании до вызова `capture` резерв освобождается, а связанная запись Charge отражает возврат. Повторная отмена, подтверждение и списание после отмены возвращают HTTP 400. Завершённые платежи отменять нельзя.
+
+### Отказ тестовой карты
+
+Передайте `confirm=true&payment_method=pm_card_chargeDeclinedInsufficientFunds` при создании или укажите этот метод при подтверждении. В ответе HTTP 402 поле `error.decline_code` содержит `insufficient_funds`. Поддерживаются также `pm_card_chargeDeclined`, `pm_card_chargeDeclinedLostCard` и `pm_card_chargeDeclinedStolenCard`. Повторите подтверждение по `error.payment_intent.id` с `pm_card_visa`. Статус сменится на `succeeded`, а `last_payment_error` очистится.

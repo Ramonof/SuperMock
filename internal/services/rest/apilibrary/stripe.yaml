@@ -63,6 +63,7 @@ paths:
       responses:
         '200': {description: Created payment intent}
         '400': {description: Invalid parameters}
+        '402': {description: Test card declined}
   /v1/payment_intents/{intent}:
     parameters:
       - {name: intent, in: path, required: true, schema: {type: string}}
@@ -86,6 +87,7 @@ paths:
       responses:
         '200': {description: Confirmed payment intent}
         '400': {description: Missing test method or invalid transition}
+        '402': {description: Test card declined}
         '404': {$ref: '#/components/responses/Missing'}
   /v1/charges/{charge}:
     parameters:
@@ -320,7 +322,7 @@ x-supermock-mappings:
               value: >-
                 {{parseJson previousValue 'intent'}}
                 {{#jsonMerge previousValue}}
-                {"latest_charge":{{chargeId}},"payment_method":"pm_card_visa",
+                {"latest_charge":{{chargeId}},"payment_method":"pm_card_visa","last_payment_error":null,
                 {{#if (eq intent.capture_method 'manual')}}
                 "amount_capturable":{{intent.amount}},"status":"requires_capture"
                 {{else}}
@@ -532,3 +534,55 @@ x-supermock-mappings:
     priority: 10
     request: *cancel
     response: *missingIntent
+
+  - name: Decline a new test payment
+    priority: 1
+    request:
+      method: POST
+      urlPath: /v1/payment_intents
+      formParameters:
+        amount: *amount
+        currency: *currency
+        capture_method: *captureMethod
+        confirm: {equalTo: 'true'}
+        payment_method: &declinedMethod {matches: 'pm_card_chargeDeclined(InsufficientFunds|LostCard|StolenCard)?'}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *newIntent
+            - *createIntent
+            - &decline
+              operation: SET
+              context: stripe.intents
+              key: "{{intentId}}"
+              value: >-
+                {{formData request.body 'decline' urlDecode=true}}
+                {{#jsonMerge previousValue}}
+                {"status":"requires_payment_method","payment_method":null,
+                "last_payment_error":{"type":"card_error","code":"card_declined","message":"Your card was declined.",
+                "decline_code":"{{#if (eq decline.payment_method.first 'pm_card_chargeDeclinedInsufficientFunds')}}insufficient_funds{{else}}{{#if (eq decline.payment_method.first 'pm_card_chargeDeclinedLostCard')}}lost_card{{else}}{{#if (eq decline.payment_method.first 'pm_card_chargeDeclinedStolenCard')}}stolen_card{{else}}generic_decline{{/if}}{{/if}}{{/if}}"}}
+                {{/jsonMerge}}
+    response: &declined
+      status: 402
+      headers: *json
+      transformers: [response-template]
+      body: >-
+        {{parseJson (state intentId context='stripe.intents') 'failed'}}
+        {"error":{"type":"card_error","code":"card_declined","decline_code":"{{failed.last_payment_error.decline_code}}",
+        "message":"Your card was declined.","payment_intent":{{{toJson failed}}} }}
+  - name: Decline an existing test payment
+    priority: 1
+    request:
+      method: POST
+      urlPathTemplate: /v1/payment_intents/{intent}/confirm
+      formParameters:
+        payment_method: *declinedMethod
+    metadata: *canConfirm
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *existingId
+            - *decline
+    response: *declined
