@@ -56,7 +56,7 @@ func (c *importComponents) generateResponseExample(path, method, statusKey, medi
 	if content == nil || content.Schema == nil || content.Schema.Value == nil {
 		return nil, errors.New("response schema could not be resolved")
 	}
-	return generateSchemaExample(content.Schema.Value, "")
+	return generateSchemaExample(content.Schema.Value, "", c.schemaDocument.IsOpenAPI31OrLater())
 }
 
 const maxGeneratedBytes = 1 << 20
@@ -78,12 +78,15 @@ func checkSampleSchema(s *openapi3.Schema, stack map[*openapi3.Schema]bool, rema
 	}
 	stack[s] = true
 	defer delete(stack, s)
-	children := []*openapi3.SchemaRef{s.Not, s.Items, s.AdditionalProperties.Schema}
+	children := []*openapi3.SchemaRef{s.Not, s.Items, s.AdditionalProperties.Schema, s.Contains, s.PropertyNames, s.ContentSchema, s.If, s.Then, s.Else, s.UnevaluatedItems.Schema, s.UnevaluatedProperties.Schema}
+	children = append(children, s.PrefixItems...)
 	children = append(children, s.OneOf...)
 	children = append(children, s.AnyOf...)
 	children = append(children, s.AllOf...)
-	for _, v := range s.Properties {
-		children = append(children, v)
+	for _, fields := range []openapi3.Schemas{s.Properties, s.PatternProperties, s.DependentSchemas, s.Defs} {
+		for _, v := range fields {
+			children = append(children, v)
+		}
 	}
 	for _, ref := range children {
 		if ref != nil {
@@ -95,15 +98,29 @@ func checkSampleSchema(s *openapi3.Schema, stack map[*openapi3.Schema]bool, rema
 	return nil
 }
 
-func generateSchemaExample(s *openapi3.Schema, field string) (json.RawMessage, error) {
+func validateSampleSchema(s *openapi3.Schema, dialect31 bool) error {
+	if dialect31 {
+		return s.Validate(context.Background(), openapi3.IsOpenAPI31OrLater())
+	}
+	return s.Validate(context.Background())
+}
+
+func sampleOptions(dialect31 bool) []openapi3.SchemaValidationOption {
+	if dialect31 {
+		return []openapi3.SchemaValidationOption{openapi3.EnableJSONSchema2020()}
+	}
+	return nil
+}
+
+func generateSchemaExample(s *openapi3.Schema, field string, dialect31 bool) (json.RawMessage, error) {
 	nodes := maxSampleNodes
 	if err := checkSampleSchema(s, map[*openapi3.Schema]bool{}, &nodes); err != nil {
 		return nil, err
 	}
-	if err := s.Validate(context.Background()); err != nil {
+	if err := validateSampleSchema(s, dialect31); err != nil {
 		return nil, fmt.Errorf("invalid response schema: %w", err)
 	}
-	budget := sampleBudget{nodes: maxSampleNodes, bytes: maxGeneratedBytes}
+	budget := sampleBudget{dialect31: dialect31, nodes: maxSampleNodes, bytes: maxGeneratedBytes}
 	value, err := budget.generate(s, field)
 	if err != nil {
 		return nil, err
@@ -115,13 +132,18 @@ func generateSchemaExample(s *openapi3.Schema, field string) (json.RawMessage, e
 	if len(data) > maxGeneratedBytes {
 		return nil, errSampleLimit
 	}
-	if err := s.VisitJSON(value, openapi3.VisitAsResponse()); err != nil {
+	if err := budget.validateResponse(s, value); err != nil {
 		return nil, errors.New("could not generate a value satisfying the response schema; supply a media example")
 	}
 	return data, nil
 }
 
+func (b *sampleBudget) validateResponse(s *openapi3.Schema, value any) error {
+	return s.VisitJSON(value, append(sampleOptions(b.dialect31), openapi3.VisitAsResponse())...)
+}
+
 type sampleBudget struct {
+	dialect31         bool
 	nodes, bytes      int
 	patterns          map[*openapi3.Schema]func() string
 	alternativeChecks int
@@ -134,15 +156,22 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 		return nil, errSampleLimit
 	}
 	var literal any
+	supplied := true
 	switch {
+	case b.dialect31 && s.Const != nil:
+		literal = s.Const
+	case b.dialect31 && len(s.Examples) > 0:
+		literal = s.Examples[0]
 	case s.Example != nil:
 		literal = s.Example
 	case s.Default != nil:
 		literal = s.Default
 	case len(s.Enum) > 0:
 		literal = s.Enum[rand.IntN(len(s.Enum))]
+	default:
+		supplied = false
 	}
-	if literal != nil || (len(s.Enum) > 0 && s.Nullable) {
+	if supplied {
 		if !preciseSampleLiteral(literal) {
 			return nil, errors.New("provide a media example to preserve integers outside the exact floating-point range")
 		}
@@ -167,7 +196,20 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 	if len(s.OneOf) > 0 || len(s.AnyOf) > 0 {
 		return b.alternative(s, field)
 	}
+	// Prefer a concrete example over null for nullable unions.
+	if b.dialect31 && s.Type.IsMultiple() {
+		for _, typ := range s.Type.Slice() {
+			if typ != "null" {
+				selected := *s
+				selected.Type = &openapi3.Types{typ}
+				s = &selected
+				break
+			}
+		}
+	}
 	switch {
+	case s.Type.Is("null"):
+		return nil, nil
 	case s.Type.Is("object") || len(s.Properties) > 0 || len(s.AllOf) > 0:
 		obj := map[string]any{}
 		for _, branch := range s.AllOf {
@@ -207,8 +249,11 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 			}
 		}
 		return obj, nil
-	case s.Type.Is("array") || s.Items != nil:
-		n := max(uint64(1), s.MinItems)
+	case s.Type.Is("array") || s.Items != nil || len(s.PrefixItems) > 0:
+		n := max(uint64(len(s.PrefixItems)), s.MinItems)
+		if s.Items != nil && len(s.PrefixItems) == 0 {
+			n = max(n, 1)
+		}
 		if s.MaxItems != nil {
 			n = min(n, *s.MaxItems)
 		}
@@ -218,7 +263,16 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 		items := make([]any, 0, n)
 		seen := map[string]bool{}
 		for uint64(len(items)) < n {
-			v, err := b.generate(s.Items.Value, "")
+			item := s.Items
+			if len(items) < len(s.PrefixItems) {
+				item = s.PrefixItems[len(items)]
+			}
+			var child openapi3.Schema
+			schema := &child
+			if item != nil {
+				schema = item.Value
+			}
+			v, err := b.generate(schema, "")
 			if err != nil {
 				return nil, err
 			}
@@ -319,20 +373,28 @@ func sampleNumber(s *openapi3.Schema) (float64, error) {
 	}
 	window := math.Max(100, 32*step)
 	lo, hi := 0.0, window
-	if s.Min != nil {
-		lo = *s.Min
+	lower, upper := s.Min, s.Max
+	strictLower, strictUpper := s.ExclusiveMin.IsTrue(), s.ExclusiveMax.IsTrue()
+	if bound := s.ExclusiveMin.Value; bound != nil && (lower == nil || *bound >= *lower) {
+		lower, strictLower = bound, true
+	}
+	if bound := s.ExclusiveMax.Value; bound != nil && (upper == nil || *bound <= *upper) {
+		upper, strictUpper = bound, true
+	}
+	if lower != nil {
+		lo = *lower
 		hi = math.Max(hi, lo+window)
 	}
-	if s.Max != nil {
-		hi = *s.Max
-		if s.Min == nil {
+	if upper != nil {
+		hi = *upper
+		if lower == nil {
 			lo = math.Min(0, hi-window)
 		}
 	}
-	if s.ExclusiveMin.IsTrue() {
+	if strictLower {
 		lo = math.Nextafter(lo, math.Inf(1))
 	}
-	if s.ExclusiveMax.IsTrue() {
+	if strictUpper {
 		hi = math.Nextafter(hi, math.Inf(-1))
 	}
 	if s.Type.Is("integer") {

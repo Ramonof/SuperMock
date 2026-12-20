@@ -62,7 +62,7 @@ func TestXMLContractErrorTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, err := contractErrorBody(req, "text/plain", 400, errors.New("invalid order"), &openapi3.MediaType{Example: `{{soapXPath request.body '/order/id/text()'}} {{xPath request.body '//*[@ref!="}}"]/@ref'}}`})
+	body, err := contractErrorBody(req, "text/plain", 400, errors.New("invalid order"), &openapi3.MediaType{Example: `{{soapXPath request.body '/order/id/text()'}} {{xPath request.body '//*[@ref!="}}"]/@ref'}}`}, false)
 	if err != nil || string(body) != "A&amp;B 42" {
 		t.Fatal(string(body), err)
 	}

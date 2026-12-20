@@ -58,7 +58,7 @@ func TestComparisonInContractErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := contractErrorBody(req, "text/plain", 422, errors.New("bad order"), &openapi3.MediaType{Example: `{{#eq response.status 422}}{{#each errors}}{{eq this 'bad order'}}{{/each}}{{/eq}}`})
+	r, err := contractErrorBody(req, "text/plain", 422, errors.New("bad order"), &openapi3.MediaType{Example: `{{#eq response.status 422}}{{#each errors}}{{eq this 'bad order'}}{{/each}}{{/eq}}`}, false)
 	if err != nil || string(r) != "true" {
 		t.Fatal(string(r), err)
 	}

@@ -83,3 +83,67 @@ func TestSchemaSamplesRespectExamplesAndAbortBeforeSave(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenAPI31SchemaSamples(t *testing.T) {
+	const tpl = `{"openapi":"3.1.0","info":{"title":"Example","version":"1"},"paths":{"/order":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{"schema":SCHEMA}}}}}}}}`
+	for _, tc := range []struct{ schema, want string }{
+		{`{"type":"integer","exclusiveMinimum":101,"exclusiveMaximum":103}`, "102"},
+		{`{"type":["null","integer"],"minimum":3,"exclusiveMinimum":2,"exclusiveMaximum":4}`, "3"},
+		{`{"type":"integer","exclusiveMinimum":-4,"exclusiveMaximum":-2,"maximum":-3}`, "-3"},
+		{`{"type":"number","exclusiveMinimum":0.1,"exclusiveMaximum":0.3,"multipleOf":0.1}`, "0.2"},
+		{`{"type":"integer","exclusiveMinimum":1,"exclusiveMaximum":2}`, ""},
+		{`{"type":"array","prefixItems":[{"const":"ID"},{"type":"null"},{"type":"integer","examples":[7]}],"items":false}`, `["ID",null,7]`},
+		{`{"type":"array"}`, "[]"},
+		{`{"type":"array","minItems":999999}`, ""},
+		{`{"type":"object","properties":{"active":{"const":false},"memo":{"type":["null","string"],"examples":["tea"]}}}`, `{"active":false,"memo":"tea"}`},
+		{`{"type":"array","prefixItems":[{"$ref":"./other.yaml"}]}`, ""},
+	} {
+		store, status := importExampleDocument(t, strings.Replace(tpl, "SCHEMA", tc.schema, 1))
+		if tc.want == "" {
+			if status != 400 || store.batchCalls != 0 {
+				t.Errorf("expected rejection before save for %s, got %d", tc.schema, status)
+			}
+		} else if status != 200 || len(store.saved) != 1 || store.saved[0].ResponseBody != tc.want {
+			t.Errorf("schema %s: want %s, got %d %+v", tc.schema, tc.want, status, store.saved)
+		}
+	}
+}
+
+func TestOpenAPI31ParametersAndSpecError(t *testing.T) {
+	const doc = `openapi: 3.1.1
+info: {title: Orders, version: "1"}
+paths:
+  /order/{id}:
+    get:
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: integer, exclusiveMinimum: 20, exclusiveMaximum: 22}}
+      responses:
+        "200":
+          description: Order
+          content: {application/json: {schema: {const: ok}}}
+        "400":
+          description: Invalid
+          content: {application/json: {schema: {const: invalid}}}
+`
+	store, status := importExampleDocumentWithQuery(t, doc, "?generateParameters=true")
+	if status != 200 || len(store.saved) == 0 || store.saved[0].Path != "/order/21" {
+		t.Fatalf("route: %d %+v", status, store.saved)
+	}
+	invalid := strings.Replace(doc, "schema: {type: integer", "example: 20, schema: {type: integer", 1)
+	if bad, status := importExampleDocumentWithQuery(t, invalid, "?generateParameters=true"); status != 400 || bad.batchCalls != 0 {
+		t.Fatalf("invalid parameter accepted: %d", status)
+	}
+	backend := &widgetStore{doc: doc, revision: 1, mode: "hard-spec", validateResponses: true}
+	backend.stubs = store.saved
+	service := New(nil, backend, backend, backend, backend)
+	for _, tc := range []struct {
+		id, body string
+		status   int
+	}{{"21", `"ok"`, 200}, {"20", `"invalid"`, 400}} {
+		w := httptest.NewRecorder()
+		service.ServeStub(w, httptest.NewRequest("GET", "/projects/1/order/"+tc.id, nil))
+		if w.Code != tc.status || w.Body.String() != tc.body {
+			t.Errorf("id %s: got %d %s", tc.id, w.Code, w.Body.String())
+		}
+	}
+}

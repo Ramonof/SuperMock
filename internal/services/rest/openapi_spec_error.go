@@ -41,7 +41,7 @@ func (check contractCheck) writeError(w http.ResponseWriter, status int, cause e
 		w.Header().Add("Vary", "Accept")
 		media := models.SelectPreferredMedia(names, strings.Join(input.Request.Header.Values("Accept"), ","))
 		if definition := content[media]; definition != nil {
-			data, err := contractErrorBody(input.Request, media, status, cause, definition)
+			data, err := contractErrorBody(input.Request, media, status, cause, definition, input.Route.Spec.IsOpenAPI31OrLater())
 			if err == nil {
 				w.Header().Set("Content-Type", media)
 				w.WriteHeader(status)
@@ -56,7 +56,7 @@ func (check contractCheck) writeError(w http.ResponseWriter, status int, cause e
 	return status
 }
 
-func contractErrorBody(req *http.Request, media string, status int, cause error, definition *openapi3.MediaType) ([]byte, error) {
+func contractErrorBody(req *http.Request, media string, status int, cause error, definition *openapi3.MediaType, dialect31 bool) ([]byte, error) {
 	example := definition.Example
 	if example == nil && len(definition.Examples) > 0 {
 		names := slices.Sorted(maps.Keys(definition.Examples))
@@ -69,7 +69,7 @@ func contractErrorBody(req *http.Request, media string, status int, cause error,
 		if definition.Schema == nil || definition.Schema.Value == nil {
 			return nil, errors.New("missing error example or schema")
 		}
-		data, err := generateSchemaExample(definition.Schema.Value, "")
+		data, err := generateSchemaExample(definition.Schema.Value, "", dialect31)
 		if err != nil {
 			return nil, err
 		}

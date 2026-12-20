@@ -59,7 +59,7 @@ func TestJSONEachContractError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	value, err := contractErrorBody(req, "text/plain", 400, errors.New("bad order"), &openapi3.MediaType{Example: `{{#each (jsonPath request.body '$.reasons')}}{{this}}{{#unless @last}},{{/unless}}{{/each}}`})
+	value, err := contractErrorBody(req, "text/plain", 400, errors.New("bad order"), &openapi3.MediaType{Example: `{{#each (jsonPath request.body '$.reasons')}}{{this}}{{#unless @last}},{{/unless}}{{/each}}`}, false)
 	if err != nil || string(value) != "A&amp;B,&lt;C&gt;" {
 		t.Fatal(string(value), err)
 	}

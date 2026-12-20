@@ -2,7 +2,6 @@ package rest
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -109,15 +108,15 @@ func (c *importComponents) sampleParameter(param *importParameter, def *openapi3
 		if err := checkSampleSchema(def.Schema.Value, map[*openapi3.Schema]bool{}, &remaining); err != nil {
 			return nil, err
 		}
-		if err := def.Schema.Value.Validate(context.Background()); err != nil {
+		if err := validateSampleSchema(def.Schema.Value, c.schemaDocument.IsOpenAPI31OrLater()); err != nil {
 			return nil, err
 		}
-		if err := def.Schema.Value.VisitJSON(value); err != nil {
+		if err := def.Schema.Value.VisitJSON(value, sampleOptions(c.schemaDocument.IsOpenAPI31OrLater())...); err != nil {
 			return nil, fmt.Errorf("example does not satisfy the schema for %q", param.Name)
 		}
 		return literal, nil
 	}
-	return generateSchemaExample(def.Schema.Value, param.Name)
+	return generateSchemaExample(def.Schema.Value, param.Name, c.schemaDocument.IsOpenAPI31OrLater())
 }
 
 func (c *importComponents) setExampleRoute(stub *models.RestStub, path, method string, values map[string]json.RawMessage, parameters map[string]map[string]*importParameter) error {

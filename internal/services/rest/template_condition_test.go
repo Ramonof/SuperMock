@@ -54,7 +54,7 @@ func TestContractConditionalPreservesJSONEscaping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := contractErrorBody(req, "application/json", 400, errors.New("invalid"), &openapi3.MediaType{Example: map[string]any{"why": `{{#if errors}}{{request.query.q}}{{else}}OK{{/if}}`}})
+	result, err := contractErrorBody(req, "application/json", 400, errors.New("invalid"), &openapi3.MediaType{Example: map[string]any{"why": `{{#if errors}}{{request.query.q}}{{else}}OK{{/if}}`}}, false)
 	if err != nil || string(result) != `{"why":"\u003ca\u003e"}` {
 		t.Fatal(string(result), err)
 	}

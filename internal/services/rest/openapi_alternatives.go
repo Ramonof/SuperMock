@@ -30,7 +30,7 @@ func (b *sampleBudget) alternative(s *openapi3.Schema, field string) (any, error
 				if b.alternativeChecks > 16*maxSampleNodes {
 					return nil, errSampleLimit
 				}
-				if s.VisitJSON(value, openapi3.VisitAsResponse()) == nil {
+				if b.validateResponse(s, value) == nil {
 					if b.nextAlternative == nil {
 						b.nextAlternative = map[*openapi3.Schema]int{}
 					}

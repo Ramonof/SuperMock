@@ -60,7 +60,7 @@ func TestXPathEachContractError(t *testing.T) {
 		t.Fatal(err)
 	}
 	example := `{{#each errors}}{{this}} {{#each (soapXPath request.body '//id')}}{{text}}{{/each}}{{/each}}`
-	result, err := contractErrorBody(req, "text/plain", 400, errors.New("invalid order"), &openapi3.MediaType{Example: example})
+	result, err := contractErrorBody(req, "text/plain", 400, errors.New("invalid order"), &openapi3.MediaType{Example: example}, false)
 	if err != nil || string(result) != "invalid order A&amp;B" {
 		t.Fatal(string(result), err)
 	}
