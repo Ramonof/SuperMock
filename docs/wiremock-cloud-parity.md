@@ -27,6 +27,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026. Значение по умолчанию для JSONPath.** Параметр `default` в [jsonPath](https://wiremock.org/docs/response-templating/#jsonpath-helper) поддерживает выражения, переменные цикла и типизированные значения в JSON. Проверено на WireMock Standalone 3.13.1. [Примеры](rest-templates.md#значение-по-умолчанию-в-jsonpath).
+
 **20 декабря 2026. HTTP-даты в правилах и ответах.** В `before`, `after`, `equalToDateTime` и `parseDate` добавлены формы RFC 1123 с числовым смещением и необязательными секундами и днём недели. Проверено на заголовке `If-Modified-Since` и по примерам, исполненным в WireMock Standalone 3.13.1.
 
 **20 декабря 2026. Часовой пояс в `parseDate` без маски.** Проверены короткие смещения, смена даты при переводе в UTC, дробные секунды и работа `val`, `date`, `dateFormat` и `truncateDate` с наблюдаемыми результатами WireMock Standalone 3.13.1. Явное указание часового пояса в `date` по-прежнему имеет приоритет. [Примеры](rest-templates.md#форматы-входных-дат-в-parsedate).

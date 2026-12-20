@@ -67,7 +67,7 @@ func (r *templateRenderer) jsonSubstitution(p templatePart, scope []loopItem, li
 	if p.field == "body" {
 		return r.body, nil
 	}
-	if p.field == "jsonPath" && !p.path.Normal() {
+	if p.field == "jsonPath" && p.pathDefault == nil && !p.path.Normal() {
 		doc, err := r.pathDocument(p, scope)
 		if err != nil {
 			return "", err

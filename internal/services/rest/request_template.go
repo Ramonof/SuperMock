@@ -24,23 +24,24 @@ const maxTemplateOutput = 4 << 20
 var requestExpression = regexp.MustCompile(`^request\.(?:(id|clientIp|method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path|pathSegments)\.(?:\[([[:alnum:]_.-]+)\]|([[:alnum:]_-]+))|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[(-?[0-9]+)\]|(-?[0-9]+|first|last)))?)$`)
 
 type templatePart struct {
-	calendar   *calendarTemplate
-	literal    string
-	field      string
-	key        string
-	index      int // negative indexes are relative to the end
-	raw        bool
-	path       jp.Expr
-	pathSource *templatePart
-	xmlPath    *xpath.Expr
-	loop       *templateLoop
-	branches   []conditionalBranch
-	properties []string
-	constant   any
-	operands   []templatePart
-	helper     *templateHelperCall
-	collection bool
-	depth      int // lexical distance to a loop variable
+	calendar    *calendarTemplate
+	literal     string
+	field       string
+	key         string
+	index       int // negative indexes are relative to the end
+	raw         bool
+	path        jp.Expr
+	pathSource  *templatePart
+	pathDefault *templatePart
+	xmlPath     *xpath.Expr
+	loop        *templateLoop
+	branches    []conditionalBranch
+	properties  []string
+	constant    any
+	operands    []templatePart
+	helper      *templateHelperCall
+	collection  bool
+	depth       int // lexical distance to a loop variable
 }
 
 func (p *templateParser) parseBodyPath(tail, close string, part *templatePart, depth int) (rest string, found bool, err error) {
@@ -59,7 +60,7 @@ func (p *templateParser) parseBodyPath(tail, close string, part *templatePart, d
 			if pattern == tail || len(pattern) == 0 || (pattern[0] != '\'' && pattern[0] != '"') {
 				return "", true, errors.New("JSONPath requires a quoted expression")
 			}
-			expr, rest, err := quotedTemplateArgument(pattern, close)
+			expr, rest, err := p.jsonPathArguments(pattern, close, part, depth)
 			if err != nil {
 				return "", true, err
 			}

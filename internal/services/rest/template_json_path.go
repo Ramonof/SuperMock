@@ -191,3 +191,59 @@ func nativeJSONQuery(value any) (any, error) {
 		return value, nil
 	}
 }
+
+func (p *templateParser) jsonPathArguments(pattern, close string, part *templatePart, depth int) (string, string, error) {
+	expr, tail, err := readQuotedArgument(pattern)
+	if err != nil {
+		return "", "", err
+	}
+	rest := strings.TrimLeft(tail, " \t\r\n")
+	if arg, ok := strings.CutPrefix(rest, "default="); ok && len(tail) != len(rest) {
+		p.count++
+		if p.count > 4096 {
+			return "", "", errors.New("too many template expressions")
+		}
+		fallback, next, err := p.operand(arg, depth+1)
+		if err != nil {
+			return "", "", err
+		}
+		part.pathDefault = &fallback
+		rest = strings.TrimLeft(next, " \t\r\n")
+	}
+	tail, ok := strings.CutPrefix(rest, close)
+	if !ok {
+		return "", "", errors.New("invalid path template arguments")
+	}
+	return expr, tail, nil
+}
+
+// An existing array with no hits is still a result. Only a missing definite
+// prefix (before a wildcard, filter or slice) triggers the fallback.
+func missingPathPrefix(value any, path jp.Expr) bool {
+	for i, frag := range path {
+		switch frag.(type) {
+		case jp.Root, jp.Child, jp.Nth:
+			continue
+		default:
+			if i <= 1 {
+				return false
+			}
+			_, found := path[:i].FirstFound(value)
+			return !found
+		}
+	}
+	return false
+}
+
+func (r *templateRenderer) jsonPathFallback(p templatePart, scope []loopItem) (any, error) {
+	if p.pathDefault == nil {
+		return nil, nil
+	}
+	v, err := r.operandValue(*p.pathDefault, scope)
+	if err == nil && p.pathDefault.collection {
+		if values, ok := v.([]any); ok && len(values) == 1 {
+			return values[0], nil
+		}
+	}
+	return v, err
+}

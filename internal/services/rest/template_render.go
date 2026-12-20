@@ -293,6 +293,13 @@ func (r *templateRenderer) requestMap(key string, remaining int) (*templateJSONO
 
 func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopItem, error) {
 	remaining := 4096 - r.iterations
+	if p.pathDefault != nil {
+		value, err := r.operandValue(p, scope)
+		if err != nil {
+			return nil, err
+		}
+		return jsonLoopItems(value, remaining)
+	}
 	switch p.field {
 	case "csvRows":
 		if len(r.rows.Rows) > remaining {
@@ -512,6 +519,16 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		}
 		return csvTemplateValue(r.rows, p, limit)
 	case "jsonPath":
+		if p.pathDefault != nil {
+			value, err := r.operandValue(p, scope)
+			if err != nil {
+				return "", err
+			}
+			if !sampleFits(value, &limit) {
+				return "", errors.New("rendered JSONPath exceeds size limit")
+			}
+			return jsonTemplateText(value)
+		}
 		doc, err := r.pathDocument(p, scope)
 		if err != nil {
 			return "", err

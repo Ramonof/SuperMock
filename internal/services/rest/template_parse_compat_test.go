@@ -175,6 +175,11 @@ func TestParseDateYearAndWeekday(t *testing.T) {
 }
 
 func TestWireMockParseDateReference(t *testing.T) {
+	checkWireMockReference(t, parseDateExamples)
+}
+
+func checkWireMockReference(t *testing.T, examples []struct{ source, want string }) {
+	t.Helper()
 	jar := os.Getenv("SUPERMOCK_TEST_WIREMOCK_JAR")
 	home := os.Getenv("JAVA_HOME")
 	if jar == "" || home == "" {
@@ -195,7 +200,7 @@ class DateReference {
 		t.Fatal(err)
 	}
 	args := []string{"-Duser.language=en", "-Duser.country=US", "-Duser.timezone=UTC", "-cp", jar, source}
-	for _, tc := range parseDateExamples {
+	for _, tc := range examples {
 		args = append(args, tc.source)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -210,16 +215,16 @@ class DateReference {
 		if !ok {
 			continue
 		}
-		if index >= len(parseDateExamples) {
+		if index >= len(examples) {
 			t.Fatal("unexpected extra result", got)
 		}
-		tc := parseDateExamples[index]
+		tc := examples[index]
 		if got != tc.want {
 			t.Errorf("WireMock %s: got %q, want %q", tc.source, got, tc.want)
 		}
 		index++
 	}
-	if index != len(parseDateExamples) {
+	if index != len(examples) {
 		t.Fatalf("received %d reference results: %s", index, output)
 	}
 }

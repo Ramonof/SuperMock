@@ -34,6 +34,12 @@
 {"model":"{{random 'Vehicle.makeAndModel'}}","vin":"{{random 'Vehicle.vin'}}","options":{{random 'Vehicle.carOptions'}}}
 ```
 
+## Значение по умолчанию в jsonPath
+
+В `{{jsonPath request.body '$.size' default='M'}}` значение `M` возвращается, если поле отсутствует, равно `null` или тело не удалось прочитать как JSON. Ноль, `false`, пустая строка и пустой массив сохраняются. Например, при `{"sizes":[]}` выражение `{{jsonPath request.body '$.sizes[*]' default='unknown'}}` вернёт `[]`. При `{}` оно вернёт `unknown`.
+
+Вместо константы можно передать значение заголовка или вложенное выражение, например `{{jsonPath request.body '$.size' default=request.headers.X-Size.first}}`. Подстановка выполняется только при необходимости и работает в заголовках, условиях и циклах. В JSON-шаблоне вне кавычек тип значения сохраняется.
+
 ## Справочник выражений
 
 | Выражение | Значение |

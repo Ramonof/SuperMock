@@ -298,11 +298,17 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 		return nil, nil
 	case "jsonPath":
 		doc, err := r.pathDocument(p, scope)
-		if err != nil || doc.value == nil {
+		if err != nil {
 			return nil, err
+		}
+		if doc.value == nil || p.pathDefault != nil && missingPathPrefix(doc.value, p.path) {
+			return r.jsonPathFallback(p, scope)
 		}
 		if p.path.Normal() {
 			v, _ := p.path.FirstFound(doc.value)
+			if v == nil {
+				return r.jsonPathFallback(p, scope)
+			}
 			return v, nil
 		}
 		hits, err := doc.locations(p.path, 4097)
