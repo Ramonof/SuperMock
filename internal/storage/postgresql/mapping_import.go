@@ -8,6 +8,8 @@ import (
 	"github.com/lib/pq"
 )
 
+const insertMappingWithUUID = "INSERT INTO reststubs (mapping_uuid,mapping_temporary," + restStubColumns + ") VALUES (:mapping_uuid,:mapping_temporary," + restStubValues + ")"
+
 // ImportMappings matches identities before writing. Route and name constraints
 // are deferred by lockWireRows so two mappings can exchange routes.
 func (s *Storage) ImportMappings(ctx context.Context, project int, rows []models.RestStub, ignoreExisting, deleteOthers bool) error {
@@ -42,7 +44,7 @@ func (s *Storage) ImportMappings(ctx context.Context, project int, rows []models
 			return storage.ErrConflict
 		}
 		seen[row.MappingUUID] = true
-		query := "INSERT INTO reststubs (mapping_uuid,mapping_temporary," + restStubColumns + ") VALUES (:mapping_uuid,:mapping_temporary," + restStubValues + ")"
+		query := insertMappingWithUUID
 		if row.ID != 0 {
 			if ignoreExisting {
 				continue

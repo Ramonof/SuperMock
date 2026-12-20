@@ -221,3 +221,62 @@ func TestImportJobTransformations(t *testing.T) {
 		t.Fatal("invalid transformation reached storage")
 	}
 }
+
+func TestImportJobDuplicatePolicies(t *testing.T) {
+	store := &captureStore{}
+	jobs := &importJobs{service: New(nil, store, store, store, store), jobs: make(map[string]*importJob)}
+	submit := func(body, policy string, code int) []string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		jobs.submit(w, uploadImport(t, "config", `{"import":{"duplicatePolicy":"`+policy+`"}}`, "file", body))
+		if w.Code != code {
+			t.Fatalf("%s: %d %s", policy, w.Code, w.Body.String())
+		}
+		if code != 200 {
+			return nil
+		}
+		var result struct{ Mappings []struct{ ID string } }
+		if json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Mappings == nil {
+			t.Fatal(w.Body.String())
+		}
+		var ids []string
+		for _, m := range result.Mappings {
+			if _, err := uuid.Parse(m.ID); err != nil {
+				t.Fatal(m.ID)
+			}
+			ids = append(ids, m.ID)
+		}
+		return ids
+	}
+	const first = `{"name":"one","priority":1,"request":{"method":"GET","urlPath":"/x"},"response":{"body":"first"}}`
+	const second = `{"name":"two","request":{"method":"GET","urlPath":"/x"},"response":{"body":"second"}}`
+	submit(first, "", 400)
+	submit(first, "invent", 400)
+	submit(`{"request":{"method":"GET","urlPath":"/bad"},"response":{"body":"{{request.method}}","transformers":["response-template"]}}`, "overwrite", 400)
+	submit(mbExample, "ignore", 400)
+	if store.calls != 0 {
+		t.Fatal(store.calls)
+	}
+	ids := submit(first, "ignore", 200)
+	if len(ids) != 1 || len(store.stubs) != 1 || ids[0] != store.stubs[0].MappingUUID {
+		t.Fatal(ids, store.stubs)
+	}
+	if ignored := submit(second, "ignore", 200); len(ignored) != 0 || store.stubs[0].ResponseBody != "first" {
+		t.Fatal(ignored)
+	}
+	if changed := submit(second, "overwrite", 200); len(changed) != 1 || changed[0] != ids[0] || store.stubs[0].ResponseBody != "second" {
+		t.Fatal(changed)
+	}
+	if created := submit(first, "create_new", 200); len(created) != 1 || created[0] != store.stubs[1].MappingUUID || created[0] == ids[0] || *store.stubs[0].Priority != 2 || *store.stubs[1].Priority != 1 {
+		t.Fatal(created)
+	}
+	submit(second, "overwrite", 409)
+	steps := submit(`{"mappings":[`+first+","+second+"]}", "create_scenarios", 200)
+	if len(steps) != 2 || steps[0] == steps[1] || len(store.stubs) != 4 {
+		t.Fatal(steps)
+	}
+	a, b := store.stubs[2].ScenarioRule(), store.stubs[3].ScenarioRule()
+	if a == nil || b == nil || a.Name != b.Name || a.Next != b.Required || a.Next == "" {
+		t.Fatal(a, b)
+	}
+}

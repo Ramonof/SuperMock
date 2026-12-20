@@ -110,5 +110,38 @@ func checkImportJobs(t *testing.T, router http.Handler, call mappingCall, owner,
 	if got := call("GET", "/projects/"+project+"/after?q=blue", "", "", 200); got != "after" {
 		t.Fatal(got)
 	}
+	next := strings.Replace(first, `"first"`, `"updated"`, 1)
+	ignored := run(next, `"duplicatePolicy":"ignore"`)
+	if ignored.Job.Status != "COMPLETE" || len(ignored.Job.Outcome.Mappings) != 0 {
+		t.Fatal(ignored)
+	}
+	if got := call("GET", "/projects/"+project+"/jobs-first", "", "", 200); got != "first" {
+		t.Fatal(got)
+	}
+	updated := run(next, `"duplicatePolicy":"overwrite"`)
+	if updated.Job.Status != "COMPLETE" || len(updated.Job.Outcome.Mappings) != 1 || updated.Job.Outcome.Mappings[0].ID != id {
+		t.Fatal(updated)
+	}
+	if got := call("GET", "/projects/"+project+"/jobs-first", "", "", 200); got != "updated" {
+		t.Fatal(got)
+	}
+	added := run(first, `"duplicatePolicy":"create_new"`)
+	if added.Job.Status != "COMPLETE" || len(added.Job.Outcome.Mappings) != 1 || added.Job.Outcome.Mappings[0].ID == id {
+		t.Fatal(added)
+	}
+	call("GET", base+"/mappings/"+added.Job.Outcome.Mappings[0].ID, reader, "", 200)
+	if got := call("GET", "/projects/"+project+"/jobs-first", "", "", 200); got != "first" {
+		t.Fatal(got)
+	}
+	steps := run(`{"mappings":[{"request":{"urlPath":"/steps","method":"GET"},"response":{"body":"one"}},{"request":{"urlPath":"/steps","method":"GET"},"response":{"body":"two"}}]}`, `"duplicatePolicy":"create_scenarios"`)
+	if steps.Job.Status != "COMPLETE" || len(steps.Job.Outcome.Mappings) != 2 {
+		t.Fatal(steps)
+	}
+	for i, body := range []string{"one", "two"} {
+		call("GET", base+"/mappings/"+steps.Job.Outcome.Mappings[i].ID, reader, "", 200)
+		if got := call("GET", "/projects/"+project+"/steps", "", "", 200); got != body {
+			t.Fatal(got)
+		}
+	}
 	call("DELETE", base+"/mappings", owner, "", 200)
 }

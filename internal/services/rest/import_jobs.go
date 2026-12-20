@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/recording"
 	"SuperStub/internal/storage"
 	"SuperStub/internal/utils"
 	"github.com/google/uuid"
@@ -195,22 +196,23 @@ func (s *Rest) executeImport(ctx context.Context, project int, input importInput
 	if len(rows) == 0 || len(rows) > wireFileLimit {
 		return 400, importFailure("expected 1 to 4096 mappings")
 	}
-	type mappingID struct {
-		ID string `json:"id"`
-	}
-	ids := make([]mappingID, 0, len(rows))
 	for i, row := range rows {
 		if err := s.checkStoredOrigins(project, row); err != nil {
 			return 400, importFailure(fmt.Sprintf("mapping %d: %v", i+1, err))
 		}
-		ids = append(ids, mappingID{row.MappingUUID})
 	}
-	writer, ok := s.stubSaver.(mappingImporter)
-	if !ok {
-		return 500, importFailure("mapping import unavailable")
+	if input.policy != "" {
+		rows, err = s.applyImportPolicy(ctx, project, rows, input.policy)
+	} else {
+		writer, ok := s.stubSaver.(mappingImporter)
+		if !ok {
+			return 500, importFailure("mapping import unavailable")
+		}
+		err = writer.ImportMappings(ctx, project, rows, false, false)
 	}
-	err = writer.ImportMappings(ctx, project, rows, false, false)
 	switch {
+	case errors.Is(err, errImportPolicy):
+		return 400, importFailure(err.Error())
 	case errors.Is(err, storage.ErrAppNotFound):
 		return 404, importFailure("project not found")
 	case errors.Is(err, storage.ErrConflict):
@@ -220,5 +222,53 @@ func (s *Rest) executeImport(ctx context.Context, project int, input importInput
 	case err != nil:
 		return 500, importFailure("cannot save imported mappings")
 	}
+	type mappingID struct {
+		ID string `json:"id"`
+	}
+	ids := make([]mappingID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, mappingID{row.MappingUUID})
+	}
 	return 200, map[string]any{"mappings": ids}
+}
+
+var errImportPolicy = errors.New("duplicatePolicy requires static WireMock mappings")
+
+// Match against the locked project using the same rules as HTTP recording.
+// Only return inserted or overwritten UUIDs. Priority shifts on neighbouring
+// rows are part of the same commit, but are not themselves imported mappings.
+func (s *Rest) applyImportPolicy(ctx context.Context, project int, rows []models.RestStub, policy recording.Policy) ([]models.RestStub, error) {
+	writer, ok := s.stubSaver.(recordingWriter)
+	if !ok {
+		return nil, errors.New("recording storage unavailable")
+	}
+	group := make([]json.RawMessage, len(rows))
+	for i, row := range rows {
+		item, err := mappingFromStub(row)
+		if err != nil {
+			return nil, fmt.Errorf("mapping %d: %w", i+1, errImportPolicy)
+		}
+		group[i], err = normalizeCapture(item, project)
+		if err != nil {
+			return nil, fmt.Errorf("mapping %d: %w", i+1, errImportPolicy)
+		}
+	}
+	var imported []models.RestStub
+	_, err := writer.ApplyRecordedMappings(ctx, project, func(current []models.RestStub) ([]models.RestStub, error) {
+		changes, err := planCaptures(current, project, group, policy, uuid.NewString())
+		if err != nil {
+			return nil, err
+		}
+		for i := range changes {
+			row := &changes[i]
+			if row.ID == 0 {
+				row.MappingUUID = uuid.NewString()
+			} else if policy != recording.Overwrite {
+				continue
+			}
+			imported = append(imported, *row)
+		}
+		return changes, nil
+	})
+	return imported, err
 }

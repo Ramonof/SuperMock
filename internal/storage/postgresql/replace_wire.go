@@ -192,6 +192,10 @@ func (s *Storage) applyRecordedMappings(ctx context.Context, project int, sessio
 	for _, row := range changes {
 		row.ProjectId = project
 		query := wireInsertStatement(row)
+		if row.ID == 0 && row.MappingUUID != "" {
+			// An import job returns the UUID allocated while planning this transaction.
+			query = insertMappingWithUUID
+		}
 		if row.ID != 0 {
 			if name, ok := ids[row.ID]; !ok || name != row.Name {
 				return 0, storage.ErrConflict

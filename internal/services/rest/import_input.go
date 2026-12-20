@@ -14,13 +14,15 @@ import (
 	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/recording"
 	"github.com/google/uuid"
 )
 
 type importInput struct {
-	file  []byte
-	wait  time.Duration
-	rules *RecordingRules
+	file   []byte
+	wait   time.Duration
+	rules  *RecordingRules
+	policy recording.Policy
 }
 
 var importTimeout = regexp.MustCompile(`^PT([0-9]+H)?([0-9]+M)?([0-9]+(\.[0-9]{1,9})?S)?$`)
@@ -33,9 +35,14 @@ func (in *importInput) config(data []byte) error {
 	opts := cfg["import"]
 	for key := range opts {
 		switch key {
-		case "syncTimeout", "stubTemplateTransformationRules":
+		case "syncTimeout", "stubTemplateTransformationRules", "duplicatePolicy":
 		default:
 			return fmt.Errorf("unknown import option %q", key)
+		}
+	}
+	if raw := opts["duplicatePolicy"]; raw != nil {
+		if json.Unmarshal(raw, &in.policy) != nil || !in.policy.Valid() {
+			return errors.New("expected duplicatePolicy ignore, overwrite, create_new or create_scenarios")
 		}
 	}
 	if raw := opts["stubTemplateTransformationRules"]; raw != nil {
@@ -131,8 +138,8 @@ func (in importInput) rows(project int) ([]models.RestStub, error) {
 			return nil, errors.New("expected an import object")
 		}
 		if fields["imposters"] != nil || fields["protocol"] != nil && fields["stubs"] != nil {
-			if in.rules != nil {
-				return nil, errors.New("request transformations require WireMock-compatible mappings")
+			if in.rules != nil || in.policy != "" {
+				return nil, errors.New("request transformations and duplicate policies require WireMock-compatible mappings")
 			}
 			if len(in.file) > mbImportLimit {
 				return nil, errors.New("Mountebank import exceeds 5 MiB")
