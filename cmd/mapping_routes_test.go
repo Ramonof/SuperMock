@@ -171,3 +171,35 @@ func checkMappingDelete(t *testing.T, call mappingCall, owner, reader, project s
 		call("DELETE", path, owner, "", 404)
 	}
 }
+
+func checkMappingRemoval(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	base := "/api/v1/mock-apis/" + project + "/mappings"
+	local := "/api/v1/projects/" + project + "/mappings"
+	ids := []string{uuid.NewString(), uuid.NewString(), uuid.NewString()}
+	for _, id := range ids {
+		call("POST", base, owner, `{"id":"`+id+`","request":{"urlPath":"/`+id+`"},"response":{"body":"ok"}}`, 201)
+	}
+	var row testMapping
+	if err := json.Unmarshal([]byte(call("GET", local+"/"+ids[1], reader, "", 200)), &row); err != nil {
+		t.Fatal(err)
+	}
+	batch := func(a, b string) string { return `{"mappings":[{"id":"` + a + `"},{"id":"` + b + `"}]}` }
+	valid := batch(ids[0], row.ID)
+	for _, bad := range []string{`{}`, `{"mappings":[]}`, `{"mappings":[{}]}`, valid + "{}", batch(ids[0], ids[0]), batch(ids[0], "x"), `{"mappings":[{"id":"1","id":"2"}]}`, `{"mappings":[{"id":"1","filter":"x"}]}`} {
+		call("POST", base+"/remove", owner, bad, 400)
+	}
+	call("POST", base+"/remove", reader, valid, 403)
+	call("POST", base+"/remove?limit=1", owner, valid, 400)
+	call("POST", base+"/remove", owner, batch(ids[0], uuid.NewString()), 404)
+	call("POST", local+"/remove", owner, batch(ids[1], row.ID), 404)
+	for _, id := range ids {
+		call("GET", base+"/"+id, reader, "", 200)
+	}
+	call("POST", base+"/remove", owner, valid, 200)
+	for _, id := range ids[:2] {
+		call("GET", base+"/"+id, reader, "", 404)
+	}
+	call("GET", base+"/"+ids[2], reader, "", 200)
+	call("POST", local+"/remove", owner, `{"mappings":[{"id":"`+ids[2]+`"}]}`, 200)
+}

@@ -1,11 +1,14 @@
 package rest
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"unicode/utf8"
 
 	"SuperStub/internal/storage"
 )
@@ -47,4 +50,60 @@ func (s *Rest) DeleteMapping(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mappingDeletionResult(w, r, store.DeleteMapping(r.Context(), project, key))
+}
+
+type mappingBatchDeleter interface {
+	RemoveMappings(context.Context, int, []string) error
+}
+
+// Accept only the documented {"mappings":[{"id":"..."}]} shape. A typo
+// must never turn a filtered operation into a broader delete.
+func removalKeys(raw []byte) ([]string, bool) {
+	var input map[string][]map[string]string
+	if !utf8.Valid(raw) || !uniquePattern(json.NewDecoder(bytes.NewReader(raw)), 0) || json.Unmarshal(raw, &input) != nil || len(input) != 1 || len(input["mappings"]) == 0 {
+		return nil, false
+	}
+	keys := make([]string, 0, len(input["mappings"]))
+	seen := make(map[string]bool)
+	for _, item := range input["mappings"] {
+		key, ok := mappingKey(item["id"])
+		if len(item) != 1 || !ok || seen[key] {
+			return nil, false
+		}
+		seen[key] = true
+		keys = append(keys, key)
+	}
+	return keys, true
+}
+
+func (s *Rest) RemoveMappings(w http.ResponseWriter, r *http.Request) {
+	project, _, ok := mappingTarget(w, r)
+	if !ok {
+		return
+	}
+	if r.URL.RawQuery != "" {
+		http.Error(w, "unexpected query parameters", 400)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			http.Error(w, "mapping list exceeds 1 MiB", 413)
+		} else {
+			http.Error(w, "cannot read mapping list", 400)
+		}
+		return
+	}
+	keys, ok := removalKeys(data)
+	if !ok {
+		http.Error(w, "expected a non-empty mappings array of distinct IDs", 400)
+		return
+	}
+	store, ok := s.stubDeleter.(mappingBatchDeleter)
+	if !ok {
+		http.Error(w, "mapping removal unavailable", 500)
+		return
+	}
+	mappingDeletionResult(w, r, store.RemoveMappings(r.Context(), project, keys))
 }
