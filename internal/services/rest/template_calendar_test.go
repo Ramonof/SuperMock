@@ -122,7 +122,7 @@ func TestParseDateFromImportedResponseTemplate(t *testing.T) {
 func TestParseDateInputs(t *testing.T) {
 	r := templateRenderer{}
 	for source, want := range map[string]string{
-		`{{parseDate '2024-02-29T00:15:00+02:00'}}`:                                   "2024-02-28T22:15:00Z",
+		`{{parseDate '2024-02-29T00:15:00+02:00'}}`:                                   "2024-02-29T00:15:00+02:00",
 		`{{parseDate '29.Feb.2024 11:31:22.7 PM' format='dd.MMM.yyyy hh:mm:ss.S a'}}`: "2024-02-29T23:31:22.007Z",
 		`{{parseDate '-1' format='epoch'}}`:                                           "1969-12-31T23:59:59.999Z",
 	} {
@@ -233,5 +233,18 @@ func TestParseDateReadsPaddedMilliseconds(t *testing.T) {
 	got, err := r.render(`{{date (parseDate (dateFormat (parseDate '2024-02-29T00:07:08.009Z') format='yyyyy-MM-dd HHH:mm:ss.SSSSSS') format='yyyyy-MM-dd HHH:mm:ss.SSSSSS')}}`, 256)
 	if err != nil || got != "2024-02-29T00:07:08.009Z" {
 		t.Fatal(got, err)
+	}
+}
+
+func TestISODateParsedHeaderAndBody(t *testing.T) {
+	stub := models.RestStub{Name: "calendar", Method: "GET", Path: "/clock", Type: "template",
+		ResponseHeaders: `{"X-Parsed":"{{parseDate request.headers.Stamp}}"}`,
+		ResponseBody:    `{{val (parseDate request.headers.Stamp) assign='stamp'}}{{date stamp format='yyyy-MM-dd HH:mm:ss.SSS Z'}}|{{date stamp timezone='UTC' format='yyyy-MM-dd HH:mm:ss.SSS Z'}}`}
+	req := httptest.NewRequest("GET", "/projects/1/clock", nil)
+	req.Header.Set("Stamp", "2024-02-29T00:15:00.456789+02:00")
+	w := httptest.NewRecorder()
+	newTestService(&testStore{stubs: []models.RestStub{stub}}).ServeStub(w, req)
+	if w.Code != 200 || w.Header().Get("X-Parsed") != "2024-02-29T00:15:00+02:00" || w.Body.String() != "2024-02-29 00:15:00.456 +0200|2024-02-28 22:15:00.456 +0000" {
+		t.Fatal(w.Code, w.Header(), w.Body)
 	}
 }

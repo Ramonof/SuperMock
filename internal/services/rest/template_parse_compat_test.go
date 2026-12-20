@@ -13,6 +13,18 @@ import (
 
 // These templates are also executed by the optional WireMock reference test.
 var parseDateExamples = []struct{ source, want string }{
+	{`{{date (truncateDate (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') 'first hour of day') format='HH:mm Z'}}`, "00:00 -0500"},
+	{`{{val (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') assign='stamp'}}{{date (truncateDate stamp 'first hour of day') format='HH:mm Z'}}`, "00:00 -0500"},
+	{`{{val (truncateDate (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') 'first hour of day') assign='d'}}{{date d format='HH:mm Z'}}`, "00:00 -0500"},
+	{`{{parseDate '2024-03-01T12:30+03'}}`, "2024-03-01T12:30:00+03:00"},
+	{`{{parseDate '2024-02-29T00:15:00+02:00'}}`, "2024-02-29T00:15:00+02:00"},
+	{`{{parseDate '2024-02-29T23:59:59.999Z'}}`, "2024-02-29T23:59:59Z"},
+	{`{{parseDate '2024-03-01T12:30:00+08:00[America/New_York]'}}`, "2024-02-29T23:30:00-05:00"},
+	{`{{parseDate '2024-03-01T12:30:00+01:00:30'}}`, "2024-03-01T11:29:30Z"},
+	{`{{val (parseDate '2024-03-01T12:30:00.007+03') assign='x'}}{{x}}|{{date x format='HH:mm:ss.SSS Z z'}}|{{date x format='epoch'}}`, "2024-03-01T12:30:00+03:00|12:30:00.007 +0300 GMT+03:00|1709285400007"},
+	{`{{date (parseDate '2024-03-09T12:00-05:00[America/New_York]') offset='1 days' format='yyyy-MM-dd HH:mm Z'}}`, "2024-03-10 13:00 -0400"},
+	{`{{date (truncateDate (parseDate '2024-02-29T23:59:59.999-02:00') 'first hour of day') format='yyyy-MM-dd HH:mm Z'}}`, "2024-02-29 00:00 -0200"},
+	{`{{dateFormat (parseDate '2024-03-01T12:30:00+03') 'HH:mm XXX'}}`, "09:30 Z"},
 	{`{{date (parseDate '2024-03-09 12:00 America/New_York' format='yyyy-MM-dd HH:mm VV') offset='1 days' format='yyyy-MM-dd HH:mm Z'}}`, "2024-03-10 13:00 -0400"},
 	{`{{date (parseDate '2024-03-09 12:00 America/New_York' format='yyyy-MM-dd HH:mm VV') offset='24 hours' format='yyyy-MM-dd HH:mm Z'}}`, "2024-03-10 13:00 -0400"},
 	{`{{date (parseDate '2024-03-09 12:00 America/New_York' format='yyyy-MM-dd HH:mm VV') offset='1 months' format='yyyy-MM-dd HH:mm Z'}}`, "2024-04-09 13:00 -0400"},

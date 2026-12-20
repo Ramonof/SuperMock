@@ -85,7 +85,7 @@ func (r *templateRenderer) valOperand(part templatePart, scope []loopItem) (any,
 			return nil, nil, err
 		}
 		value, err := formatCalendar(c, t, cfg)
-		return value, &boundDate{instant: t, preserveZone: cfg.parser.PreservesZone(t)}, err
+		return value, &boundDate{instant: t, preserveZone: cfg.preserveZone}, err
 	}
 	value, err := r.operandValue(part, scope)
 	return value, r.boundDate(part), err

@@ -32,6 +32,7 @@ type calendarConfig struct {
 	format       string
 	inputPattern string
 	parser       models.TemplateDateParser
+	preserveZone bool
 }
 type calendarTemplate struct {
 	name    string
@@ -231,15 +232,20 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 		} else if call.name != "parseDate" && call.input.calendar != nil && call.input.calendar.name != "dateFormat" {
 			var inner calendarConfig
 			t, inner, err = r.calendarTime(call.input.calendar, scope)
-			preserveZone = err == nil && inner.parser.PreservesZone(t)
+			preserveZone = inner.preserveZone
 		} else {
-			t, err = r.dateArgument(call.input, scope, c.parser)
+			t, preserveZone, err = r.dateArgument(call.input, scope, c.parser)
 		}
 		if err != nil {
 			return time.Time{}, c, err
 		}
-		if call.name == "date" && c.zone == nil && preserveZone {
-			c.zone = t.Location()
+		switch call.name {
+		case "parseDate", "truncateDate":
+			c.preserveZone = preserveZone
+		case "date":
+			if c.zone == nil && preserveZone && (call.input.calendar != nil || r.boundDate(call.input) != nil) {
+				c.zone = t.Location()
+			}
 		}
 	}
 	if call.name == "truncateDate" {
@@ -250,7 +256,7 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 	if c.offset.ExpectedOffset != nil {
 		t = c.offset.Apply(t.UTC())
 	}
-	if !c.parser.PreservesZone(t) {
+	if !c.preserveZone {
 		if c.zone == nil {
 			c.zone = time.UTC
 		}
@@ -276,7 +282,7 @@ func formatCalendar(call *calendarTemplate, t time.Time, c calendarConfig) (any,
 	}
 	switch c.format {
 	case "":
-		if c.parser.PreservesZone(t) {
+		if c.preserveZone {
 			// WireMock prints whole seconds here. Nested helpers retain precision.
 			if _, offset := t.Zone(); offset%60 != 0 {
 				t = t.UTC()
@@ -293,10 +299,10 @@ func formatCalendar(call *calendarTemplate, t time.Time, c calendarConfig) (any,
 	}
 }
 
-func (r *templateRenderer) dateArgument(part templatePart, scope []loopItem, parser models.TemplateDateParser) (time.Time, error) {
+func (r *templateRenderer) dateArgument(part templatePart, scope []loopItem, parser models.TemplateDateParser) (time.Time, bool, error) {
 	v, err := r.operandValue(part, scope)
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, false, err
 	}
 	if values, ok := v.([]any); ok && len(values) == 1 {
 		v = values[0]
@@ -308,7 +314,7 @@ func (r *templateRenderer) dateArgument(part templatePart, scope []loopItem, par
 	case json.Number:
 		input = value.String()
 	default:
-		return time.Time{}, errors.New("date argument requires a single date or timestamp")
+		return time.Time{}, false, errors.New("date argument requires a single date or timestamp")
 	}
-	return parser.Parse(input)
+	return parser.ParseWithZone(input)
 }

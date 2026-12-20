@@ -248,22 +248,29 @@ func (p TemplateDateParser) PreservesZone(t time.Time) bool {
 }
 
 func (p TemplateDateParser) Parse(input string) (time.Time, error) {
+	t, _, err := p.ParseWithZone(input)
+	return t, err
+}
+
+// ParseWithZone reports whether the parsed date should keep its zone when
+// passed to another date helper. A UTC offset and a local clock are distinct
+// even when both are represented by time.UTC.
+func (p TemplateDateParser) ParseWithZone(input string) (time.Time, bool, error) {
 	if p.pattern == nil {
-		t, _, err := parseDate(input)
-		return t, err
+		return parseDate(input)
 	}
 	if p.region != nil && strings.ContainsAny(input, "/ ") {
 		if match := p.region.match.FindStringSubmatch(input); match != nil {
 			for i, token := range p.region.fields {
 				if p.region.textRegion(token, match[i+1]) != "" {
 					t, _, err := p.region.parseFields(match)
-					return t, err
+					return t, p.PreservesZone(t), err
 				}
 			}
 		}
 	}
 	t, _, err := p.pattern.parse(input)
-	return t, err
+	return t, p.PreservesZone(t), err
 }
 
 // Resolve a local wall clock encoded in UTC. Try the earlier offset first:
