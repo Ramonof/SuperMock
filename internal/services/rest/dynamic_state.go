@@ -199,6 +199,10 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 	if req.Header.Get(webhookHop) == "1" {
 		hooks = nil
 	}
+	var file PlaybackFileTemplate
+	if store, ok := s.stubProvider.(*playbackStore); ok {
+		file = store.fileTemplates[stub.ID-1]
+	}
 	renderResponse := (stub.Type == "template" || proxy != nil && proxy.Templated) && stub.Fault == ""
 	if !renderResponse && len(ops) == 0 && len(hooks) == 0 {
 		return nil
@@ -221,6 +225,10 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		if renderResponse {
 			if proxy != nil {
 				if err := proxy.render(stub, &r); err != nil {
+					return err
+				}
+			} else if file.Files != nil {
+				if err := file.render(stub, &r); err != nil {
 					return err
 				}
 			} else if err := renderTemplateResponse(stub, &r); err != nil {
@@ -264,7 +272,7 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		return strings.Contains(source, "request.body") || strings.Contains(source, "originalRequest.body") ||
 			(strings.Contains(source, "request.parts") || strings.Contains(source, "originalRequest.parts")) && r.multipartBoundary() != ""
 	}
-	needsBody := usesBody(defaultTemplate) || renderResponse && (usesBody(stub.ResponseBody) || usesBody(stub.ResponseHeaders))
+	needsBody := usesBody(defaultTemplate) || renderResponse && (file.Files != nil && !file.Literal || usesBody(stub.ResponseBody) || usesBody(stub.ResponseHeaders))
 	for _, op := range ops {
 		needsBody = needsBody || usesBody(op.Context) || usesBody(op.Key) || op.Value != nil && usesBody(*op.Value)
 	}

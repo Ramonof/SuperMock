@@ -21,6 +21,7 @@ import (
 )
 
 type playbackSnapshot struct {
+	fileWatches      fileWatches
 	bodyFiles        []int
 	schema           playbackSchemaFile
 	implicitMappings bool
@@ -118,7 +119,7 @@ func (s *playbackService) reload() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if old != nil && old.implicitMappings == implicit && old.schema.hash == schema.hash && old.hash == hash && old.limits.hash == limits.hash && old.contract.hash == contract.hash && old.files.unchanged(dir) {
+	if old != nil && old.implicitMappings == implicit && old.schema.hash == schema.hash && old.hash == hash && old.limits.hash == limits.hash && old.contract.hash == contract.hash && old.files.unchanged(dir) && old.fileWatches.unchanged(dir) {
 		return false, nil
 	}
 	data, err := parseMappingBundle(raw, true)
@@ -131,7 +132,12 @@ func (s *playbackService) reload() (bool, error) {
 		indexes = []int{}
 		track = &indexes
 	}
-	data, files, err := expandBodyFiles(dir, data, track)
+	var catalog playbackFileCatalog
+	var selector *playbackFileCatalog
+	if !s.useExtensions {
+		selector = &catalog
+	}
+	data, files, err := expandBodyFiles(dir, data, track, selector)
 	if err != nil {
 		return false, err
 	}
@@ -141,7 +147,7 @@ func (s *playbackService) reload() (bool, error) {
 		} else if err := s.engine.LoadSnapshot(context.Background(), data, rest.PlaybackOptions{BodyFiles: indexes, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL}); err != nil {
 			return false, err
 		}
-		s.current.Store(&playbackSnapshot{bodyFiles: indexes, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
+		s.current.Store(&playbackSnapshot{fileWatches: catalog.watches, bodyFiles: indexes, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})
 		return true, nil
 	}
 	var sources rest.PlaybackSources
@@ -149,12 +155,12 @@ func (s *playbackService) reload() (bool, error) {
 		sources = s.catalog.byID
 	}
 	handler, err := rest.NewPlaybackWithOptions(data, rest.PlaybackOptions{
-		BodyFiles: indexes, Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL,
+		FileTemplates: catalog.templates, BodyFiles: indexes, Sources: sources, Missing: s.missingSource, ProxyOrigins: s.proxyOrigins, Webhooks: s.webhooks, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL,
 	})
 	if err != nil {
 		return false, err
 	}
-	s.current.Store(&playbackSnapshot{bodyFiles: indexes, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: handler, limits: limits})
+	s.current.Store(&playbackSnapshot{fileWatches: catalog.watches, bodyFiles: indexes, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: handler, limits: limits})
 	return true, nil
 }
 

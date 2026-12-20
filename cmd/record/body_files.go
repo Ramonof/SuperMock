@@ -84,10 +84,10 @@ type rawObject map[string]json.RawMessage
 // Inline only the response body. Keep unknown extension fields and numeric
 // values as raw JSON so a round trip cannot change parameters or identifiers.
 func inlineBodyFiles(dir string, data []byte) ([]byte, bodyFileHashes, error) {
-	return expandBodyFiles(dir, data, nil)
+	return expandBodyFiles(dir, data, nil, nil)
 }
 
-func expandBodyFiles(dir string, data []byte, fileMappings *[]int) ([]byte, bodyFileHashes, error) {
+func expandBodyFiles(dir string, data []byte, fileMappings *[]int, catalog *playbackFileCatalog) ([]byte, bodyFileHashes, error) {
 	var bundle struct {
 		Mappings []json.RawMessage `json:"mappings"`
 	}
@@ -111,18 +111,36 @@ func expandBodyFiles(dir string, data []byte, fileMappings *[]int) ([]byte, body
 		}
 		var name string
 		if json.Unmarshal(ref, &name) != nil || name == "" || res["body"] != nil || res["base64Body"] != nil || res["jsonBody"] != nil {
-			return nil, nil, fmt.Errorf("mapping %d: expected a single static bodyFileName", index+1)
+			return nil, nil, fmt.Errorf("mapping %d: expected a single bodyFileName", index+1)
+		}
+		if catalog != nil {
+			handled, err := catalog.collect(dir, name, index, res, hashes, &remaining)
+			if err != nil {
+				return nil, nil, fmt.Errorf("mapping %d: %w", index+1, err)
+			}
+			if handled {
+				if fileMappings != nil {
+					*fileMappings = append(*fileMappings, index)
+				}
+				mapping["response"], _ = json.Marshal(res)
+				bundle.Mappings[index], _ = json.Marshal(mapping)
+				continue
+			}
 		}
 		file, seen := cache[name]
 		if !seen {
-			if len(cache) >= 4096 {
+			if _, known := hashes[name]; !known && len(hashes) >= 4096 {
 				return nil, nil, errors.New("too many distinct response files")
 			}
 			body, err := readResponseFile(dir, name, int64(remaining))
 			if err != nil {
 				return nil, nil, fmt.Errorf("mapping %d: __files/%q: %w", index+1, name, err)
 			}
-			hashes[name] = sha256.Sum256(body)
+			hash := sha256.Sum256(body)
+			if old, known := hashes[name]; known && old != hash {
+				return nil, nil, errors.New("response file changed during load")
+			}
+			hashes[name] = hash
 			file.key = "body"
 			text := string(body)
 			if !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
@@ -148,7 +166,7 @@ func expandBodyFiles(dir string, data []byte, fileMappings *[]int) ([]byte, body
 		return data, nil, nil
 	}
 	expanded, err := json.Marshal(bundle)
-	if err != nil || len(expanded) > bundleLimit {
+	if err != nil || len(expanded) > bundleLimit || catalog != nil && len(expanded)+catalog.size > bundleLimit {
 		return nil, nil, errors.New("expanded mapping bundle exceeds 20 MiB")
 	}
 	return expanded, hashes, nil

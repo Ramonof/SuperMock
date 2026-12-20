@@ -20,15 +20,16 @@ import (
 // A local instance owns an immutable snapshot. Synthetic IDs have meaning
 // only inside this snapshot, so two services may use the same scenario name.
 type playbackStore struct {
-	bodyFiles map[int]bool
-	openAPI   *PlaybackOpenAPI
-	graphQL   *PlaybackGraphQL
-	stubs     []models.RestStub
-	sources   PlaybackSources
-	mu        sync.Mutex
-	states    map[string]string
-	dynamic   playbackValues
-	limits    *PlaybackRateLimits
+	fileTemplates map[int]PlaybackFileTemplate
+	bodyFiles     map[int]bool
+	openAPI       *PlaybackOpenAPI
+	graphQL       *PlaybackGraphQL
+	stubs         []models.RestStub
+	sources       PlaybackSources
+	mu            sync.Mutex
+	states        map[string]string
+	dynamic       playbackValues
+	limits        *PlaybackRateLimits
 }
 
 // PlaybackSources resolves source keys and Cloud IDs to immutable tables.
@@ -49,14 +50,15 @@ func NewPlaybackWithProxy(data []byte, sources PlaybackSources, missing func(stu
 
 type PlaybackOptions struct {
 	// Zero-based positions before file inlining. A non-nil slice enables tracking even on an initially empty snapshot.
-	BodyFiles    []int
-	OpenAPI      *PlaybackOpenAPI
-	GraphQL      *PlaybackGraphQL
-	Sources      PlaybackSources
-	Missing      func(stub, ref string)
-	ProxyOrigins runnerproxy.Origins
-	Webhooks     *PlaybackWebhooks
-	RateLimits   *PlaybackRateLimits
+	BodyFiles     []int
+	FileTemplates map[int]PlaybackFileTemplate
+	OpenAPI       *PlaybackOpenAPI
+	GraphQL       *PlaybackGraphQL
+	Sources       PlaybackSources
+	Missing       func(stub, ref string)
+	ProxyOrigins  runnerproxy.Origins
+	Webhooks      *PlaybackWebhooks
+	RateLimits    *PlaybackRateLimits
 }
 
 func NewPlaybackWithOptions(data []byte, options PlaybackOptions) (http.Handler, error) {
@@ -72,7 +74,7 @@ func NewPlaybackWithOptions(data []byte, options PlaybackOptions) (http.Handler,
 	if err != nil {
 		return nil, err
 	}
-	store := &playbackStore{openAPI: options.OpenAPI, graphQL: options.GraphQL, limits: options.RateLimits, sources: sources, stubs: stubs, states: make(map[string]string)}
+	store := &playbackStore{fileTemplates: options.FileTemplates, openAPI: options.OpenAPI, graphQL: options.GraphQL, limits: options.RateLimits, sources: sources, stubs: stubs, states: make(map[string]string)}
 	if len(options.BodyFiles) > 0 {
 		store.bodyFiles = make(map[int]bool, len(options.BodyFiles))
 		for _, index := range options.BodyFiles {
@@ -82,6 +84,11 @@ func NewPlaybackWithOptions(data []byte, options PlaybackOptions) (http.Handler,
 	for i := range stubs {
 		stub := &stubs[i]
 		stub.ID = i + 1
+		if files, ok := store.fileTemplates[i]; ok {
+			if err := files.validate(*stub); err != nil {
+				return nil, fmt.Errorf("mapping %d: %w", i+1, err)
+			}
+		}
 		if err := checkProxyOrigin(*stub, origins); err != nil {
 			return nil, fmt.Errorf("mapping %d: %w", i+1, err)
 		}
