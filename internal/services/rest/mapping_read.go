@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -136,6 +137,7 @@ func (s *Rest) ReadMappings(w http.ResponseWriter, r *http.Request) {
 		}
 		mappings = append(mappings, m)
 	}
+	s.countMappingExport(r.Context())
 	writeJSON(w, map[string]any{"mappings": mappings, "meta": map[string]int{"total": total}})
 }
 
@@ -145,4 +147,13 @@ func mappingReadError(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	http.Error(w, "cannot read mappings", 500)
+}
+
+// Metrics must not prevent an otherwise valid export.
+func (s *Rest) countMappingExport(ctx context.Context) {
+	if counter, ok := s.stubProvider.(interface{ RecordMappingExport(context.Context) error }); ok {
+		if err := counter.RecordMappingExport(ctx); err != nil {
+			slog.Warn("could not record mapping export", "error", err)
+		}
+	}
 }

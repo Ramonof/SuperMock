@@ -15,7 +15,7 @@ import (
 var workspaceFiles embed.FS
 
 func InitializeWorkspace(ctx context.Context, tx *sql.Tx) error {
-	for version := 1; version <= 111; version++ {
+	for version := 1; version <= 112; version++ {
 		if version == 103 {
 			continue
 		}

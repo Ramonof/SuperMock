@@ -663,6 +663,7 @@ func (service *Rest) ExportWireMock(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("ETag", tag)
+	service.countMappingExport(r.Context())
 	_, _ = w.Write(data)
 }
 
