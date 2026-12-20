@@ -5,7 +5,7 @@ SuperMock is a local API mocking service. It stores REST and gRPC stubs in Postg
 ## Run with Docker Compose
 
 1. Install Docker Desktop with Compose v2.
-2. `test.env` is a local, ignored file. The demo command creates it from `test.env.example` if needed; before starting Compose manually, copy the example to `test.env`. Its credentials are for local development only. Set `AUTH_USER`, `AUTH_PASSWORD`, and a private `AUTH_JWT_SECRET` of at least 32 characters before exposing the service.
+2. For manual startup, copy `.env.example` to `.env` or reuse your existing `test.env` by copying it to `.env`. Git ignores both local files. Set `AUTH_USER`, `AUTH_PASSWORD` and a private `AUTH_JWT_SECRET` of at least 32 characters before exposing the service.
 3. Start the stack:
 
    ```sh
@@ -13,6 +13,10 @@ SuperMock is a local API mocking service. It stores REST and gRPC stubs in Postg
    ```
 
 Compose waits for PostgreSQL to become healthy, applies pending files from `migrations/`, then starts the API. Migration versions are recorded in `schema_migrations`; each `.down.sql` file rolls back its matching `.up.sql` migration. The UI is served at <http://localhost:5173>, the REST management API at <http://localhost:8080/api/v1>, and gRPC at `localhost:50051`.
+
+PostgreSQL runs on the internal Compose network. For an existing volume, set `POSTGRES_IMAGE` to an image matching its major version before starting the stack. The default is `postgres:17-alpine`.
+
+`CORS_ALLOWED_ORIGINS` is a comma-separated list of trusted UI origins. By default the API allows `http://localhost:5173` and `http://127.0.0.1:5173`. Request logs are kept indefinitely unless you set `LOG_RETENTION_DAYS` to a value from 1 to 3650. Cleanup runs at startup and every 24 hours across shared and personal workspaces.
 
 ## Start the demo
 
@@ -22,7 +26,11 @@ With Docker Compose v2 and Go 1.26 or newer available, run this command from the
 go run ./cmd/demo
 ```
 
+The demo keeps an existing `.env`. If it is missing, the demo copies `test.env` when available or generates credentials from `.env.example`.
+
 The command starts PostgreSQL, applies pending migrations, inserts or refreshes a `SuperMock Demo` project with sample REST stubs, then builds and starts the API and UI. It is safe to run again; the seed rows are upserted. The sample routes demonstrate path parameters, query matching, JSON and text responses, and rotating responses. The database uses a named Docker volume so demo data survives container recreation.
+
+Check [demo health](http://demo.mock.localhost:8080/demo/health) after startup. See the [demo guide](docs/demo.md) for other routes and the fallback if that hostname is already taken.
 
 When the script finishes, it prints the demo project ID and example URLs. For a user response, try `/projects/<id>/demo/users/42`; adding `?view=summary` selects the query-specific stub. Call `/projects/<id>/demo/scenario` repeatedly to see the response sequence.
 
@@ -37,7 +45,7 @@ docker compose run --rm api-supemock-migrate
 
 ## Login and create a REST stub
 
-The management API requires a bearer token. Log in with the values from `test.env` (or your environment):
+The management API requires a bearer token. Log in with the values from `.env` (or your environment):
 
 ```sh
 curl -sS http://localhost:8080/api/v1/login \
@@ -93,12 +101,17 @@ All management routes below are under `/api/v1` and require a bearer token, exce
 | `POST` | `/login` | Issue a token |
 | `GET` | `/validate-token` | Validate the bearer token |
 | `GET`, `POST` | `/projects` | List or create projects |
-| `GET` | `/projects/{project_id}/stub` | List or create REST stubs |
+| `GET`, `POST` | `/users` | Admin only: list or create users |
+| `PUT`, `DELETE` | `/projects/{project_id}/users/{user_id}` | Admin only: grant or revoke project access |
+| `PUT`, `DELETE` | `/projects/{project_id}` | Rename or delete a project as a workspace admin |
+| `GET`, `POST` | `/projects/{project_id}/stub` | List or create REST stubs |
 | `GET`, `PUT`, `DELETE` | `/projects/{project_id}/stub/{id}` | Read, update, or delete a stub |
 | `GET` | `/projects/{project_id}/stub-requests?limit=100` | Read recent matched and unmatched requests (limit 1–500) |
 | `GET`, `POST` | `/projects/{project_id}/openapi` | Export or import OpenAPI 3 JSON/YAML |
 
 The OpenAPI importer creates one stub per supported HTTP operation and imports the lowest numeric response code and its example. Imports are validated and committed in one database transaction. Within a project, an exact path, method, and query-condition combination can be registered only once.
+
+The first configured `AUTH_USER` is created as an admin with a bcrypt password hash. Bootstrap credentials are not reapplied after the account exists. Admins can create users with `POST /api/v1/users` using `{"username":"alice","password":"at-least-12-chars","role":"user"}`. The default role is `user`. Grant project membership with `PUT /api/v1/projects/{project_id}/users/{user_id}`. The project update and deletion routes above require workspace admin access.
 
 ## gRPC mocks
 
@@ -119,7 +132,7 @@ curl -sS http://localhost:8080/api/v1/projects/1/grpc/stub \
   -d '{"name":"Say hello","path":"example.Greeter.SayHello","response_body":"{\"message\":\"Hello\"}"}'
 ```
 
-The gRPC server currently handles unary calls on port `50051`.
+The gRPC server currently handles unary calls on port `50051`. If the same protobuf package is registered in several projects, send gRPC metadata `x-project-id` to select the project.
 
 ## Local development
 

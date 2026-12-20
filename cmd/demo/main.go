@@ -23,10 +23,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := ensureTestEnv(root); err != nil {
+	if err := os.Chdir(root); err != nil {
+		return fmt.Errorf("change to project root: %w", err)
+	}
+	if err := ensureEnv(root); err != nil {
 		return err
 	}
-
 	seed, err := os.Open(filepath.Join(root, "seeds", "demo.sql"))
 	if err != nil {
 		return fmt.Errorf("open demo seed: %w", err)
@@ -34,26 +36,26 @@ func run() error {
 	defer seed.Close()
 
 	fmt.Println("Starting PostgreSQL...")
-	if err := runDocker(nil, "compose", "up", "-d", "postgres"); err != nil {
+	if err := runDocker(nil, composeArgs(root, "up", "-d", "postgres")...); err != nil {
 		return err
 	}
 
 	fmt.Println("Applying pending migrations...")
-	if err := runDocker(nil, "compose", "run", "--rm", "api-supemock-migrate"); err != nil {
+	if err := runDocker(nil, composeArgs(root, "run", "--rm", "api-supemock-migrate")...); err != nil {
 		return err
 	}
 
 	fmt.Println("Adding demo project and REST stubs...")
-	if err := runDocker(seed, "compose", "exec", "-T", "postgres", "psql", "-U", "postgres_user", "-d", "postgres_db", "-v", "ON_ERROR_STOP=1"); err != nil {
+	if err := runDocker(seed, demoPSQL(root, "-v", "ON_ERROR_STOP=1")...); err != nil {
 		return fmt.Errorf("apply demo seed: %w", err)
 	}
 
 	fmt.Println("Building and starting the API and UI...")
-	if err := runDocker(nil, "compose", "up", "--build", "-d", "--no-deps", "api-supermock", "supermock"); err != nil {
+	if err := runDocker(nil, composeArgs(root, "up", "--build", "-d", "--no-deps", "api-supermock", "supermock")...); err != nil {
 		return err
 	}
 
-	projectID, err := captureDocker("compose", "exec", "-T", "postgres", "psql", "-U", "postgres_user", "-d", "postgres_db", "-Atc", "SELECT p.id, h.hostname FROM projects p LEFT JOIN mock_hostnames h ON h.project_id=p.id WHERE p.name='SuperMock Demo'")
+	projectID, err := captureDocker(demoPSQL(root, "-Atc", "SELECT p.id, h.hostname FROM projects p LEFT JOIN mock_hostnames h ON h.project_id=p.id WHERE p.name='SuperMock Demo'")...)
 	if err != nil {
 		return fmt.Errorf("read demo project ID: %w", err)
 	}
@@ -99,24 +101,42 @@ func findProjectRoot() (string, error) {
 	}
 }
 
-func ensureTestEnv(root string) error {
-	testEnv := filepath.Join(root, "test.env")
-	if fileExists(testEnv) {
+func ensureEnv(root string) error {
+	dotEnv := filepath.Join(root, ".env")
+	if fileExists(dotEnv) {
 		return nil
 	}
 
-	template, err := os.ReadFile(filepath.Join(root, "test.env.example"))
-	if err != nil {
-		return fmt.Errorf("read test.env.example: %w", err)
-	}
-	if err := createDemoCredentials(testEnv, template); err != nil {
-		if fileExists(testEnv) {
-			return nil
+	legacy, err := os.ReadFile(filepath.Join(root, "test.env"))
+	if err == nil {
+		if err := publishDemoEnv(dotEnv, legacy); err != nil {
+			return fmt.Errorf("migrate test.env: %w", err)
 		}
-		return fmt.Errorf("create local test.env: %w", err)
+		fmt.Println("Copied existing test.env settings to .env")
+		return nil
 	}
-	fmt.Println("Demo login details are in test.env (AUTH_USER and AUTH_PASSWORD)")
+	if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read test.env: %w", err)
+	}
+	template, err := os.ReadFile(filepath.Join(root, ".env.example"))
+	if err != nil {
+		return fmt.Errorf("read .env.example: %w", err)
+	}
+	if err := createDemoCredentials(dotEnv, template); err != nil {
+		return fmt.Errorf("create local .env: %w", err)
+	}
+	fmt.Println("Demo login details are in .env (AUTH_USER and AUTH_PASSWORD)")
 	return nil
+}
+
+// Use the credentials resolved by Compose, including quoted or overridden values.
+func demoPSQL(root string, args ...string) []string {
+	base := composeArgs(root, "exec", "-T", "postgres", "sh", "-c", `exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"`, "psql")
+	return append(base, args...)
+}
+
+func composeArgs(root string, args ...string) []string {
+	return append([]string{"compose", "--env-file", filepath.Join(root, ".env")}, args...)
 }
 
 func fileExists(path string) bool {

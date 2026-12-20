@@ -1,4 +1,6 @@
 .git
+.docker-config
+.supermock-credentials-*
 **/node_modules
 **/dist
 **/.output

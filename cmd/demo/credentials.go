@@ -43,12 +43,16 @@ func createDemoCredentials(path string, template []byte) error {
 	if !found["AUTH_PASSWORD"] || !found["AUTH_JWT_SECRET"] {
 		return errors.New("demo template requires AUTH_PASSWORD and AUTH_JWT_SECRET")
 	}
+	return publishDemoEnv(path, []byte(strings.Join(lines, "\n")))
+}
+
+func publishDemoEnv(path string, data []byte) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".supermock-credentials-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
-	_, writeErr := file.WriteString(strings.Join(lines, "\n"))
+	_, writeErr := file.Write(data)
 	closeErr := file.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		return err

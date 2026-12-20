@@ -1,5 +1,7 @@
 # Local credentials and machine-specific overrides
 /test.env
+/.docker-config/
+.supermock-credentials-*
 .env
 .env.*
 !.env.example

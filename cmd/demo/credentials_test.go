@@ -59,3 +59,42 @@ func TestDemoCredentialsUniqueAndPreserved(t *testing.T) {
 		t.Fatal("missing generated credentials")
 	}
 }
+
+func TestDemoEnvKeepsExistingAndLegacySettings(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".env")
+	legacy := filepath.Join(root, "test.env")
+	original := []byte("AUTH_USER=existing\nAUTH_PASSWORD=keep-this-password\nDB_USER='quoted user'\n")
+	if err := os.WriteFile(legacy, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureEnv(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("AUTH_USER=another\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureEnv(root); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("existing settings not preserved: %v", err)
+	}
+}
+func TestDemoEnvFromExample(t *testing.T) {
+	root := t.TempDir()
+	template, err := os.ReadFile("../../.env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env.example"), template, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureEnv(root); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, ".env"))
+	if err != nil || !bytes.Contains(got, []byte("LOG_RETENTION_DAYS=0")) || !bytes.Contains(got, []byte("SUPERMOCK_DB_CONNECTION_KEY=")) {
+		t.Fatalf("missing demo settings: %v", err)
+	}
+}

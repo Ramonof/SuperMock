@@ -24,6 +24,9 @@ func TestComposePublishesOnlyOnLoopbackByDefault(t *testing.T) {
 			t.Fatalf("%s has no published port", name)
 		}
 	}
+	if db, ok := cfg.Services["postgres"]; !ok || len(db.Ports) != 0 {
+		t.Fatal("PostgreSQL must stay on the internal network")
+	}
 	for name, service := range cfg.Services {
 		for _, port := range service.Ports {
 			if !strings.HasPrefix(port, "${SUPERMOCK_BIND_ADDRESS:-127.0.0.1}:") && !strings.HasPrefix(port, "127.0.0.1:") {
