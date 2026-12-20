@@ -168,14 +168,18 @@ class ExtensionHost implements Container {
         public byte[] body;
     }
 
+    private static final String REWRITE_PROXY = "proxied-hostname-rewrite";
+
     private static class ProxyClient implements com.github.tomakehurst.wiremock.http.client.HttpClient,
             ResponseDefinitionTransformerV2 {
         private boolean rewrite;
         public String getName() { return "supermock-proxy"; }
         public ResponseDefinition transform(ServeEvent event) {
             var stub = event.getStubMapping();
-            rewrite = stub != null && stub.getMetadata() != null
-                && Boolean.TRUE.equals(stub.getMetadata().get("supermockRewriteOriginHostname"));
+            var transformers = event.getResponseDefinition().getTransformers();
+            rewrite = (transformers != null && transformers.contains(REWRITE_PROXY))
+                || (stub != null && stub.getMetadata() != null
+                    && Boolean.TRUE.equals(stub.getMetadata().get("supermockRewriteOriginHostname")));
             return event.getResponseDefinition();
         }
 
@@ -599,8 +603,14 @@ class ExtensionHost implements Container {
         if (response != null) checkChunks(response.getChunkedDribbleDelay());
         if (mapping.getRequest() == null || response == null || (response.specifiesBodyFile() && !allowFile))
             throw new IllegalArgumentException();
+        var transformers = response.getTransformers();
+        int rewrites = transformers == null ? 0 : Collections.frequency(transformers, REWRITE_PROXY);
+        if (rewrites > 1 || (rewrites == 1 && !response.isProxyResponse()))
+            throw new IllegalArgumentException();
         if (response.isProxyResponse()) {
             var meta = mapping.getMetadata();
+            if (rewrites == 1 && meta != null && Boolean.FALSE.equals(meta.get("supermockRewriteOriginHostname")))
+                throw new IllegalArgumentException();
             if (meta != null && meta.containsKey("supermockRewriteOriginHostname")
                     && !(meta.get("supermockRewriteOriginHostname") instanceof Boolean))
                 throw new IllegalArgumentException();

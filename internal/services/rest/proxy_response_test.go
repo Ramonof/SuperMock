@@ -203,3 +203,45 @@ func TestServerProxySequenceNeverReturnsConfiguration(t *testing.T) {
 		t.Fatal("lost inherited proxy")
 	}
 }
+
+func TestProxyHostnameTransformer(t *testing.T) {
+	for _, tc := range []struct {
+		raw     string
+		invalid bool
+	}{
+		{`{"response":{"proxyBaseUrl":"https://api.example","transformers":["proxied-hostname-rewrite"]}}`, false},
+		{`{"response":{"proxyBaseUrl":"https://api.example"},"metadata":{"supermockRewriteOriginHostname":true}}`, false},
+		{`{"response":{"body":"ok","transformers":["proxied-hostname-rewrite"]}}`, true},
+		{`{"response":{"proxyBaseUrl":"https://api.example","transformers":["proxied-hostname-rewrite","proxied-hostname-rewrite"]}}`, true},
+		{`{"response":{"proxyBaseUrl":"https://api.example","transformers":["proxied-hostname-rewrite"]},"metadata":{"supermockRewriteOriginHostname":false}}`, true},
+	} {
+		var m wireMapping
+		if err := json.Unmarshal([]byte(tc.raw), &m); err != nil {
+			t.Fatal(err)
+		}
+		m.Request = &wireRequest{Method: "GET", Path: "/links"}
+		m.Name = "links"
+		stub, err := m.stub(7)
+		if tc.invalid {
+			if err == nil {
+				t.Errorf("accepted %s", tc.raw)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := parseProxyResponse(stub.ResponseBody)
+		if err != nil || !cfg.Rewrite {
+			t.Fatalf("missing rewrite: %+v, %v", cfg, err)
+		}
+		out, err := mappingFromStub(stub)
+		if err != nil || len(out.Response.Transformers) != 1 || out.Response.Transformers[0] != "proxied-hostname-rewrite" || !strings.Contains(string(out.Metadata), "supermockRewriteOriginHostname") {
+			t.Fatalf("export: %+v, %v", out, err)
+		}
+		again, err := out.stub(7)
+		if err != nil || again.ResponseBody != stub.ResponseBody {
+			t.Fatal(again.ResponseBody, err)
+		}
+	}
+}

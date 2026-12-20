@@ -557,7 +557,7 @@ Runner проверяет статический адрес при загруз�
 
 ### Замена адресов в ответе прокси
 
-Если клиент должен продолжать запросы через Runner, добавьте в нужную заглушку настройку SuperMock `metadata.supermockRewriteOriginHostname`. По умолчанию она выключена.
+Если клиент должен продолжать запросы через Runner, укажите `response.transformers: [proxied-hostname-rewrite]`. В обычном режиме и с Java-расширениями Runner также принимает прежнюю настройку SuperMock `metadata.supermockRewriteOriginHostname`. По умолчанию она выключена.
 
 ```yaml
 mappings:

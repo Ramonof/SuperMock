@@ -32,6 +32,8 @@ const proxyBundle = `mappings:
   - request: {method: GET, urlPath: /links}
     metadata: {supermockRewriteOriginHostname: true}
     response: {proxyBaseUrl: UPSTREAM}
+  - request: {method: GET, urlPath: /wire-links}
+    response: {proxyBaseUrl: UPSTREAM, transformers: [response-template, proxied-hostname-rewrite]}
   - request: {method: GET, urlPath: /binary-links}
     metadata: {supermockRewriteOriginHostname: true}
     response: {proxyBaseUrl: UPSTREAM}
@@ -71,7 +73,7 @@ func checkProxyPlayback(t *testing.T, start func(string, string) (string, string
 			w.Header().Add("X-V", "two")
 			w.WriteHeader(207)
 			w.Write([]byte{255, 0, 1})
-		case "/links", "/raw-links", "/binary-links":
+		case "/links", "/wire-links", "/raw-links", "/binary-links":
 			if r.URL.Path == "/binary-links" {
 				w.Header().Set("Content-Type", "application/octet-stream")
 			} else {
@@ -128,6 +130,7 @@ func checkProxyPlayback(t *testing.T, start func(string, string) (string, string
 	}
 	for _, tc := range []struct{ path, location, body, etag string }{
 		{"/links", base, base, ""},
+		{"/wire-links", base, base, ""},
 		{"/raw-links", up.URL, up.URL, "original"},
 		{"/binary-links", base, up.URL, "original"},
 	} {
@@ -147,6 +150,8 @@ func checkProxyPlayback(t *testing.T, start func(string, string) (string, string
 			t.Fatal(tc.path, res.StatusCode, res.Header, string(raw), err)
 		}
 	}
+	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(bundle, "proxied-hostname-rewrite", "proxied-hostname-rewrite, proxied-hostname-rewrite", 1))
+	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 500)
 	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(bundle, "supermockRewriteOriginHostname: true", "supermockRewriteOriginHostname: invalid", 1))
 	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 500)
 	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.ReplaceAll(bundle, up.URL, unapproved.URL))

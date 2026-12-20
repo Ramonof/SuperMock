@@ -332,6 +332,8 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 			res.Transformers = []string{"response-template"}
 		}
 		if proxy.Rewrite {
+			res.Transformers = append(res.Transformers, wireProxyRewrite)
+			// Keep the flag for Runner configurations based on WireMock 3.
 			metadata["supermockRewriteOriginHostname"] = true
 		}
 	case "json":
@@ -624,8 +626,14 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	if bodies > 1 {
 		return s, errors.New("multiple response bodies")
 	}
+	rewrite := false
 	for _, transformer := range res.Transformers {
 		switch transformer {
+		case wireProxyRewrite:
+			if rewrite {
+				return s, errors.New("proxied-hostname-rewrite may appear only once")
+			}
+			rewrite = true
 		case "response-template":
 			if s.Type == "template" || res.JSON != nil || res.Base64 != nil {
 				return s, errors.New("response-template requires a text body and may appear only once")
@@ -646,7 +654,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	if res.Parameters != nil && s.RateLimitName == nil && (res.Parameters.RateLimitName != "" || res.FileName == nil) {
 		return s, errors.New("rateLimitName requires the rate-limit transformer")
 	}
-	if err := res.applyProxy(&s, metadata); err != nil {
+	if err := res.applyProxy(&s, metadata, rewrite); err != nil {
 		return s, err
 	}
 	s.MappingTemporary = m.Persistent != nil && !*m.Persistent

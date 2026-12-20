@@ -56,6 +56,8 @@ func parseProjectProxyOrigins(raw string) (projectProxyOrigins, error) {
 	return grants, nil
 }
 
+const wireProxyRewrite = "proxied-hostname-rewrite"
+
 type wireProxyFields struct {
 	Base   *string           `json:"proxyBaseUrl,omitempty"`
 	Prefix *string           `json:"proxyUrlPrefixToRemove,omitempty"`
@@ -69,9 +71,9 @@ type proxyResponse struct {
 	Rewrite   bool `json:"rewriteOriginHostname,omitempty"`
 }
 
-func (res *wireResponse) applyProxy(stub *models.RestStub, metadata map[string]json.RawMessage) error {
+func (res *wireResponse) applyProxy(stub *models.RestStub, metadata map[string]json.RawMessage, rewrite bool) error {
 	if res.Base == nil {
-		if res.Prefix != nil || res.Add != nil || res.Remove != nil {
+		if rewrite || res.Prefix != nil || res.Add != nil || res.Remove != nil {
 			return errors.New("proxy options require proxyBaseUrl")
 		}
 		return nil
@@ -79,9 +81,12 @@ func (res *wireResponse) applyProxy(stub *models.RestStub, metadata map[string]j
 	if res.Body != nil || res.JSON != nil || res.Base64 != nil || res.FileName != nil || res.Fault != "" {
 		return errors.New("proxyBaseUrl cannot be combined with a body or fault")
 	}
-	cfg := proxyResponse{wireProxyFields: res.wireProxyFields, Templated: stub.Type == "template"}
+	cfg := proxyResponse{wireProxyFields: res.wireProxyFields, Templated: stub.Type == "template", Rewrite: rewrite}
 	if raw, ok := metadata["supermockRewriteOriginHostname"]; ok && (string(raw) == "null" || json.Unmarshal(raw, &cfg.Rewrite) != nil) {
 		return errors.New("expected boolean supermockRewriteOriginHostname")
+	}
+	if rewrite && !cfg.Rewrite {
+		return errors.New("proxied-hostname-rewrite conflicts with supermockRewriteOriginHostname: false")
 	}
 	body, err := json.Marshal(cfg)
 	if err != nil {
