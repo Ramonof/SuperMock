@@ -126,7 +126,7 @@ func requiredCapture(rules *models.RequestConditions) (body, fields bool) {
 		return false, false
 	}
 	contentType := len(rules.FormParameters)+len(rules.MultipartPatterns) > 0
-	return contentType || len(rules.BodyPatterns) > 0, contentType || rules.BasicAuthCredentials != nil || rules.URL != nil || len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0
+	return contentType || len(rules.BodyPatterns) > 0, contentType || rules.ClientIP != nil || rules.BasicAuthCredentials != nil || rules.URL != nil || len(rules.Headers)+len(rules.QueryParameters)+len(rules.Cookies) > 0
 }
 
 func matchesJournalEntry(ctx context.Context, filter models.RequestLogFilter, entry models.RestRequestLog) (bool, error) {

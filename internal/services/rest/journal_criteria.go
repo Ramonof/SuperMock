@@ -102,7 +102,7 @@ func (s *Rest) requestJournalOptions(w http.ResponseWriter, r *http.Request, fil
 			if err != nil {
 				return journalOptions{}, err
 			}
-		case "headers", "cookies", "queryParameters", "formParameters", "pathParameters", "bodyPatterns", "multipartPatterns":
+		case "clientIp", "headers", "cookies", "queryParameters", "formParameters", "pathParameters", "bodyPatterns", "multipartPatterns":
 			params.Set(key, string(raw))
 		case "method", "url", "urlPath", "urlPattern", "urlPathPattern", "urlPathTemplate", "host", "scheme":
 			var value string

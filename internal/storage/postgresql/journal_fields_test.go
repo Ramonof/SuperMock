@@ -146,3 +146,49 @@ func TestRecordedBasicAuthFindCountAndRemove(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestJournalClientIPFindCountAndRemoval(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := seedWireJournal(t)
+	// The seed includes HTTP rows both without fields and with unrelated fields.
+	if _, err := s.db.Exec(`INSERT INTO rest_request_logs(project_id,method,path,status,matched,request_fields) VALUES
+	(1,'GET','/peer',200,true,'{"clientIp":"2001:db8::1"}'),
+	(2,'GET','/foreign',200,true,'{"clientIp":"2001:db8::1"}'),
+	(1,'GET','/v4',200,true,'{"clientIp":"192.0.2.9"}')`); err != nil {
+		t.Fatal(err)
+	}
+	var rules models.RequestConditions
+	if err := json.Unmarshal([]byte(`{"clientIp":{"not":{"equalTo":"192.0.2.9"}}}`), &rules); err != nil {
+		t.Fatal(err)
+	}
+	f := models.RequestLogFilter{Rules: &rules}
+	if rows, err := s.FindRestRequests(ctx, "1", f, 1); err != nil || len(rows) != 1 || rows[0].Path != "/peer" || rows[0].RequestFields != nil {
+		t.Fatal(rows, err)
+	}
+	if n, err := s.CountRestRequests(ctx, "1", f); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	seen := 0
+	visit := func(row models.WireJournalEntry) error {
+		seen++
+		if row.Path != "/peer" || row.RequestFields == nil || row.RequestFields.ClientIP != "2001:db8::1" {
+			t.Fatal(row)
+		}
+		return nil
+	}
+	if err := s.FindWireRequests(ctx, "1", f, visit); err != nil || seen != 1 {
+		t.Fatal(seen, err)
+	}
+	if err := s.RemoveWireRequests(ctx, "1", f, visit); err != nil || seen != 2 {
+		t.Fatal(seen, err)
+	}
+	if n, err := s.CountRestRequests(ctx, "1", models.RequestLogFilter{}); err != nil || n != 4 {
+		t.Fatal(n, err)
+	}
+	if n, err := s.DeleteFilteredRestRequests(ctx, "2", f); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if n, err := s.CountRestRequests(ctx, "2", models.RequestLogFilter{}); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+}

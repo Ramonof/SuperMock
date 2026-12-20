@@ -6,6 +6,8 @@
 
 После миграции 111 в настройках проекта `/projects/{project_id}/journal-settings` можно включить `{"recordClientIp":true}`. По умолчанию адрес не записывается, даже если включён `recordOrigin`. Новые HTTP-события получают `request.clientIp`, а в деталях `stub-requests` адрес доступен в `request_fields.clientIp`. При работе за прокси это адрес прокси. Значения `Forwarded` и `X-Forwarded-For` не используются. Отключение записи не удаляет уже сохранённые адреса. Если адрес не записан, ключ отсутствует.
 
+Для `/find`, `/count` и `/remove` передайте, например, `{"clientIp":{"equalTo":"192.0.2.7"}}` или `{"clientIp":{"matches":"2001:db8:.*"}}`. В `stub-requests` параметр `clientIp` принимает тот же JSON-объект сопоставления в URL-кодировке. Если адрес не записан, запрос не подходит под фильтр по IP, в том числе с отрицанием.
+
 ## Подсчёт
 
 [POST /count](https://docs.wiremock.io/api-reference/requests/count-requests-by-criteria) принимает один JSON-объект до 1 МиБ без повторов ключей и параметров в строке запроса. Например, `{"method":"GET","urlPath":"/orders"}` возвращает `{"count":4}` при четырёх совпадениях. Пустой объект выбирает все HTTP-запросы.

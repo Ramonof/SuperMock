@@ -198,6 +198,18 @@ func parseJournalValues(params url.Values, filtersOnly bool) (journalOptions, er
 			return options, errors.New("limit and view apply only when reading the journal")
 		}
 		switch key {
+		case "clientIp":
+			if !utf8.ValidString(value) {
+				return options, errors.New("clientIp matcher must be valid UTF-8")
+			}
+			matcher, err := models.ParseClientIPMatcher(json.RawMessage(value))
+			if err != nil {
+				return options, err
+			}
+			if options.filter.Rules == nil {
+				options.filter.Rules = &models.RequestConditions{}
+			}
+			options.filter.Rules.ClientIP = matcher
 		case "scheme":
 			if value != "http" && value != "https" {
 				return options, errors.New("scheme must be http or https")
