@@ -19,6 +19,7 @@ type datePattern struct {
 	locale           *datelocale.Locale
 	template         bool
 	resolveLocalZone bool // parseDate resolves region IDs using ZonedDateTime rules
+	hasClock         bool
 	hasEra           bool
 	timestampUnit    string
 	match            *regexp.Regexp
@@ -141,6 +142,9 @@ func compileLocalePattern(pattern string, template bool, locale *datelocale.Loca
 			} else if labels := p.symbols(token); len(labels) > 0 {
 				field = symbolExpression(labels, template)
 			}
+			if token == "zzzz" && locale == nil {
+				field = datelocale.EnglishZonePattern() + "|" + field
+			}
 			if c == 'z' {
 				// A textual zone can also be a region ID. Keep the numeric Z
 				// field separate, even when it accepts legacy zone labels.
@@ -149,6 +153,7 @@ func compileLocalePattern(pattern string, template bool, locale *datelocale.Loca
 			if expr.Len()+len(field) > 128<<10 {
 				return nil, errors.New("date expression too large")
 			}
+			p.hasClock = p.hasClock || strings.ContainsRune("HkhKNA", rune(c))
 			p.hasEra = p.hasEra || c == 'G'
 			p.fields = append(p.fields, token)
 			expr.WriteString("(" + field + ")")
@@ -361,8 +366,17 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	return p.parseFields(match)
 }
 
-func (p *datePattern) textRegion(token, value string) bool {
-	return token[0] == 'z' && strings.Contains(value, "/") && (p.locale == nil || !p.locale.HasZoneLabel(value))
+func (p *datePattern) textRegion(token, value string) string {
+	if token[0] != 'z' {
+		return ""
+	}
+	if strings.Contains(value, "/") && (p.locale == nil || !p.locale.HasZoneLabel(value)) {
+		return value
+	}
+	if token == "zzzz" && p.locale == nil && p.hasClock {
+		return datelocale.EnglishZoneRegion(value)
+	}
+	return ""
 }
 
 func (p *datePattern) parseFields(match []string) (time.Time, bool, error) {
@@ -395,8 +409,8 @@ func (p *datePattern) parseFields(match []string) (time.Time, bool, error) {
 			}
 		}
 		field := ""
-		if p.textRegion(token, v) {
-			token = "VV"
+		if region := p.textRegion(token, v); region != "" {
+			token, v = "VV", region
 		}
 		switch token[0] {
 		case 'G':

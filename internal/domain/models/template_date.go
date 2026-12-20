@@ -252,10 +252,10 @@ func (p TemplateDateParser) Parse(input string) (time.Time, error) {
 		t, _, err := parseDate(input)
 		return t, err
 	}
-	if p.region != nil && strings.Contains(input, "/") {
+	if p.region != nil && strings.ContainsAny(input, "/ ") {
 		if match := p.region.match.FindStringSubmatch(input); match != nil {
 			for i, token := range p.region.fields {
-				if p.region.textRegion(token, match[i+1]) {
+				if p.region.textRegion(token, match[i+1]) != "" {
 					t, _, err := p.region.parseFields(match)
 					return t, err
 				}

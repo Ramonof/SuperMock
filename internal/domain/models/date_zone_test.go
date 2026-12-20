@@ -15,8 +15,8 @@ func TestEnglishZonesRoundTripAcrossDST(t *testing.T) {
 		{"America/Los_Angeles", 7, "PDT", "Pacific Daylight Time"},
 		{"Europe/Moscow", 7, "MSK", "Moscow Standard Time"},
 		{"Asia/Kolkata", 7, "IST", "India Standard Time"},
-		{"Asia/Dubai", 7, "GMT+04:00", "GMT+04:00"},
-		{"Asia/Shanghai", 7, "GMT+08:00", "GMT+08:00"},
+		{"Asia/Dubai", 7, "GMT+04:00", "Gulf Standard Time"},
+		{"Asia/Shanghai", 7, "GMT+08:00", "China Standard Time"},
 		{"UTC", 7, "UTC", "Coordinated Universal Time"},
 	} {
 		loc, err := time.LoadLocation(tc.zone)
@@ -112,6 +112,30 @@ func TestTextZoneRegionMatchingAndCSV(t *testing.T) {
 			if _, _, err := p.parse("2024-07-15 10:15 " + bad); err == nil {
 				t.Error("accepted", bad)
 			}
+		}
+	}
+}
+
+func TestEnglishFullZoneUsesRegionRules(t *testing.T) {
+	p, err := NewTemplateDateParser("yyyy-MM-dd HH:mm zzzz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for input, want := range map[string]string{
+		"2024-01-15 08:00 Pacific Standard Time": "2024-01-15T08:00:00-08:00",
+		"2024-07-15 08:00 Pacific Standard Time": "2024-07-15T08:00:00-07:00",
+		"2024-03-10 02:15 Pacific Time":          "2024-03-10T03:15:00-07:00",
+		"2024-11-03 01:15 Pacific Daylight Time": "2024-11-03T01:15:00-07:00",
+		"2024-07-15 08:00 gulf standard time":    "2024-07-15T08:00:00+04:00",
+	} {
+		got, err := p.Parse(input)
+		if err != nil || got.Format(time.RFC3339) != want {
+			t.Errorf("%s: %v %v", input, got, err)
+		}
+	}
+	for _, name := range []string{"StX Pierre & Miquelon Daylight Time", "No Such Standard Time", "Pacific Time UTC"} {
+		if _, err := p.Parse("2024-01-01 08:00 " + name); err == nil {
+			t.Errorf("accepted %s", name)
 		}
 	}
 }

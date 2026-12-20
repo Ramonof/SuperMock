@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"SuperStub/internal/domain/models/datelocale"
 )
 
 // Fixed English names follow the US locale. Match both the abbreviation and
@@ -66,6 +68,10 @@ func namedDateOffset(value string) (int, error) {
 }
 
 func formatDateZone(t time.Time, width int) string {
+	if width >= 4 && strings.Contains(t.Location().String(), "/") {
+		english, _ := datelocale.Lookup("")
+		return english.ZoneName(t, width)
+	}
 	name, offset := t.Zone()
 	if width < 4 && name != "" && name[0] != '+' && name[0] != '-' {
 		for _, zone := range dateZoneNames {
