@@ -100,6 +100,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	checkMappingRemoval(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingClear(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingImport(t, call, admin, old, strconv.Itoa(original.ID))
+	checkTemporaryImport(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingReset(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingSave(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMetadataRead(t, call, admin, old, strconv.Itoa(original.ID))

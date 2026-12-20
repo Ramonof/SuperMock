@@ -42,12 +42,12 @@ func (s *Storage) ImportMappings(ctx context.Context, project int, rows []models
 			return storage.ErrConflict
 		}
 		seen[row.MappingUUID] = true
-		query := "INSERT INTO reststubs (mapping_uuid," + restStubColumns + ") VALUES (:mapping_uuid," + restStubValues + ")"
+		query := "INSERT INTO reststubs (mapping_uuid,mapping_temporary," + restStubColumns + ") VALUES (:mapping_uuid,:mapping_temporary," + restStubValues + ")"
 		if row.ID != 0 {
 			if ignoreExisting {
 				continue
 			}
-			query = updateRestStub + ",response_sequence_index=0 WHERE project_id=:project_id AND id=:id AND mapping_uuid=:mapping_uuid"
+			query = updateRestStub + ",mapping_temporary=:mapping_temporary,response_sequence_index=0 WHERE project_id=:project_id AND id=:id AND mapping_uuid=:mapping_uuid"
 		}
 		result, err := tx.NamedExecContext(ctx, query, &row)
 		if err != nil {

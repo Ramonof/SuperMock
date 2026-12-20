@@ -94,15 +94,12 @@ func (s *Rest) ImportMappings(w http.ResponseWriter, r *http.Request) {
 	native := mux.Vars(r)["scope"] == "projects"
 	stubs := make([]models.RestStub, 0, len(bundle.Mappings))
 	for _, item := range bundle.Mappings {
-		if item.Persistent != nil && !*item.Persistent {
-			http.Error(w, "temporary mappings are not supported", 400)
-			return
-		}
 		row, err := item.stub(project)
 		if err != nil {
 			http.Error(w, err.Error(), 400)
 			return
 		}
+		row.MappingTemporary = item.Persistent != nil && !*item.Persistent
 		// Local IDs are references to existing project rows only. They must
 		// never allocate sequence values or retarget another project's stub.
 		if n, err := strconv.ParseUint(item.ID, 10, 31); native && err == nil && n > 0 && item.UUID == "" {

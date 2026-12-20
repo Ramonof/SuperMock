@@ -114,3 +114,43 @@ func checkMappingSave(t *testing.T, call mappingCall, owner, reader, project str
 	}
 	call("DELETE", base, owner, "", 200)
 }
+
+func checkTemporaryImport(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	base := "/api/v1/mock-apis/" + project + "/mappings"
+	path := base + "/import"
+	id := uuid.NewString()
+	original := `{"id":"` + id + `","request":{"urlPath":"/one"},"response":{"body":"original"}}`
+	call("POST", base, owner, original, 201)
+	active := `{"id":"` + id + `","persistent":false,"request":{"urlPath":"/one"},"response":{"body":"temporary"}}`
+	extra := `{"persistent":false,"request":{"urlPath":"/extra"},"response":{"body":"new"}}`
+	keep := `{"persistent":true,"request":{"urlPath":"/keep"},"response":{"body":"keep"}}`
+	batch := `{"mappings":[` + active + "," + extra + "," + keep + `]}`
+	call("POST", path, owner, batch, 200)
+	page := call("GET", base, reader, "", 200)
+	if strings.Count(page, `"persistent":false`) != 2 || strings.Count(page, `"persistent":true`) != 1 {
+		t.Fatal(page)
+	}
+	call("POST", path, owner, page, 200)
+	call("POST", path, owner, `{"importOptions":{"duplicatePolicy":"IGNORE"},"mappings":[`+original+`]}`, 200)
+	if got := call("GET", "/projects/"+project+"/one", "", "", 200); got != "temporary" {
+		t.Fatal(got)
+	}
+	call("POST", path, owner, `{"mappings":[`+original+","+keep+`]}`, 409)
+	if got := call("GET", base, reader, "", 200); got != page {
+		t.Fatal("failed import changed persistence", got)
+	}
+	call("POST", base+"/reset", owner, "", 200)
+	if got := call("GET", "/projects/"+project+"/one", "", "", 200); got != "original" {
+		t.Fatal(got)
+	}
+	call("GET", "/projects/"+project+"/extra", "", "", 404)
+	call("GET", "/projects/"+project+"/keep", "", "", 200)
+	call("POST", path, owner, `{"mappings":[`+active+`]}`, 200)
+	call("POST", path, owner, `{"mappings":[`+strings.Replace(original, "original", "permanent", 1)+`]}`, 200)
+	call("POST", base+"/reset", owner, "", 200)
+	if got := call("GET", "/projects/"+project+"/one", "", "", 200); got != "permanent" {
+		t.Fatal(got)
+	}
+	call("DELETE", base, owner, "", 200)
+}
