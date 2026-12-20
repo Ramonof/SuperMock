@@ -2982,6 +2982,55 @@ class RestWorkflow(unittest.TestCase):
                         proc.terminate()
                     proc.wait(timeout=10)
 
+    def test_project_directory(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                directory = page.get_by_role("region", name="Project directory")
+                expect(directory).to_be_visible()
+                auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+                prefix = "list-" + uuid.uuid4().hex[:8]
+                for suffix in ["-beta", "-alpha"]:
+                    created = page.request.post(f"{api}/api/v1/projects", headers=auth, data={"name": prefix + suffix})
+                    self.assertTrue(created.ok, created.text())
+                project = created.json()["id"]
+                stub = {"name": "Health", "method": "GET", "path": "/health", "type": "text",
+                        "response_status": 200, "response_body": "ready"}
+                saved = page.request.post(f"{api}/api/v1/projects/{project}/stub", headers=auth, data=stub)
+                self.assertTrue(saved.ok, saved.text())
+                search = directory.get_by_label("Search projects")
+                search.fill(prefix.upper())
+                rows = directory.get_by_role("link")
+                expect(rows).to_have_count(2)
+                directory.get_by_label("Sort projects").select_option("name")
+                expect(rows.first).to_contain_text(prefix + "-alpha")
+                directory.get_by_label("Project protocol").select_option("http")
+                expect(rows).to_have_count(1)
+                expect(rows).to_contain_text("HTTP")
+                base = rows.locator("code").inner_text()
+                self.assertEqual(base, f"{api}/projects/{project}")
+                self.assertEqual(page.request.get(base + "/health").text(), "ready")
+                directory.get_by_label("My project role").select_option("read")
+                expect(directory.get_by_text("No projects match these filters.")).to_be_visible()
+                directory.get_by_label("My project role").select_option("admin")
+                expect(rows).to_have_count(1)
+                page.set_viewport_size({"width": 375, "height": 760})
+                self.assertTrue(directory.evaluate("el => el.scrollWidth <= el.clientWidth"))
+                page.get_by_label("Project name").fill(prefix + "-new")
+                page.get_by_label("Create project").click()
+                expect(search).to_have_value("")
+                expect(rows.filter(has_text=prefix + "-new")).to_be_visible()
+                expect(directory.get_by_label("Project protocol")).to_have_value("")
+            finally:
+                browser.close()
+
     def test_http_requester_ui(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/") + "/api/v1"

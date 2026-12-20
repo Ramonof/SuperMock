@@ -7,7 +7,7 @@ import { isAxiosError } from "axios";
 import { IoMdAdd } from "react-icons/io";
 import TemplatePicker, { useTemplatePreview, type TemplateChoice } from "./TemplatePicker";
 
-const ProjectForm = () => {
+const ProjectForm = ({ onCreated }: { onCreated?: () => void }) => {
 	const [useTemplate, setUseTemplate] = useState(false);
 	const [slug, setSlug] = useState("");
 	const preview = useTemplatePreview(slug);
@@ -47,7 +47,8 @@ const ProjectForm = () => {
 			setUseTemplate(false);
 			setSlug("");
 			// The initial list request may still contain the pre-creation snapshot.
-			await queryClient.cancelQueries({ queryKey: ["projects"], exact: true });
+			await queryClient.cancelQueries({ queryKey: ["projects"] });
+			onCreated?.();
 			await queryClient.invalidateQueries({ queryKey: ["projects"] });
 		},
 		onError: (reason) => {
