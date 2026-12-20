@@ -56,7 +56,7 @@ func nameWithMiddle() string {
 
 func fakerSample(s *openapi3.Schema, extension any) (string, error) {
 	name, ok := extension.(string)
-	makeValue := openAPIFakers[name]
+	makeValue := openAPIFakerGenerator(name)
 	if !ok || makeValue == nil {
 		return "", fmt.Errorf("unsupported OpenAPI x-faker %q", name)
 	}
