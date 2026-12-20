@@ -187,6 +187,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "write"))
 	checkCatalogue(t, call, admin, old, "shared-template")
 	t.Run("OIDCProvider", func(t *testing.T) { checkOIDCProjects(t, call, old, router) })
+	t.Run("SAMLProvider", func(t *testing.T) { checkSAMLProject(t, call, old) })
 	checkProviderProjects(t, call, old, router)
 	checkStripeProjects(t, call, old, router)
 	checkTemplateProject(t, call, admin, old)
@@ -231,6 +232,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		t.Fatal("new workspace inherited usage", empty)
 	}
 	checkCatalogue(t, call, fresh, fresh, "private-template")
+	t.Run("PersonalSAML", func(t *testing.T) { checkSAMLProject(t, call, fresh) })
 	checkProviderProjects(t, call, fresh, router)
 	checkStripeProjects(t, call, fresh, router)
 	// The catalogue tests exercise and delete temporary projects. Their calls

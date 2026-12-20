@@ -92,3 +92,20 @@ func checkOIDCProjects(t *testing.T, call workspaceCall, reader string, router h
 		t.Fatal(hosted.Body.String())
 	}
 }
+
+func checkSAMLProject(t *testing.T, call workspaceCall, reader string) {
+	t.Helper()
+	t.Setenv("SUPERMOCK_DB_CONNECTION_KEY", base64.StdEncoding.EncodeToString([]byte(strings.Repeat("y", 32))))
+	id := createIdentityProject(t, call, reader, "saml-idp", "test-saml")
+	base := "/projects/" + id
+	if home := call("GET", base+"/", "", "", 200); !strings.Contains(home, "http://localhost:9090"+base+"/certificate.pem") {
+		t.Fatal(home)
+	}
+	cert := call("GET", base+"/certificate.pem", "", "", 200)
+	if !strings.Contains(cert, "BEGIN CERTIFICATE") || strings.Contains(cert, "PRIVATE KEY") || cert != call("GET", base+"/certificate.pem", "", "", 200) {
+		t.Fatal("invalid signing certificate")
+	}
+	if !strings.Contains(call("GET", base+"/metadata", "", "", 200), "http://localhost:9090"+base+"/login") {
+		t.Fatal("wrong SAML login URL")
+	}
+}

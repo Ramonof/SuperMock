@@ -1,0 +1,96 @@
+openapi: 3.0.3
+info:
+  title: SAML IDP
+  version: '1.0'
+  description: Simulate an identity provider using a local signing certificate, SAML Redirect or POST requests,
+    synthetic email and optional XML attributes.
+  x-tags:
+  - sso
+  - saml
+  - identity
+  - login
+paths:
+  /:
+    get:
+      summary: Service provider instructions
+      responses:
+        '200':
+          description: Service provider instructions
+  /certificate.pem:
+    get:
+      summary: Download signing certificate
+      responses:
+        '200':
+          description: Download signing certificate
+  /metadata:
+    get:
+      summary: Identity provider metadata
+      responses:
+        '200':
+          description: Identity provider metadata
+  /login:
+    get:
+      summary: Redirect binding or manual sign-in
+      responses:
+        '200':
+          description: Redirect binding or manual sign-in
+    post:
+      summary: POST binding sign-in
+      responses:
+        '200':
+          description: POST binding sign-in
+  /send-response:
+    post:
+      summary: Return a signed SAML response
+      responses:
+        '200':
+          description: Return a signed SAML response
+x-supermock-mappings:
+- name: Service provider instructions
+  request:
+    method: GET
+    urlPathTemplate: /
+  response:
+    status: 200
+    transformers:
+    - supermock-saml-idp
+- name: Download signing certificate
+  request:
+    method: GET
+    urlPath: /certificate.pem
+  response:
+    status: 200
+    transformers:
+    - supermock-saml-idp
+- name: Identity provider metadata
+  request:
+    method: GET
+    urlPath: /metadata
+  response:
+    status: 200
+    transformers:
+    - supermock-saml-idp
+- name: Redirect binding or manual sign-in
+  request:
+    method: GET
+    urlPath: /login
+  response:
+    status: 200
+    transformers:
+    - supermock-saml-idp
+- name: POST binding sign-in
+  request:
+    method: POST
+    urlPath: /login
+  response:
+    status: 200
+    transformers:
+    - supermock-saml-idp
+- name: Return a signed SAML response
+  request:
+    method: POST
+    urlPath: /send-response
+  response:
+    status: 200
+    transformers:
+    - supermock-saml-idp

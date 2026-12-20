@@ -12,6 +12,7 @@
 
 | Сервис | Идентификатор | Примеры |
 | --- | --- | --- |
+| [SAML IDP](identity-templates.md#saml-idp) | `builtin.saml-idp` | Форма тестового входа, метаданные, сертификат и дважды подписанный SAML-ответ с дополнительными атрибутами |
 | [Google Sign-In Mock](identity-templates.md#google-sign-in-mock) | `builtin.google-sign-in` | Вход по коду, PKCE, подтверждение устройства, подписанный ID-токен, JWKS, профиль, обновление и отзыв токенов |
 | [OpenAI](https://developers.openai.com/api/docs/guides/streaming-responses) | `builtin.openai` | Responses, Chat Completions с SSE, список моделей и один тестовый вектор размерности 3. Для ошибки 429 передайте `X-SuperMock-Status: 429` |
 | [Anthropic Claude](https://platform.claude.com/docs/en/build-with-claude/streaming) | `builtin.anthropic` | Messages, SSE, фиксированное число токенов, модели. Для перегрузки передайте `X-SuperMock-Status: 529` |

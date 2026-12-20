@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -16,11 +17,15 @@ import (
 const (
 	identityType    = "identity"
 	oidcTransformer = "supermock-oidc"
+	samlTransformer = "supermock-saml-idp"
 )
 
 func validateIdentity(s models.RestStub) error {
 	if s.Fault != "" || len(s.StateOperations()) > 0 || s.RateLimitName != nil || s.ResponseSequence != "" && s.ResponseSequence != "[]" {
 		return errors.New("identity providers require a dedicated response without faults, rate limits or state operations")
+	}
+	if s.ResponseBody == samlTransformer && mockidp.SAMLRoute(s.Method, s.Path) {
+		return nil
 	}
 	if s.ResponseBody == oidcTransformer && mockidp.OIDCRoute(s.Method, s.Path) {
 		return nil
@@ -59,6 +64,10 @@ func identityIssuer(r *http.Request, project int, local bool) (string, error) {
 	return base + prefix, nil
 }
 
+type samlKeyProvider interface {
+	MockSAMLKeys(context.Context, int) (*mockidp.SAMLKeys, error)
+}
+
 func (s *Rest) serveIdentity(w http.ResponseWriter, r *http.Request, project int, stub models.RestStub) {
 	store, ok := s.stubProvider.(dynamicStateStorage)
 	if !ok {
@@ -71,20 +80,35 @@ func (s *Rest) serveIdentity(w http.ResponseWriter, r *http.Request, project int
 		http.Error(w, "invalid mock origin", 400)
 		return
 	}
-	provider := mockidp.OIDC{
-		Issuer: issuer,
-		Keys: func() (*mockjwt.Keys, error) {
+	var provider interface {
+		Handle(*http.Request, string) (mockidp.Reply, error)
+	}
+	if stub.ResponseBody == samlTransformer {
+		provider = mockidp.SAML{Issuer: issuer, Keys: func() (*mockidp.SAMLKeys, error) {
 			if local {
-				return playback.identityKeys()
+				return playback.samlKeys()
 			}
-			if source, ok := s.stubProvider.(mockKeyProvider); ok {
-				return source.MockJWTKeys(r.Context(), project)
+			if source, ok := s.stubProvider.(samlKeyProvider); ok {
+				return source.MockSAMLKeys(r.Context(), project)
 			}
-			return nil, errors.New("mock key provider unavailable")
-		},
-		Update: func(fn func(models.DynamicState) error) error {
-			return store.WithDynamicState(r.Context(), project, fn)
-		},
+			return nil, errors.New("SAML key provider unavailable")
+		}}
+	} else {
+		provider = mockidp.OIDC{
+			Issuer: issuer,
+			Keys: func() (*mockjwt.Keys, error) {
+				if local {
+					return playback.identityKeys()
+				}
+				if source, ok := s.stubProvider.(mockKeyProvider); ok {
+					return source.MockJWTKeys(r.Context(), project)
+				}
+				return nil, errors.New("mock key provider unavailable")
+			},
+			Update: func(fn func(models.DynamicState) error) error {
+				return store.WithDynamicState(r.Context(), project, fn)
+			},
+		}
 	}
 	reply, err := provider.Handle(r, stub.Path)
 	if err != nil {

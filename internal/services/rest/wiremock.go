@@ -634,7 +634,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	rewrite := false
 	for _, transformer := range res.Transformers {
 		switch transformer {
-		case oidcTransformer:
+		case oidcTransformer, samlTransformer:
 			if bodies != 0 || res.FileName != nil || res.Base != nil || len(res.Transformers) != 1 {
 				return s, errors.New("identity transformer requires a dedicated response")
 			}
