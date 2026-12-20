@@ -103,7 +103,10 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 					if !ok {
 						obj, _ := v.(map[string]any)
 						name, _ = obj["name"].(string)
-						alias, _ = obj["as"].(string)
+						alias = name
+						if as, present := obj["as"]; present {
+							alias, _ = as.(string)
+						}
 					}
 					if !strings.HasPrefix(name, "@") || !strings.HasPrefix(alias, "@") {
 						return nil, "", errors.New("expected a federation directive import")

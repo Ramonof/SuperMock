@@ -132,3 +132,22 @@ func TestSubgraphCostMetadata(t *testing.T) {
 		t.Error("accepted subgraph metadata in ordinary GraphQL mode")
 	}
 }
+
+func TestSubgraphImportWithoutAlias(t *testing.T) {
+	const doc = `extend schema @link(url:"https://specs.apollo.dev/federation/v2.9", import:[{name:"@key"},{name:"@cost"}])
+ type Product @key(fields:"sku") @cost(weight:2) {sku: ID!}`
+	schema, err := CompileProjectSchema(doc, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/", nil)
+	got, err := Generate(schema, r, []byte(`{"query":"{_entities(representations:[{__typename:\"Product\",sku:\"A\"}]){... on Product{sku}}}"}`), nil)
+	if err != nil || !reflect.DeepEqual(got["_entities"], []any{map[string]any{"sku": "A"}}) {
+		t.Fatal(got, err)
+	}
+	for _, bad := range []string{`{as:"@key"}`, `{name:"@key",as:null}`, `{name:"@key",as:42}`, `{name:"@key",as:""}`, `{name:"@key",as:"key"}`, `{name:"@key"},"@key"`} {
+		if _, err := CompileProjectSchema(strings.Replace(doc, `{name:"@key"}`, bad, 1), true); err == nil {
+			t.Errorf("accepted import %s", bad)
+		}
+	}
+}
