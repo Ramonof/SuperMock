@@ -45,3 +45,16 @@ func (m *StubMetadata) UnmarshalJSON(raw []byte) error {
 	*m = user
 	return nil
 }
+
+// Matches only considers user annotations. Missing metadata requires an
+// explicit absent matcher so negative string tests cannot select untagged stubs.
+func (m StubMetadata) Matches(pattern BodyMatcher) (bool, error) {
+	if len(m) == 0 {
+		return pattern.text.Absent != nil, nil
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return false, err
+	}
+	return pattern.matches(&bodyMatchInput{body: raw}), nil
+}

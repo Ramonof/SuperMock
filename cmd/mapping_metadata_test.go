@@ -1,0 +1,30 @@
+package app
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func checkMetadataRead(t *testing.T, call func(string, string, string, string, int) string, admin, member, id string) {
+	t.Helper()
+	root := "/api/v1/projects/" + id
+	raw := `{"name":"stock","metadata":{"outer":{"inner":42},"team":"warehouse"},"request":{"method":"GET","urlPath":"/stock"},"response":{"body":"stock"}}`
+	call("POST", root+"/wiremock", admin, raw, 200)
+	pattern := `{"matchesJsonPath":{"expression":"$.outer","equalToJson":"{ \"inner\": 42 }"}}`
+	for _, url := range []string{root, "/api/v1/mock-apis/" + id} {
+		path := url + "/mappings/find-by-metadata"
+		call("POST", path, "", pattern, 401)
+		var result struct {
+			Meta     struct{ Total int }
+			Mappings []struct {
+				ID       string
+				Metadata json.RawMessage
+			}
+		}
+		body := call("POST", path, member, pattern, 200)
+		if err := json.Unmarshal([]byte(body), &result); err != nil || result.Meta.Total != 1 || len(result.Mappings) != 1 || result.Mappings[0].ID == "" || !strings.Contains(string(result.Mappings[0].Metadata), "warehouse") {
+			t.Fatal(body, err)
+		}
+	}
+}

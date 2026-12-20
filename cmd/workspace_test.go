@@ -91,6 +91,9 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		return strings.TrimPrefix(rec.Header().Get("Authorization"), "Bearer ")
 	}
 	admin, old := login("owner"), login("peer")
+	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "read"))
+	checkMetadataRead(t, call, admin, old, strconv.Itoa(original.ID))
+	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "write"))
 	checkCatalogue(t, call, admin, old, "shared-template")
 	checkTemplateProject(t, call, admin, old)
 	checkTemplateVersion(t, router, old)
@@ -133,6 +136,10 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	call("GET", base+"/mock-apis/"+id, fresh, "", 200)
 	stub := `{"name":"hello","request":{"method":"GET","urlPath":"/hello"},"response":{"body":"private reply"}}`
 	call("POST", base+"/projects/"+id+"/wiremock/recordings?duplicatePolicy=overwrite", fresh, stub, 200)
+	call("POST", base+"/projects/"+id+"/wiremock", fresh, `{"name":"private tag","metadata":{"team":"personal"},"request":{"method":"GET","urlPath":"/private-tag"},"response":{"body":"private"}}`, 200)
+	if found := call("POST", base+"/mock-apis/"+id+"/mappings/find-by-metadata", fresh, `{"matchesJsonPath":{"expression":"$.team","equalTo":"personal"}}`, 200); !strings.Contains(found, `"total":1`) {
+		t.Fatal(found)
+	}
 	for _, path := range []string{"/projects/" + id + "/hello", "http://mine.mock.localhost/hello"} {
 		if body := call("GET", path, "", "", 200); body != "private reply" {
 			t.Fatal(body)
