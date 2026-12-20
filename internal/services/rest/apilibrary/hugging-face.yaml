@@ -1,0 +1,53 @@
+openapi: 3.0.3
+info:
+  title: "Hugging Face"
+  version: '1.0'
+  description: "Browse sample models and datasets on the Hub and inspect their repository metadata."
+  x-tags: ["hub","datasets","models","ai"]
+paths:
+  /api/models:
+    get:
+      summary: "List models"
+      responses:
+        '200':
+          description: "List models"
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+              example: [{"_id":"65e11426d8a54051905dc001","id":"demo/ticket-classifier","modelId":"demo/ticket-classifier","private":false,"gated":false,"pipeline_tag":"text-classification","library_name":"transformers","tags":["text-classification","en"],"downloads":182,"likes":12}]
+  /api/models/{namespace}/{repo}:
+    parameters:
+      - {name: namespace, in: path, required: true, schema: {type: string}}
+      - {name: repo, in: path, required: true, schema: {type: string}}
+    get:
+      summary: "Model information"
+      responses:
+        '200':
+          description: "Model information"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"_id":"65e11426d8a54051905dc001","id":"demo/ticket-classifier","modelId":"demo/ticket-classifier","private":false,"gated":false,"pipeline_tag":"text-classification","library_name":"transformers","tags":["text-classification","en"],"downloads":182,"likes":12,"author":"demo","lastModified":"2026-01-01T15:00:00.000Z","sha":"dc0bbb28f80b1a7a264f17c103f04a8e7a97bb11","config":{"model_type":"bert"},"siblings":[{"rfilename":"config.json"}]}
+  /api/datasets:
+    get:
+      summary: "List datasets"
+      responses:
+        '200':
+          description: "List datasets"
+          content:
+            application/json:
+              schema: {type: array, items: {type: object}}
+              example: [{"_id":"65e11426d8a54051905dc002","id":"demo/support-tickets","private":false,"gated":false,"downloads":283,"likes":34,"tags":["language:en","format:json"]}]
+  /api/datasets/{namespace}/{repo}:
+    parameters:
+      - {name: namespace, in: path, required: true, schema: {type: string}}
+      - {name: repo, in: path, required: true, schema: {type: string}}
+    get:
+      summary: "Dataset information"
+      responses:
+        '200':
+          description: "Dataset information"
+          content:
+            application/json:
+              schema: {type: object}
+              example: {"_id":"65e11426d8a54051905dc002","id":"demo/support-tickets","private":false,"gated":false,"downloads":283,"likes":34,"tags":["language:en","format:json"],"author":"demo","lastModified":"2026-01-01T15:00:00.000Z","sha":"dc0bbb28f80b1a7a264f17c103f04a8e7a97bb11","siblings":[{"rfilename":"train.json"}]}

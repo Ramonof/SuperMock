@@ -137,3 +137,12 @@ func TestBuiltinSnowflake(t *testing.T) {
 		{"POST", "/api/v2/statements/01b70111-0000-1000-0000-000000001234/cancel", 200, "canceled"},
 	})
 }
+
+func TestBuiltinHuggingFace(t *testing.T) {
+	checkLibraryRoutes(t, "hugging-face", []libraryRequest{
+		{"GET", "/api/models?search=ticket", 200, "ticket-classifier"},
+		{"GET", "/api/models/demo/ticket-classifier", 200, "config.json"},
+		{"GET", "/api/datasets?limit=1", 200, "support-tickets"},
+		{"GET", "/api/datasets/demo/support-tickets", 200, "train.json"},
+	})
+}
