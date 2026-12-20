@@ -32,6 +32,7 @@ func checkOIDCPortal(t *testing.T, root *postgresql.Storage, call mappingCall, a
 		t.Fatal(got)
 	}
 	call("PUT", local+"?portalSecurity=NONE&portalSecurity=OIDC", admin, document, 400)
+	call("OPTIONS", portal, "", "", 204)
 	for _, method := range []string{"GET", "HEAD"} {
 		if got := call(method, portal, "", "", 401); strings.Contains(got, "Members Only") {
 			t.Fatal("anonymous response disclosed contract")

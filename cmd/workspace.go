@@ -99,6 +99,8 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 		}
 	}
 	router.HandleFunc("/api/v1/public/openapi/{project_id}", public(true)).Methods("GET", "HEAD")
+	// A browser presenting an SSO bearer token preflights before reading the page.
+	router.HandleFunc("/api/v1/public/openapi/{project_id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }).Methods("OPTIONS")
 	api := router.PathPrefix("/api/v1").Subrouter()
 	api.Use(utils.WorkspaceAuthMiddleware(personal))
 	registerWorkspaceAPI(api, root, grpcPort, primary)

@@ -18,6 +18,7 @@ import { Route as AuthenticatedProjectsRouteImport } from './routes/_authenticat
 import { Route as AboutComparisonRouteImport } from './routes/about.comparison'
 import { Route as AboutOverviewRouteImport } from './routes/about.overview'
 import { Route as AboutStubsRouteImport } from './routes/about.stubs'
+import { Route as PortalProjectRouteImport } from './routes/portal.$project'
 import { Route as AuthenticatedProjectProjectIdRouteImport } from './routes/_authenticated/project.$projectId'
 import { Route as AuthenticatedProjectProjectIdVariablesRouteImport } from './routes/_authenticated/project_.$projectId.variables'
 import { Route as AuthenticatedProjectProjectIdRestStubsRouteImport } from './routes/_authenticated/project_.$projectId.rest.stubs'
@@ -68,6 +69,11 @@ const AboutStubsRoute = AboutStubsRouteImport.update({
   path: '/stubs',
   getParentRoute: () => AboutRoute,
 } as any)
+const PortalProjectRoute = PortalProjectRouteImport.update({
+  id: '/portal/$project',
+  path: '/portal/$project',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedProjectProjectIdRoute =
   AuthenticatedProjectProjectIdRouteImport.update({
     id: '/project/$projectId',
@@ -108,6 +114,7 @@ export interface FileRoutesByFullPath {
   '/about/comparison': typeof AboutComparisonRoute
   '/about/overview': typeof AboutOverviewRoute
   '/about/stubs': typeof AboutStubsRoute
+  '/portal/$project': typeof PortalProjectRoute
   '/project/$projectId': typeof AuthenticatedProjectProjectIdRoute
   '/project/$projectId/variables': typeof AuthenticatedProjectProjectIdVariablesRoute
   '/project/$projectId/rest/stubs': typeof AuthenticatedProjectProjectIdRestStubsRoute
@@ -123,6 +130,7 @@ export interface FileRoutesByTo {
   '/about/comparison': typeof AboutComparisonRoute
   '/about/overview': typeof AboutOverviewRoute
   '/about/stubs': typeof AboutStubsRoute
+  '/portal/$project': typeof PortalProjectRoute
   '/project/$projectId': typeof AuthenticatedProjectProjectIdRoute
   '/project/$projectId/variables': typeof AuthenticatedProjectProjectIdVariablesRoute
   '/project/$projectId/rest/stubs': typeof AuthenticatedProjectProjectIdRestStubsRoute
@@ -140,6 +148,7 @@ export interface FileRoutesById {
   '/about/comparison': typeof AboutComparisonRoute
   '/about/overview': typeof AboutOverviewRoute
   '/about/stubs': typeof AboutStubsRoute
+  '/portal/$project': typeof PortalProjectRoute
   '/_authenticated/project/$projectId': typeof AuthenticatedProjectProjectIdRoute
   '/_authenticated/project_/$projectId/variables': typeof AuthenticatedProjectProjectIdVariablesRoute
   '/_authenticated/project_/$projectId/rest/stubs': typeof AuthenticatedProjectProjectIdRestStubsRoute
@@ -157,6 +166,7 @@ export interface FileRouteTypes {
     | '/about/comparison'
     | '/about/overview'
     | '/about/stubs'
+    | '/portal/$project'
     | '/project/$projectId'
     | '/project/$projectId/variables'
     | '/project/$projectId/rest/stubs'
@@ -172,6 +182,7 @@ export interface FileRouteTypes {
     | '/about/comparison'
     | '/about/overview'
     | '/about/stubs'
+    | '/portal/$project'
     | '/project/$projectId'
     | '/project/$projectId/variables'
     | '/project/$projectId/rest/stubs'
@@ -188,6 +199,7 @@ export interface FileRouteTypes {
     | '/about/comparison'
     | '/about/overview'
     | '/about/stubs'
+    | '/portal/$project'
     | '/_authenticated/project/$projectId'
     | '/_authenticated/project_/$projectId/variables'
     | '/_authenticated/project_/$projectId/rest/stubs'
@@ -200,6 +212,7 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   AboutRoute: typeof AboutRouteWithChildren
   LoginRoute: typeof LoginRoute
+  PortalProjectRoute: typeof PortalProjectRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -266,6 +279,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/about/stubs'
       preLoaderRoute: typeof AboutStubsRouteImport
       parentRoute: typeof AboutRoute
+    }
+    '/portal/$project': {
+      id: '/portal/$project'
+      path: '/portal/$project'
+      fullPath: '/portal/$project'
+      preLoaderRoute: typeof PortalProjectRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/project/$projectId': {
       id: '/_authenticated/project/$projectId'
@@ -352,6 +372,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   AboutRoute: AboutRouteWithChildren,
   LoginRoute: LoginRoute,
+  PortalProjectRoute: PortalProjectRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

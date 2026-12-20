@@ -87,7 +87,7 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_role("alert")).to_contain_text("not linked")
                 self.assertEqual(page.url, ui + "/login")
                 self.assertIsNone(page.evaluate("localStorage.getItem('auth-token')"))
-                operator = browser.new_page()
+                operator = browser.new_context().new_page()
                 operator.goto(ui + "/login?redirect=/projects")
                 operator.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
                 operator.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
@@ -124,6 +124,7 @@ class RestWorkflow(unittest.TestCase):
                 expect(page.get_by_role("link", name="My profile")).to_contain_text(name)
                 member = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
                 self.assertEqual(page.request.get(project_url, headers=member).status, 403)
+                self.check_oidc_portal(browser, operator, ui, project, project_url, headers, user_id)
                 issued = page.request.post(root + "/users/self/regenerate-api-token", headers=member, data={})
                 self.assertEqual(issued.status, 200)
                 self.assertTrue(issued.json()["linked"])
@@ -1277,6 +1278,42 @@ class RestWorkflow(unittest.TestCase):
             toggle.uncheck()
         self.assertTrue(page.request.delete(f"{registry}/{created.json()['id']}", headers=auth).ok)
 
+    def check_oidc_portal(self, browser, operator, ui, project, api, headers, user_id):
+        editor = operator.context.new_page()
+        visitor = browser.new_page()
+        grant = api + "/roles/user/" + user_id
+        try:
+            editor.goto(f"{ui}/project/{project}/rest/stubs")
+            editor.get_by_role("button", name="OpenAPI validation", exact=True).click()
+            editor.get_by_role("button", name="Edit saved document").click()
+            editor.get_by_label("OpenAPI document", exact=True).fill(json.dumps({
+                "openapi": "3.0.3", "info": {"title": "Private catalogue", "version": "1"}, "paths": {}}))
+            editor.get_by_label("Enable API documentation").check()
+            editor.get_by_label("Documentation access").select_option("OIDC")
+            editor.get_by_role("button", name="Save document", exact=True).click()
+            route = f"/portal/{project}"
+            expect(editor.get_by_role("link", name="Open SSO documentation")).to_have_attribute("href", route)
+            editor.reload()
+            editor.get_by_role("button", name="OpenAPI validation", exact=True).click()
+            expect(editor.get_by_label("Documentation access")).to_have_value("OIDC")
+            self.assertEqual(editor.request.put(grant, headers=headers, data={"role": "read"}).status, 204)
+            visitor.goto(ui + route)
+            expect(visitor.locator("iframe")).to_have_count(0)
+            visitor.get_by_role("button", name="Sign in with SSO").click()
+            reference = visitor.frame_locator('iframe[title="API reference"]')
+            expect(reference.get_by_role("heading", name="Private catalogue", exact=True)).to_be_visible()
+            expect(visitor).to_have_url(ui + route)
+            visitor.reload()
+            expect(reference.get_by_role("heading", name="Private catalogue", exact=True)).to_be_visible()
+            self.assertEqual(editor.request.delete(grant, headers=headers).status, 204)
+            visitor.reload()
+            expect(visitor.get_by_role("alert")).to_contain_text("read access")
+            expect(visitor.locator("iframe")).to_have_count(0)
+            self.assertEqual(editor.request.delete(api + "/openapi-contract", headers=headers).status, 204)
+        finally:
+            visitor.close()
+            editor.close()
+
     def check_openapi_generation(self, page, ui, api, project):
         auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
         route = "/spec-generation"
@@ -1419,7 +1456,7 @@ class RestWorkflow(unittest.TestCase):
         defaults = page.get_by_label("Generate a fallback stub for each operation with a 2xx response")
         expect(defaults).not_to_be_checked()
         defaults.check()
-        publication = page.get_by_label("Enable public API documentation")
+        publication = page.get_by_label("Enable API documentation")
         expect(publication).not_to_be_checked()
         public_url = f"{api}/api/v1/public/openapi/{project}"
         self.assertEqual(page.request.get(public_url).status, 404)

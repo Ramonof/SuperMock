@@ -8,8 +8,8 @@ import OpenAPIGitPanel from "./OpenAPIGitPanel";
 
 type ValidationMode = "none" | "hard" | "soft" | "hard-spec";
 
-type SavedContract = { enabled: boolean; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; mode: "off" | ValidationMode; document: string; revision: string };
-type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; document: string | File };
+type SavedContract = { enabled: boolean; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; portalSecurity?: "NONE" | "OIDC"; mode: "off" | ValidationMode; document: string; revision: string };
+type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; portalSecurity?: "NONE" | "OIDC"; document: string | File };
 
 export default function OpenAPIContractPanel({ project }: { project: string }) {
     const documentId = useId();
@@ -25,7 +25,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
     const saved = contract.data;
     const current: Draft | undefined = draft ?? (saved && {
         revision: saved.revision, mode: saved.mode === "off" ? "hard" : saved.mode,
-        validateResponses: saved.validateResponses, generateStubs: saved.generateStubs, generateDocument: saved.generateDocument, generateDefaults: saved.generateDefaults, publicDocumentation: saved.publicDocumentation, document: saved.document,
+        validateResponses: saved.validateResponses, generateStubs: saved.generateStubs, generateDocument: saved.generateDocument, generateDefaults: saved.generateDefaults, publicDocumentation: saved.publicDocumentation, portalSecurity: saved.portalSecurity, document: saved.document,
     });
     function edit(update: Partial<Draft>) {
         if (current) setDraft({...current, ...update});
@@ -40,7 +40,7 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
             if (remove) {
                 await apiClient({ url, method: "DELETE", params: {revision} });
             } else {
-                await apiClient({ url, method: "PUT", params: { revision, generateStubs: value.generateStubs, generateDocument: value.generateDocument, generateDefaults: value.generateDefaults, publicDocumentation: value.publicDocumentation, mode: value.mode, scope: value.validateResponses ? "requests-and-responses" : "requests" },
+                await apiClient({ url, method: "PUT", params: { revision, generateStubs: value.generateStubs, generateDocument: value.generateDocument, generateDefaults: value.generateDefaults, publicDocumentation: value.publicDocumentation, portalSecurity: value.portalSecurity, mode: value.mode, scope: value.validateResponses ? "requests-and-responses" : "requests" },
                     headers: { "Content-Type": "application/yaml" }, data: value.document });
             }
         },
@@ -94,12 +94,22 @@ export default function OpenAPIContractPanel({ project }: { project: string }) {
                 Saving a static stub rewrites this document as JSON. YAML comments and formatting will be lost.
             </Text>}
             <label><input type="checkbox" checked={current?.publicDocumentation ?? false}
-                onChange={e => edit({publicDocumentation: e.target.checked})}/> Enable public API documentation</label>
-            {current?.publicDocumentation && <Text fontSize="sm">
+                onChange={e => edit({publicDocumentation: e.target.checked})}/> Enable API documentation</label>
+            {current?.publicDocumentation && saved?.portalSecurity && <label>Documentation access
+                <select value={current.portalSecurity} onChange={e => edit({portalSecurity: e.target.value as Draft["portalSecurity"]})}>
+                    <option value="NONE">Anyone with the link</option>
+                    <option value="OIDC">Project readers signed in with SSO</option>
+                </select>
+            </label>}
+            {current?.publicDocumentation && (current.portalSecurity === "OIDC" ? <Text fontSize="sm">
+                Readers need a linked SSO account and project access. Without SSO the portal stays locked.
+            </Text> : <Text fontSize="sm">
                 Anyone with the link can read operations, descriptions, schemas and examples, including future updates.
                 Review them for sensitive data before saving.
-            </Text>}
-            {saved?.publicDocumentation && <a href={BASE_URL + `/public/openapi/${project}`} target="_blank" rel="noopener noreferrer">Open public documentation ↗</a>}
+            </Text>)}
+            {saved?.publicDocumentation && (saved.portalSecurity === "OIDC"
+                ? <a href={`/portal/${project}`} target="_blank" rel="noopener noreferrer">Open SSO documentation ↗</a>
+                : <a href={BASE_URL + `/public/openapi/${project}`} target="_blank" rel="noopener noreferrer">Open public documentation ↗</a>)}
             <Button disabled={!draft || !draft.document || conflict} onClick={() => draft && change.mutate({value: draft})}>
                 {editingText ? "Save document" : "Apply contract"}
             </Button>
