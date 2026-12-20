@@ -67,7 +67,7 @@ func Prepare(schema *Schema, r *http.Request, body []byte) (*PreparedOperation, 
 	if err != nil {
 		return nil, err
 	}
-	if err := boundSelections(doc); err != nil {
+	if _, err := boundSelections(doc, nil); err != nil {
 		return nil, err
 	}
 	if problems := validator.ValidateWithRules(schema.Schema, doc, queryRules); len(problems) > 0 {
@@ -98,14 +98,19 @@ func Prepare(schema *Schema, r *http.Request, body []byte) (*PreparedOperation, 
 }
 
 // Bound fragment expansion before validation, including unused operations.
-func boundSelections(doc *ast.QueryDocument) error {
+// When recording an operation, also collect its transitively used fragments.
+func boundSelections(doc *ast.QueryDocument, selected *ast.OperationDefinition) (map[string]bool, error) {
+	var used map[string]bool
+	if selected != nil {
+		used = make(map[string]bool)
+	}
 	fragments := map[string]ast.SelectionSet{}
 	for _, f := range doc.Fragments {
 		fragments[f.Name] = f.SelectionSet
 	}
 	left := 16000
-	var walk func(ast.SelectionSet, int) error
-	walk = func(set ast.SelectionSet, depth int) error {
+	var walk func(ast.SelectionSet, int, bool) error
+	walk = func(set ast.SelectionSet, depth int, collect bool) error {
 		if depth > 128 {
 			return errComplex
 		}
@@ -121,10 +126,13 @@ func boundSelections(doc *ast.QueryDocument) error {
 			case *ast.InlineFragment:
 				child = n.SelectionSet
 			case *ast.FragmentSpread:
+				if collect {
+					used[n.Name] = true
+				}
 				child = fragments[n.Name]
 			}
 			if len(child) != 0 {
-				if err := walk(child, depth+1); err != nil {
+				if err := walk(child, depth+1, collect); err != nil {
 					return err
 				}
 			}
@@ -132,16 +140,16 @@ func boundSelections(doc *ast.QueryDocument) error {
 		return nil
 	}
 	for _, op := range doc.Operations {
-		if err := walk(op.SelectionSet, 0); err != nil {
-			return err
+		if err := walk(op.SelectionSet, 0, op == selected); err != nil {
+			return nil, err
 		}
 	}
 	for _, f := range doc.Fragments {
-		if err := walk(f.SelectionSet, 0); err != nil {
-			return err
+		if err := walk(f.SelectionSet, 0, false); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return used, nil
 }
 
 type generator struct {
