@@ -95,7 +95,7 @@ export default function GrpcStubs({ project }: { project: string }) {
                 <button type="button" disabled={!examples.data} onClick={() => {
                     if (examples.data) setMatcher(JSON.stringify({ equalToJson: JSON.stringify(examples.data.request) }, null, 2))
                 }}>Use example equality matcher</button>
-                <small>Use equalToJson or matchesJsonPath. Leave empty to match any message.</small>
+                <small>Use equalToJson, matchesJsonPath or matchesJsonSchema. Leave empty to match any message.</small>
                 <label>gRPC status <select value={stub.status_code ?? 0} onChange={e => setStub({ ...stub, status_code: Number(e.target.value) })}>
                     {codes.map((c, i) => <option key={i} value={i}>{i} {c}</option>)}
                 </select></label>

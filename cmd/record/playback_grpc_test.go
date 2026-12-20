@@ -24,6 +24,7 @@ import (
 const healthStubs = `[
  {"id":1,"path":"grpc.health.v1.Health.Check","response_body":"{\"status\":\"SERVING\"}"},
  {"id":2,"path":"grpc.health.v1.Health.Check","request_matcher":{"equalToJson":{"service":"bad"}},"status_code":14,"status_reason":"offline"},
+ {"id":4,"path":"grpc.health.v1.Health.Check","request_matcher":{"matchesJsonSchema":{"required":["service"],"properties":{"service":{"pattern":"^stock-"}}}},"response_body":"{\"status\":\"SERVICE_UNKNOWN\"}"},
  {"id":3,"path":"grpc.health.v1.Health.Check","request_matcher":{"equalToJson":{"service":"header"}},"response_template":true,"response_body":"{\"status\":\"{{request.headers.x-state}}\"}"}
 ]`
 
@@ -73,6 +74,8 @@ func TestPlaybackGRPCWithHTTPAndReload(t *testing.T) {
 	}
 	call("", pb.HealthCheckResponse_SERVING)
 	call("header", pb.HealthCheckResponse_NOT_SERVING)
+	call("stock-eu", pb.HealthCheckResponse_SERVICE_UNKNOWN)
+	call("other", pb.HealthCheckResponse_SERVING)
 	if _, err := c.Check(ctx, &pb.HealthCheckRequest{Service: "bad"}); status.Code(err) != codes.Unavailable || status.Convert(err).Message() != "offline" {
 		t.Fatal(err)
 	}
@@ -84,7 +87,7 @@ func TestPlaybackGRPCWithHTTPAndReload(t *testing.T) {
 	reload(500)
 	call("", pb.HealthCheckResponse_SERVING)
 	writePlayback(t, dir, "health/grpc.dsc", dsc)
-	for _, bad := range []string{"null", "[", strings.Replace(healthStubs, "Health.Check", "Health.Watch", 1), strings.Replace(healthStubs, "SERVING", "BAD_VALUE", 1), strings.Replace(healthStubs, "response_body", "response_typo", 1)} {
+	for _, bad := range []string{"null", "[", strings.Replace(healthStubs, "Health.Check", "Health.Watch", 1), strings.Replace(healthStubs, "SERVING", "BAD_VALUE", 1), strings.Replace(healthStubs, "^stock-", "[", 1), strings.Replace(healthStubs, "response_body", "response_typo", 1)} {
 		writePlayback(t, dir, "health/grpc-stubs.json", bad)
 		reload(500)
 		call("", pb.HealthCheckResponse_SERVING)

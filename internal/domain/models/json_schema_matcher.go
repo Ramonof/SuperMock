@@ -50,13 +50,9 @@ func newJSONSchemaPattern(fields map[string]json.RawMessage) (*jsonSchemaPattern
 	default:
 		return nil, errors.New("schemaVersion must be V4, V6, V7, V201909 or V202012")
 	}
-	raw := p.Source
-	if raw[0] == '"' {
-		var text string
-		if err := json.Unmarshal(raw, &text); err != nil {
-			return nil, err
-		}
-		raw = []byte(text)
+	raw, err := p.decodedSource()
+	if err != nil {
+		return nil, err
 	}
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil || !utf8.Valid(raw) {
@@ -71,6 +67,17 @@ func newJSONSchemaPattern(fields map[string]json.RawMessage) (*jsonSchemaPattern
 		return nil, errors.New("invalid JSON Schema or unresolved reference")
 	}
 	return p, nil
+}
+
+func (p *jsonSchemaPattern) decodedSource() ([]byte, error) {
+	if len(p.Source) == 0 || p.Source[0] != '"' {
+		return p.Source, nil
+	}
+	var text string
+	if err := json.Unmarshal(p.Source, &text); err != nil {
+		return nil, err
+	}
+	return []byte(text), nil
 }
 
 // Share one precision-preserving document across schema and numeric JSONPath

@@ -10,6 +10,8 @@ func TestGrpcRequestMatcherRoundTrip(t *testing.T) {
 		{`{"equalToJson":{"amount":9007199254740993,"flags":[2,1]},"ignoreExtraElements":true,"ignoreArrayOrder":true}`, `{"flags":[1,2],"more":true,"amount":9007199254740993}`, `{"flags":[1,2],"amount":9007199254740992}`},
 		{`{"matchesJsonPath":{"expression":"$.name","contains":"desk"}}`, `{"name":"helpdesk"}`, `{"name":"billing"}`},
 		{`{"equalToJson":"\"text\""}`, `"text"`, `null`},
+		{`{"matchesJsonSchema":{"required":["orderId"],"properties":{"orderId":{"type":"string"}}}}`, `{"orderId":"123"}`, `{"orderId":123}`},
+		{`{"matchesJsonSchema":{"minimum":7,"exclusiveMinimum":true},"schemaVersion":"V4"}`, `8`, `7`},
 	} {
 		var m, stored GrpcRequestMatcher
 		if err := json.Unmarshal([]byte(tc.rule), &m); err != nil {

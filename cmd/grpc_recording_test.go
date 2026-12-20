@@ -285,11 +285,14 @@ func recordAndReplay(t *testing.T, recordError bool) {
 	}
 	create("orders only", `{"equalToJson":{"service":"orders"}}`, 200)
 	create("same rule", `{"equalToJson":"{ \"service\" : \"orders\" }"}`, 409)
+	create("stock services", `{"matchesJsonSchema":{"required":["service"],"properties":{"service":{"pattern":"^stock-"}}}}`, 200)
+	create("duplicate schema", `{"matchesJsonSchema":"{ \"properties\": {\"service\":{\"pattern\":\"^stock-\"}}, \"required\":[\"service\"] }","schemaVersion":"V202012"}`, 409)
+	create("invalid schema", `{"matchesJsonSchema":{"type":"bad"}}`, 400)
 	create("named services", `{"matchesJsonPath":"$.service"}`, 200)
 	create("invalid", `{"contains":"orders"}`, 400)
 	replayClient := client(replay.Addr().String())
 	call := metadata.AppendToOutgoingContext(ctx, "x-project-id", "7")
-	for service, reason := range map[string]string{"orders": "orders only", "catalog": "named services", "": "maintenance"} {
+	for service, reason := range map[string]string{"orders": "orders only", "stock-eu": "stock services", "catalog": "named services", "": "maintenance"} {
 		_, err := replayClient.Check(call, &pb.HealthCheckRequest{Service: service})
 		if status.Convert(err).Message() != reason {
 			t.Fatalf("%q got %v, want %q", service, err, reason)

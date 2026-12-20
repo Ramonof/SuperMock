@@ -37,8 +37,8 @@ func (m *GrpcRequestMatcher) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &rule); err != nil {
 		return err
 	}
-	if rule.jsonBody == nil && rule.jsonPath == nil {
-		return errors.New("gRPC request_matcher requires equalToJson or matchesJsonPath")
+	if rule.jsonBody == nil && rule.jsonPath == nil && rule.jsonSchema == nil {
+		return errors.New("gRPC request_matcher requires equalToJson, matchesJsonPath or matchesJsonSchema")
 	}
 	if rule.jsonBody != nil {
 		// Stable equality rules for both object input and string-encoded JSON.
@@ -47,6 +47,20 @@ func (m *GrpcRequestMatcher) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		rule.jsonBody.source = string(canonical)
+	}
+	if schema := rule.jsonSchema; schema != nil {
+		// The database uses the serialized matcher to detect duplicate rules.
+		raw, err := schema.decodedSource()
+		if err != nil {
+			return err
+		}
+		schema.Source, err = canonicalGrpcJSON(raw)
+		if err != nil {
+			return err
+		}
+		if schema.Version == "" {
+			schema.Version = "V202012"
+		}
 	}
 	*m = GrpcRequestMatcher{rule: rule}
 	return nil
