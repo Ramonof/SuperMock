@@ -1,3 +1,4 @@
+import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ExpressionMatcherField from "./ExpressionMatcherField";
 import WebhookFields from "./WebhookFields";
 import { RateLimitField } from "./RateLimitsPanel";
@@ -28,6 +29,8 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 	const [rateLimit, setRateLimit] = useState("");
 	const [fault, setFault] = useState("");
 	const [chunks, setChunks] = useState<ChunkedDelay>();
+	const [proxy, setProxy] = useState(() => readProxyDraft());
+	const isProxy = responseType === "proxy";
 
 	const navigate = useNavigate();
 
@@ -40,12 +43,13 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: newRestStubResponseBody, response_status: status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution, chunked_delay: chunks, fault, rate_limit_name: rateLimit || null }),
+					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: isProxy ? serializeProxy(proxy) : newRestStubResponseBody, response_status: isProxy ? 200 : status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
 				});
 
 				setNewRestStubName("");
 				setNewRestStubPath("");
 				setNewRestStubResponseBody("");
+				setProxy(readProxyDraft());
 				setHeaders("{}");
 				navigate({
 					to: '/project/$projectId/rest/stubs/$stubId',
@@ -53,7 +57,8 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				})
 				return res;
 			} catch (error: any) {
-				throw new Error(error);
+				if (error.response?.status === 400 && typeof error.response.data === "string") throw new Error(error.response.data.trim());
+				throw error;
 			}
 		},
 		onSuccess: () => {
@@ -103,28 +108,32 @@ const RestStubForm = ({ ProjectId }: { ProjectId: string }) => {
 				<label>Priority (1 is highest)
 				    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
 				</label>
-				<Text>Status code</Text>
-				<Input type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
+				{!isProxy && <>
+					<Text>Status code</Text>
+					<Input aria-label="Status code" type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
+				</>}
 				<Text>Response headers (JSON object)</Text>
 				<Textarea aria-label="Response headers" value={headers} onChange={(e) => setHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
 				<RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
-				<ResponseDelayFields fault={fault} setFault={setFault} fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
+				<ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
 				<label htmlFor="new-stub-response-type">Response type</label>
 				<Select id="new-stub-response-type" value={responseType} onChange={e => setResponseType(e.target.value)}>
 					<option value="json">JSON</option>
 					<option value="template">Template</option>
+					<option value="proxy">Proxy</option>
 				</Select>
-				<Textarea
+				{isProxy ? <ProxyResponseFields draft={proxy} onChange={setProxy} /> : <Textarea
 					aria-label="Response body"
 					placeholder='{"id":"cust_1042","active":true}'
 					value={newRestStubResponseBody}
 					onChange={(e) => setNewRestStubResponseBody(e.target.value)}
-				/>
+				/>}
 				<ExpressionMatcherField conditions={conditions} onChange={setConditions} />
 				<WebhookFields conditions={conditions} onChange={setConditions} />
 				<Button
 					mx={2}
 					type='submit'
+					aria-label="Create stub"
 					_active={{
 						transform: "scale(.97)",
 					}}

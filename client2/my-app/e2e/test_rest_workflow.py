@@ -2807,6 +2807,57 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 browser.close()
 
+    @unittest.skipUnless(os.environ.get("SUPERMOCK_E2E_PROXY_ORIGIN"), "requires an allowed origin pointing back to this test API")
+    def test_proxy_stub_editor(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        origin = os.environ["SUPERMOCK_E2E_PROXY_ORIGIN"].rstrip("/")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                expect(page.get_by_label("Project name")).to_be_visible()
+                auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+                projects = api + "/api/v1/projects"
+                project = page.request.post(projects, headers=auth, data={"name": "proxy-" + uuid.uuid4().hex}).json()["id"]
+                registry = f"{projects}/{project}/stub"
+                upstream = {"name": "Upstream", "path": "/stock/items", "method": "GET", "type": "template",
+                            "response_status": 202, "response_body": "{{request.headers.X-Channel}}/{{request.query.sku}}"}
+                result = page.request.post(registry, headers=auth, data=upstream)
+                self.assertTrue(result.ok, result.text())
+                page.goto(f"{ui}/project/{project}/rest/stubs/create")
+                page.get_by_label("Stub name").fill("Proxy")
+                page.get_by_label("Request path", exact=True).fill("/shop/items")
+                page.get_by_label("Response type", exact=True).select_option("proxy")
+                page.get_by_label("Proxy base URL").fill(f"{origin}/projects/{project}/stock")
+                page.get_by_label("Path prefix to remove").fill("/shop")
+                page.get_by_role("button", name="Add request header").click()
+                page.get_by_label("Header name 1", exact=True).fill("X-Channel")
+                page.get_by_label("Header value 1", exact=True).fill("demo")
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url == registry) as created:
+                    page.get_by_role("button", name="Create stub", exact=True).click()
+                self.assertTrue(created.value.ok, created.value.text())
+                page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
+                endpoint = f"{api}/projects/{project}/shop/items?sku=42"
+                response = page.request.get(endpoint)
+                self.assertEqual((response.status, response.text()), (202, "demo/42"))
+                value = page.get_by_label("Header value 1", exact=True)
+                expect(value).to_have_value("demo")
+                value.fill("updated")
+                with page.expect_response(lambda r: r.request.method == "PUT" and r.url.startswith(registry + "/")) as saved:
+                    page.get_by_role("button", name="Save", exact=True).click()
+                self.assertTrue(saved.value.ok, saved.value.text())
+                page.reload()
+                expect(value).to_have_value("updated")
+                response = page.request.get(endpoint)
+                self.assertEqual((response.status, response.text()), (202, "updated/42"))
+            finally:
+                browser.close()
+
     def test_first_stub_and_request_log(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")

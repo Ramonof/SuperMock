@@ -5,6 +5,7 @@ export type DelayDistribution =
     | {type: "lognormal"; median: number; sigma: number; maxValue?: number};
 
 type Props = {
+    allowFault?: boolean;
     fault: string;
     setFault: (fault: string) => void;
     chunks?: ChunkedDelay;
@@ -52,15 +53,15 @@ export function DistributionParameters({d, setDistribution}: {
     </>;
 }
 
-export default function ResponseDelayFields({fault, setFault, fixed, setFixed, distribution: d, setDistribution, chunks, setChunks}: Props) {
+export default function ResponseDelayFields({allowFault = true, fault, setFault, fixed, setFixed, distribution: d, setDistribution, chunks, setChunks}: Props) {
     return <fieldset>
-        <label>Network fault <select value={fault} onChange={e => setFault(e.target.value)}>
+        {allowFault && <label>Network fault <select value={fault} onChange={e => setFault(e.target.value)}>
             <option value="">Normal response</option>
             <option value="EMPTY_RESPONSE">Close before response</option>
             <option value="RANDOM_DATA_THEN_CLOSE">Send random data and close</option>
             <option value="MALFORMED_RESPONSE_CHUNK">Send a malformed response chunk</option>
             <option value="CONNECTION_RESET_BY_PEER">Reset connection</option>
-        </select></label>
+        </select></label>}
         <label>Response delay mode <select aria-label="Response delay mode" value={d?.type === "fixed" ? "override-fixed" : d?.type ?? "fixed"} onChange={e => {
             const mode = e.target.value;
             setDistribution(mode === "fixed" ? undefined : newDistribution(mode === "override-fixed" ? "fixed" : mode));

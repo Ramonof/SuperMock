@@ -1,3 +1,4 @@
+import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ExpressionMatcherField from "./ExpressionMatcherField";
 import WebhookFields from "./WebhookFields";
 import { RateLimitField } from "./RateLimitsPanel";
@@ -15,7 +16,6 @@ import {json} from "@codemirror/lang-json"
 import {javascript} from "@codemirror/lang-javascript"
 import { useCodeMirror } from '@uiw/react-codemirror';
 import React from "react";
-import getColor from "@/utils/color";
 
 const extensionsJson = [json(), javascript()];
 const extensionsJs = [javascript()];
@@ -41,6 +41,8 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     const [rateLimit, setRateLimit] = useState("");
     const [fault, setFault] = useState("");
     const [chunks, setChunks] = useState<ChunkedDelay>();
+    const [proxy, setProxy] = useState(() => readProxyDraft());
+    const isProxy = newRestStubType === "proxy";
 
     const [extensions, setExtensions] = useState(extensionsJson)
 
@@ -90,7 +92,8 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         setNewRestStubPath(url.value);
         setUrlMode(url.mode);
         setNewRestStubMethod(stub.method);
-        setNewRestStubResponseBody(stub.response_body);
+        setProxy(readProxyDraft(stub.type === "proxy" ? stub.response_body : undefined));
+        setNewRestStubResponseBody(stub.type === "proxy" ? "" : stub.response_body);
         setResponseStatus(stub.response_status || 200);
         setResponseHeaders(stub.response_headers || "{}");
         setResponseSequence(stub.response_sequence || "[]");
@@ -116,14 +119,16 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     headers: {
                         "Content-Type": "application/json",
                     },
-                    data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method: newRestStubMethod, type: newRestStubType, response_body: newRestStubResponseBody, response_status: responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: distribution ? 0 : responseDelayMs, delay_distribution: distribution, chunked_delay: chunks, fault, rate_limit_name: rateLimit || null }),
+                    data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method: newRestStubMethod, type: newRestStubType, response_body: isProxy ? serializeProxy(proxy) : newRestStubResponseBody, response_status: isProxy ? 200 : responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: distribution ? 0 : responseDelayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
 				});
 
+                queryClient.setQueryData(["getStubById", ProjectId, StubId], res.data);
                 setRestStubs(restStubs.map(item => (item.id == res.data.id ? res.data : item)));
                 
                 return res;
             } catch (error: any) {
-                throw new Error(error);
+                if (error.response?.status === 400 && typeof error.response.data === "string") throw new Error(error.response.data.trim());
+                throw error;
             }
         },
         onSuccess: () => {
@@ -138,10 +143,10 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         <form onSubmit={(event) => { event.preventDefault(); updateRestStub(); }} className="stub-form">
             <Stack gap={2}>
                 {isLoading && <Spinner size="sm" />}
-                <Text color={getColor()}  fontSize='xl'>
+                <Text color={color}  fontSize='xl'>
                     Request
                 </Text>
-                <Text color={getColor()}>
+                <Text color={color}>
                     Name
                 </Text>
                 <Input
@@ -149,14 +154,14 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     value={newRestStubName}
                     onChange={(e) => setNewRestStubName(e.target.value)}
                     // ref={(input) => input && input.focus()}
-                    textFillColor={getColor()}
+                    textFillColor={color}
                 />
-                <Text color={getColor()}>
+                <Text color={color}>
                     Request path
                 </Text>
                 <UrlMatchMode mode={urlMode} onChange={setUrlMode} />
                 <HStack>
-                    <Select value={newRestStubMethod} onChange={(e) => setNewRestStubMethod(e.target.value)} color={getColor()} width={'fit-content'}>
+                    <Select value={newRestStubMethod} onChange={(e) => setNewRestStubMethod(e.target.value)} color={color} width={'fit-content'}>
                         <option value='ANY'>ANY</option>
                         <option value='GET'>GET</option>
                         <option value='POST'>POST</option>
@@ -172,10 +177,10 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                         value={newRestStubPath}
                         onChange={(e) => setNewRestStubPath(e.target.value)}
                         // ref={(input) => input && input.focus()}
-                        textFillColor={getColor()}
+                        textFillColor={color}
                     />
                 </HStack>
-                <Text color={getColor()}  fontSize='xl'>
+                <Text color={color}  fontSize='xl'>
                     Response
                 </Text>
                 <label>Request conditions (pathParameters, queryParameters, formParameters, headers, cookies, bodyPatterns, multipartPatterns, graphqlQuery, scenario, stateMatchers, stateOperations including SET_VARIABLE)
@@ -185,20 +190,22 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 <label>Priority (1 is highest)
                     <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
                 </label>
-                <Text color={getColor()}>Status code</Text>
-                <Input type="number" min={100} max={599} value={responseStatus} onChange={(e) => setResponseStatus(Number(e.target.value))} />
+                {!isProxy && <>
+                    <Text color={color}>Status code</Text>
+                    <Input aria-label="Status code" type="number" min={100} max={599} value={responseStatus} onChange={(e) => setResponseStatus(Number(e.target.value))} />
+                </>}
                 <RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
-                <ResponseDelayFields fault={fault} setFault={setFault} fixed={responseDelayMs} setFixed={setResponseDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
-                <Text color={getColor()}>Response headers (JSON object)</Text>
+                <ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={responseDelayMs} setFixed={setResponseDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
+                <Text color={color}>Response headers (JSON object)</Text>
                 <Textarea value={responseHeaders} onChange={(e) => setResponseHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
-                <Text color={getColor()}>Response sequence (JSON array; cycles in order)</Text>
+                <Text color={color}>Response sequence (JSON array; cycles in order)</Text>
                 <Textarea value={responseSequence} onChange={(e) => setResponseSequence(e.target.value)} placeholder='[{"response_status":200,"response_body":"{\\"step\\":1}"},{"response_status":500,"response_body":"{\\"step\\":2}"}]' />
-                <Text color={getColor()}>Query match (JSON key/value pairs; empty object matches any query)</Text>
+                <Text color={color}>Query match (JSON key/value pairs; empty object matches any query)</Text>
                 <Textarea value={queryParams} onChange={(e) => setQueryParams(e.target.value)} placeholder='{"page":"1"}' />
-                <Text color={getColor()} >Body</Text>
+                <Text color={color}>Response type</Text>
                 <RadioGroup onChange={onTypeChange} value={newRestStubType}>
-                    <Stack direction='row'>
-                        <Radio value='json' textColor={getColor()} colorScheme='green'>
+                    <Stack direction='row' wrap='wrap'>
+                        <Radio value='json' textColor={color} colorScheme='green'>
                             <Text color={color}>json</Text>
                         </Radio>
                         <Radio textColor={color} value='javascript' colorScheme='red'>
@@ -210,11 +217,12 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                         <Radio textColor={color} value='text' colorScheme='blue'><Text color={color}>text</Text></Radio>
                         <Radio textColor={color} value='base64' colorScheme='purple'><Text color={color}>base64</Text></Radio>
                         <Radio textColor={color} value='template' colorScheme='purple'><Text color={color}>template</Text></Radio>
+                        <Radio textColor={color} value="proxy" colorScheme="blue">Proxy</Radio>
                     </Stack>
                 </RadioGroup>
                 {newRestStubType === "template" && <Text fontSize="sm">Use {'{{request.method}}'}, {'{{request.path.[0]}}'} or {'{{request.query.name}}'}. Triple braces insert the raw value.</Text>}
-                {/* <CodeMirror value={newRestStubResponseBody} height="200px" extensions={[json(), linter(jsonParseLinter()), javascript()]} onChange={onChange} /> */}
-                <div ref={editor} />
+                {isProxy && <ProxyResponseFields draft={proxy} onChange={setProxy} />}
+                <div ref={editor} hidden={isProxy} />
                 <ExpressionMatcherField conditions={conditions} onChange={setConditions} />
                 <WebhookFields conditions={conditions} onChange={setConditions} />
                 <Button
