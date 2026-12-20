@@ -18,24 +18,34 @@ import (
 )
 
 type importInput struct {
-	file []byte
-	wait time.Duration
+	file  []byte
+	wait  time.Duration
+	rules *RecordingRules
 }
 
 var importTimeout = regexp.MustCompile(`^PT([0-9]+H)?([0-9]+M)?([0-9]+(\.[0-9]{1,9})?S)?$`)
 
 func (in *importInput) config(data []byte) error {
-	var cfg struct {
-		Import *struct {
-			SyncTimeout json.RawMessage `json:"syncTimeout"`
-		} `json:"import"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if !utf8.Valid(data) || !json.Valid(data) || !uniquePattern(json.NewDecoder(bytes.NewReader(data)), 0) || dec.Decode(&cfg) != nil || cfg.Import == nil {
+	var cfg map[string]map[string]json.RawMessage
+	if !utf8.Valid(data) || !json.Valid(data) || !uniquePattern(json.NewDecoder(bytes.NewReader(data)), 0) || json.Unmarshal(data, &cfg) != nil || len(cfg) != 1 || cfg["import"] == nil {
 		return errors.New("expected a JSON import configuration with unique fields")
 	}
-	if raw := cfg.Import.SyncTimeout; raw != nil {
+	opts := cfg["import"]
+	for key := range opts {
+		switch key {
+		case "syncTimeout", "stubTemplateTransformationRules":
+		default:
+			return fmt.Errorf("unknown import option %q", key)
+		}
+	}
+	if raw := opts["stubTemplateTransformationRules"]; raw != nil {
+		rules, err := CompileRecordingRules(raw)
+		if err != nil {
+			return err
+		}
+		in.rules = rules
+	}
+	if raw := opts["syncTimeout"]; raw != nil {
 		var value string
 		if json.Unmarshal(raw, &value) != nil || !importTimeout.MatchString(value) || len(value) <= 2 {
 			return errors.New("expected a non-negative ISO 8601 syncTimeout such as PT3S")
@@ -121,6 +131,9 @@ func (in importInput) rows(project int) ([]models.RestStub, error) {
 			return nil, errors.New("expected an import object")
 		}
 		if fields["imposters"] != nil || fields["protocol"] != nil && fields["stubs"] != nil {
+			if in.rules != nil {
+				return nil, errors.New("request transformations require WireMock-compatible mappings")
+			}
 			if len(in.file) > mbImportLimit {
 				return nil, errors.New("Mountebank import exceeds 5 MiB")
 			}
@@ -150,8 +163,19 @@ func (in importInput) rows(project int) ([]models.RestStub, error) {
 	if len(items) > wireFileLimit {
 		return nil, errors.New("too many mappings")
 	}
+	if err := items.Transform(in.rules); err != nil {
+		return nil, err
+	}
+	remaining := wireProjectLimit
 	rows := make([]models.RestStub, 0, len(items))
 	for i, item := range items {
+		if in.rules != nil {
+			raw, err := json.Marshal(item)
+			if err != nil || len(raw) > remaining {
+				return nil, errors.New("transformed mappings exceed 20 MiB")
+			}
+			remaining -= len(raw)
+		}
 		row, err := item.stub(project)
 		if err != nil {
 			return nil, fmt.Errorf("mapping %d: %w", i+1, err)

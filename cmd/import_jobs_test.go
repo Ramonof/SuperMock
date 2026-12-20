@@ -35,11 +35,15 @@ func checkImportJobs(t *testing.T, router http.Handler, call mappingCall, owner,
 			}
 		}
 	}
-	run := func(raw string) result {
+	run := func(raw string, options ...string) result {
 		t.Helper()
 		var buf bytes.Buffer
 		form := multipart.NewWriter(&buf)
-		if err := form.WriteField("config", `{"import":{"syncTimeout":"PT0S"}}`); err != nil {
+		config := `{"import":{"syncTimeout":"PT0S"`
+		for _, opt := range options {
+			config += "," + opt
+		}
+		if err := form.WriteField("config", config+"}}"); err != nil {
 			t.Fatal(err)
 		}
 		file, err := form.CreateFormFile("file", "import.json")
@@ -96,6 +100,15 @@ func checkImportJobs(t *testing.T, router http.Handler, call mappingCall, owner,
 	}
 	if raw := call("GET", "/projects/"+project+"/jobs-first", "", "", 200); raw != "first" {
 		t.Fatal("partial import", raw)
+	}
+	transformed := run(`{"request":{"method":"GET","url":"/before?q=blue"},"response":{"body":"after"}}`, `"stubTemplateTransformationRules":[{"template":{"request":{"urlPath":"/after","queryParameters":{"q":{"equalTo":"{{recordedValue}}"}}}}}]`)
+	if transformed.Job.Status != "COMPLETE" {
+		t.Fatal(transformed)
+	}
+	call("GET", "/projects/"+project+"/before?q=blue", "", "", 404)
+	call("GET", "/projects/"+project+"/after?q=red", "", "", 404)
+	if got := call("GET", "/projects/"+project+"/after?q=blue", "", "", 200); got != "after" {
+		t.Fatal(got)
 	}
 	call("DELETE", base+"/mappings", owner, "", 200)
 }

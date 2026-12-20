@@ -186,3 +186,38 @@ func TestImportJobFormats(t *testing.T) {
 		})
 	}
 }
+
+func TestImportJobTransformations(t *testing.T) {
+	const payload = `{"mappings":[
+ {"id":"eee9384e-9449-4d78-bfd8-7cfa5493d1ce","request":{"method":"GET","url":"/old?q=blue"},"response":{"status":201,"body":"ok"}},
+ {"request":{"method":"POST","urlPath":"/other"},"response":{"status":200}}]}`
+	const cfg = `{"import":{"stubTemplateTransformationRules":[
+ {"filter":{"request":{"method":"GET"}},"template":{"request":{"urlPath":"/new","headers":{"X-Mode":{"equalTo":"first"}},"queryParameters":{"q":{"equalTo":"{{ recordedValue }}"}}}}},
+ {"filter":{"request":{"urlPath":"/old"}},"template":{"request":{"headers":{"x-mode":{"equalTo":"last"}}}}}
+ ]}}`
+	var saved []models.RestStub
+	jobs := testImportJobs(func(ctx context.Context, rows []models.RestStub) error { saved = rows; return nil })
+	submit := func(data, config string, want int) {
+		t.Helper()
+		out := httptest.NewRecorder()
+		jobs.submit(out, uploadImport(t, "file", data, "config", config))
+		if out.Code != want {
+			t.Fatal(out.Code, out.Body.String())
+		}
+	}
+	submit(payload, cfg, 200)
+	if len(saved) != 2 || saved[0].MappingUUID != "eee9384e-9449-4d78-bfd8-7cfa5493d1ce" || saved[0].Path != "/new" || saved[0].QueryParams != `{"q":"blue"}` || saved[0].ResponseStatus != 201 || saved[0].ResponseBody != "ok" || saved[1].Path != "/other" || saved[1].RequestConditions != nil {
+		t.Fatal(saved)
+	}
+	if v := saved[0].RequestConditions.Headers["X-Mode"].EqualTo; v == nil || *v != "last" {
+		t.Fatal(saved[0])
+	}
+	saved = nil
+	submit(mbExample, cfg, 400)
+	submit(jobMappingExample, cfg, 400)
+	submit(payload, `{"import":{"stubTemplateTransformationRules":[]}}`, 400)
+	submit(payload, `{"import":{"syncTimeout":"PT0S","SyncTimeout":"PT10S"}}`, 400)
+	if saved != nil {
+		t.Fatal("invalid transformation reached storage")
+	}
+}
