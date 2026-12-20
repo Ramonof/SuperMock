@@ -23,7 +23,7 @@ type mockHostFixture struct {
 
 func (*mockHostFixture) ProjectRole(_ context.Context, user, project int) (string, error) {
 	if user == 7 && project == 42 {
-		return "read", nil
+		return "admin", nil
 	}
 	return "", nil
 }

@@ -96,6 +96,9 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 			if err = root.SetProjectRole(ctx, p.ID, "user", member.ID, role); err != nil {
 				t.Fatal(err)
 			}
+			if got := call("GET", path, old, "", 200); !strings.Contains(got, `"role":"`+role+`"`) {
+				t.Fatal(got)
+			}
 			if role != "admin" {
 				call("PUT", path, old, change, 403)
 			}

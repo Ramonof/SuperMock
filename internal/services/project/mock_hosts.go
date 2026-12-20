@@ -121,6 +121,7 @@ func (h mockHosts) change(w http.ResponseWriter, r *http.Request) {
 	}
 	if id > 0 {
 		entry, err := h.store.UpdateMockAPI(r.Context(), actor.UserID, int(id), patch)
+		entry.Role = "admin"
 		h.respond(w, entry, err, http.StatusOK)
 		return
 	}
@@ -136,6 +137,7 @@ func (h mockHosts) change(w http.ResponseWriter, r *http.Request) {
 		owner = actor.UserID
 	}
 	entry, err := h.store.CreateMockAPI(r.Context(), input, owner)
+	entry.Role = "admin"
 	h.respond(w, entry, err, http.StatusCreated)
 }
 
@@ -146,6 +148,7 @@ func (h mockHosts) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry, err := h.store.MockAPI(r.Context(), int(id))
+	entry.Role = utils.ProjectRoleFromContext(r.Context())
 	h.respond(w, entry, err, http.StatusOK)
 }
 

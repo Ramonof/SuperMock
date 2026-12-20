@@ -1,0 +1,13 @@
+.project-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
+.project-title-row h1 { overflow-wrap: anywhere; }
+.project-description, .project-edit, .project-editor { font-size: 14px; letter-spacing: normal; font-weight: 500; }
+.project-description { margin: 6px 0; max-width: 78ch; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.project-edit, .project-editor button { border-radius: 9px; padding: 7px 12px; color: var(--primary-strong); background: var(--primary-soft); font-weight: 600; }
+.project-editor { flex-basis: 100%; max-width: 660px; padding: 18px; margin: 4px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); min-width: 0; }
+.project-editor fieldset, .project-editor label { display: grid; min-width: 0; gap: 10px; }
+.project-editor label { gap: 4px; font-weight: 600; }
+.project-editor input, .project-editor textarea { min-width: 0; border-radius: 8px; background: var(--panel-solid); border: 1px solid var(--line); padding: 8px 10px; font-weight: 400; }
+.project-editor p { color: var(--muted); overflow-wrap: anywhere; }
+.project-editor [role=alert] { color: var(--danger); }
+.project-editor button[type=submit] { background: var(--primary-strong); color: var(--panel-solid); margin-right: 8px; }
+.project-editor button:disabled { opacity: .6; cursor: default; }

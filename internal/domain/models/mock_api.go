@@ -8,6 +8,7 @@ import (
 // MockAPI keeps the WireMock API's string ID separate from the legacy
 // numeric project JSON. Host is derived from the current deployment.
 type MockAPI struct {
+	Role        string    `json:"role,omitempty"`
 	Description string    `json:"description,omitempty"`
 	CreatedDate time.Time `json:"createdDate,omitzero"`
 	ID          int       `json:"id,string"`

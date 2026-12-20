@@ -3,19 +3,19 @@ import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
 import { isAxiosError } from 'axios'
 import { useQuery } from '@tanstack/react-query'
-
-type ProjectSummary = { name: string; host?: string }
+import ProjectEditor, { type ProjectSummary } from './ProjectEditor'
 
 export default function ProjectName({ ProjectId }: { ProjectId: string }) {
 	const { data: project } = useQuery<ProjectSummary | null>({
 		queryKey: ['projectName', ProjectId],
-		queryFn: async () => {
+		gcTime: 0,
+		queryFn: async ({ signal }) => {
 			try {
-				const response = await apiClient({ url: BASE_URL + `/mock-apis/${ProjectId}`, method: 'get' })
+				const response = await apiClient({ url: BASE_URL + `/mock-apis/${ProjectId}`, method: 'get', signal })
 				return response.data.mockApi || null
 			} catch (error) {
 				if (isAxiosError(error) && error.response?.status === 404) {
-					const legacy = await apiClient({ url: BASE_URL + '/projects/' + ProjectId, method: 'get' })
+					const legacy = await apiClient({ url: BASE_URL + '/projects/' + ProjectId, method: 'get', signal })
 					return legacy.data || null
 				}
 				return null
@@ -31,7 +31,11 @@ export default function ProjectName({ ProjectId }: { ProjectId: string }) {
 	}
 
 	return <div className="project-name">
-		<h1>{project?.name || 'Project workspace'}</h1>
+		<div className="project-title-row">
+			<h1>{project?.name || 'Project workspace'}</h1>
+			{project?.role === 'admin' && <ProjectEditor key={ProjectId} id={ProjectId} project={project} />}
+		</div>
+		{project?.description && <p className="project-description">{project.description}</p>}
 		{base && <div className="project-host-url">
 			<span>HTTP mock URL</span>
 			<code>{base}</code>
