@@ -106,3 +106,37 @@ func TestStringLengthValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestBitLengthFilters(t *testing.T) {
+	checkStringNumbers(t, []stringNumberCase{
+		{`bit_length(name) = 8 * OCTET_LENGTH(name)`, "abcd"},
+		{`BIT_LENGTH(TRIM(name)) > BIT_LENGTH({{request.query.suffix}})`, "abcd"},
+		// "猫😀" occupies 48 bits as nvarchar and 56 bits in UTF-8.
+		{`BIT_LENGTH(name) IN (48, 56)`, "d"},
+		{`BIT_LENGTH(name) > BIT_LENGTH(id) AND id = 'd'`, "d"},
+		{`BIT_LENGTH(name) + BIT_LENGTH({{request.query.missing}}) IS NULL`, "abcd"},
+		{`COALESCE(BIT_LENGTH(NULL), BIT_LENGTH(name)) > 0`, "abcd"},
+		{`id <> 'd' ORDER BY BIT_LENGTH(name) DESC, id`, "cab"},
+	})
+	for _, bad := range []string{"BIT_LENGTH()=0", "BIT_LENGTH(name, id)=0", "BIT_LENGTH(3)=0", "BIT_LENGTH(name))=7", "BIT_LENGTH(name)=8; SELECT 1"} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "data", Where: bad}); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func TestBitLengthUTF8(t *testing.T) {
+	table, err := (models.CSVSourceData{Contents: "id,name\na,猫😀\nb,\nc,é"}).Table()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, id := range map[string]string{"BIT_LENGTH(name)=56": "a", "BIT_LENGTH(name)=0": "b", "BIT_LENGTH(name)=16": "c"} {
+		f, err := parseCSVFilter(&models.CSVBinding{Name: "data", Where: where})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows := f.selectRows(table, requestMetadata{}).Rows; len(rows) != 1 || rows[0][0] != id {
+			t.Error(where, rows)
+		}
+	}
+}

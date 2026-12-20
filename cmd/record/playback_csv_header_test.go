@@ -36,6 +36,11 @@ data_sources:
       transformers: [response-template]
   - request:
       method: GET
+      urlPath: /bits
+      customMatcher: {name: data-exists, parameters: {id: stock, query: 'BIT_LENGTH("SKU") = {{request.query.bits}}'}}
+    response: {body: '{{data.items.0.SKU}}', transformers: [response-template]}
+  - request:
+      method: GET
       urlPath: /wrong
       customMatcher: {name: data-exists, parameters: {id: stock, query: '"sku" IS NOT NULL'}}
     response: {body: wrong}
@@ -58,5 +63,9 @@ data_sources:
 	if got := playbackRequest(t, "GET", base+"/exact?sku=milk", "", 200); got != "Milk" {
 		t.Fatal(got)
 	}
+	if got := playbackRequest(t, "GET", base+"/bits?bits=24", "", 200); got != "Tea" {
+		t.Fatal(got)
+	}
+	playbackRequest(t, "GET", base+"/bits?bits=3", "", 404)
 	playbackRequest(t, "GET", base+"/wrong", "", 404)
 }

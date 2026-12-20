@@ -69,6 +69,11 @@ func (p *csvPredicateParser) stringNumber(name string, depth int) *csvArithmetic
 	if name == "CHARACTER_LENGTH" {
 		name = "CHAR_LENGTH"
 	}
+	if name == "BIT_LENGTH" {
+		// Lower once for both CSV and external drivers. Count bytes in
+		// the value's own encoding, including SQL Server's UTF-16 strings.
+		return &csvArithmetic{op: "*", left: &csvArithmetic{op: "OCTET_LENGTH", textArgs: args}, right: &csvArithmetic{literal: "8"}}
+	}
 	return &csvArithmetic{op: name, textArgs: args}
 }
 

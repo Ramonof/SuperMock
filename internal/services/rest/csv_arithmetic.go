@@ -21,7 +21,7 @@ type csvArithmetic struct {
 	scale       int // ROUND decimal places
 }
 
-var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|CEILING|CEIL|FLOOR|ROUND|MOD|COALESCE|NULLIF|CHAR_LENGTH|CHARACTER_LENGTH|OCTET_LENGTH|POSITION|EXTRACT)\s*\(`)
+var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|CEILING|CEIL|FLOOR|ROUND|MOD|COALESCE|NULLIF|CHAR_LENGTH|CHARACTER_LENGTH|OCTET_LENGTH|BIT_LENGTH|POSITION|EXTRACT)\s*\(`)
 var csvNumericAtom = regexp.MustCompile(`(?i)^(?:` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?)`)
 
 func (expr *csvArithmetic) hasColumn() bool {
@@ -132,7 +132,7 @@ func (p *csvPredicateParser) numberFunction(name string, depth int, rhs bool) *c
 	switch name {
 	case "EXTRACT":
 		return p.extractTime()
-	case "CHAR_LENGTH", "CHARACTER_LENGTH", "OCTET_LENGTH", "POSITION":
+	case "CHAR_LENGTH", "CHARACTER_LENGTH", "OCTET_LENGTH", "BIT_LENGTH", "POSITION":
 		return p.stringNumber(name, depth)
 	}
 	var args []*csvArithmetic
