@@ -62,6 +62,7 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 		return data, nil
 	})
 	var meta *requestMetadata
+	var state *expressionState
 	var input *models.RequestBody
 	var operation *graphql.Request
 	var parsedGraphQL bool
@@ -109,7 +110,18 @@ func (s *Rest) selectResponse(w http.ResponseWriter, r *http.Request, project in
 				meta = &m
 			}
 			renderer := templateRenderer{request: meta.withStubPath(stub, escapedPath), plainText: true, readBody: readBody}
+			if state == nil {
+				if store, ok := s.stubProvider.(dynamicStateStorage); ok {
+					state = &expressionState{ctx: r.Context(), project: project, store: store, readDefault: s.defaultContextSource(r.Context(), project)}
+				}
+			}
+			if state != nil {
+				state.bind(&renderer)
+			}
 			output, err := renderer.render(*conditions.Expression, maxTemplateOutput)
+			if state != nil && state.err != nil {
+				return selected, false, nil, state.err
+			}
 			if errors.Is(err, errReadingBody) {
 				return selected, false, nil, err
 			}
