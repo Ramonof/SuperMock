@@ -397,7 +397,7 @@ func serveRecorder(ctx context.Context, listener net.Listener, handler http.Hand
 }
 
 func main() {
-	err := runCommand(os.Args[1:], os.Stdout, os.Stderr)
+	err := invokeCLI(os.Args[1:], os.Stdout, os.Stderr)
 	if err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
