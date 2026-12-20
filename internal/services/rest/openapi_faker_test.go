@@ -120,3 +120,41 @@ paths:
 		t.Fatal(row)
 	}
 }
+
+func TestFakerOpenAPI31StringUnions(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: People, version: '1'}
+paths:
+  /people/{id}:
+    get:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: ['null', string], x-faker: id.uuid}}
+      responses:
+        200:
+          description: Person
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: [integer, string, 'null'], x-faker: country.code2}
+                  user: {type: [string, 'null'], examples: [preferred], x-faker: name.first_name}
+                  address: {type: [string, 'null'], x-faker: address.country_by_name.france}
+`
+	store, status := importExampleDocumentWithQuery(t, spec, "?generateParameters=true")
+	if status != 200 || len(store.saved) != 1 {
+		t.Fatal(status)
+	}
+	stub := store.saved[0]
+	var person map[string]string
+	if !regexp.MustCompile(`^/people/[0-9a-f-]{36}$`).MatchString(stub.Path) || json.Unmarshal([]byte(stub.ResponseBody), &person) != nil ||
+		!regexp.MustCompile(`^[A-Z]{2}$`).MatchString(person["code"]) || person["user"] != "preferred" || person["address"] != "FR" {
+		t.Fatal(stub.Path, stub.ResponseBody)
+	}
+	for _, replacement := range []string{"type: [integer, 'null']", "type: [string, 'null'], maxLength: 1"} {
+		bad := strings.Replace(spec, "type: [integer, string, 'null']", replacement, 1)
+		if store, status := importExampleDocumentWithQuery(t, bad, "?generateParameters=true"); status != 400 || store.batchCalls != 0 {
+			t.Fatalf("%s: status=%d writes=%d", replacement, status, store.batchCalls)
+		}
+	}
+}

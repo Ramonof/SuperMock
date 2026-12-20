@@ -54,18 +54,18 @@ func nameWithMiddle() string {
 	return gofakeit.FirstName() + " " + gofakeit.MiddleName() + " " + gofakeit.LastName()
 }
 
-func fakerSample(s *openapi3.Schema, extension any) (string, error) {
+func (b *sampleBudget) fakerSample(s *openapi3.Schema, extension any) (string, error) {
 	name, ok := extension.(string)
 	makeValue := openAPIFakerGenerator(name)
 	if !ok || makeValue == nil {
 		return "", fmt.Errorf("unsupported OpenAPI x-faker %q", name)
 	}
-	if s.Type != nil && !s.Type.Is("string") {
+	if !s.Type.Permits("string") || (!b.dialect31 && s.Type.IsMultiple()) {
 		return "", fmt.Errorf("x-faker %q requires a string schema", name)
 	}
 	for range 16 {
 		value := makeValue()
-		if value != "" && s.VisitJSON(value) == nil {
+		if value != "" && s.VisitJSON(value, sampleOptions(b.dialect31)...) == nil {
 			return value, nil
 		}
 	}

@@ -191,7 +191,7 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 		return literal, nil
 	}
 	if extension, ok := s.Extensions["x-faker"]; ok {
-		value, err := fakerSample(s, extension)
+		value, err := b.fakerSample(s, extension)
 		b.bytes -= len(value)
 		if b.bytes < 0 {
 			return nil, errSampleLimit
