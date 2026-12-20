@@ -21,7 +21,7 @@ import (
 const maxTemplateOutput = 4 << 20
 
 // Values are substituted once, so request data cannot introduce another expression.
-var requestExpression = regexp.MustCompile(`^request\.(?:(id|method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path|pathSegments)\.(?:\[([[:alnum:]_.-]+)\]|([[:alnum:]_-]+))|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[(-?[0-9]+)\]|(-?[0-9]+|first|last)))?)$`)
+var requestExpression = regexp.MustCompile(`^request\.(?:(id|clientIp|method|url|path|scheme|host|port|baseUrl|body|bodyAsBase64)|(path|pathSegments)\.(?:\[([[:alnum:]_.-]+)\]|([[:alnum:]_-]+))|(query|headers|cookies)\.(?:\[([^\[\]]+)\]|([[:alnum:]_-]+))(?:\.(?:\[(-?[0-9]+)\]|(-?[0-9]+|first|last)))?)$`)
 
 type templatePart struct {
 	calendar   *calendarTemplate
@@ -259,6 +259,11 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 				*m.missingCapture = true
 			}
 			return value, ok
+		case "clientIp":
+			if m.missingCapture != nil {
+				*m.missingCapture = true
+			}
+			return "", false
 		case "id":
 			if m.missingCapture != nil && m.id == "" {
 				*m.missingCapture = true
@@ -283,6 +288,9 @@ func (m requestMetadata) lookup(part templatePart) (string, bool) {
 			authority.Host = strings.TrimSuffix(authority.Host, ":"+standardPort)
 		}
 		return authority.String(), true
+	case "clientIp":
+		ip := models.ClientIP(m.request)
+		return ip, ip != ""
 	case "id":
 		return m.id, m.id != ""
 	case "method":

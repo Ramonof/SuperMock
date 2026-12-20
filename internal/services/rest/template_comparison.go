@@ -280,7 +280,7 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 			items[i] = v
 		}
 		return items, nil
-	case "query", "headers", "cookies", "segment", "pathParameter":
+	case "query", "headers", "cookies", "segment", "pathParameter", "clientIp":
 		if p.collection {
 			values := r.request.values(p)
 			if values == nil {
