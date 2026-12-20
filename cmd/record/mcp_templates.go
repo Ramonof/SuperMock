@@ -24,28 +24,7 @@ func (t *mcpTools) templates() {
 }
 
 func (t *mcpTools) searchTemplates(ctx context.Context, in templateSearch) (any, error) {
-	if _, _, err := in.bounds(0); err != nil {
-		return nil, err
-	}
-	var catalog models.TemplateCatalogue
-	if err := t.request(ctx, "GET", "/api-templates?includeBuiltins=true", nil, &catalog); err != nil {
-		return nil, err
-	}
-	q := strings.ToLower(strings.TrimSpace(in.Query))
-	matches := make([]models.TemplateSummary, 0, len(catalog.Templates))
-	for _, entry := range catalog.Templates {
-		for _, field := range append([]string{entry.Name, entry.Slug, entry.Description, entry.Type}, entry.Tags...) {
-			if strings.Contains(strings.ToLower(field), q) {
-				matches = append(matches, entry)
-				break
-			}
-		}
-	}
-	start, end, err := in.bounds(len(matches))
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"templates": matches[start:end], "total": len(matches)}, nil
+	return t.admin.findTemplates(ctx, in)
 }
 
 type templateCreate struct {

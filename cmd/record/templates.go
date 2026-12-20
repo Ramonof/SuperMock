@@ -16,8 +16,11 @@ import (
 )
 
 func templatesCommand(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "list" {
+		return listTemplates(ctx, args[1:], stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "sync" {
-		return errors.New("use templates sync [--wiremock-dir DIR] [--dry-run] [--no-prune] [--force]")
+		return errors.New("use templates list|sync")
 	}
 	flags := flag.NewFlagSet("templates sync", flag.ContinueOnError)
 	flags.SetOutput(stderr)

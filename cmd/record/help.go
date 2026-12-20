@@ -25,7 +25,7 @@ var cliCommands = []cliCommand{
 	{"run", "", "Run local mock APIs"},
 	{"serve", "", "Serve mock APIs with Runner"},
 	{"environments", "create", "Create an environment"},
-	{"templates", "sync", "Sync API templates"},
+	{"templates", "list sync", "Browse and sync API templates"},
 	{"data-sources", "list pull push", "List and sync CSV data sources"},
 	{"completion", "init", "Generate a script for shell completion"},
 	{"mcp", "", "Start the MCP server on standard input and output"},
