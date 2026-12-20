@@ -15,11 +15,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/runnerproxy"
 	"SuperStub/internal/services/rest"
 )
 
@@ -83,15 +85,16 @@ func regularJar(path string) bool {
 }
 
 type Engine struct {
-	sources   rest.PlaybackSources
-	missing   func(stub, ref string)
-	queries   map[int]*rest.PlaybackDataQuery
-	dir       string
-	cmd       *exec.Cmd
-	input     io.WriteCloser
-	output    *bufio.Scanner
-	gate      chan struct{}
-	closeOnce sync.Once
+	proxyOrigins runnerproxy.Origins
+	sources      rest.PlaybackSources
+	missing      func(stub, ref string)
+	queries      map[int]*rest.PlaybackDataQuery
+	dir          string
+	cmd          *exec.Cmd
+	input        io.WriteCloser
+	output       *bufio.Scanner
+	gate         chan struct{}
+	closeOnce    sync.Once
 }
 
 type response struct {
@@ -104,7 +107,7 @@ type response struct {
 	Fault   models.ResponseFault
 }
 
-func (cfg *Config) Start(ctx context.Context, bundle []byte, sources rest.PlaybackSources, missing func(stub, ref string)) (*Engine, error) {
+func (cfg *Config) Start(ctx context.Context, bundle []byte, sources rest.PlaybackSources, missing func(stub, ref string), origins runnerproxy.Origins) (*Engine, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -112,7 +115,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, sources rest.Playba
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{dir: dir, sources: sources, missing: missing, gate: make(chan struct{}, 1)}
+	e := &Engine{dir: dir, proxyOrigins: origins, sources: sources, missing: missing, gate: make(chan struct{}, 1)}
 	started := false
 	defer func() {
 		if !started {
@@ -123,7 +126,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, sources rest.Playba
 	if err = os.WriteFile(src, hostSource, 0600); err != nil {
 		return nil, err
 	}
-	args := []string{"-Xmx256m", "-Dfile.encoding=UTF-8", "--class-path", cfg.core, src}
+	args := []string{"-Xmx256m", "-Dfile.encoding=UTF-8", fmt.Sprintf("-Dsupermock.runner.proxy=%t", len(origins) > 0), "--class-path", cfg.core, src}
 	e.cmd = exec.Command(cfg.java, append(args, cfg.jars...)...)
 	e.cmd.Dir = dir
 	// Do not inherit API tokens, JVM injection options or a user classpath.
@@ -179,7 +182,10 @@ func (e *Engine) Load(ctx context.Context, bundle []byte) error {
 	var rules []struct {
 		Name     string
 		Request  *struct{ CustomMatcher json.RawMessage }
-		Response *struct{}
+		Response *struct {
+			ProxyBaseURL *string
+			Transformers []string
+		}
 	}
 	if json.Unmarshal(data.Mappings, &rules) != nil {
 		return errors.New("invalid WireMock mapping objects")
@@ -188,6 +194,11 @@ func (e *Engine) Load(ctx context.Context, bundle []byte) error {
 	for i, rule := range rules {
 		if rule.Request == nil || rule.Response == nil {
 			return errors.New("expected request and response objects")
+		}
+		if base := rule.Response.ProxyBaseURL; base != nil {
+			if err := e.proxyOrigins.ValidateBase(*base, slices.Contains(rule.Response.Transformers, "response-template")); err != nil {
+				return fmt.Errorf("mapping %d: %w", i+1, err)
+			}
 		}
 		var matcher struct{ Name string }
 		raw := rule.Request.CustomMatcher
@@ -233,6 +244,15 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, queries map[
 				rows = "null"
 			}
 			_, err = io.WriteString(e.input, rows+"\n")
+			continue
+		}
+		if op == 'R' && bytes.HasPrefix(line, []byte(">")) {
+			var q runnerproxy.Request
+			res := runnerproxy.Failure(http.StatusBadRequest)
+			if json.Unmarshal(line[1:], &q) == nil {
+				res = e.proxyOrigins.Forward(ctx, q)
+			}
+			err = json.NewEncoder(e.input).Encode(res)
 			continue
 		}
 		reply, err := decodeReply(line)

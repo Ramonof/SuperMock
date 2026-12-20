@@ -13,9 +13,11 @@ import (
 	"unicode"
 
 	"SuperStub/internal/runnerext"
+	"SuperStub/internal/runnerproxy"
 )
 
 type playbackConfig struct {
+	proxyOrigins    runnerproxy.Origins
 	coreJar         string
 	requestLogLevel string
 	manifest        string
@@ -40,6 +42,7 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	defaultPort := 0
 	if serve {
 		defaultPort = -1
+		fs.Func("allow-proxy-origin", "allow stub proxy requests to this HTTP(S) origin (repeatable)", cfg.proxyOrigins.Add)
 		fs.Func("wiremock-jar", "use WireMock Standalone with trusted JARs from extensions/ for HTTP services", func(value string) error {
 			if strings.TrimSpace(value) == "" || cfg.coreJar != "" {
 				return errors.New("expected one WireMock Standalone JAR path")
@@ -62,6 +65,9 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 		if err := runnerDefaults(fs, "WMC_", "admin-port"); err != nil {
 			return cfg, err
 		}
+	}
+	if len(cfg.proxyOrigins) > 0 && cfg.coreJar == "" {
+		return cfg, errors.New("--allow-proxy-origin requires --wiremock-jar")
 	}
 	if cfg.adminPort < -1 || cfg.adminPort > 65535 {
 		return cfg, errors.New("invalid admin port")
@@ -129,7 +135,7 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 		if err != nil {
 			return nil, fmt.Errorf("service %q: %w", key, err)
 		}
-		instance := &playbackService{rpc: opt.grpcPlayback, config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
+		instance := &playbackService{proxyOrigins: cfg.proxyOrigins, rpc: opt.grpcPlayback, config: cfg.manifest, key: key, path: svc.Path, name: opt.name, allowMissing: cfg.watch, catalog: sources, logger: logger}
 		instance.useExtensions = extensions != nil && opt.grpcPlayback == nil
 		if _, err := instance.reload(); err != nil {
 			return nil, fmt.Errorf("service %q: %w", key, err)

@@ -1,5 +1,6 @@
 import com.github.tomakehurst.wiremock.admin.*;
 import com.github.tomakehurst.wiremock.admin.tasks.NotFoundAdminTask;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.common.Json;
 import com.github.tomakehurst.wiremock.core.*;
 import com.github.tomakehurst.wiremock.extension.*;
@@ -112,6 +113,40 @@ class ExtensionHost implements Container {
         }
     }
 
+    // WireMock assembles the final URI, headers and body after filters and
+    // response templating. Go checks this exact destination and does the I/O.
+    public static class Upstream {
+        public int status;
+        public Map<String,List<String>> headers;
+        public byte[] body;
+    }
+
+    private static class ProxyClient implements com.github.tomakehurst.wiremock.http.client.HttpClient {
+        private final BufferedReader in;
+        private final PrintStream out;
+        private Thread owner;
+
+        ProxyClient(BufferedReader in, PrintStream out) { this.in = in; this.out = out; }
+
+        public Response execute(Request request) throws IOException {
+            if (owner != Thread.currentThread()) return Response.response().status(403).build();
+            var headers = new LinkedHashMap<String,List<String>>();
+            for (var h : request.getHeaders().all()) headers.put(h.key(), h.values());
+            var q = new HashMap<String,Object>();
+            q.put("url", request.getAbsoluteUrl());
+            q.put("method", request.getMethod().getName());
+            q.put("headers", headers);
+            q.put("body", request.getBody());
+            out.println(">" + Json.write(q).replace("\n", "").replace("\r", ""));
+            var reply = Json.read(in.readLine(), Upstream.class);
+            var fields = new ArrayList<HttpHeader>();
+            reply.headers.forEach((k, v) -> fields.add(new HttpHeader(k, v)));
+            return Response.response().status(reply.status).headers(new HttpHeaders(fields)).body(reply.body).build();
+        }
+    }
+
+    private final boolean proxyEnabled = Boolean.getBoolean("supermock.runner.proxy");
+    private final ProxyClient proxy;
     private final CSV csv;
     private final WireMockApp app;
     private final RequestHandler stubs;
@@ -123,9 +158,11 @@ class ExtensionHost implements Container {
 
     private ExtensionHost(ClassLoader loader, BufferedReader in, PrintStream out) {
         csv = new CSV(in, out);
+        proxy = new ProxyClient(in, out);
         var config = WireMockConfiguration.options().usingFilesUnderDirectory("files")
             .extensionScanningEnabled(false).stubRequestLoggingDisabled(true)
             .disableRequestJournal().withPermittedSystemKeys("(?!)");
+        if (proxyEnabled) config.httpClientFactory((options, trust, hosts, reverse) -> proxy);
         int count = 0;
         for (var extension : ServiceLoader.load(Extension.class, loader)) {
             config.extensions(extension);
@@ -141,6 +178,8 @@ class ExtensionHost implements Container {
         app = new WireMockApp(config, this);
         if (app.getExtensions().ofType(RequestMatcherExtension.class).get(csv.getName()) != csv)
             throw new IllegalArgumentException("reserved matcher name");
+        if (proxyEnabled && !app.getExtensions().ofType(com.github.tomakehurst.wiremock.http.client.HttpClientFactory.class).isEmpty())
+            throw new IllegalArgumentException("Runner manages the proxy HTTP client");
         stubs = app.buildStubRequestHandler();
         var extensions = app.getExtensions();
         var defaults = AdminRoutes.forClient();
@@ -177,8 +216,25 @@ class ExtensionHost implements Container {
                         || chunks.getTotalDuration() < 1 || chunks.getTotalDuration() > 60000)
                     throw new IllegalArgumentException();
             }
-            if (mapping.getRequest() == null || response == null || response.isProxyResponse()
-                    || response.specifiesBodyFile()) throw new IllegalArgumentException();
+            if (mapping.getRequest() == null || response == null || response.specifiesBodyFile())
+                throw new IllegalArgumentException();
+            if (response.isProxyResponse()) {
+                if (!proxyEnabled || response.specifiesBodyContent() || response.getFault() != null)
+                    throw new IllegalArgumentException();
+                // Standalone appends added headers. Cloud replaces existing
+                // values, so remove the original fields before adding them.
+                var builder = new ResponseDefinitionBuilder.ProxyResponseDefinitionBuilder(
+                    ResponseDefinitionBuilder.like(response));
+                if (response.getRemoveProxyRequestHeaders() != null)
+                    response.getRemoveProxyRequestHeaders().forEach(builder::withRemoveRequestHeader);
+                if (response.getAdditionalProxyRequestHeaders() != null) {
+                    for (var h : response.getAdditionalProxyRequestHeaders().all()) {
+                        builder.withRemoveRequestHeader(h.key());
+                        builder.withAdditionalRequestHeader(h.key(), h.firstValue());
+                    }
+                }
+                mapping.setResponse(builder.build());
+            }
         }
         try {
             install(mappings);
@@ -213,7 +269,7 @@ class ExtensionHost implements Container {
             for (String line; (line = in.readLine()) != null;) {
                 try {
                     String message = line.substring(1);
-                    if (line.charAt(0) == 'R') csv.begin();
+                    if (line.charAt(0) == 'R') { csv.begin(); proxy.owner = Thread.currentThread(); }
                     switch (line.charAt(0)) {
                         case 'L' -> { reload(message); out.println("{\"status\":200}"); }
                         case 'A', 'R' -> out.println(Json.write(handle(message, line.charAt(0) == 'A'))
@@ -224,6 +280,7 @@ class ExtensionHost implements Container {
                     // Exception messages can include credentials or request data.
                     out.println("{\"error\":\"" + ex.getClass().getSimpleName() + "\"}");
                 } finally {
+                    proxy.owner = null;
                     csv.end();
                 }
             }

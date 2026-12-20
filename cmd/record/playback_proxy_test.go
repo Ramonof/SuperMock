@@ -1,0 +1,123 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const proxyBundle = `mappings:
+  - request: {method: GET, url: /local}
+    priority: 1
+    response: {body: local}
+  - request: {method: POST, urlPath: /buy/a%2Fb}
+    response:
+      proxyBaseUrl: 'UPSTREAM/orders'
+      additionalProxyRequestHeaders: {X-Item: '{{request.query.item}}'}
+      removeProxyRequestHeaders: [x-private]
+      headers: {X-Local: added}
+      transformers: [response-template]
+  - request: {method: GET, urlPath: /dynamic}
+    response:
+      proxyBaseUrl: 'http://{{request.query.peer}}/root'
+      transformers: [response-template]
+  - request: {method: GET, urlPath: /strip/path}
+    response:
+      proxyBaseUrl: 'UPSTREAM/replaced'
+      proxyUrlPrefixToRemove: /strip
+  - request: {method: ANY, urlPattern: '.*'}
+    priority: 10
+    response: {proxyBaseUrl: UPSTREAM}
+`
+
+func TestRunnerExtensionsProxy(t *testing.T) {
+	checkProxyPlayback(t, func(dir, origin string) (string, string) {
+		_, routes := startExtensionFixture(t, dir, "--allow-proxy-origin", origin)
+		return routes["Serving shop"], routes["Serving Runner admin"]
+	})
+}
+
+func checkProxyPlayback(t *testing.T, start func(string, string) (string, string)) {
+	t.Helper()
+	var calls, denied atomic.Int32
+	unapproved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { denied.Add(1) }))
+	defer unapproved.Close()
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		switch r.URL.Path {
+		case "/orders/buy/a/b":
+			body, err := io.ReadAll(r.Body)
+			if err != nil || string(body) != "\x00\xff" || r.Method != "POST" || r.RequestURI != "/orders/buy/a%2Fb?item=box&n=1&n=2" || r.Header.Get("X-Item") != "box" || r.Header.Get("X-Private") != "" || r.Header.Get("Authorization") != "" {
+				t.Errorf("unexpected upstream request %s %s %v %q %v", r.Method, r.RequestURI, r.Header, body, err)
+			}
+			w.Header().Add("X-V", "one")
+			w.Header().Add("X-V", "two")
+			w.WriteHeader(207)
+			w.Write([]byte{255, 0, 1})
+		case "/redirect":
+			http.Redirect(w, r, unapproved.URL, 307)
+		default:
+			io.WriteString(w, r.URL.Path)
+		}
+	}))
+	defer up.Close()
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+	writePlayback(t, dir, "other/stub-mappings.yaml", playbackBody("other"))
+	bundle := strings.ReplaceAll(proxyBundle, "UPSTREAM", up.URL)
+	writePlayback(t, dir, "shop/stub-mappings.yaml", bundle)
+	base, admin := start(dir, up.URL)
+	if got := playbackRequest(t, "GET", base+"/local", "", 200); got != "local" || calls.Load() != 0 {
+		t.Fatal("higher priority stub not selected", got, calls.Load())
+	}
+	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, err := http.NewRequest("POST", base+"/buy/a%2Fb?item=box&n=1&n=2", strings.NewReader("\x00\xff"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Item", "old")
+	req.Header.Set("X-Private", "remove")
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if err != nil || res.StatusCode != 207 || string(raw) != "\xff\x00\x01" || strings.Join(res.Header.Values("X-V"), ",") != "one,two" || res.Header.Get("X-Local") != "added" {
+		t.Fatal(res.StatusCode, res.Header, string(raw), err)
+	}
+	for path, want := range map[string]string{"/strip/path": "/replaced/path", "/fallback": "/fallback", "/dynamic?peer=" + strings.TrimPrefix(up.URL, "http://"): "/root/dynamic"} {
+		if got := playbackRequest(t, "GET", base+path, "", 200); got != want {
+			t.Fatal(path, got)
+		}
+	}
+	playbackRequest(t, "GET", base+"/dynamic?peer="+strings.TrimPrefix(unapproved.URL, "http://"), "", 403)
+	res, err = client.Get(base + "/redirect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 307 || res.Header.Get("Location") != unapproved.URL || denied.Load() != 0 {
+		t.Fatal(res.StatusCode, res.Header, denied.Load())
+	}
+	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.ReplaceAll(bundle, up.URL, unapproved.URL))
+	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 500)
+	if got := playbackRequest(t, "GET", base+"/kept", "", 200); got != "/kept" || denied.Load() != 0 {
+		t.Fatal(got, denied.Load())
+	}
+}
+
+func TestPlaybackProxyPermissionIsLocal(t *testing.T) {
+	if _, err := (modeRequest{Mode: "serve", Config: map[string]string{"allow-proxy-origin": "http://localhost"}}).prepare(io.Discard); err == nil {
+		t.Fatal("admin enabled outbound traffic")
+	}
+	t.Setenv("WMC_RUN_ALLOW_PROXY_ORIGIN", "http://localhost")
+	cfg, err := playbackFlags(nil, io.Discard, true)
+	if err != nil || len(cfg.proxyOrigins) != 0 {
+		t.Fatal(cfg, err)
+	}
+}

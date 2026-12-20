@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"SuperStub/internal/runnerext"
+	"SuperStub/internal/runnerproxy"
 	"SuperStub/internal/services/rest"
 )
 
@@ -24,6 +25,7 @@ type playbackSnapshot struct {
 }
 
 type playbackService struct {
+	proxyOrigins            runnerproxy.Origins
 	useExtensions           bool
 	initial                 []byte
 	engine                  *runnerext.Engine
@@ -42,6 +44,11 @@ func (s *playbackService) missingSource(stub, ref string) {
 }
 
 func (s *playbackService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Reject loops before a nested request can wait on the same JVM.
+	if r.Header.Get(runnerproxy.Hop) != "" {
+		http.Error(w, "Runner proxy loop", http.StatusLoopDetected)
+		return
+	}
 	// A single request always observes one complete version, even while a new
 	// file is being validated or an earlier response is delayed.
 	s.current.Load().handler.ServeHTTP(w, r)

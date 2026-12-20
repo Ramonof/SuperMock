@@ -29,7 +29,7 @@ func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recor
 			if !service.useExtensions {
 				continue
 			}
-			engine, err := p.group.extensions.Start(ctx, service.initial, service.catalog.byID, service.missingSource)
+			engine, err := p.group.extensions.Start(ctx, service.initial, service.catalog.byID, service.missingSource, service.proxyOrigins)
 			if err != nil {
 				return fmt.Errorf("service %q: %w", service.name, err)
 			}
