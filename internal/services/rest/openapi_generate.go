@@ -344,12 +344,36 @@ func sampleNumber(s *openapi3.Schema) (float64, error) {
 	if !s.Type.Is("integer") && s.MultipleOf == nil {
 		return lo + (hi-lo)*rand.Float64(), nil
 	}
-	first, last := math.Ceil(lo/step), math.Floor(hi/step)
-	if first > last {
+	// Recover the decimal inputs before dividing: in binary floating point
+	// floor(0.3/0.1) is 2, so a valid singleton interval would disappear.
+	if math.IsInf(lo, 0) || math.IsInf(hi, 0) || math.IsInf(step, 0) {
+		return 0, errors.New("non-finite sample interval")
+	}
+	decimal := func(v float64) *big.Rat {
+		r, _ := new(big.Rat).SetString(strconv.FormatFloat(v, 'g', -1, 64))
+		return r
+	}
+	grid := decimal(step)
+	index := func(bound float64, ceil bool) *big.Int {
+		quotient := new(big.Rat).Quo(decimal(bound), grid)
+		n, rem := new(big.Int).DivMod(quotient.Num(), quotient.Denom(), new(big.Int))
+		if ceil && rem.Sign() != 0 {
+			n.Add(n, big.NewInt(1))
+		}
+		return n
+	}
+	first, last := index(lo, true), index(hi, false)
+	if first.Cmp(last) > 0 {
 		return 0, errors.New("response schema has no multiple in the numeric interval")
 	}
-	index := first + math.Floor(rand.Float64()*math.Min(last-first+1, 100))
-	return index * step, nil
+	width := new(big.Int).Sub(last, first)
+	choices := 100
+	if width.Cmp(big.NewInt(99)) < 0 {
+		choices = int(width.Int64()) + 1
+	}
+	first.Add(first, big.NewInt(int64(rand.IntN(choices))))
+	sample, _ := new(big.Rat).Mul(new(big.Rat).SetInt(first), grid).Float64()
+	return sample, nil
 }
 
 func sampleString(format string) string {
