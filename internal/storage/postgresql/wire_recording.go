@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
+	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 )
 
@@ -131,20 +133,49 @@ func (s *Storage) FinishWireRecording(ctx context.Context, project int, session 
 
 // Iterate one consistent journal snapshot. A selected request must belong to
 // this project even when the caller knows a UUID from another workspace.
-func (s *Storage) VisitRecordingEvents(ctx context.Context, project int, all bool, ids []string, visit func(models.WireJournalEntry, []byte) error) error {
+func (s *Storage) VisitRecordingEvents(ctx context.Context, project int, all bool, ids []string, session int64, visit func(models.WireJournalEntry, []byte) error) (string, error) {
+	if session == 0 {
+		return "", visitRecordingEvents(ctx, s.db, project, all, ids, 0, visit)
+	}
+	// Pin both reads to the same database snapshot. A concurrent stop or
+	// restart must not substitute a newer session or a retained response.
+	tx, err := s.db.BeginTxx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var options string
+	err = tx.GetContext(ctx, &options, `SELECT wire_options FROM project_proxy_recording
+ WHERE project_id=$1 AND session_id=$2 AND wire_options<>''`, project, session)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", storage.ErrConflict
+	}
+	if err != nil {
+		return "", err
+	}
+	if err = visitRecordingEvents(ctx, tx, project, all, ids, session, visit); err != nil {
+		return "", err
+	}
+	return options, tx.Commit()
+}
+
+func visitRecordingEvents(ctx context.Context, q sqlx.QueryerContext, project int, all bool, ids []string, session int64, visit func(models.WireJournalEntry, []byte) error) error {
 	query := "SELECT " + wireColumns + `, c.mapping FROM rest_request_logs j
  LEFT JOIN (wire_recording_captures c JOIN project_proxy_recording active ON active.session_id=c.session_id)
  ON c.request_uuid=j.request_uuid AND active.project_id=j.project_id
  WHERE j.project_id=$1 AND j.grpc_code IS NULL AND j.status BETWEEN 200 AND 599`
-	if !all {
+	args := []any{project}
+	if session != 0 {
+		query += " AND c.session_id=$2"
+		args = append(args, session)
+	} else if !all {
 		query += " AND (c.request_uuid IS NOT NULL OR j.recorded_response->>'proxied'='true')"
 	}
-	args := []any{project}
 	if ids != nil {
-		query += " AND j.request_uuid=ANY($2::uuid[])"
+		query += " AND j.request_uuid=ANY($" + strconv.Itoa(len(args)+1) + "::uuid[])"
 		args = append(args, pq.Array(ids))
 	}
-	rows, err := s.db.QueryxContext(ctx, query+" ORDER BY j.id", args...)
+	rows, err := q.QueryxContext(ctx, query+" ORDER BY j.id", args...)
 	if err != nil {
 		return err
 	}

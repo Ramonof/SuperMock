@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"SuperStub/internal/domain/models"
@@ -13,16 +14,31 @@ import (
 )
 
 type recordingEvents interface {
-	VisitRecordingEvents(context.Context, int, bool, []string, func(models.WireJournalEntry, []byte) error) error
+	VisitRecordingEvents(context.Context, int, bool, []string, int64, func(models.WireJournalEntry, []byte) error) (string, error)
 }
 
 type snapshotInput struct {
 	wireRecordingOptions
 	Filters *struct {
 		wireRequest
+		SessionID       *string  `json:"sessionId,omitempty"`
 		IDs             []string `json:"ids,omitempty"`
 		AllowNonProxied bool     `json:"allowNonProxied,omitempty"`
 	} `json:"filters,omitempty"`
+}
+
+// A session-scoped preview can use the same post-processing as stop. Its
+// persistence and output format are always controlled by the snapshot call.
+func (input *snapshotInput) inheritSession(active wireRecordingOptions) {
+	if input.Repeats == nil {
+		input.Repeats = active.Repeats
+	}
+	if input.Extract == nil {
+		input.Extract = active.Extract
+	}
+	if input.Transformers == nil && input.Parameters == nil {
+		input.Transformers, input.Parameters = active.Transformers, active.Parameters
+	}
 }
 
 var errSnapshotSize = errors.New("recording snapshot exceeds 1000 mappings or 32 MiB")
@@ -38,10 +54,19 @@ func (s *Rest) snapshotWireRecording(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid recording snapshot", 400)
 		return
 	}
+	var session int64
 	var ids []string
 	var all bool
 	if f := input.Filters; f != nil {
 		input.wireRecordingOptions.Filters = &f.wireRequest
+		if f.SessionID != nil {
+			n, err := strconv.ParseInt(*f.SessionID, 10, 64)
+			if err != nil || n <= 0 || strconv.FormatInt(n, 10) != *f.SessionID {
+				http.Error(w, "expected a positive sessionId string", 400)
+				return
+			}
+			session = n
+		}
 		ids = f.IDs
 		all = f.AllowNonProxied
 		for _, id := range ids {
@@ -56,9 +81,6 @@ func (s *Rest) snapshotWireRecording(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid snapshot filter or capture options", 400)
 		return
 	}
-	if !s.recording.checkTransformers(w, input.wireRecordingOptions) {
-		return
-	}
 	store, ok := s.stubProvider.(recordingEvents)
 	if !ok {
 		http.Error(w, "recording journal unavailable", 503)
@@ -66,7 +88,7 @@ func (s *Rest) snapshotWireRecording(w http.ResponseWriter, r *http.Request) {
 	}
 	var group []json.RawMessage
 	size := 0
-	err = store.VisitRecordingEvents(r.Context(), project, all, ids, func(event models.WireJournalEntry, raw []byte) error {
+	stored, err := store.VisitRecordingEvents(r.Context(), project, all, ids, session, func(event models.WireJournalEntry, raw []byte) error {
 		m, err := spec.snapshotMapping(project, event, raw)
 		if err != nil {
 			return errSnapshotData
@@ -91,6 +113,21 @@ func (s *Rest) snapshotWireRecording(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		recordingFailure(w, err)
+		return
+	}
+	if session != 0 {
+		var active storedRecordingOptions
+		if err = json.Unmarshal([]byte(stored), &active); err != nil {
+			recordingFailure(w, err)
+			return
+		}
+		if active.WithExtensions != (s.recording.transform != nil) {
+			http.Error(w, "recording extension configuration changed", http.StatusServiceUnavailable)
+			return
+		}
+		input.inheritSession(active.wireRecordingOptions)
+	}
+	if !s.recording.checkTransformers(w, input.wireRecordingOptions) {
 		return
 	}
 	batch := recordedBatch{project: project, request: r, options: input.wireRecordingOptions, transform: s.recording.transform}

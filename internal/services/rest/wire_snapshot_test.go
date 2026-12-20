@@ -45,3 +45,23 @@ func TestWireRecordingSnapshotBodyOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestWireRecordingSnapshotSessionOptions(t *testing.T) {
+	var active wireRecordingOptions
+	if err := json.Unmarshal([]byte(`{"persist":false,"outputFormat":"IDS","extractBodyCriteria":{"textSizeThreshold":12},"repeatsAsScenarios":false,"transformers":["rename"],"transformerParameters":{"key":"value"}}`), &active); err != nil {
+		t.Fatal(err)
+	}
+	var input snapshotInput
+	input.inheritSession(active)
+	if input.Persist != nil || input.OutputFormat != "" || input.Repeats == nil || *input.Repeats || input.Extract == nil || len(input.Transformers) != 1 || string(input.Parameters["key"]) != `"value"` {
+		t.Fatal(input)
+	}
+	var own snapshotInput
+	if err := json.Unmarshal([]byte(`{"transformers":[],"extractBodyCriteria":{},"repeatsAsScenarios":true}`), &own); err != nil {
+		t.Fatal(err)
+	}
+	own.inheritSession(active)
+	if len(own.Transformers) > 0 || own.Parameters != nil || own.Extract.Text != nil || !*own.Repeats {
+		t.Fatal(own)
+	}
+}

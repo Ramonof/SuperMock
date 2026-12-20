@@ -145,6 +145,22 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 			t.Fatal(raw, err)
 		}
 		newest := journal.Requests[0].ID
+		for _, bad := range []string{`""`, `"0"`, `"-1"`, `"01"`, `"9223372036854775808"`, `12`, `null`} {
+			call("POST", snap, peer, `{"persist":false,"filters":{"sessionId":`+bad+"}}", 400)
+		}
+		only := `{"persist":false,"filters":{"sessionId":"` + active.ID + `"}}`
+		first := call("POST", snap, peer, only, 200)
+		if !strings.Contains(first, "reply-1") || strings.Contains(first, "reply-2") || strings.Contains(first, "scenarioName") {
+			t.Fatal(first)
+		}
+		both := call("POST", snap, peer, `{"persist":false,"repeatsAsScenarios":true,"filters":{"sessionId":"`+active.ID+`"}}`, 200)
+		if !strings.Contains(both, "reply-1") || !strings.Contains(both, "reply-2") || !strings.Contains(both, "scenarioName") {
+			t.Fatal(both)
+		}
+		newestOnly := call("POST", snap, peer, `{"persist":false,"filters":{"sessionId":"`+active.ID+`","ids":["`+newest+`"]}}`, 200)
+		if !strings.Contains(newestOnly, "reply-2") || strings.Contains(newestOnly, "reply-1") {
+			t.Fatal(newestOnly)
+		}
 		pick := `{"persist":false,"filters":{"ids":["` + newest + `"],"method":"GET","urlPathPattern":"/sto.*"}}`
 		got := call("POST", snap, peer, pick, 200)
 		if !strings.Contains(got, "reply-2") || strings.Contains(got, "reply-1") || !strings.Contains(got, `"url":"/stock?a=1"`) {
@@ -178,6 +194,7 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	call("POST", start, owner, body+"}", 200)
 	hit("reply-3")
 	hit("reply-4")
+	call("POST", snap, owner, `{"persist":false,"filters":{"sessionId":"`+active.ID+`"}}`, 409)
 	// A new router must see staged captures and the active session.
 	call = workspaceTestCall(t, newWorkspaceHTTP(mux.NewRouter(), store, 0))
 	result := call("POST", stop, peer, "", 200)
@@ -401,6 +418,15 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 			withExtensions("POST", start, peer, body+","+options+"}", 200)
 			expected := withExtensions("DELETE", target, "", "", 202)
 			call("POST", stop, peer, "", 503)
+			var scopedSession struct{ ID string }
+			if err := json.Unmarshal([]byte(call("GET", native, peer, "", 200)), &scopedSession); err != nil {
+				t.Fatal(err)
+			}
+			scoped := `{"persist":false,"filters":{"sessionId":"` + scopedSession.ID + `"}}`
+			call("POST", snap, peer, scoped, 503)
+			if got := withExtensions("POST", snap, peer, scoped, 200); !strings.Contains(got, `"X-Captured":"123"`) {
+				t.Fatal(got)
+			}
 			failed := withExtensions("POST", snap, peer, "{"+strings.Replace(options, "123", "fail", 1)+"}", 422)
 			if strings.Contains(failed, "private failure") {
 				t.Fatal(failed)
@@ -474,6 +500,30 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 		if !strings.Contains(got, `"url":"/stock?a=1"`) || strings.Count(got, `"response":`) != 1 {
 			t.Fatal(got)
 		}
+		t.Run("SessionExcludesRetainedResponses", func(t *testing.T) {
+			call("POST", start, peer, body+`,"persist":false,"outputFormat":"IDS","extractBodyCriteria":{"textSizeThreshold":0}}`, 200)
+			var session struct{ ID string }
+			if err := json.Unmarshal([]byte(call("GET", native, peer, "", 200)), &session); err != nil {
+				t.Fatal(err)
+			}
+			scoped := `{"persist":false,"filters":{"sessionId":"` + session.ID + `","allowNonProxied":true}}`
+			if got := call("POST", snap, peer, scoped, 200); strings.TrimSpace(got) != `{"mappings":[]}` {
+				t.Fatal(got)
+			}
+			activeReply := call("DELETE", target, "", "", 202)
+			got := call("POST", snap, peer, scoped, 200)
+			if strings.Contains(got, reply) || strings.Count(got, `"response":`) != 1 || !strings.Contains(got, "supermockBodyFiles") {
+				t.Fatal(got)
+			}
+			plain := call("POST", snap, peer, `{"persist":false,"extractBodyCriteria":{},"filters":{"sessionId":"`+session.ID+`"}}`, 200)
+			if !strings.Contains(plain, activeReply) || strings.Contains(plain, reply) {
+				t.Fatal(plain)
+			}
+			if finished := call("POST", stop, peer, "", 200); !strings.Contains(finished, `"ids":`) {
+				t.Fatal(finished)
+			}
+			call("POST", snap, peer, scoped, 409)
+		})
 		call("DELETE", event, peer, "", 200)
 		if got := call("POST", snap, peer, `{"persist":false}`, 200); strings.TrimSpace(got) != `{"mappings":[]}` {
 			t.Fatal(got)

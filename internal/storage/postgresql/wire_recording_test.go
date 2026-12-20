@@ -218,3 +218,59 @@ func TestWireRecordingLocksProjectBeforeSession(t *testing.T) {
 		t.Fatal("journal entry leaked after stop", count)
 	}
 }
+
+func TestWireRecordingSessionSnapshotIsolation(t *testing.T) {
+	s := auditTestStorage(t, 116)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const options = `{"persist":false}`
+	start := func() int64 {
+		must(s.StartWireRecording(ctx, 1, "https://target.invalid", options))
+		active, err := s.ProxyRecording(ctx, 1)
+		must(err)
+		return active.ID
+	}
+	id := start()
+	entry := models.RestRequestLog{Method: "GET", Path: "/a", Status: 200}
+	for _, value := range []string{"one", "two"} {
+		must(s.StageWireCapture(ctx, 1, id, []byte(value), entry, nil))
+	}
+	var results []string
+	collect := func(_ models.WireJournalEntry, data []byte) error {
+		results = append(results, string(data))
+		return nil
+	}
+	if _, err := s.VisitRecordingEvents(ctx, 2, true, nil, id, collect); !errors.Is(err, storage.ErrConflict) || len(results) != 0 {
+		t.Fatal(results, err)
+	}
+	abort := errors.New("stop reading")
+	if _, err := s.VisitRecordingEvents(ctx, 1, true, nil, id, func(_ models.WireJournalEntry, _ []byte) error { return abort }); !errors.Is(err, abort) {
+		t.Fatal(err)
+	}
+	var all []string
+	must(s.db.SelectContext(ctx, &all, "SELECT request_uuid::text FROM rest_request_logs WHERE project_id=1 ORDER BY id"))
+	if len(all) != 2 {
+		t.Fatal(all)
+	}
+	raw, err := s.VisitRecordingEvents(ctx, 1, false, all[1:], id, collect)
+	must(err)
+	if raw != options || len(results) != 1 || results[0] != "two" {
+		t.Fatal(raw, results)
+	}
+	must(s.StopProxyRecording(ctx, 1, id))
+	next := start()
+	if _, err := s.VisitRecordingEvents(ctx, 1, false, nil, id, collect); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+	raw, err = s.VisitRecordingEvents(ctx, 1, false, nil, next, collect)
+	must(err)
+	if raw != options || len(results) != 1 {
+		t.Fatal(raw, results)
+	}
+}
