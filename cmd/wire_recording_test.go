@@ -317,6 +317,47 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 			t.Fatal(got)
 		}
 	})
+	t.Run("OrdinaryJournalResponses", func(t *testing.T) {
+		settings := "/api/v1/projects/" + strconv.Itoa(p.ID) + "/journal-settings"
+		call("PUT", settings, owner, `{"recordResponses":true}`, 200)
+		const url = "http://recording.mock.localhost/history"
+		raw := call("POST", path+"/mappings", owner, `{"request":{"method":"GET","url":"/history"},"response":{"status":201,"body":"original reply","headers":{"Set-Cookie":"private=value","Content-Language":"fr"}}}`, 201)
+		var mapping struct{ ID string }
+		if err := json.Unmarshal([]byte(raw), &mapping); err != nil || mapping.ID == "" {
+			t.Fatal(raw, err)
+		}
+		if got := call("GET", url, "", "", 201); got != "original reply" {
+			t.Fatal(got)
+		}
+		call("DELETE", path+"/mappings/"+mapping.ID, owner, "", 200)
+		miss := call("GET", url, "", "", 404)
+		if got := call("POST", snap, peer, `{"persist":false,"filters":{"urlPath":"/history"}}`, 200); strings.TrimSpace(got) != `{"mappings":[]}` {
+			t.Fatal(got)
+		}
+		got := call("POST", snap, peer, `{"persist":false,"repeatsAsScenarios":true,"filters":{"urlPath":"/history","allowNonProxied":true}}`, 200)
+		var out struct {
+			Mappings []struct {
+				Response struct {
+					Status int
+					Body   string
+				}
+			}
+		}
+		if err := json.Unmarshal([]byte(got), &out); err != nil || len(out.Mappings) != 2 || strings.Contains(got, "private=value") || !strings.Contains(got, "Content-Language") {
+			t.Fatal(got, err)
+		}
+		first, second := out.Mappings[0].Response, out.Mappings[1].Response
+		if first.Status != 201 || first.Body != "original reply" || second.Status != 404 || second.Body != miss {
+			t.Fatal(got, miss)
+		}
+		call("POST", start, peer, body+`,"persist":false,"filters":{"method":"PATCH"}}`, 200)
+		discarded := call("GET", target, "", "", 202)
+		if raw := call("GET", path+"/requests?limit=1", peer, "", 200); strings.Contains(raw, discarded) {
+			t.Fatal(raw)
+		}
+		call("POST", stop, peer, "", 200)
+		call("PUT", settings, owner, `{"recordResponses":false}`, 200)
+	})
 	call("POST", stop, owner, "", 409)
 	call("POST", start, owner, body+"}", 200)
 	if err := json.Unmarshal([]byte(call("GET", native, owner, "", 200)), &active); err != nil || !active.Deferred.Persist || !active.Deferred.RepeatsAsScenarios {

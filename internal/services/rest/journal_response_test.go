@@ -3,6 +3,7 @@ package rest
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -45,5 +46,35 @@ func TestJournalResponseCapture(t *testing.T) {
 	b, err := json.Marshal(wireEvent(models.WireJournalEntry{Response: out}))
 	if err != nil || strings.Contains(string(b), "secret") || !strings.Contains(string(b), `"base64Body":"AP8="`) {
 		t.Fatal(string(b), err)
+	}
+}
+
+func TestJournalWriterStreamsWithoutTruncatingClient(t *testing.T) {
+	rec := httptest.NewRecorder()
+	out := &journalWriter{ResponseWriter: rec, enabled: true}
+	out.Header().Set("Content-Type", "text/plain")
+	if _, err := out.Write([]byte("first")); err != nil {
+		t.Fatal(err)
+	}
+	if err := http.NewResponseController(out).Flush(); err != nil || !rec.Flushed || rec.Body.String() != "first" {
+		t.Fatal(err, rec)
+	}
+	out.Header().Set("Content-Type", "ignored")
+	if out.status != 200 || out.headers.Get("Content-Type") != "text/plain" || string(out.body) != "first" {
+		t.Fatal(out)
+	}
+	if n, err := out.Write(make([]byte, maxJournalBody)); err != nil || n != maxJournalBody || rec.Body.Len() != maxJournalBody+5 || out.enabled || out.body != nil {
+		t.Fatal(n, err, rec.Body.Len())
+	}
+	for _, tc := range []struct {
+		enabled, head bool
+		status        int
+	}{{false, false, 200}, {true, true, 200}, {true, false, 204}, {true, false, 205}, {true, false, 304}} {
+		w := &journalWriter{ResponseWriter: httptest.NewRecorder(), enabled: tc.enabled, head: tc.head}
+		w.WriteHeader(tc.status)
+		_, _ = w.Write([]byte("unexpected"))
+		if len(w.body) > 0 || !tc.enabled && w.headers != nil {
+			t.Fatal(tc)
+		}
 	}
 }

@@ -110,8 +110,7 @@ func (s *Rest) snapshotWireRecording(w http.ResponseWriter, r *http.Request) {
 	batch.respond(w)
 }
 
-// The active buffer owns the actual upstream response. For explicitly
-// selected ordinary journal events only the recorded status is known.
+// Prefer the active buffer to the narrower opt-in journal representation.
 // Never replay a request or render a live stub to invent an earlier response.
 func (spec captureSpec) snapshotMapping(project int, event models.WireJournalEntry, raw []byte) (json.RawMessage, error) {
 	var m wireMapping

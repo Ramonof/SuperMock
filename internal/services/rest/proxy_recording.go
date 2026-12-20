@@ -222,7 +222,21 @@ func (s *Rest) serveRecording(w http.ResponseWriter, r *http.Request, project in
 	if session.ID == 0 {
 		return false
 	}
+	out := journalOutput(r)
+	// Deferred sessions use their own atomic insert. Exclude filtered traffic
+	// and avoid keeping a second copy of the response while staging.
+	if out != nil && session.WireOptions != "" {
+		out.enabled = false
+	}
 	status, logged := s.recordExchange(w, r, project, session, target)
+	if out != nil && out.enabled {
+		switch w.Header().Get("X-SuperMock-Recording") {
+		case "created", "updated":
+			out.proxied = true
+		default:
+			out.enabled = false
+		}
+	}
 	if logged {
 		return true
 	}

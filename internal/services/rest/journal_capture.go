@@ -91,6 +91,12 @@ func (s *Rest) captureJournalData(r *http.Request, project int, target requestTa
 		return r
 	}
 	data := journalCapture{fields: settings.CaptureFields(r), recordResponses: settings.RecordResponses, responseBinary: settings.IncludeBinaryBodies}
+	if settings.RecordResponses {
+		data.output = journalOutput(r)
+		if data.output != nil {
+			data.output.enabled = true
+		}
+	}
 	if settings.RecordExpressionOutput {
 		data.expressions = &models.ExpressionDiagnostics{}
 	}
@@ -158,6 +164,7 @@ func (c *journalCapture) captureBody(r *http.Request, includeBinary bool) {
 }
 
 type journalCapture struct {
+	output                          *journalWriter
 	recordResponses, responseBinary bool
 	expressions                     *models.ExpressionDiagnostics
 	webhook                         *models.JournalSettings
@@ -180,7 +187,7 @@ func (l capturedJournalLogger) RecordRestRequest(ctx context.Context, entry mode
 	}
 	entry.BinaryBody = l.binaryBody
 	entry.RequestBody, entry.RequestFields = l.body, l.fields
-	return l.requestLogger.RecordRestRequest(ctx, entry)
+	return l.recordExchange(ctx, entry)
 }
 
 func (s *Rest) journalLogger(r *http.Request) (requestLogger, bool) {

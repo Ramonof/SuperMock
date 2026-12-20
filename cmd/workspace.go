@@ -43,7 +43,7 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 		mocks.RegisterAPITemplates(api, domain)
 		mocks.RegisterMappings(api, store)
 		mocks.RegisterWireSettings(api, store)
-		gateway, err := project.MockRouter(management, api, store, mocks.ServeStub, domain, origin)
+		gateway, err := project.MockRouter(management, api, store, mocks.ServeJournaledStub, domain, origin)
 		if err != nil {
 			panic(err)
 		} // already validated on the primary router
@@ -96,7 +96,7 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 				mocks.ServeOpenAPIDocumentation(w, r, auth)
 				return
 			}
-			mocks.ServeStub(w, r)
+			mocks.ServeJournaledStub(w, r)
 		}
 	}
 	router.HandleFunc("/api/v1/public/openapi/{project_id}", public(true)).Methods("GET", "HEAD")

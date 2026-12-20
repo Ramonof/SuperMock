@@ -136,6 +136,9 @@ func (s *Rest) serveProxy(w http.ResponseWriter, r *http.Request, project int, s
 	}
 	dest := base + suffix + strings.TrimPrefix(target.full, target.path)
 	reply := origins.Forward(ctx, runnerproxy.Request{Rewrite: p.Rewrite, URL: dest, Method: r.Method, Headers: headers, Body: body})
+	if out := journalOutput(r); out != nil {
+		out.proxied = true
+	}
 	stub.ResponseStatus = reply.Status
 	s.writeHTTPResponse(w, r, stub, reply.Body, "", reply.Headers)
 }
