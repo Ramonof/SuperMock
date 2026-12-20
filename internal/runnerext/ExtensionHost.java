@@ -353,6 +353,61 @@ class ExtensionHost implements Container {
     public int port() { return port; }
     public void shutdown() { throw new UnsupportedOperationException(); }
 
+    // A client may still be receiving a delayed response when the entry
+    // is removed or evicted. Completion must never resurrect that entry.
+    private static final class Journal implements RequestJournalStore {
+        private static final long MAX_BYTES = 16L << 20;
+        private record Item(ServeEvent event, long bytes) {}
+        private final LinkedHashMap<UUID,Item> entries = new LinkedHashMap<>();
+        private final int limit;
+        private long retained;
+
+        Journal(int limit) { this.limit = limit; }
+
+        private static long size(byte[] body, HttpHeaders headers) {
+            long bytes = body == null ? 0 : body.length;
+            if (headers != null) for (var h : headers.all()) {
+                for (var value : h.values()) bytes += 2L * (h.key().length() + value.length()) + 4;
+            }
+            return bytes;
+        }
+
+        private void store(ServeEvent event) {
+            var request = event.getRequest();
+            var response = event.getResponse();
+            var definition = event.getResponseDefinition();
+            long bytes = 2L * request.getUrl().length() + size(request.getBody(), request.getHeaders());
+            if (response != null) bytes += size(response.getBody(), response.getHeaders());
+            if (definition != null) bytes += size(definition.getByteBody(), definition.getHeaders());
+            if (bytes > MAX_BYTES) { remove(event.getId()); return; }
+            var old = entries.put(event.getId(), new Item(event, bytes));
+            retained += bytes - (old == null ? 0 : old.bytes());
+            while (entries.size() > limit || retained > MAX_BYTES) removeLast();
+        }
+
+        public synchronized void add(ServeEvent event) { store(event); }
+        public synchronized void put(UUID id, ServeEvent event) {
+            if (id.equals(event.getId()) && entries.containsKey(id)) store(event);
+        }
+        public synchronized Optional<ServeEvent> get(UUID id) {
+            return Optional.ofNullable(entries.get(id)).map(Item::event);
+        }
+        public synchronized java.util.stream.Stream<ServeEvent> getAll() {
+            var copy = new ArrayList<>(entries.values());
+            Collections.reverse(copy);
+            return copy.stream().map(Item::event);
+        }
+        public java.util.stream.Stream<UUID> getAllKeys() { return getAll().map(ServeEvent::getId); }
+        public synchronized void remove(UUID id) {
+            var old = entries.remove(id);
+            if (old != null) retained -= old.bytes();
+        }
+        public synchronized void removeLast() {
+            if (!entries.isEmpty()) remove(entries.keySet().iterator().next());
+        }
+        public synchronized void clear() { entries.clear(); retained = 0; }
+    }
+
     private ExtensionHost(ClassLoader loader, BufferedReader in, PrintStream out) {
         csv = new CSV(in, out);
         callbacks = new Callbacks(in, out);
@@ -364,7 +419,11 @@ class ExtensionHost implements Container {
         };
         var config = WireMockConfiguration.options().fileSource(root)
             .extensionScanningEnabled(false).stubRequestLoggingDisabled(true)
-            .disableRequestJournal().withPermittedSystemKeys("(?!)");
+            .withPermittedSystemKeys("(?!)");
+        int journalLimit = Integer.getInteger("supermock.runner.journal", 0);
+        if (journalLimit < 0 || journalLimit > 1000) throw new IllegalArgumentException("invalid journal size");
+        if (journalLimit == 0) config.disableRequestJournal();
+        else config.maxRequestJournalEntries(journalLimit);
         // A transformer can turn a static response into a proxy after mapping validation.
         config.httpClientFactory((options, trust, hosts, reverse) -> proxy);
         int count = 0;
@@ -379,6 +438,8 @@ class ExtensionHost implements Container {
         }
         if (count == 0) throw new IllegalArgumentException("no extensions");
         var stores = new DefaultStores(config.filesRoot()) {
+            final Journal journal = new Journal(journalLimit);
+            @Override public RequestJournalStore getRequestJournalStore() { return journal; }
             final Limits admission = new Limits(getScenariosStore(), in, out);
             @Override public StubMappingStore getStubStore() { return admission; }
             @Override public BlobStore getFilesBlobStore() { return responseFiles; }
@@ -393,7 +454,7 @@ class ExtensionHost implements Container {
         if (proxyEnabled && !app.getExtensions().ofType(com.github.tomakehurst.wiremock.http.client.HttpClientFactory.class).isEmpty())
             throw new IllegalArgumentException("Runner manages the proxy HTTP client");
         var extensions = app.getExtensions();
-        delivery = !Boolean.getBoolean("supermock.runner.openapi")
+        delivery = journalLimit == 0 && !Boolean.getBoolean("supermock.runner.openapi")
                 && !Boolean.getBoolean("supermock.runner.graphql")
                 && !Boolean.getBoolean("supermock.runner.bodyFiles")
                 && extensions.ofType(ServeEventListener.class).isEmpty()
@@ -439,7 +500,10 @@ class ExtensionHost implements Container {
                         BufferedReader in, PrintStream out) {
             super(app, renderer(config, extensions), app, withoutWebhooks(extensions.ofType(PostServeAction.class)),
                 withoutWebhooks(extensions.ofType(ServeEventListener.class)),
-                new com.github.tomakehurst.wiremock.verification.DisabledRequestJournal(),
+                config.requestJournalDisabled()
+                    ? new com.github.tomakehurst.wiremock.verification.DisabledRequestJournal()
+                    : new com.github.tomakehurst.wiremock.verification.StoreBackedRequestJournal(
+                        null, extensions.ofType(RequestMatcherExtension.class), config.getStores().getRequestJournalStore()),
                 extensions.ofType(RequestFilter.class).values().stream().filter(RequestFilter::applyToStubs).toList(),
                 extensions.ofType(RequestFilterV2.class).values().stream().filter(RequestFilterV2::applyToStubs).toList(),
                 config.getStubRequestLoggingDisabled(), config.getDataTruncationSettings(),
@@ -653,6 +717,10 @@ class ExtensionHost implements Container {
         // Keep Java objects (including custom matchers) in insertion order for
         // rollback, without calling a potentially stateful loader a second time.
         var scenarios = app.getAllScenarios().getScenarios();
+        // resetToDefaultMappings also clears the request journal. A failed
+        // reload must restore it in its original insertion order.
+        var journal = app.getOptions().getStores().getRequestJournalStore();
+        var history = journal.getAll().toList();
         var previous = app.listAllStubMappings().getMappings().stream()
             .sorted(Comparator.comparingLong(StubMapping::getInsertionIndex)).toList();
         try {
@@ -685,6 +753,8 @@ class ExtensionHost implements Container {
             if (loaded) {
                 app.resetMappings();
                 app.loadMappingsUsing(store -> previous.forEach(store::addMapping));
+                journal.clear();
+                for (int i = history.size() - 1; i >= 0; i--) journal.add(history.get(i));
                 // Adding the old mappings reconstructs every scenario at
                 // Started, even when a listener failed after a partial install.
                 for (var scenario : scenarios) {

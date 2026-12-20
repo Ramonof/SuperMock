@@ -29,8 +29,9 @@ import (
 var hostSource []byte
 
 type Config struct {
-	java, core string
-	jars       []string
+	JournalEntries int
+	java, core     string
+	jars           []string
 }
 
 // Discover never executes code. The core path must be supplied explicitly
@@ -136,6 +137,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, opts SnapshotOption
 		return nil, err
 	}
 	args := []string{"-Xmx256m", "-Dfile.encoding=UTF-8",
+		fmt.Sprintf("-Dsupermock.runner.journal=%d", cfg.JournalEntries),
 		fmt.Sprintf("-Dsupermock.runner.proxy=%t", len(opts.ProxyOrigins) > 0),
 		fmt.Sprintf("-Dsupermock.runner.openapi=%t", opts.OpenAPI != nil),
 		fmt.Sprintf("-Dsupermock.runner.graphql=%t", opts.GraphQL != nil),

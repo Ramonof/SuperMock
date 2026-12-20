@@ -85,6 +85,28 @@ public class Fixture implements ExtensionFactory {
             new AdminApiExtension() {
                 public String getName() { return "fixture-stats"; }
                 public void contributeAdminApiRoutes(Router router) {
+                    router.add(RequestMethod.GET, "/fixture-journal", (admin, event, params) -> {
+                        com.github.tomakehurst.wiremock.admin.model.GetServeEventsResult history;
+                        try {
+                            history = services.getAdmin().getServeEvents();
+                        } catch (com.github.tomakehurst.wiremock.verification.RequestJournalDisabledException disabled) {
+                            // Standalone 3.13.1 can throw instead of returning a disabled result.
+                            return ResponseDefinition.okForJson(Map.of("disabled", true, "rows", List.of(),
+                                "stored", services.getStores().getRequestJournalStore().getAllKeys().count()));
+                        }
+                        var rows = history.isRequestJournalDisabled() ? List.of() :
+                            history.getServeEvents().stream().map(row -> Map.of(
+                                "url", row.getRequest().getUrl(),
+                                "matched", row.getWasMatched(),
+                                "status", row.getResponse().getStatus(),
+                                "body", row.getResponse().getBody().length > 1024 ? "large" : row.getResponse().getBodyAsString())).toList();
+                        return ResponseDefinition.okForJson(Map.of("disabled", history.isRequestJournalDisabled(),
+                            "stored", services.getStores().getRequestJournalStore().getAllKeys().count(), "rows", rows));
+                    });
+                    router.add(RequestMethod.DELETE, "/fixture-journal", (admin, event, params) -> {
+                        admin.resetRequests();
+                        return ResponseDefinition.okForJson(Map.of("reset", true));
+                    });
                     router.add(RequestMethod.GET, "/stats", (admin, event, params) ->
                         ResponseDefinition.okForJson(Map.of("served", served.get(), "sent", sent.get(),
                             "actions", actions.get(), "sendTime", sendTime.get())));

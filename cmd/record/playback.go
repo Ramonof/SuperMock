@@ -20,6 +20,7 @@ import (
 type playbackConfig struct {
 	chunked         string
 	disableGzip     bool
+	journalEntries  int
 	proxyOrigins    runnerproxy.Origins
 	webhookOrigins  runnerproxy.Origins
 	coreJar         string
@@ -55,6 +56,7 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	defaultPort := 0
 	if serve {
 		defaultPort = -1
+		fs.IntVar(&cfg.journalEntries, "max-request-journal-entries", 0, "keep up to 1–1000 recent requests in memory per service for trusted Java extensions (0 disables)")
 		fs.Func("wiremock-jar", "use WireMock Standalone with trusted JARs from extensions/ for HTTP services", func(value string) error {
 			if strings.TrimSpace(value) == "" || cfg.coreJar != "" {
 				return errors.New("expected one WireMock Standalone JAR path")
@@ -77,6 +79,9 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 		if err := runnerDefaults(fs, "WMC_", "admin-port"); err != nil {
 			return cfg, err
 		}
+	}
+	if cfg.journalEntries < 0 || cfg.journalEntries > 1000 || cfg.journalEntries > 0 && cfg.coreJar == "" {
+		return cfg, errors.New("expected --max-request-journal-entries 1..1000 with --wiremock-jar or 0 to disable")
 	}
 	switch cfg.chunked {
 	case "always", "never", "body_file":
@@ -130,6 +135,7 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 		if err != nil {
 			return nil, err
 		}
+		extensions.JournalEntries = cfg.journalEntries
 	}
 	logger := log.New(stderr, "", 0)
 	sources, err := loadPlaybackSources(cfg.manifest, manifest.DataSources, logger)

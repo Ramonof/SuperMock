@@ -174,6 +174,9 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
+	if !readFixtureHistory(t, base, 0).Disabled {
+		t.Fatal("journal should require explicit opt-in")
+	}
 	var counts struct{ Served int }
 	stats := playbackRequest(t, "GET", base+"/__admin/stats", "", 200)
 	if json.Unmarshal([]byte(stats), &counts) != nil || counts.Served != 3 {
