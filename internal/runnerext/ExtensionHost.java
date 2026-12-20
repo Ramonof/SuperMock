@@ -576,11 +576,28 @@ class ExtensionHost implements Container {
     private void loadDefaultFiles(List<StubMapping> defaults, Map<String,byte[]> files,
                                   Set<UUID> fileIds, BufferedReader in, PrintStream out) {
         var requests = new ArrayList<FileRequest>();
+        var prefixes = new ArrayList<String>();
         for (var mapping : defaults) {
             var response = mapping.getResponse();
             if (!response.specifiesBodyFile()) continue;
             if (requests.size() >= 4096) throw new IllegalArgumentException("too many loader files");
-            requests.add(FileRequest.from(response));
+            var request = FileRequest.from(response);
+            String prefix = "";
+            if (request.name().contains("{{")) {
+                if (!request.templated()) throw new IllegalArgumentException("expected response-template");
+                // Keep an independent allowlist per mapping. A loader may
+                // reuse its mapping instance across resets, so never stack prefixes.
+                prefix = ":loader-" + Objects.requireNonNull(mapping.getId()) + "/";
+                if (request.name().startsWith(prefix)) {
+                    request = new FileRequest(request.name().substring(prefix.length()), true, request.literal());
+                } else {
+                    mapping.setResponse(ResponseDefinitionBuilder.like(response)
+                        .withBodyFile(prefix + request.name()).build());
+                }
+                app.getExtensions().getTemplateEngine().getUncachedTemplate(prefix + request.name());
+            }
+            requests.add(request);
+            prefixes.add(prefix);
             fileIds.add(mapping.getId());
         }
         if (requests.isEmpty()) return;
@@ -596,8 +613,11 @@ class ExtensionHost implements Container {
             for (int i = 0; i < sets.size(); i++) {
                 var request = requests.get(i);
                 var set = sets.get(i);
-                if (set.size() != 1 || !set.containsKey(request.name())) throw new IllegalArgumentException();
-                stageFile(files, request.name(), set.get(request.name()), request);
+                var prefix = prefixes.get(i);
+                if (set.isEmpty() || (prefix.isEmpty() && (set.size() != 1 || !set.containsKey(request.name()))))
+                    throw new IllegalArgumentException("invalid loader file set");
+                for (var entry : set.entrySet())
+                    stageFile(files, prefix + entry.getKey(), entry.getValue(), request);
             }
         } catch (IOException ex) { throw new UncheckedIOException(ex); }
     }

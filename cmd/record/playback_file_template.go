@@ -156,6 +156,81 @@ func (c *playbackFileCatalog) discover(dir, name string) ([]string, error) {
 	return names, nil
 }
 
+// readSet validates and captures exactly the files a YAML or loader rule
+// can use. Only YAML rules can supply a selection or a published bundle.
+func (c *playbackFileCatalog) readSet(dir, name string, templated, disable bool, listed, embedded json.RawMessage, hashes bodyFileHashes, remaining *int) (rest.PlaybackFileTemplate, error) {
+	dynamic := strings.Contains(name, "{{")
+	if dynamic && !templated {
+		return rest.PlaybackFileTemplate{}, errors.New("templated bodyFileName requires response-template")
+	}
+	set := rest.PlaybackFileTemplate{Literal: disable}
+	if embedded != nil {
+		// Pulled mappings are self-contained. Never fill in missing entries from disk.
+		if err := json.Unmarshal(embedded, &set.Files); err != nil {
+			return set, err
+		}
+		if err := set.CheckPaths(name); err != nil {
+			return set, err
+		}
+		c.entries += len(set.Files)
+	} else {
+		names := []string{name}
+		switch {
+		case listed != nil:
+			if err := json.Unmarshal(listed, &names); err != nil {
+				return set, err
+			}
+			if err := responsefile.ValidateSelection(name, names); err != nil {
+				return set, err
+			}
+		case dynamic && c.publish:
+			return set, errors.New("publishing a templated bodyFileName requires supermockFileNames")
+		case dynamic:
+			var err error
+			names, err = c.discover(dir, name)
+			if err != nil {
+				return set, err
+			}
+		}
+		c.entries += len(names)
+		if c.entries > 4096 {
+			return set, errors.New("too many response file candidates")
+		}
+		set.Files = make(map[string][]byte, len(names))
+		for _, path := range names {
+			if _, known := hashes[path]; !known && len(hashes) >= 4096 {
+				return set, errors.New("too many distinct response files")
+			}
+			body, err := readResponseFile(dir, path, int64(*remaining))
+			if err != nil {
+				return set, fmt.Errorf("__files/%q: %w", path, err)
+			}
+			*remaining -= len(body) + len(path)
+			if *remaining < 0 {
+				return set, errors.New("expanded responses exceed 20 MiB")
+			}
+			hash := sha256.Sum256(body)
+			if old, known := hashes[path]; known && old != hash {
+				return set, errors.New("response file changed during load")
+			}
+			hashes[path] = hash
+			set.Files[path] = body
+		}
+	}
+	if c.entries > 4096 {
+		return set, errors.New("too many response file candidates")
+	}
+	for path, body := range set.Files {
+		if (c.java || c.publish) && templated && !disable && (!utf8.Valid(body) || slices.Contains(body, byte(0))) {
+			return set, fmt.Errorf("binary response file %q requires disableBodyFileTemplating", path)
+		}
+		if !c.publish {
+			c.size += len(body) + len(path)
+		}
+	}
+	return set, nil
+}
+
 func (c *playbackFileCatalog) collect(dir, name string, index int, res rawObject, hashes bodyFileHashes, remaining *int) (bool, error) {
 	params := rawObject{}
 	if raw := res["transformerParameters"]; raw != nil {
@@ -202,70 +277,9 @@ func (c *playbackFileCatalog) collect(dir, name string, index int, res rawObject
 			return false, nil
 		}
 	}
-	set := rest.PlaybackFileTemplate{Literal: disable}
-	if embedded != nil {
-		// Pulled mappings are self-contained. Never fill in missing entries from disk.
-		if err := json.Unmarshal(embedded, &set.Files); err != nil {
-			return false, err
-		}
-		if err := set.CheckPaths(name); err != nil {
-			return false, err
-		}
-		c.entries += len(set.Files)
-	} else {
-		names := []string{name}
-		switch {
-		case listed != nil:
-			if err := json.Unmarshal(listed, &names); err != nil {
-				return false, err
-			}
-			if err := responsefile.ValidateSelection(name, names); err != nil {
-				return false, err
-			}
-		case dynamic && c.publish:
-			return false, errors.New("publishing a templated bodyFileName requires supermockFileNames")
-		case dynamic:
-			var err error
-			names, err = c.discover(dir, name)
-			if err != nil {
-				return false, err
-			}
-		}
-		c.entries += len(names)
-		if c.entries > 4096 {
-			return false, errors.New("too many response file candidates")
-		}
-		set.Files = make(map[string][]byte, len(names))
-		for _, path := range names {
-			if _, known := hashes[path]; !known && len(hashes) >= 4096 {
-				return false, errors.New("too many distinct response files")
-			}
-			body, err := readResponseFile(dir, path, int64(*remaining))
-			if err != nil {
-				return false, fmt.Errorf("__files/%q: %w", path, err)
-			}
-			*remaining -= len(body) + len(path)
-			if *remaining < 0 {
-				return false, errors.New("expanded responses exceed 20 MiB")
-			}
-			hash := sha256.Sum256(body)
-			if old, known := hashes[path]; known && old != hash {
-				return false, errors.New("response file changed during load")
-			}
-			hashes[path] = hash
-			set.Files[path] = body
-		}
-	}
-	if c.entries > 4096 {
-		return false, errors.New("too many response file candidates")
-	}
-	for path, body := range set.Files {
-		if (c.java || c.publish) && templated && !disable && (!utf8.Valid(body) || slices.Contains(body, byte(0))) {
-			return false, fmt.Errorf("binary response file %q requires disableBodyFileTemplating", path)
-		}
-		if !c.publish {
-			c.size += len(body) + len(path)
-		}
+	set, err := c.readSet(dir, name, templated, disable, listed, embedded, hashes, remaining)
+	if err != nil {
+		return false, err
 	}
 	if c.publish {
 		if disable {

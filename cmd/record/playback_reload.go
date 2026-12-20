@@ -141,6 +141,10 @@ func (s *playbackService) reload() (bool, error) {
 		if files == nil {
 			files = make(bodyFileHashes)
 		}
+		// Loader-only templates can introduce new watches after JVM startup.
+		if catalog.watches == nil {
+			catalog.watches = make(fileWatches)
+		}
 		opts := runnerext.SnapshotOptions{
 			PlaybackOptions: rest.PlaybackOptions{
 				FileTemplates: catalog.templates, BodyFiles: indexes, RateLimits: limits.limits,

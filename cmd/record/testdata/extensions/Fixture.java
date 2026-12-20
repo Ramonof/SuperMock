@@ -105,6 +105,24 @@ public class Fixture implements ExtensionFactory {
         );
     }
 
+    public static class FileTemplateLoader implements MappingsLoaderExtension {
+        public String getName() { return "fixture-template-loader"; }
+        // Some extensions cache their built mappings across reloads.
+        private final StubMapping page = StubMapping.buildFrom("""
+            {"request":{"method":"GET","urlPath":"/loaded-page"},
+             "response":{"status":200,"bodyFileName":"docs/{{request.query.lang}}/index.txt",
+             "headers":{"X-Lang":"{{request.query.lang}}"},"transformers":["response-template"]}}
+            """);
+        public void loadMappingsInto(StubMappings store) {
+            store.addMapping(page);
+            store.addMapping(StubMapping.buildFrom("""
+                {"request":{"method":"GET","url":"/filtered"},
+                 "response":{"status":200,"bodyFileName":"media/{{request.headers.X-Product}}.bin",
+                 "transformers":["response-template"],"transformerParameters":{"disableBodyFileTemplating":true}}}
+                """));
+        }
+    }
+
     public static class FileLoader implements MappingsLoaderExtension {
         public String getName() { return "fixture-file-loader"; }
         public void loadMappingsInto(StubMappings store) {
