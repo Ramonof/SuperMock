@@ -203,7 +203,7 @@ func (p *csvPredicateParser) compareTo(lhs *csvArithmetic, op string, depth int)
 	// numbers, exponents, booleans and quoted request substitutions.
 	if m := csvScalar.FindStringSubmatch(p.rest); m != nil {
 		tail := strings.TrimLeft(p.rest[len(m[0]):], " \t\r\n")
-		if tail == "" || !strings.ContainsAny(tail[:1], "+-*/") {
+		if tail == "" || !strings.ContainsAny(tail[:1], "+-*/%") {
 			p.advance(len(m[0]))
 			node, err := csvOperandPredicate(lhs.column, op, m[1], m[2])
 			if err != nil {

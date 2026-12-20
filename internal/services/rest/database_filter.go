@@ -90,6 +90,23 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			sql.WriteString(" AS DECIMAL(" + strconv.Itoa(precision) + "," + strconv.Itoa(scale) + "))")
 		case term.op == "":
 			sql.WriteString("t." + dbsource.QuoteIdentifier(driver, term.column))
+		case term.op == "%":
+			// SQL Server spells MOD as %. Oracle returns the dividend for
+			// MOD(x,0), so bind NULL for zero consistently on all drivers.
+			if driver == "sqlserver" {
+				sql.WriteByte('(')
+			} else {
+				sql.WriteString("MOD(")
+			}
+			writeNumber(term.left)
+			if driver == "sqlserver" {
+				sql.WriteString(" % ")
+			} else {
+				sql.WriteString(", ")
+			}
+			sql.WriteString("NULLIF(")
+			writeNumber(term.right)
+			sql.WriteString(", 0))")
 		default:
 			sql.WriteByte('(')
 			writeNumber(term.left)

@@ -16,20 +16,35 @@ type csvArithmetic struct {
 	left, right         *csvArithmetic
 }
 
+var csvNumberCall = regexp.MustCompile(`(?i)^(MOD)\s*\(`)
 var csvNumericAtom = regexp.MustCompile(`(?i)^(?:` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?)`)
 
 func (expr *csvArithmetic) hasColumn() bool {
 	return expr.column != "" || expr.op != "" && (expr.left.hasColumn() || expr.right.hasColumn())
 }
 
-// Parse identifiers, unsigned decimal constants, quoted request fields and
-// the four arithmetic operators. Request values never enter the grammar.
+// Parse only known numeric functions, identifiers, decimal constants,
+// quoted request fields and arithmetic. Request values never enter the grammar.
 func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool) *csvArithmetic {
 	if depth > 64 || p.nodes > 256 {
 		return nil
 	}
 	var left *csvArithmetic
-	if strings.HasPrefix(p.rest, "(") {
+	if call := csvNumberCall.FindStringSubmatch(p.rest); call != nil {
+		p.advance(len(call[0]))
+		p.nodes++
+		first := p.numberExpression(1, depth+1, rhs)
+		if first == nil || !strings.HasPrefix(p.rest, ",") {
+			return nil
+		}
+		p.advance(1)
+		second := p.numberExpression(1, depth+1, rhs)
+		if second == nil || !strings.HasPrefix(p.rest, ")") {
+			return nil
+		}
+		p.advance(1)
+		left = &csvArithmetic{op: "%", left: first, right: second}
+	} else if strings.HasPrefix(p.rest, "(") {
 		p.advance(1)
 		left = p.numberExpression(1, depth+1, rhs)
 		if left == nil || !strings.HasPrefix(p.rest, ")") {
@@ -75,7 +90,7 @@ func (p *csvPredicateParser) numberExpression(minPrecedence, depth int, rhs bool
 		switch op {
 		case "+", "-":
 			precedence = 1
-		case "*", "/":
+		case "*", "/", "%":
 			precedence = 2
 		}
 		if precedence < minPrecedence {
@@ -215,6 +230,15 @@ func (term *csvArithmetic) bind(table models.CSVTable, meta requestMetadata) fun
 				return nil
 			}
 			value.Quo(a, b)
+		case "%":
+			if b.Sign() == 0 {
+				return nil
+			}
+			// SQL MOD truncates the quotient toward zero, including for negative dividends.
+			value.Quo(a, b)
+			quotient := new(big.Int).Quo(value.Num(), value.Denom())
+			value.Mul(value.SetInt(quotient), b)
+			value.Sub(a, value)
 		}
 		// Bound the cost of multiplying long sequences of large exponents.
 		if value.Num().BitLen() > 16384 || value.Denom().BitLen() > 16384 {
