@@ -3,6 +3,7 @@ import { isAxiosError } from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
+import RecordingTransformers, { recordingTransformers } from "./RecordingTransformers";
 
 const policies = {
     "": "Report conflicts (default)",
@@ -111,6 +112,10 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const [excludedHeaders, setExcludedHeaders] = useState("");
     const [ignoreCase, setIgnoreCase] = useState(false);
     const headers = headerOptions(headerMode, headerMode === "all" ? excludedHeaders : selectedHeaders, ignoreCase);
+    const [transformerNames, setTransformerNames] = useState("");
+    const [transformerParameters, setTransformerParameters] = useState("");
+    const [disabledSession, setDisabledSession] = useState<string>();
+    const transformers = useMemo(() => recordingTransformers(transformerNames, transformerParameters), [transformerNames, transformerParameters]);
     const [textSize, setTextSize] = useState("");
     const [binarySize, setBinarySize] = useState("");
     const invalidSize = !validThreshold(textSize) || !validThreshold(binarySize);
@@ -127,22 +132,27 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
                 if (session.discard) {
                     await apiClient({ url, method: "DELETE", params: {id: session.id, discard: true} });
                 } else {
-                    const {data} = await apiClient({url: recordingURL + "/stop", method: "POST", params: {sessionId: session.id}});
+                    const {data, headers: responseHeaders} = await apiClient({url: recordingURL + "/stop", method: "POST", params: {sessionId: session.id}});
                     if (!active.current) return {};
+                    setDisabledSession(responseHeaders?.["x-supermock-recording-transformers"] === "disabled" ? session.id : undefined);
                     const blob = new Blob([JSON.stringify(data)], {type: "application/json"});
                     setResult({id: session.id, count: (data.mappings ?? data.ids).length, ids: !!data.ids, files: externalFiles(data.mappings), href: URL.createObjectURL(blob)});
                 }
                 return {};
             }
             if (!session.id && deferred) {
-                await apiClient({url: recordingURL + "/start", method: "POST",
-                    data: {targetBaseUrl: target.trim(), persist, repeatsAsScenarios: repeats, ...headers.value,
+                const started = await apiClient({url: recordingURL + "/start", method: "POST",
+                    data: {targetBaseUrl: target.trim(), persist, repeatsAsScenarios: repeats, ...headers.value, ...transformers.value,
                         ...((textSize.trim() || binarySize.trim()) && {extractBodyCriteria: {
                             ...(textSize.trim() && {textSizeThreshold: textSize.trim()}),
                             ...(binarySize.trim() && {binarySizeThreshold: binarySize.trim()}),
                         }}),
                     }});
-                return (await apiClient({url})).data;
+                setTransformerNames("");
+                setTransformerParameters("");
+                const running = (await apiClient({url})).data;
+                setDisabledSession(started.headers?.["x-supermock-recording-transformers"] === "disabled" ? running.id : undefined);
+                return running;
             }
             return (await apiClient(session.id
             ? { url, method: "DELETE", params: { id: session.id } }
@@ -161,6 +171,8 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const detail = isAxiosError(change.error) && typeof change.error.response?.data === "string"
         ? change.error.response.data.trim() : "Could not change recording session.";
     return <section aria-label="Traffic recording" className="request-log">
+        {disabledSession && disabledSession === (current.data?.id ?? result?.id) &&
+            <p role="alert">Recording transformers are disabled on this server. The requested transformations will not be applied.</p>}
         {result && <p role="status"><a download={`recording-${result.id}.json`} href={result.href}>
             Download recording ({result.count} {result.ids ? "IDs" : "mappings"})</a> · Save this file before leaving or starting another recording.</p>}
         {!!result?.files.length && <RecordingFiles key={result.id} project={project} names={result.files} />}
@@ -236,6 +248,9 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
                     "The download includes response files encoded in Base64."}</p>}
             </details>}
             {deferred && invalidSize && <p role="alert">Use a non-negative size, such as 512, 1.5 KB, 2 MB or 1 GB.</p>}
+            {deferred && <RecordingTransformers names={transformerNames} parameters={transformerParameters}
+                disabled={change.isPending} error={transformers.error}
+                onChange={(names, parameters) => { setTransformerNames(names); setTransformerParameters(parameters); change.reset(); }} />}
             {!deferred && <><details className="recording-options">
                 <summary>Request matching rules</summary>
                 <p>Optional JSON array. Use {"{{ recordedValue }}"} to match a recorded value. Only capture non-sensitive fields.</p>
@@ -251,7 +266,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
             {policy === "overwrite" && <p>Matching static responses will be replaced, including manually created ones.</p>}
             {policy === "create_scenarios" && <p>Each request pattern gets its own sequence. The last response repeats.</p>}</>}
         </>}
-        <button type="button" disabled={!current.data || change.isPending || (!current.data.id && (!target.trim() || (deferred ? !!headers.error || invalidSize : !!rules.error)))}
+        <button type="button" disabled={!current.data || change.isPending || (!current.data.id && (!target.trim() || (deferred ? !!headers.error || invalidSize || !!transformers.error : !!rules.error)))}
             onClick={() => current.data && change.mutate(current.data)}>{current.data?.deferred ? (current.data.deferred.persist ? "Stop and save" : "Stop and prepare download") :
                 current.data?.id ? "Stop recording" : "Start recording"}</button>
         {current.isError && <p role="alert">Could not load recording session.</p>}

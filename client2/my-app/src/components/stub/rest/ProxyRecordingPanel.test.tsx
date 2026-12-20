@@ -232,3 +232,54 @@ it.each(["stop", "file"])("does not start a late %s download after the panel clo
     });
     expect(create).not.toHaveBeenCalled();
 });
+
+it("sends names and typed parameters, warns when the server has no transformers and clears the form", async () => {
+    panel();
+    const deferred = {persist: false, repeatsAsScenarios: true};
+    const headers = {"x-supermock-recording-transformers": "disabled"};
+    request.mockResolvedValueOnce({data: "", headers}).mockResolvedValueOnce({data: {id, target, deferred}});
+    fireEvent.change(screen.getByLabelText("Target API base URL"), {target: {value: target}});
+    fireEvent.click(screen.getByLabelText("Collect mappings until stopped"));
+    fireEvent.click(screen.getByLabelText("Save mappings to project"));
+    fireEvent.click(screen.getByText("Recording transformers"));
+    const names = screen.getByLabelText("Transformer names");
+    const params = screen.getByLabelText("Transformer parameters (JSON)");
+    const start = screen.getByText("Start recording") as HTMLButtonElement;
+    for (const value of ["a,a", "a, ", ",a"]) {
+        fireEvent.change(names, {target: {value}});
+        expect(start.disabled).toBe(true);
+    }
+    fireEvent.change(names, {target: {value: "first, second "}});
+    for (const value of ["null", "{}", "[", "[]", '{"a":[null]}', "x".repeat(65537)]) {
+        fireEvent.change(params, {target: {value}});
+        expect(start.disabled).toBe(value !== "{}");
+    }
+    expect(request).not.toHaveBeenCalled();
+    const transformerParameters = {headerValue: "123", count: 2, nested: {ids: [true, false]}};
+    fireEvent.change(params, {target: {value: JSON.stringify(transformerParameters)}});
+    fireEvent.click(start);
+    await screen.findByText("Stop and prepare download");
+    expect(request).toHaveBeenCalledWith({url: "/api/v1/mock-apis/7/recordings/start", method: "POST",
+        data: {targetBaseUrl: target, ...deferred, transformers: ["first", "second"], transformerParameters}});
+    expect(screen.getByRole("alert").textContent).toContain("disabled");
+    expect(screen.queryByDisplayValue(/headerValue/)).toBeNull();
+    vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+    request.mockResolvedValueOnce({data: {}});
+    fireEvent.click(screen.getByText("Discard recording"));
+    await screen.findByText("Start recording");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((screen.getByLabelText("Transformer names") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Transformer parameters (JSON)") as HTMLTextAreaElement).value).toBe("");
+});
+
+it("keeps immediate recordings independent of deferred transformation settings", async () => {
+    panel();
+    fireEvent.change(screen.getByLabelText("Target API base URL"), {target: {value: target}});
+    fireEvent.click(screen.getByLabelText("Collect mappings until stopped"));
+    fireEvent.change(screen.getByLabelText("Transformer parameters (JSON)"), {target: {value: "["}});
+    fireEvent.click(screen.getByLabelText("Collect mappings until stopped"));
+    request.mockResolvedValueOnce({data: {id, target}});
+    fireEvent.click(screen.getByText("Start recording"));
+    await screen.findByText("Stop recording");
+    expect(request).toHaveBeenCalledWith({url, method: "POST", data: {target}});
+});
