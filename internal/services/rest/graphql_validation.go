@@ -30,16 +30,22 @@ func graphRoute(path string, candidates []models.RestStub) bool {
 	return false
 }
 
-func (s *Rest) acceptGraphQL(w http.ResponseWriter, r *http.Request, project int, path string, candidates []models.RestStub, check *contractCheck) (*graphSchemaEntry, bool) {
-	if !graphRoute(path, candidates) {
-		return nil, true
+func (s *Rest) acceptGraphQL(w http.ResponseWriter, r *http.Request, project int, path string, discover bool, check *contractCheck) (*graphSchemaEntry, bool) {
+	if discover {
+		if r.Method == http.MethodGet {
+			if r.URL.Query().Get("query") == "" {
+				return nil, true
+			}
+		} else if r.Body == nil || r.Body == http.NoBody {
+			return nil, true
+		}
 	}
 	entry, err := s.projectGraphQL(r.Context(), project)
 	if err != nil {
 		http.Error(w, "schema storage unavailable", 500)
 		return nil, false
 	}
-	if entry == nil || entry.mode == "off" && !entry.recording {
+	if entry == nil || !discover && entry.mode == "off" && !entry.recording {
 		return entry, true
 	}
 	var body []byte
@@ -49,6 +55,11 @@ func (s *Rest) acceptGraphQL(w http.ResponseWriter, r *http.Request, project int
 		if err == nil {
 			body, err = io.ReadAll(copy.Body)
 		}
+	}
+	// A REST search parameter named "query" is not sufficient to
+	// opt into GraphQL validation, journaling or response generation.
+	if discover && (err != nil || !graphql.HasOperation(r, body)) {
+		return nil, true
 	}
 	if entry.recording && err == nil {
 		check.graph.capture = captureGraphQLRequest(r, body)

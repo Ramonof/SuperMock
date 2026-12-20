@@ -449,9 +449,13 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			matching = append(matching, stub)
 		}
 	}
-	graph, accepted := service.acceptGraphQL(w, r, projectNumber, path, matching, &validation)
-	if !accepted {
-		return
+	explicitGraph := graphRoute(path, matching)
+	var graph *graphSchemaEntry
+	if explicitGraph {
+		graph, accepted = service.acceptGraphQL(w, r, projectNumber, path, false, &validation)
+		if !accepted {
+			return
+		}
 	}
 	sort.SliceStable(matching, func(i, j int) bool {
 		if a, b := matching[i].EffectivePriority(), matching[j].EffectivePriority(); a != b {
@@ -480,15 +484,21 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		service.logUnservedContractIssues(r, projectNumber, path, status, validation.issues)
 		return
 	}
-	graphFallback := (path == "/" || path == "/graphql") && graph != nil
 	var projectDelay *models.DelayDistribution
-	if store, ok := service.stubProvider.(projectDelayStore); ok && (len(matching) > 0 || graphFallback) {
-		d, err := store.ProjectDelay(r.Context(), projectNumber)
-		if err != nil {
-			http.Error(w, "cannot read project response delay", http.StatusInternalServerError)
-			return
+	loadDelay := func() bool {
+		if store, ok := service.stubProvider.(projectDelayStore); ok {
+			d, err := store.ProjectDelay(r.Context(), projectNumber)
+			if err != nil {
+				http.Error(w, "cannot read project response delay", http.StatusInternalServerError)
+				return false
+			}
+			projectDelay = &d
 		}
-		projectDelay = &d
+		return true
+	}
+	// Read settings before advancing a sequence or scenario.
+	if len(matching) > 0 && !loadDelay() {
+		return
 	}
 	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, path, target.path, matching, &guards)
 	r = withJournalStubMetadata(r, stub)
@@ -510,7 +520,18 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if found || graphFallback {
+	// A REST stub on a custom path takes precedence, including when
+	// the project rejects invalid GraphQL requests.
+	if !found && !explicitGraph {
+		graph, accepted = service.acceptGraphQL(w, r, projectNumber, path, true, &validation)
+		if !accepted {
+			return
+		}
+	}
+	if graph != nil && len(matching) == 0 && !loadDelay() {
+		return
+	}
+	if found || graph != nil {
 		if !waitForResponseDelay(r.Context(), stub.EffectiveDelayMilliseconds(projectDelay)) {
 			return
 		}
@@ -553,7 +574,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if graphFallback {
+	if graph != nil {
 		service.serveGraphQLDefault(w, r, projectNumber, path, validation, graph)
 		return
 	}

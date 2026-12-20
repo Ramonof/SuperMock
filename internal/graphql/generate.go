@@ -2,6 +2,7 @@ package graphql
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -17,6 +18,23 @@ var queryRules = rules.NewDefaultRules()
 var errComplex = errors.New("GraphQL operation exceeds the mock response complexity limit")
 var ErrGetMutation = errors.New("use POST for a GraphQL mutation")
 var standardGeneration, _ = CompileGeneration([]byte("{}"))
+
+// HasOperation distinguishes GraphQL documents from ordinary REST searches
+// before routing a fallback. Operation choice and variable types are validated
+// separately so a malformed envelope can still receive a GraphQL error.
+func HasOperation(r *http.Request, body []byte) bool {
+	var envelope struct{ Query string }
+	if r.Method == http.MethodGet {
+		envelope.Query = r.URL.Query().Get("query")
+	} else if json.Unmarshal(body, &envelope) != nil {
+		return false
+	}
+	if len(envelope.Query) == 0 || len(envelope.Query) > 64<<10 {
+		return false
+	}
+	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: envelope.Query}, 8192)
+	return err == nil && len(doc.Operations) > 0
+}
 
 func Generate(schema *Schema, r *http.Request, body []byte, settings *Generation) (map[string]any, error) {
 	op, err := Prepare(schema, r, body)
