@@ -422,10 +422,14 @@ func proxyRecordedStub(project int, target, method string, body []byte, status i
 	if len(body) > 0 {
 		rules.BodyPatterns = []models.BodyMatcher{models.RecordedBodyMatcher(body)}
 	}
-	stored := map[string]string{}
+	stored := responseHeaders{}
 	for name, values := range headers {
-		if name != "Set-Cookie" && name != "Date" && name != "X-Supermock-Recording" {
-			stored[name] = strings.Join(values, ", ")
+		switch http.CanonicalHeaderKey(name) {
+		case "Set-Cookie", "Date", "X-Supermock-Recording":
+			continue
+		}
+		if len(values) > 0 {
+			stored[name] = values
 		}
 	}
 	headerJSON, _ := json.Marshal(stored)

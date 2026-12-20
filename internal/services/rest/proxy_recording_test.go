@@ -68,6 +68,8 @@ func TestProxyRecordingLiveAndOfflineReplay(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("X-Receipt", "123")
+		w.Header().Add("X-Stage", "before, during")
+		w.Header().Add("X-Stage", "after")
 		w.Header().Set("Set-Cookie", "once=live")
 		w.WriteHeader(201)
 		w.Write([]byte{0, 255})
@@ -125,7 +127,7 @@ func TestProxyRecordingLiveAndOfflineReplay(t *testing.T) {
 	control("DELETE", "/?id=11", "", 200)
 	upstream.Close()
 	w := call("POST", path, `{ "n": 1.0 }`)
-	if w.Code != 201 || w.Body.String() != "\x00\xff" || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-Receipt") != "123" {
+	if w.Code != 201 || w.Body.String() != "\x00\xff" || w.Header().Get("Set-Cookie") != "" || w.Header().Get("X-Receipt") != "123" || strings.Join(w.Header().Values("X-Stage"), "|") != "before, during|after" {
 		t.Fatal(w)
 	}
 	if w := call("POST", path, `{"n":2}`); w.Code != 404 {
@@ -347,5 +349,28 @@ func TestProxyTransformsPublicRequestBeforeDuplicatePolicy(t *testing.T) {
 			t.Fatal(w, store.stubs)
 		}
 		control("DELETE", "", 200)
+	}
+}
+
+func TestRecordedExchangeRetainsMultiValueFieldsWithoutCookies(t *testing.T) {
+	headers := http.Header{
+		"Link":       {`<https://example.test/first>; title="a, b"`, "<https://example.test/next>"},
+		"set-cookie": {"token=private", "another=private"},
+		"Date":       {"private"}, "x-supermock-recording": {"private"},
+		"Connection": {"X-Metadata"}, "X-Metadata": {"private"},
+	}
+	data, err := RecordedExchangeMapping("GET", "/list", nil, 200, headers, []byte("ok"))
+	if err != nil || strings.Contains(string(data), "private") {
+		t.Fatal(err, string(data))
+	}
+	var m wireMapping
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(m.Response.Headers["Link"], "|"); got != strings.Join(headers.Values("Link"), "|") || len(m.Response.Headers) != 2 || m.Response.Headers.first("Content-Type") != "text/plain; charset=utf-8" {
+		t.Fatal(m.Response.Headers)
+	}
+	if headers.Get("X-Metadata") != "private" {
+		t.Fatal("modified the live response")
 	}
 }
