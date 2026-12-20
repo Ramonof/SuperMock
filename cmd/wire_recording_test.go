@@ -72,6 +72,8 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 			t.Error(r.URL)
 		}
 		w.Header().Set("Set-Cookie", "private=do-not-record")
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("X-Private", "secret-header")
 		w.WriteHeader(202)
 		_, _ = w.Write([]byte("reply-" + strconv.Itoa(int(calls.Add(1)))))
 	}))
@@ -280,6 +282,40 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 			t.Fatal(replay, gold)
 		}
 		send("Basic", 404, "")
+	})
+	t.Run("JournalResponses", func(t *testing.T) {
+		settings := "/api/v1/projects/" + strconv.Itoa(p.ID) + "/journal-settings"
+		grant("read")
+		call("PUT", settings, peer, `{"recordResponses":true}`, 403)
+		grant("write")
+		call("PUT", settings, owner, `{"recordResponses":true,"recordUrl":true}`, 200)
+		call("POST", start, peer, body+`,"persist":false}`, 200)
+		reply := call("DELETE", target, "", "", 202)
+		call("POST", stop, peer, "", 200)
+		call("PUT", settings, owner, `{"recordResponses":false}`, 200)
+		check := func(raw string) {
+			t.Helper()
+			if !strings.Contains(raw, reply) || !strings.Contains(raw, "text/plain") || strings.Contains(raw, "do-not-record") || strings.Contains(raw, "secret-header") {
+				t.Fatal(raw)
+			}
+		}
+		raw := call("GET", path+"/requests?limit=1", peer, "", 200)
+		check(raw)
+		var journal struct{ Requests []struct{ ID string } }
+		if err := json.Unmarshal([]byte(raw), &journal); err != nil || len(journal.Requests) != 1 {
+			t.Fatal(raw, err)
+		}
+		event := path + "/requests/" + journal.Requests[0].ID
+		check(call("GET", event, peer, "", 200))
+		got := call("POST", snap, peer, `{"persist":false}`, 200)
+		check(got)
+		if !strings.Contains(got, `"url":"/stock?a=1"`) || strings.Count(got, `"response":`) != 1 {
+			t.Fatal(got)
+		}
+		call("DELETE", event, peer, "", 200)
+		if got := call("POST", snap, peer, `{"persist":false}`, 200); strings.TrimSpace(got) != `{"mappings":[]}` {
+			t.Fatal(got)
+		}
 	})
 	call("POST", stop, owner, "", 409)
 	call("POST", start, owner, body+"}", 200)

@@ -14,6 +14,7 @@ import (
 )
 
 type JournalSettings struct {
+	RecordResponses        bool     `json:"recordResponses,omitempty"`
 	RecordClientIP         bool     `json:"recordClientIp,omitempty"`
 	RecordExpressionOutput bool     `json:"recordExpressionOutput,omitempty"`
 	RecordWebhookTraffic   bool     `json:"recordWebhookTraffic,omitempty"`
@@ -29,6 +30,7 @@ type JournalSettings struct {
 // Omitted fields retain their stored settings. An empty list disables
 // capture for that field type.
 type JournalSettingsUpdate struct {
+	RecordResponses        *bool    `json:"recordResponses"`
 	RecordClientIP         *bool    `json:"recordClientIp"`
 	RecordExpressionOutput *bool    `json:"recordExpressionOutput"`
 	RecordWebhookTraffic   *bool    `json:"recordWebhookTraffic"`
@@ -42,7 +44,7 @@ type JournalSettingsUpdate struct {
 }
 
 func (u *JournalSettingsUpdate) Validate() error {
-	if u.RecordClientIP == nil && u.RecordExpressionOutput == nil && u.RecordWebhookTraffic == nil && u.IncludeBinaryBodies == nil && u.RecordBodies == nil && u.RecordURL == nil && u.RecordOrigin == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
+	if u.RecordResponses == nil && u.RecordClientIP == nil && u.RecordExpressionOutput == nil && u.RecordWebhookTraffic == nil && u.IncludeBinaryBodies == nil && u.RecordBodies == nil && u.RecordURL == nil && u.RecordOrigin == nil && u.HeaderNames == nil && u.QueryNames == nil && u.CookieNames == nil {
 		return errors.New("provide a journal capture setting")
 	}
 	for i, name := range u.HeaderNames {

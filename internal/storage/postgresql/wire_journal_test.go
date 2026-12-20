@@ -11,7 +11,7 @@ import (
 
 func seedWireJournal(t *testing.T) (*Storage, string, string) {
 	t.Helper()
-	s := auditTestStorage(t, 108)
+	s := auditTestStorage(t, 116)
 	if _, err := s.db.Exec(`INSERT INTO projects(name) VALUES ('second');
  INSERT INTO rest_request_logs(project_id,method,path,status,matched,grpc_code,request_fields,request_body) VALUES
  (1,'POST','/hit',201,true,NULL,'{"headers":{"X-Trace":["one"]},"url":"/hit?x=42"}','captured'),

@@ -16,7 +16,7 @@ import (
 )
 
 func TestJournalMetadataAtRequestTime(t *testing.T) {
-	s := auditTestStorage(t, 111)
+	s := auditTestStorage(t, 116)
 	ctx := audit.WithActor(context.Background(), "owner")
 	enabled := true
 	_, err := s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{RecordBodies: &enabled, IncludeBinaryBodies: &enabled, RecordOrigin: &enabled, RecordURL: &enabled, HeaderNames: []string{"X-Trace"}})

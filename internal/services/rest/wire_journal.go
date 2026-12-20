@@ -99,10 +99,18 @@ func wireEvent(row models.WireJournalEntry) map[string]any {
 	request := loggedRequest(row.RestRequestLog, row.LoggedAt)
 	delete(request, "id")
 	request["loggedDateString"] = row.LoggedAt.UTC().Format(time.RFC3339Nano)
-	return map[string]any{
-		"id": row.UUID, "request": request,
-		"responseDefinition": map[string]any{"status": row.Status, "fromConfiguredStub": row.Matched, "transformers": []string{}, "transformerParameters": map[string]any{}},
+	definition := map[string]any{"status": row.Status, "fromConfiguredStub": row.Matched, "transformers": []string{}, "transformerParameters": map[string]any{}}
+	if response := row.Response; response != nil {
+		if len(response.Headers) > 0 {
+			definition["headers"] = responseHeaders(response.Headers)
+		}
+		if binaryResponse(response.Headers, response.Body) {
+			definition["base64Body"] = response.Body
+		} else {
+			definition["body"] = string(response.Body)
+		}
 	}
+	return map[string]any{"id": row.UUID, "request": request, "responseDefinition": definition}
 }
 
 func (s *Rest) listWireRequests(w http.ResponseWriter, r *http.Request) {

@@ -14,7 +14,7 @@ import (
 )
 
 func TestJSONSchemaWireMockServerRunnerAndJournal(t *testing.T) {
-	s := auditTestStorage(t, 111)
+	s := auditTestStorage(t, 116)
 	ctx := audit.WithActor(context.Background(), "editor")
 	enabled := true
 	if _, err := s.UpdateJournalSettings(ctx, 1, models.JournalSettingsUpdate{RecordBodies: &enabled}); err != nil {

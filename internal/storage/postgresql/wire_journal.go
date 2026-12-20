@@ -12,7 +12,7 @@ import (
 	"github.com/lib/pq"
 )
 
-const wireColumns = "j.id,j.request_uuid,j.method,j.path,j.status,j.matched,j.request_fields,j.request_body,j.binary_body,j.created_at AS logged_at"
+const wireColumns = "j.id,j.request_uuid,j.method,j.path,j.status,j.matched,j.request_fields,j.request_body,j.binary_body,j.recorded_response,j.created_at AS logged_at"
 
 func (s *Storage) ListWireRequests(ctx context.Context, project string, since *time.Time, limit int, visit func(models.WireJournalEntry) error) (int64, error) {
 	// Count only lightweight rows in the window, fetching captured bodies after LIMIT.

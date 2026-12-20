@@ -90,7 +90,7 @@ func (s *Rest) captureJournalData(r *http.Request, project int, target requestTa
 	if err != nil {
 		return r
 	}
-	data := journalCapture{fields: settings.CaptureFields(r)}
+	data := journalCapture{fields: settings.CaptureFields(r), recordResponses: settings.RecordResponses, responseBinary: settings.IncludeBinaryBodies}
 	if settings.RecordExpressionOutput {
 		data.expressions = &models.ExpressionDiagnostics{}
 	}
@@ -119,7 +119,7 @@ func (s *Rest) captureJournalData(r *http.Request, project int, target requestTa
 	if settings.RecordBodies && r.Body != nil && r.Body != http.NoBody && r.ContentLength <= maxJournalBody {
 		data.captureBody(r, settings.IncludeBinaryBodies)
 	}
-	if data.body == nil && data.binaryBody == nil && data.fields == nil && data.webhook == nil && data.expressions == nil {
+	if data.body == nil && data.binaryBody == nil && data.fields == nil && data.webhook == nil && data.expressions == nil && !data.recordResponses {
 		return r
 	}
 	return r.WithContext(context.WithValue(r.Context(), journalCaptureKey{}, data))
@@ -158,11 +158,12 @@ func (c *journalCapture) captureBody(r *http.Request, includeBinary bool) {
 }
 
 type journalCapture struct {
-	expressions *models.ExpressionDiagnostics
-	webhook     *models.JournalSettings
-	binaryBody  *[]byte
-	body        *string
-	fields      *models.JournalFields
+	recordResponses, responseBinary bool
+	expressions                     *models.ExpressionDiagnostics
+	webhook                         *models.JournalSettings
+	binaryBody                      *[]byte
+	body                            *string
+	fields                          *models.JournalFields
 }
 
 type capturedJournalLogger struct {

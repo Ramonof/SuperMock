@@ -163,7 +163,12 @@ func (spec captureSpec) snapshotMapping(project int, event models.WireJournalEnt
 		return nil, nil
 	}
 	if len(raw) == 0 {
-		stub, err := proxyRecordedStub(project, full, event.Method, body, event.Status, nil, nil)
+		var headers http.Header
+		var reply []byte
+		if event.Response != nil {
+			headers, reply = event.Response.Headers, event.Response.Body
+		}
+		stub, err := proxyRecordedStub(project, full, event.Method, body, event.Status, headers, reply)
 		if err != nil {
 			return nil, err
 		}

@@ -38,7 +38,7 @@ func (s *Storage) StartWireRecording(ctx context.Context, project int, target, o
 
 // Serialize each append with stop, including the size check. An upstream reply
 // completing after stop must never be assigned to a later session.
-func (s *Storage) StageWireCapture(ctx context.Context, project int, session int64, raw []byte, entry models.RestRequestLog) error {
+func (s *Storage) StageWireCapture(ctx context.Context, project int, session int64, raw []byte, entry models.RestRequestLog, response *models.JournalResponse) error {
 	tx, err := s.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return err
@@ -75,8 +75,8 @@ func (s *Storage) StageWireCapture(ctx context.Context, project int, session int
 	// Only the journal's opt-in fields are written to its row. Deleting the
 	// journal entry removes it from snapshots without cancelling the recording.
 	var event string
-	err = tx.QueryRowContext(ctx, `INSERT INTO rest_request_logs(project_id,method,path,status,matched,request_body,request_fields,binary_body)
- VALUES($1,$2,$3,$4,false,$5,$6,$7) RETURNING request_uuid`, project, entry.Method, entry.Path, entry.Status, entry.RequestBody, entry.RequestFields, entry.BinaryBody).Scan(&event)
+	err = tx.QueryRowContext(ctx, `INSERT INTO rest_request_logs(project_id,method,path,status,matched,request_body,request_fields,binary_body,recorded_response)
+ VALUES($1,$2,$3,$4,false,$5,$6,$7,$8) RETURNING request_uuid`, project, entry.Method, entry.Path, entry.Status, entry.RequestBody, entry.RequestFields, entry.BinaryBody, response).Scan(&event)
 	if err != nil {
 		return err
 	}
@@ -132,13 +132,13 @@ func (s *Storage) FinishWireRecording(ctx context.Context, project int, session 
 // Iterate one consistent journal snapshot. A selected request must belong to
 // this project even when the caller knows a UUID from another workspace.
 func (s *Storage) VisitRecordingEvents(ctx context.Context, project int, all bool, ids []string, visit func(models.WireJournalEntry, []byte) error) error {
-	join := " JOIN "
-	if all {
-		join = " LEFT JOIN "
+	query := "SELECT " + wireColumns + `, c.mapping FROM rest_request_logs j
+ LEFT JOIN (wire_recording_captures c JOIN project_proxy_recording active ON active.session_id=c.session_id)
+ ON c.request_uuid=j.request_uuid AND active.project_id=j.project_id
+ WHERE j.project_id=$1 AND j.grpc_code IS NULL AND j.status BETWEEN 200 AND 599`
+	if !all {
+		query += " AND (c.request_uuid IS NOT NULL OR j.recorded_response->>'proxied'='true')"
 	}
-	query := "SELECT " + wireColumns + ", c.mapping FROM rest_request_logs j" + join +
-		`wire_recording_captures c ON c.request_uuid=j.request_uuid
- WHERE j.project_id=$1 AND j.grpc_code IS NULL`
 	args := []any{project}
 	if ids != nil {
 		query += " AND j.request_uuid=ANY($2::uuid[])"
