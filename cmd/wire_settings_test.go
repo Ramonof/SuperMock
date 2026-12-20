@@ -68,6 +68,7 @@ func checkWireSettings(t *testing.T, call mappingCall, owner, reader, id string)
 	checkWireStateReset(t, call, owner, reader, base, public, check)
 	checkWireStateSettings(t, call, owner, reader, base, id)
 	checkWireDelay(t, call, owner, reader, base, id)
+	checkWireChaos(t, call, owner, reader, base, public, id)
 	for _, key := range keys {
 		call("DELETE", base+"/mappings/"+key, owner, "", 200)
 	}
@@ -154,4 +155,38 @@ func checkWireDelay(t *testing.T, call mappingCall, owner, reader, base, id stri
 	if got := call("GET", path, reader, "", 200); strings.TrimSpace(got) != none {
 		t.Fatal(got)
 	}
+}
+
+func checkWireChaos(t *testing.T, call mappingCall, owner, reader, base, public, id string) {
+	t.Helper()
+	path := base + "/settings/chaos"
+	local := "/api/v1/projects/" + id + "/chaos"
+	initial := call("GET", local, owner, "", 200)
+	defer call("PUT", local, owner, initial, 200)
+	const all = `{"chaos":{"enabled":false,"percentageFailures":13.5,"socketClose":{"enabled":true},"socketReset":{"enabled":true},"invalidHttp":{"enabled":true},"longDelay":{"enabled":true,"durationMillis":555},"httpErrors":[{"status":503}]}}`
+	call("PUT", path, reader, all, 403)
+	if got := call("PUT", path, owner, all, 200); strings.TrimSpace(got) != all {
+		t.Fatal(got)
+	}
+	if got := call("GET", local, reader, "", 200); !strings.Contains(got, `"modes":["socket_close","socket_reset","invalid_http","long_delay","http_error"]`) {
+		t.Fatal(got)
+	}
+	for _, bad := range []string{`{"chaos":null}`, `{"chaos":{"percentageFailures":101}}`, `{"chaos":{"enabled":true}}`, `{"chaos":{"longDelay":{"enabled":true,"durationMillis":0}}}`, `{"chaos":{"httpErrors":[{"status":200}]}}`, `{"chaos":{"httpErrors":[{"status":500},{"status":500}]}}`, `{"chaos":{"socketClose":{"enable":true}}}`} {
+		call("PUT", path, owner, bad, 400)
+	}
+	if got := call("GET", path, reader, "", 200); strings.TrimSpace(got) != all {
+		t.Fatal(got)
+	}
+	call("PUT", path, owner, `{"chaos":{"enabled":true,"percentageFailures":100,"httpErrors":[{"status":503}]}}`, 200)
+	call("GET", public+"/__chaos", "", "", 503)
+	call("PUT", local, owner, `{"enabled":false,"modes":["socket_reset"],"statuses":[500]}`, 200)
+	got := call("GET", path, reader, "", 200)
+	if !strings.Contains(got, `"httpErrors":[]`) {
+		t.Fatal(got)
+	}
+	call("PUT", path, owner, got, 200)
+	if got := call("GET", local, reader, "", 200); !strings.Contains(got, `"modes":["socket_reset"]`) {
+		t.Fatal(got)
+	}
+	call("GET", public+"/__chaos", "", "", 404)
 }

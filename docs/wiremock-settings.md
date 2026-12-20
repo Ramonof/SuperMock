@@ -17,3 +17,9 @@
 ## Задержка ответов
 
 `GET` и [PUT /settings/delayDistribution](https://docs.wiremock.io/api-reference/settings/update-delay-distribution) используют общую настройку с `/projects/{project_id}/delay-distribution`. Например, `{"delayDistribution":{"type":"uniform","lower":2,"upper":7}}` задаёт случайную задержку от 2 до 7 мс. Доступны также `fixed`, `lognormal` и `none`. Максимальная задержка распределения составляет 60 секунд. Явное распределение в правиле имеет приоритет.
+
+## Имитация сбоев
+
+`GET` и [PUT /settings/chaos](https://docs.wiremock.io/api-reference/settings/update-chaos-settings) управляют настройкой `/projects/{project_id}/chaos`. Например, `{"chaos":{"enabled":true,"percentageFailures":5,"httpErrors":[{"status":503}]}}` возвращает HTTP 503 в среднем для 5 % запросов. Остальные режимы включаются через `enabled` внутри `socketClose`, `socketReset`, `invalidHttp` и `longDelay`. Для включённого `longDelay` задайте `durationMillis` от 1 до 60000.
+
+PUT заменяет настройку целиком. Непустой `httpErrors` включает режим HTTP-ошибок. Если он отключён в SuperMock, GET возвращает пустой массив. При повторной записи через Cloud ранее сохранённые неактивные коды удаляются.
