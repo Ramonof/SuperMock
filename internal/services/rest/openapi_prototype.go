@@ -59,8 +59,9 @@ func prototypeDocument(ctx context.Context, c models.OpenAPIContract, stub model
 	if stub.MappingTemporary {
 		return c.Document, nil
 	}
+	// Saved contracts support OpenAPI 3.0/3.1, where QUERY is not an operation.
 	// Wildcards and scripts have no concrete OpenAPI operation or example.
-	if stub.Path == anyURL || stub.Method == "ANY" || (stub.Type != "text" && stub.Type != "json" && stub.Type != "base64") {
+	if stub.Path == anyURL || stub.Method == "ANY" || stub.Method == "QUERY" || (stub.Type != "text" && stub.Type != "json" && stub.Type != "base64") {
 		return c.Document, nil
 	}
 	if len(stub.ResponseBody) > 2<<20 {

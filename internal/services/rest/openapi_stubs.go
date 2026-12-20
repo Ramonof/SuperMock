@@ -82,10 +82,20 @@ func compileOpenAPIWithDefaults(specBytes []byte, projectID int, generate, contr
 		for _, method := range methods {
 			rawOperation := operations[method]
 			method = strings.ToUpper(method)
-			if method == "X-SUPERMOCK-ANY" {
+			switch method {
+			case "X-SUPERMOCK-ANY":
 				method = "ANY"
-			} else if !mockRequestMethod(method) {
-				continue
+			case "X-SUPERMOCK-QUERY":
+				method = "QUERY"
+			case "QUERY":
+				// Standard QUERY operations first appeared in OpenAPI 3.2.
+				if !strings.HasPrefix(doc.OpenAPI, "3.2.") {
+					continue
+				}
+			default:
+				if !mockRequestMethod(method) {
+					continue
+				}
 			}
 			var operation importOperation
 			if err := json.Unmarshal(rawOperation, &operation); err != nil {

@@ -589,8 +589,8 @@ func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {
 			paths[pathKey] = pathItem
 		}
 		method := strings.ToLower(stub.Method)
-		if method == "any" {
-			method = "x-supermock-any"
+		if method == "any" || method == "query" {
+			method = "x-supermock-" + method
 		}
 		if operation, ok := pathItem[method].(map[string]interface{}); ok {
 			operation["x-supermock-variants"] = append(operation["x-supermock-variants"].([]openAPIVariant), variantFromStub(stub))

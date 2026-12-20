@@ -109,3 +109,50 @@ func testMethodRoundTrip(t *testing.T, stub models.RestStub, operation string) {
 		}
 	}
 }
+
+func TestQueryOpenAPIVersionsAndWireRoundTrip(t *testing.T) {
+	const spec = `openapi: 3.2.0
+info: {title: Methods, version: "1"}
+paths:
+  /search:
+    query:
+      operationId: queryRecords
+      responses:
+        '200':
+          description: Results
+          content:
+            application/json:
+              example: {count: 5}
+`
+	stubs, err := compileOpenAPIStubs([]byte(spec), 7, false, false)
+	if err != nil || len(stubs) != 1 || stubs[0].Method != "QUERY" || stubs[0].ResponseBody != `{"count":5}` {
+		t.Fatal(stubs, err)
+	}
+	testMethodRoundTrip(t, stubs[0], "x-supermock-query")
+	for _, version := range []string{"3.0.3", "3.1.0"} {
+		old := strings.Replace(spec, "3.2.0", version, 1)
+		if got, _ := compileOpenAPIStubs([]byte(old), 7, false, false); len(got) != 0 {
+			t.Fatalf("treated 3.2 operation as %s: %+v", version, got)
+		}
+	}
+	if got := projectExample(t, emptyPrototype, stubs[0]); got != emptyPrototype {
+		t.Fatalf("changed saved 3.0 contract: %s", got)
+	}
+}
+
+func TestQueryMockRequestBodyDispatch(t *testing.T) {
+	stub := models.RestStub{ID: 9, ProjectId: 7, Method: "QUERY", Path: "/search", Name: "records", Type: "template", ResponseStatus: 200, ResponseBody: `{{request.method}}|{{{request.body}}}`}
+	if err := validateRestStub(stub); err != nil {
+		t.Fatal(err)
+	}
+	store := &testStore{stubs: []models.RestStub{stub}}
+	service := newTestService(store)
+	result := callHTTPTester(t, service, `{"method":"QUERY","path":"/search","body":"region=west"}`, 200)
+	if result.Status != 200 || result.Body != "QUERY|region=west" || len(store.logs) != 1 || store.logs[0].Method != "QUERY" {
+		t.Fatal(result, store.logs)
+	}
+	wrong := callHTTPTester(t, service, `{"method":"GET","path":"/search"}`, 200)
+	if wrong.Status != 404 || validHTTPMethod("QUERY") {
+		t.Fatal(wrong)
+	}
+}
