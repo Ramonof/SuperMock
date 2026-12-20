@@ -14,12 +14,14 @@ import (
 	"time"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/mockjwt"
 	"SuperStub/internal/runnerproxy"
 )
 
 // A local instance owns an immutable snapshot. Synthetic IDs have meaning
 // only inside this snapshot, so two services may use the same scenario name.
 type playbackStore struct {
+	identityKeys  func() (*mockjwt.Keys, error)
 	fileTemplates map[int]PlaybackFileTemplate
 	bodyFiles     map[int]bool
 	openAPI       *PlaybackOpenAPI
@@ -78,6 +80,7 @@ func NewPlaybackWithOptions(data []byte, options PlaybackOptions) (http.Handler,
 		return nil, err
 	}
 	store := &playbackStore{fileTemplates: options.FileTemplates, openAPI: options.OpenAPI, graphQL: options.GraphQL, limits: options.RateLimits, sources: sources, stubs: stubs, states: make(map[string]string)}
+	store.identityKeys = sync.OnceValues(mockjwt.Ephemeral)
 	if len(options.BodyFiles) > 0 {
 		store.bodyFiles = make(map[int]bool, len(options.BodyFiles))
 		for _, index := range options.BodyFiles {

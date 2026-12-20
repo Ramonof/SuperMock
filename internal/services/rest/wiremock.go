@@ -318,6 +318,11 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		}
 	}
 	switch s.Type {
+	case identityType:
+		if err := validateIdentity(s); err != nil {
+			return wireMapping{}, err
+		}
+		res.Transformers = []string{s.ResponseBody}
 	case fileTemplateType:
 		if err := res.exportFiles(s.ResponseBody); err != nil {
 			return wireMapping{}, err
@@ -629,6 +634,11 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	rewrite := false
 	for _, transformer := range res.Transformers {
 		switch transformer {
+		case oidcTransformer:
+			if bodies != 0 || res.FileName != nil || res.Base != nil || len(res.Transformers) != 1 {
+				return s, errors.New("identity transformer requires a dedicated response")
+			}
+			s.Type, s.ResponseBody = identityType, transformer
 		case wireProxyRewrite:
 			if rewrite {
 				return s, errors.New("proxied-hostname-rewrite may appear only once")

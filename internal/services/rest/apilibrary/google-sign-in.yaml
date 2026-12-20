@@ -1,0 +1,174 @@
+openapi: 3.0.3
+info:
+  title: Google Sign-In Mock
+  version: '1.0'
+  description: Local OAuth 2.0 and OpenID Connect provider with synthetic users, PKCE, RS256, device login, refresh
+    and revocation. Enter fictional email addresses only.
+  x-tags:
+  - oauth2
+  - oidc
+  - login
+  - identity
+  - google
+  - stateful
+paths:
+  /.well-known/openid-configuration:
+    get:
+      summary: OpenID configuration
+      responses:
+        '200':
+          description: OpenID configuration
+  /oauth2/v3/certs:
+    get:
+      summary: JSON web key set
+      responses:
+        '200':
+          description: JSON web key set
+  /o/oauth2/v2/auth:
+    get:
+      summary: Test sign-in form
+      responses:
+        '200':
+          description: Test sign-in form
+    post:
+      summary: Authorize a client
+      responses:
+        '303':
+          description: Authorize a client
+        '400':
+          description: Error response
+  /token:
+    post:
+      summary: Exchange code or refresh credentials
+      responses:
+        '200':
+          description: Exchange code or refresh credentials
+        '400':
+          description: Error response
+  /v1/userinfo:
+    get:
+      summary: Read the test profile
+      responses:
+        '200':
+          description: Read the test profile
+        '401':
+          description: Error response
+    post:
+      summary: Read the profile with a form token
+      responses:
+        '200':
+          description: Read the profile with a form token
+        '401':
+          description: Error response
+  /revoke:
+    post:
+      summary: Revoke a token
+      responses:
+        '200':
+          description: Revoke a token
+  /device/code:
+    post:
+      summary: Create a device code
+      responses:
+        '200':
+          description: Create a device code
+  /device:
+    get:
+      summary: Show device confirmation
+      responses:
+        '200':
+          description: Show device confirmation
+    post:
+      summary: Confirm the device
+      responses:
+        '200':
+          description: Confirm the device
+x-supermock-mappings:
+- name: OpenID configuration
+  request:
+    method: GET
+    urlPath: /.well-known/openid-configuration
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc
+- name: JSON web key set
+  request:
+    method: GET
+    urlPath: /oauth2/v3/certs
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc
+- name: Test sign-in form
+  request:
+    method: GET
+    urlPath: /o/oauth2/v2/auth
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc
+- name: Authorize a client
+  request:
+    method: POST
+    urlPath: /o/oauth2/v2/auth
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc
+- name: Exchange code or refresh credentials
+  request:
+    method: POST
+    urlPath: /token
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc
+- name: Read the test profile
+  request:
+    method: GET
+    urlPath: /v1/userinfo
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc
+- name: Read the profile with a form token
+  request:
+    method: POST
+    urlPath: /v1/userinfo
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc
+- name: Revoke a token
+  request:
+    method: POST
+    urlPath: /revoke
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc
+- name: Create a device code
+  request:
+    method: POST
+    urlPath: /device/code
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc
+- name: Show device confirmation
+  request:
+    method: GET
+    urlPath: /device
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc
+- name: Confirm the device
+  request:
+    method: POST
+    urlPath: /device
+  response:
+    status: 200
+    transformers:
+    - supermock-oidc

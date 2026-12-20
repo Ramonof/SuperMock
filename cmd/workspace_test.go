@@ -186,6 +186,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	checkMetadataRead(t, call, admin, old, strconv.Itoa(original.ID))
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "write"))
 	checkCatalogue(t, call, admin, old, "shared-template")
+	t.Run("OIDCProvider", func(t *testing.T) { checkOIDCProjects(t, call, old, router) })
 	checkProviderProjects(t, call, old, router)
 	checkStripeProjects(t, call, old, router)
 	checkTemplateProject(t, call, admin, old)

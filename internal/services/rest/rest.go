@@ -279,6 +279,10 @@ func validateRestStub(stub models.RestStub) error {
 		if err := validateStoredFile(stub, variables); err != nil {
 			return err
 		}
+	} else if stub.Type == identityType {
+		if err := validateIdentity(stub); err != nil {
+			return err
+		}
 	} else if stub.Type == "mountebank" {
 		if _, _, err := parseMBCopy(stub.ResponseBody); err != nil {
 			return err
@@ -558,6 +562,8 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			service.serveProxy(response, r, projectNumber, stub, target, proxy)
 		} else if stub.Fault != "" {
 			abortStream = sendResponseFault(response, stub.Fault)
+		} else if stub.Type == identityType {
+			service.serveIdentity(response, r, projectNumber, stub)
 		} else if stub.Type == "json" {
 			service.handleJsonResponse(response, r, stub)
 		} else if stub.Type == "text" || stub.Type == "base64" {

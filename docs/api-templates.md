@@ -12,6 +12,7 @@
 
 | Сервис | Идентификатор | Примеры |
 | --- | --- | --- |
+| [Google Sign-In Mock](identity-templates.md#google-sign-in-mock) | `builtin.google-sign-in` | Вход по коду, PKCE, подтверждение устройства, подписанный ID-токен, JWKS, профиль, обновление и отзыв токенов |
 | [OpenAI](https://developers.openai.com/api/docs/guides/streaming-responses) | `builtin.openai` | Responses, Chat Completions с SSE, список моделей и один тестовый вектор размерности 3. Для ошибки 429 передайте `X-SuperMock-Status: 429` |
 | [Anthropic Claude](https://platform.claude.com/docs/en/build-with-claude/streaming) | `builtin.anthropic` | Messages, SSE, фиксированное число токенов, модели. Для перегрузки передайте `X-SuperMock-Status: 529` |
 | [Google Gemini](https://ai.google.dev/api/generate-content) | `builtin.gemini` | Модели и генерация контента v1beta. Поток возвращает массив JSON или SSE при `alt=sse`. Подсчёт токенов и вектор фиксированы. Ошибка квоты через `X-SuperMock-Status: 429` |

@@ -31,6 +31,16 @@ type storedKeys struct {
 
 func envelopeID(project int) string { return "mock-jwt:" + strconv.Itoa(project) }
 
+// Ephemeral returns an isolated test key pair for a single local Runner.
+// The private material stays in memory and is discarded on reload.
+func Ephemeral() (*Keys, error) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, err
+	}
+	return &Keys{private: key, kid: rand.Text(), secret: rand.Text() + rand.Text()}, nil
+}
+
 func Generate(project int) ([]byte, error) {
 	if project <= 0 {
 		return nil, errors.New("invalid mock project")
