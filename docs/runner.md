@@ -95,6 +95,28 @@ services:
 
 При `gzip;q=0`, запросе диапазона, ответе с уже заданным `Content-Encoding` или директиве `Cache-Control: no-transform` сжатие пропускается. Также пропускаются ответы без тела, потоки `text/event-stream` и ряд уже сжатых типов файлов. Для вариантов ответа Runner добавляет `Vary: Accept-Encoding`. У сжатой версии `ETag` получает суффикс `--gzip` внутри кавычек. При `chunkedDribbleDelay` каждая порция передаётся клиенту по расписанию.
 
+## Передача файлов в SuperMock
+
+При импорте папки или ZIP статический `bodyFileName` ссылается на файл из `__files`. [WireMock Cloud отклоняет шаблон в пути при импорте папки](https://docs.wiremock.io/import-export/wiremock#uploading-a-wiremock-folder). В SuperMock такой путь тоже отклоняется по умолчанию. Для переноса правила между экземплярами SuperMock укажите в нём разрешённые файлы явно.
+
+```json
+{
+  "request": {"method":"GET", "urlPath":"/page"},
+  "response": {
+    "status": 200,
+    "bodyFileName": "pages/{{request.query.lang}}.txt",
+    "transformers": ["response-template"],
+    "transformerParameters": {
+      "supermockFileNames": ["pages/en.txt", "pages/fr.txt"]
+    }
+  }
+}
+```
+
+При импорте сервер проверяет каждый путь, доступность файла и синтаксис его шаблона. Если файл не указан в списке, подстановка из запроса не может его выбрать. Для выдачи исходных байтов добавьте `"disableBodyFileTemplating": true` рядом с `supermockFileNames`. При статическом пути список не нужен.
+
+После импорта правило типа `file-template` хранит содержимое вместе с версией проекта. При экспорте SuperMock заменяет список объектом `transformerParameters.supermockBodyFiles` с именами и данными в Base64. Это расширение SuperMock. Внешнему WireMock нужны сами файлы под `__files`. Доступ к определению правила даёт доступ ко всем вложенным файлам.
+
 ## Ответы из файлов
 
 В `run` и `serve` с `response-template` можно [выбирать файл по данным запроса](https://wiremock.org/docs/response-templating/#templated-body-file). Например, запрос `GET /page/fr?name=Li` выберет `__files/pages/fr.txt`. Если в этом файле записано `Bonjour {{request.query.name}}`, ответом будет `Bonjour Li`.

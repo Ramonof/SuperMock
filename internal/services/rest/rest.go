@@ -275,7 +275,11 @@ func validateRestStub(stub models.RestStub) error {
 			return err
 		}
 	}
-	if stub.Type == "mountebank" {
+	if stub.Type == fileTemplateType {
+		if err := validateStoredFile(stub, variables); err != nil {
+			return err
+		}
+	} else if stub.Type == "mountebank" {
 		if _, _, err := parseMBCopy(stub.ResponseBody); err != nil {
 			return err
 		}

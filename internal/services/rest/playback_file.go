@@ -13,8 +13,8 @@ import (
 // PlaybackFileTemplate holds the immutable whitelist for one mapping.
 // The request is never used to open a filesystem path.
 type PlaybackFileTemplate struct {
-	Files   map[string][]byte
-	Literal bool
+	Files   map[string][]byte `json:"files"`
+	Literal bool              `json:"disableBodyFileTemplating,omitempty"`
 }
 
 func (f PlaybackFileTemplate) validate(stub models.RestStub) error {

@@ -164,7 +164,10 @@ func decodeWireDataExists(raw json.RawMessage, binding *models.CSVBinding) (*mod
 }
 
 type wireTransformerParameters struct {
-	RateLimitName string `json:"rateLimitName"`
+	RateLimitName string            `json:"rateLimitName,omitempty"`
+	Disable       json.RawMessage   `json:"disableBodyFileTemplating,omitempty"`
+	Files         map[string][]byte `json:"supermockBodyFiles,omitempty"`
+	FileNames     []string          `json:"supermockFileNames,omitempty"`
 }
 
 type wireResponse struct {
@@ -312,6 +315,10 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		}
 	}
 	switch s.Type {
+	case fileTemplateType:
+		if err := res.exportFiles(s.ResponseBody); err != nil {
+			return wireMapping{}, err
+		}
 	case "proxy":
 		proxy, err := parseProxyResponse(s.ResponseBody)
 		if err != nil {
@@ -342,7 +349,10 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	hasType := false
 	if s.RateLimitName != nil {
 		res.Transformers = append(res.Transformers, "rate-limit")
-		res.Parameters = &wireTransformerParameters{RateLimitName: *s.RateLimitName}
+		if res.Parameters == nil {
+			res.Parameters = &wireTransformerParameters{}
+		}
+		res.Parameters.RateLimitName = *s.RateLimitName
 	}
 	for key := range res.Headers {
 		if strings.EqualFold(key, "Content-Type") {
@@ -423,9 +433,6 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 	req, res := m.Request, m.Response
 	if res == nil || req == nil {
 		return models.RestStub{}, errors.New("expected request and response objects")
-	}
-	if res.FileName != nil {
-		return models.RestStub{}, errors.New("bodyFileName requires a project containing __files")
 	}
 	path, urlRule, err := req.route()
 	if err != nil {
@@ -630,7 +637,10 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 			return s, errors.New("unsupported response transformer")
 		}
 	}
-	if res.Parameters != nil && s.RateLimitName == nil {
+	if err := res.storeFiles(&s); err != nil {
+		return s, err
+	}
+	if res.Parameters != nil && s.RateLimitName == nil && (res.Parameters.RateLimitName != "" || res.FileName == nil) {
 		return s, errors.New("rateLimitName requires the rate-limit transformer")
 	}
 	if err := res.applyProxy(&s, metadata); err != nil {

@@ -11,9 +11,12 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"SuperStub/internal/responsefile"
 )
 
 const (
@@ -187,8 +190,59 @@ func resolveProjectMappings(files map[string][]byte, load func(string) error) ([
 
 func (res *wireResponse) inlineFile(files map[string][]byte, root string, remaining int, load func(string) error) (int, error) {
 	name := *res.FileName
-	if !validWirePath(name) || strings.Contains(name, "{{") || res.Body != nil || res.Base64 != nil || res.JSON != nil {
-		return 0, errors.New("expected a single static bodyFileName")
+	if !validWirePath(name) || res.Body != nil || res.Base64 != nil || res.JSON != nil {
+		return 0, errors.New("expected a single bodyFileName")
+	}
+	disable, err := res.Parameters.disableFileTemplate()
+	if err != nil {
+		return 0, err
+	}
+	if res.Parameters != nil && res.Parameters.Files != nil {
+		// Already self-contained. Do not fall back to files in the archive.
+		return 0, nil
+	}
+	if strings.Contains(name, "{{") || res.Parameters != nil && res.Parameters.FileNames != nil || disable && slices.Contains(res.Transformers, "response-template") {
+		if !slices.Contains(res.Transformers, "response-template") {
+			return 0, errors.New("file template requires response-template")
+		}
+		if res.Parameters == nil {
+			return 0, errors.New("dynamic bodyFileName requires explicit supermockFileNames")
+		}
+		paths := res.Parameters.FileNames
+		if paths == nil && !strings.Contains(name, "{{") {
+			paths = []string{name}
+		}
+		if err := responsefile.ValidateSelection(name, paths); err != nil {
+			return 0, err
+		}
+		selected := make(map[string][]byte, len(paths))
+		used := 0
+		for _, path := range paths {
+			key := root + "__files/" + path
+			if load != nil {
+				if err := load(key); err != nil {
+					return 0, err
+				}
+			}
+			body, ok := files[key]
+			if !ok {
+				return 0, fmt.Errorf("missing __files/%s", path)
+			}
+			used += len(path) + len(body)
+			if used > remaining {
+				return 0, &http.MaxBytesError{Limit: wireProjectLimit}
+			}
+			selected[path] = body
+		}
+		res.Parameters.Files = selected
+		res.Parameters.FileNames = nil
+		return used, nil
+	}
+	if res.Parameters != nil && res.Parameters.Disable != nil {
+		res.Parameters.Disable = nil
+		if res.Parameters.RateLimitName == "" {
+			res.Parameters = nil
+		}
 	}
 	key := root + "__files/" + name
 	if load != nil {

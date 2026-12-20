@@ -200,7 +200,14 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 		hooks = nil
 	}
 	var file PlaybackFileTemplate
-	if store, ok := s.stubProvider.(*playbackStore); ok {
+	if stub.Type == fileTemplateType {
+		stored, err := decodeStoredFile(stub.ResponseBody)
+		if err != nil {
+			return err
+		}
+		file = stored.PlaybackFileTemplate
+		stub.ResponseBody, stub.Type = stored.Name, "template"
+	} else if store, ok := s.stubProvider.(*playbackStore); ok {
 		file = store.fileTemplates[stub.ID-1]
 	}
 	renderResponse := (stub.Type == "template" || proxy != nil && proxy.Templated) && stub.Fault == ""
