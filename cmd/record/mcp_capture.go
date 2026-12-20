@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 
@@ -11,9 +10,9 @@ import (
 )
 
 type eventMessage struct {
-	Headers map[string]string `json:"headers,omitempty"`
-	Body    *string           `json:"body,omitempty"`
-	Base64  *string           `json:"bodyAsBase64,omitempty"`
+	Headers mcpHeaders `json:"headers,omitempty" jsonschema:"HTTP header values as strings or nonempty arrays of strings."`
+	Body    *string    `json:"body,omitempty"`
+	Base64  *string    `json:"bodyAsBase64,omitempty"`
 }
 type captureInput struct {
 	Request struct {
@@ -51,13 +50,12 @@ func (r *mcpRecorder) capture(ctx context.Context, in captureInput) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	headers := http.Header{}
-	for k, v := range res.Headers {
-		key := http.CanonicalHeaderKey(k)
-		if key == "" || strings.ContainsAny(key+v, "\r\n\x00") || headers[key] != nil {
-			return nil, errors.New("invalid or duplicate response header")
-		}
-		headers.Set(key, v)
+	if _, err = req.Headers.parse(); err != nil {
+		return nil, err
+	}
+	headers, err := res.Headers.parse()
+	if err != nil {
+		return nil, err
 	}
 	mapping, err := rest.RecordedExchangeMapping(req.Method, req.URL, data, res.Status, headers, reply)
 	if err != nil {

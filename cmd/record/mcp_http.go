@@ -54,11 +54,11 @@ func (o httpOrigins) permits(api, target *url.URL) bool {
 }
 
 type httpToolInput struct {
-	Method  string            `json:"method"`
-	URL     string            `json:"absoluteUrl"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Body    *string           `json:"body,omitempty"`
-	Base64  *string           `json:"bodyAsBase64,omitempty"`
+	Method  string     `json:"method"`
+	URL     string     `json:"absoluteUrl"`
+	Headers mcpHeaders `json:"headers,omitempty" jsonschema:"HTTP header values as strings or nonempty arrays of strings."`
+	Body    *string    `json:"body,omitempty"`
+	Base64  *string    `json:"bodyAsBase64,omitempty"`
 }
 
 func (t *mcpTools) httpRequests(origins httpOrigins, auth httpAuthMap) {
@@ -81,15 +81,14 @@ func (t *mcpTools) httpRequests(origins httpOrigins, auth httpAuthMap) {
 		if err != nil {
 			return nil, errors.New("invalid HTTP request")
 		}
-		for name, value := range in.Headers {
-			key := http.CanonicalHeaderKey(name)
+		req.Header, err = in.Headers.parse()
+		if err != nil {
+			return nil, err
+		}
+		for key := range req.Header {
 			if transportHeader(key) {
 				return nil, errors.New("routing or transport header not allowed")
 			}
-			if _, ok := req.Header[key]; ok {
-				return nil, errors.New("duplicate HTTP header")
-			}
-			req.Header.Set(key, value)
 		}
 		injected := auth.apply(req, origins)
 		resp, err := client.Do(req)
