@@ -206,6 +206,17 @@ func (c *compiler) node(raw json.RawMessage, depth int) (check, error) {
 		}
 		delete(p, "jsonpath")
 	}
+	if config, ok := p["xpath"]; ok {
+		if opts.selectValues != nil {
+			return nil, errors.New("use either jsonpath or xpath")
+		}
+		var err error
+		opts.selectValues, err = xpathSelector(config, opts.sensitive)
+		if err != nil {
+			return nil, err
+		}
+		delete(p, "xpath")
+	}
 	if len(p) != 1 {
 		return nil, errors.New("expected one predicate operator")
 	}

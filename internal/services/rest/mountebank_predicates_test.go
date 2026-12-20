@@ -144,3 +144,28 @@ func TestMountebankJSONPath(t *testing.T) {
 	})
 	rejectMBPredicates(t, `{"equals":{"body":"x"},"jsonpath":{"selector":"$["}}`, `{"equals":{"body":"x"},"jsonpath":{"selector":"$.x","other":1}}`, `{"equals":{"body":"x"},"jsonpath":null}`, `{"or":[{"equals":{"body":"x"}}],"jsonpath":{"selector":"$.id"}}`)
 }
+
+func TestMountebankXPath(t *testing.T) {
+	const books = `<books xmlns:s="urn:Books"><title id="1">Harry Potter</title><title id="2">Dune</title><s:summary><![CDATA[Dragons]]></s:summary></books>`
+	checkMBPredicate(t, `{"equals":{"body":"POTTER"},"xpath":{"selector":"//TITLE"},"except":"HARRY "},
+		{"matches":{"body":"^Harry"},"xpath":{"selector":"//title"},"caseSensitive":true},
+		{"contains":{"body":"dragons"},"xpath":{"selector":"//b:summary","ns":{"b":"urn:Books"}}}`, []mbPredicateCase{
+		{"", books, 201}, {"", strings.Replace(books, "Harry", "harry", 1), 404},
+		{"", strings.Replace(books, "urn:Books", "urn:Music", 1), 404},
+	})
+	checkMBPredicate(t, `{"deepEquals":{"body":["2","1"]},"xpath":{"selector":"//title/@id"}},
+		{"equals":{"body":2},"xpath":{"selector":"count(//title)"}},
+		{"equals":{"body":true},"xpath":{"selector":"boolean(//title[@id='2'])"}}`, []mbPredicateCase{
+		{"", books, 201}, {"", strings.Replace(books, `id="2"`, `id="3"`, 1), 404},
+		{"", strings.Replace(books, "</books>", "<title/></books>", 1), 404},
+	})
+	checkMBPredicate(t, `{"exists":{"body":false},"xpath":{"selector":"//title/@draft"}}`, []mbPredicateCase{
+		{"", books, 201}, {"", `<title draft=""/>`, 404}, {"", "<Title></title>", 404},
+		{"", "<!DOCTYPE title><title/>", 404}, {"", "<title/><title/>", 404}, {"", "<b:title/>", 404},
+	})
+	rejectMBPredicates(t, `{"equals":{"body":"x"},"xpath":{"selector":"//["}}`,
+		`{"equals":{"body":"x"},"xpath":{"selector":"//a","ns":null}}`,
+		`{"equals":{"body":"x"},"xpath":{"selector":"//a","ns":{"xml":"urn:other"}}}`,
+		`{"equals":{"body":"x"},"xpath":{"selector":"//a","extra":1}}`,
+		`{"equals":{"body":"x"},"xpath":{"selector":"//a"},"jsonpath":{"selector":"$.a"}}`)
+}
