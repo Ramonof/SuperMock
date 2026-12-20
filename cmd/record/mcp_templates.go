@@ -19,7 +19,7 @@ type templateSearch struct {
 }
 
 func (t *mcpTools) templates() {
-	registerTool(t, "search_api_templates", "Search the SuperMock template catalogue. Returns template metadata, mapping counts and version digests.", readTool, t.searchTemplates)
+	registerTool(t, "search_api_templates", "Search workspace templates and built-in API examples. Returns template metadata, mapping counts and version digests.", readTool, t.searchTemplates)
 	registerTool(t, "create_mock_api_from_template", "Create a new project using the exact slug and digest returned by search_api_templates. On HTTP 412 search again and review the new version.", addTool, t.createFromTemplate)
 }
 
@@ -28,7 +28,7 @@ func (t *mcpTools) searchTemplates(ctx context.Context, in templateSearch) (any,
 		return nil, err
 	}
 	var catalog models.TemplateCatalogue
-	if err := t.request(ctx, "GET", "/api-templates", nil, &catalog); err != nil {
+	if err := t.request(ctx, "GET", "/api-templates?includeBuiltins=true", nil, &catalog); err != nil {
 		return nil, err
 	}
 	q := strings.ToLower(strings.TrimSpace(in.Query))
@@ -55,11 +55,10 @@ type templateCreate struct {
 	Hostname string `json:"hostname,omitempty" jsonschema:"Optional single DNS label for the HTTP mock."`
 }
 
-var mcpTemplateSlug = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
 var mcpTemplateDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func (t *mcpTools) createFromTemplate(ctx context.Context, in templateCreate) (any, error) {
-	if !mcpTemplateSlug.MatchString(in.Slug) || !mcpTemplateDigest.MatchString(in.Digest) {
+	if !models.ValidTemplateSlug(in.Slug) || !mcpTemplateDigest.MatchString(in.Digest) {
 		return nil, errors.New("use the slug and digest returned by search_api_templates")
 	}
 	name := strings.TrimSpace(in.Name)

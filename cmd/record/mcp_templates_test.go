@@ -12,7 +12,7 @@ import (
 
 func TestMCPTemplateSearch(t *testing.T) {
 	s := connectMCP(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.RequestURI != "/api/v1/api-templates" {
+		if r.Method != "GET" || r.RequestURI != "/api/v1/api-templates?includeBuiltins=true" {
 			t.Error(r.Method, r.RequestURI)
 		}
 		fmt.Fprint(w, `{"templates":[
@@ -107,7 +107,7 @@ func TestMCPTemplateCreation(t *testing.T) {
 func TestMCPTemplateCreationValidation(t *testing.T) {
 	s := connectMCP(t, func(w http.ResponseWriter, r *http.Request) { t.Error("unexpected API request", r.URL) })
 	for key, values := range map[string][]string{
-		"slug":     {"", "../sync", "one/two", "a%2fb", "a?name=x", strings.Repeat("a", 129)},
+		"slug":     {"", "../sync", "builtin.", "builtin../sync", "builtin.one.two", "builtin./foo", "workspace.other", "one/two", "a%2fb", "a?name=x", strings.Repeat("a", 129)},
 		"name":     {"  ", "A\nB", strings.Repeat("я", 257)},
 		"digest":   {"", strings.Repeat("1", 63), strings.Repeat("x", 64)},
 		"hostname": {"example.org", "-bad", " "},
@@ -143,6 +143,22 @@ func checkMCPTemplateCreation(t *testing.T, slug string, member *mcpTestSession)
 	}
 	args["name"] = "Second copy " + slug
 	if got := member.call("create_mock_api_from_template", args, true); !strings.Contains(got, "409") {
+		t.Fatal(got)
+	}
+	member.call("delete_mock_api", target, false)
+
+	got = member.call("search_api_templates", map[string]any{"query": "builtin.hugging-face"}, false)
+	if json.Unmarshal([]byte(got), &catalogue) != nil || len(catalogue.Templates) != 1 || catalogue.Templates[0].Slug != "builtin.hugging-face" {
+		t.Fatal(got)
+	}
+	example := catalogue.Templates[0]
+	got = member.call("create_mock_api_from_template", map[string]any{"slug": example.Slug, "digest": example.Digest, "name": "Hub " + slug}, false)
+	var copy mockAPI
+	if json.Unmarshal([]byte(got), &copy) != nil || copy.ID == "" {
+		t.Fatal(got)
+	}
+	target = map[string]any{"mockApiId": copy.ID}
+	if got := member.call("search_stub_mappings", target, false); !strings.Contains(got, "ticket-classifier") {
 		t.Fatal(got)
 	}
 	member.call("delete_mock_api", target, false)

@@ -4,7 +4,20 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"strings"
 )
+
+// BuiltinTemplatePrefix uses a dot outside the workspace slug alphabet.
+// A workspace sync cannot shadow a published built-in template.
+const BuiltinTemplatePrefix = "builtin."
+
+var templateSlug = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
+
+// ValidTemplateSlug accepts identifiers from both read-only and workspace catalogues.
+func ValidTemplateSlug(slug string) bool {
+	return templateSlug.MatchString(strings.TrimPrefix(slug, BuiltinTemplatePrefix))
+}
 
 type TemplateMetadata struct {
 	Slug        string   `json:"slug"`

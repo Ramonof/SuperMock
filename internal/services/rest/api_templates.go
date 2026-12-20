@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -155,8 +154,6 @@ func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request, domain strin
 	writeJSON(w, list)
 }
 
-var templateSlug = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
-
 func templateText(text string, limit int) bool {
 	return text != "" && len(text) <= limit && strings.TrimSpace(text) == text && strings.IndexFunc(text, unicode.IsControl) < 0
 }
@@ -183,7 +180,7 @@ func validTemplateLogo(logo *models.TemplateLogo) bool {
 }
 
 func compileAPITemplate(ctx context.Context, item *models.APITemplate) ([]models.RestStub, error) {
-	if !templateSlug.MatchString(strings.TrimPrefix(item.Slug, builtinPrefix)) || !templateText(item.Name, 512) || len(item.Description) > 4096 || strings.ContainsRune(item.Description, 0) || len(item.Tags) > 64 || !validTemplateLogo(item.Logo) {
+	if !models.ValidTemplateSlug(item.Slug) || !templateText(item.Name, 512) || len(item.Description) > 4096 || strings.ContainsRune(item.Description, 0) || len(item.Tags) > 64 || !validTemplateLogo(item.Logo) {
 		return nil, errors.New("invalid template metadata or logo")
 	}
 	for _, tag := range item.Tags {
@@ -244,7 +241,7 @@ func planTemplates(ctx context.Context, current models.TemplateCatalogue, in mod
 	var remove []string
 	seen := map[string]bool{}
 	for i, item := range in.Templates {
-		if strings.HasPrefix(item.Slug, builtinPrefix) {
+		if strings.HasPrefix(item.Slug, models.BuiltinTemplatePrefix) {
 			return plan, nil, nil, errors.New("built-in templates are read-only")
 		}
 		if seen[item.Slug] {

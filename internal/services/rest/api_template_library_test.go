@@ -58,7 +58,7 @@ type libraryRequest struct {
 
 func checkLibraryRoutes(t *testing.T, slug string, cases []libraryRequest) {
 	t.Helper()
-	item, err := lookupAPITemplate(context.Background(), nil, builtinPrefix+slug)
+	item, err := lookupAPITemplate(context.Background(), nil, models.BuiltinTemplatePrefix+slug)
 	if err != nil {
 		t.Fatal(err)
 	}

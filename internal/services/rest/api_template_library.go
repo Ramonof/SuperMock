@@ -13,10 +13,6 @@ import (
 	"github.com/oasdiff/yaml"
 )
 
-// The dot is outside the workspace slug alphabet, so a sync cannot shadow
-// an embedded definition or change the source of a reviewed template.
-const builtinPrefix = "builtin."
-
 //go:embed apilibrary/*.yaml
 var libraryFiles embed.FS
 
@@ -36,7 +32,7 @@ var builtinTemplates = sync.OnceValues(func() (templateLibrary, error) {
 		if err != nil {
 			return lib, err
 		}
-		slug := builtinPrefix + strings.TrimSuffix(file.Name(), ".yaml")
+		slug := models.BuiltinTemplatePrefix + strings.TrimSuffix(file.Name(), ".yaml")
 		item, err := templateFromSpec(slug, strings.ReplaceAll(string(data), "\r\n", "\n"))
 		if err != nil {
 			return lib, fmt.Errorf("%s: %w", slug, err)
@@ -89,7 +85,7 @@ func templateFromSpec(slug, spec string) (models.APITemplate, error) {
 }
 
 func lookupAPITemplate(ctx context.Context, store templateStore, slug string) (models.APITemplate, error) {
-	if !strings.HasPrefix(slug, builtinPrefix) {
+	if !strings.HasPrefix(slug, models.BuiltinTemplatePrefix) {
 		return store.APITemplate(ctx, slug)
 	}
 	lib, err := builtinTemplates()
