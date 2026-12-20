@@ -127,6 +127,11 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
       queryParameters: {q: {equalTo: one}}
       cookies: {session: {equalTo: two}}
     response: {status: 201, base64Body: AP8B}
+  - request: {method: GET, urlPath: /helper}
+    response:
+      status: 200
+      body: '{{fixture-label fixture.prefix request.query.id}}'
+      transformers: [response-template]
   - request: {method: GET, url: /from-file}
     response: {status: 200, bodyFileName: pages/item.txt, transformers: [fixture-transform]}
   - request: {method: GET, url: /empty}
@@ -164,6 +169,9 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
 	other := playbackRequest(t, "GET", routes["Serving billing"]+"/__admin/stats", "", 200)
 	if json.Unmarshal([]byte(other), &counts) != nil || counts.Served != 0 {
 		t.Fatal("shared extension state between services", other)
+	}
+	if got := playbackRequest(t, "GET", base+"/helper?id=42", "", 200); got != "item:42" {
+		t.Fatal(got)
 	}
 	if got := playbackRequest(t, "GET", base+"/from-file", "", 200); got != "changed:order" {
 		t.Fatal(got)
@@ -310,7 +318,7 @@ func TestRunnerExtensionsCSV(t *testing.T) {
       customMatcher:
         name: data-exists
         parameters: {id: stock, query: "sku = '{{request.headers.X-Product}}' AND qty = '{{request.cookies.quantity}}'"}
-    response: {body: '{{data.items.[0].sku}}', transformers: [response-template]}
+    response: {body: '{{fixture-label fixture.prefix data.items.[0].sku}}', transformers: [response-template]}
   - request: {method: GET, url: /fallback, customMatcher: {name: data-exists, parameters: {id: stock, query: "qty > 500"}}}
     priority: 1
     response: {body: wrong}
@@ -334,7 +342,7 @@ func TestRunnerExtensionsCSV(t *testing.T) {
 		t.Fatal(got)
 	}
 	playbackRequest(t, "POST", base+"/select/box", `{"count":2}`, 404)
-	if got := playbackRequest(t, "GET", base+"/filtered", "", 200); got != "box" {
+	if got := playbackRequest(t, "GET", base+"/filtered", "", 200); got != "item:box" {
 		t.Fatal(got)
 	}
 	if got := playbackRequest(t, "GET", base+"/fallback", "", 200); got != "empty" {

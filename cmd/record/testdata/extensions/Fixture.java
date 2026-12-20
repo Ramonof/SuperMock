@@ -6,6 +6,7 @@ import com.github.tomakehurst.wiremock.extension.requestfilter.*;
 import com.github.tomakehurst.wiremock.http.*;
 import com.github.tomakehurst.wiremock.matching.*;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
+import wiremock.com.github.jknack.handlebars.Helper;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -20,6 +21,19 @@ public class Fixture implements ExtensionFactory {
         System.out.println("fixture log outside the protocol");
         AtomicInteger served = new AtomicInteger();
         return List.of(
+            new TemplateHelperProviderExtension() {
+                public String getName() { return "fixture-helpers"; }
+                public Map<String, Helper<?>> provideTemplateHelpers() {
+                    Helper<Object> label = (value, options) -> value + ":" + options.<Object>param(0, "default");
+                    return Map.of("fixture-label", label);
+                }
+            },
+            new TemplateModelDataProviderExtension() {
+                public String getName() { return "fixture-model"; }
+                public Map<String, Object> provideTemplateModelData(ServeEvent event) {
+                    return Map.of("fixture", Map.of("prefix", "item"));
+                }
+            },
             new ServeEventListener() {
                 public String getName() { return "fixture-events"; }
                 public void afterComplete(ServeEvent event, Parameters params) { served.incrementAndGet(); }

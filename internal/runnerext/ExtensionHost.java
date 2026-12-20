@@ -27,7 +27,10 @@ class ExtensionHost implements Container {
         PluginLoader(URL[] jars) { super(jars, ClassLoader.getPlatformClassLoader()); }
 
         @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (name.startsWith("com.github.tomakehurst.wiremock.")) {
+            // Standalone relocates the Handlebars types exposed by
+            // TemplateHelperProviderExtension. Both sides need the same class.
+            if (name.startsWith("com.github.tomakehurst.wiremock.")
+                    || name.startsWith("wiremock.com.github.jknack.handlebars.")) {
                 try {
                     return Extension.class.getClassLoader().loadClass(name);
                 } catch (ClassNotFoundException absent) {
