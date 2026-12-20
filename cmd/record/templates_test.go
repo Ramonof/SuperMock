@@ -150,3 +150,45 @@ func TestTemplatesSyncMultipleDirectories(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 }
+
+func TestTemplatesSyncBodyFiles(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "local")
+	root := templateFixture(t, "demo-api")
+	dir := filepath.Join(root, "nested", "example")
+	writePlayback(t, dir, "stub-mappings.yaml", filePlaybackBundle)
+	writePlayback(t, dir, "__files/empty", "")
+	writePlayback(t, dir, "__files/image.dat", "\x00\xfe\xff")
+	writePlayback(t, dir, "__files/private", "unrelated")
+	var calls atomic.Int32
+	revision := strings.Repeat("a", 64)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		var in models.TemplateSync
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || len(in.Templates) != 1 || in.DryRun != (n == 1) || n == 2 && in.Revision != revision {
+			t.Errorf("unexpected sync request %d: %v", n, err)
+			w.WriteHeader(400)
+			return
+		}
+		raw, err := json.Marshal(in.Templates[0].Mappings)
+		if err != nil || bytes.Contains(raw, []byte("bodyFileName")) || bytes.Contains(raw, []byte("unrelated")) || !bytes.Contains(raw, []byte(`"body":"first {{request.method}}"`)) || !bytes.Contains(raw, []byte(`"base64Body":"AP7/"`)) || !bytes.Contains(raw, []byte(`"body":""`)) {
+			t.Errorf("unexpected response files in request %d: %s", n, raw)
+		}
+		if n == 1 {
+			if err := os.WriteFile(filepath.Join(dir, "__files", "nested", "example.txt"), []byte("changed after preview"), 0600); err != nil {
+				t.Error(err)
+			}
+		}
+		json.NewEncoder(w).Encode(models.TemplatePlan{Revision: revision, Actions: []models.TemplateAction{{Slug: "demo-api", Name: "Demo API", Action: "create"}}})
+	}))
+	defer server.Close()
+	run := func() error {
+		return runCommand([]string{"templates", "sync", "--wiremock-dir", root, "--api", server.URL, "--no-prune"}, io.Discard, io.Discard)
+	}
+	if err := run(); err == nil || !strings.Contains(err.Error(), "__files") || calls.Load() != 0 {
+		t.Fatal("missing file was ignored", err, calls.Load())
+	}
+	writePlayback(t, dir, "__files/nested/example.txt", "first {{request.method}}")
+	if err := run(); err != nil || calls.Load() != 2 {
+		t.Fatal(err, calls.Load())
+	}
+}

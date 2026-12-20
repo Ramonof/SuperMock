@@ -92,7 +92,7 @@ func readTemplate(path, key string, svc recorderService) (models.APITemplate, er
 	default:
 		return item, errors.New("templates require REST or Unstructured")
 	}
-	data, err := readMappingBundle(dir, true)
+	data, err := readPublishedBundle(dir, true)
 	if err == nil {
 		var bundle struct {
 			Mappings []json.RawMessage `json:"mappings"`
