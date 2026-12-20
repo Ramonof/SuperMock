@@ -29,6 +29,7 @@ type playbackMapping struct {
 }
 
 type playbackProxy struct {
+	rewrite      bool
 	origins      runnerproxy.Origins
 	base, prefix string
 	add          map[string]string
@@ -55,6 +56,12 @@ func (m *playbackMapping) prepare(origins runnerproxy.Origins) (*playbackProxy, 
 		return nil, err
 	}
 	p := &playbackProxy{origins: origins, base: *res.Base, add: res.Add, remove: res.Remove}
+	var meta map[string]json.RawMessage
+	if json.Unmarshal(m.Metadata, &meta) == nil {
+		if raw, ok := meta["supermockRewriteOriginHostname"]; ok && (string(raw) == "null" || json.Unmarshal(raw, &p.rewrite) != nil) {
+			return nil, errors.New("expected boolean supermockRewriteOriginHostname")
+		}
+	}
 	if res.Prefix != nil {
 		p.prefix = *res.Prefix
 		if !strings.HasPrefix(p.prefix, "/") || strings.ContainsAny(p.prefix, "?#\\") {
@@ -155,7 +162,7 @@ func (p *playbackProxy) serve(w http.ResponseWriter, r *http.Request, stub model
 		suffix = "/" + suffix
 	}
 	dest := base + suffix + strings.TrimPrefix(target.full, target.path)
-	reply := p.origins.Forward(r.Context(), runnerproxy.Request{URL: dest, Method: r.Method, Headers: headers, Body: body})
+	reply := p.origins.Forward(runnerproxy.ListenerContext(r), runnerproxy.Request{Rewrite: p.rewrite, URL: dest, Method: r.Method, Headers: headers, Body: body})
 	for name, vs := range reply.Headers {
 		for _, v := range vs {
 			w.Header().Add(name, v)

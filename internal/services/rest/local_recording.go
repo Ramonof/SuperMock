@@ -10,6 +10,7 @@ import (
 	"net/url"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/runnerproxy"
 )
 
 type LocalRecordingTarget struct {
@@ -71,13 +72,13 @@ func (t LocalRecordingTarget) Handler(save func(context.Context, string, []byte)
 			return
 		}
 		target := requestTarget{path: r.URL.EscapedPath(), full: r.URL.RequestURI()}
-		var rewrite *originRewrite
+		var rewrite *runnerproxy.OriginRewrite
 		if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && !t.NoRewriteOriginHostname {
 			scheme := "http"
 			if r.TLS != nil {
 				scheme = "https"
 			}
-			rewrite = newOriginRewrite(base, addr.String(), scheme)
+			rewrite = runnerproxy.NewOriginRewrite(base, addr.String(), scheme)
 		}
 		var saveMapping func(context.Context, models.RestStub, []byte) (string, error)
 		if save != nil {

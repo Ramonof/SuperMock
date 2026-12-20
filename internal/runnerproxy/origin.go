@@ -1,4 +1,4 @@
-package rest
+package runnerproxy
 
 import (
 	"bytes"
@@ -13,13 +13,13 @@ type originSpelling struct {
 	from, to string
 }
 
-type originRewrite struct {
+type OriginRewrite struct {
 	spellings []originSpelling
 	basePath  string
 }
 
-func newOriginRewrite(base *url.URL, local, scheme string) *originRewrite {
-	result := &originRewrite{basePath: strings.TrimRight(base.EscapedPath(), "/")}
+func NewOriginRewrite(base *url.URL, local, scheme string) *OriginRewrite {
+	result := &OriginRewrite{basePath: strings.TrimRight(base.EscapedPath(), "/")}
 	hosts := []string{base.Host}
 	defaultPort := "80"
 	if base.Scheme == "https" {
@@ -45,7 +45,7 @@ func authorityByte(b byte) bool {
 }
 
 // A negative length means the next read is needed to decide the match.
-func (r *originRewrite) match(src []byte, final bool) (int, string) {
+func (r *OriginRewrite) match(src []byte, final bool) (int, string) {
 	for _, spelling := range r.spellings {
 		n := len(spelling.from)
 		common := min(len(src), n)
@@ -74,7 +74,7 @@ func (r *originRewrite) match(src []byte, final bool) (int, string) {
 }
 
 // Emit all complete matches and non-matches immediately, including SSE events.
-func (r *originRewrite) chunk(data []byte, prev byte, final bool) ([]byte, int) {
+func (r *OriginRewrite) chunk(data []byte, prev byte, final bool) ([]byte, int) {
 	var out []byte
 	start, pos := 0, 0
 	for pos < len(data) {
@@ -102,7 +102,7 @@ func (r *originRewrite) chunk(data []byte, prev byte, final bool) ([]byte, int) 
 
 // Only live responses point at the recorder. Saved captures keep their upstream
 // values so a transient local port never becomes part of an exported mapping.
-func (r *originRewrite) prepare(h http.Header, method string, status int) bool {
+func (r *OriginRewrite) Prepare(h http.Header, method string, status int) bool {
 	if r == nil {
 		return false
 	}
@@ -128,7 +128,7 @@ func (r *originRewrite) prepare(h http.Header, method string, status int) bool {
 	return method != http.MethodHead && status != 204 && status != 304
 }
 
-func (r *originRewrite) copyBody(w io.Writer, src io.Reader, change bool) error {
+func (r *OriginRewrite) CopyBody(w io.Writer, src io.Reader, change bool) error {
 	if !change {
 		_, err := io.Copy(w, src)
 		return err

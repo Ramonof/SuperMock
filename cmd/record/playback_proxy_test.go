@@ -29,6 +29,12 @@ const proxyBundle = `mappings:
     response:
       proxyBaseUrl: 'UPSTREAM/replaced'
       proxyUrlPrefixToRemove: /strip
+  - request: {method: GET, urlPath: /links}
+    metadata: {supermockRewriteOriginHostname: true}
+    response: {proxyBaseUrl: UPSTREAM}
+  - request: {method: GET, urlPath: /binary-links}
+    metadata: {supermockRewriteOriginHostname: true}
+    response: {proxyBaseUrl: UPSTREAM}
   - request: {method: ANY, urlPattern: '.*'}
     priority: 10
     response: {proxyBaseUrl: UPSTREAM}
@@ -65,6 +71,15 @@ func checkProxyPlayback(t *testing.T, start func(string, string) (string, string
 			w.Header().Add("X-V", "two")
 			w.WriteHeader(207)
 			w.Write([]byte{255, 0, 1})
+		case "/links", "/raw-links", "/binary-links":
+			if r.URL.Path == "/binary-links" {
+				w.Header().Set("Content-Type", "application/octet-stream")
+			} else {
+				w.Header().Set("Content-Type", "application/json")
+			}
+			w.Header().Set("Location", "http://"+r.Host+"/links/next")
+			w.Header().Set("ETag", "original")
+			io.WriteString(w, `{"self":"http://`+r.Host+`/links","other":"https://other.example/"}`)
 		case "/redirect":
 			http.Redirect(w, r, unapproved.URL, 307)
 		default:
@@ -111,6 +126,29 @@ func checkProxyPlayback(t *testing.T, start func(string, string) (string, string
 	if res.StatusCode != 307 || res.Header.Get("Location") != unapproved.URL || denied.Load() != 0 {
 		t.Fatal(res.StatusCode, res.Header, denied.Load())
 	}
+	for _, tc := range []struct{ path, location, body, etag string }{
+		{"/links", base, base, ""},
+		{"/raw-links", up.URL, up.URL, "original"},
+		{"/binary-links", base, up.URL, "original"},
+	} {
+		req, err := http.NewRequest("GET", base+tc.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = "client-controlled.invalid"
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		want := `{"self":"` + tc.body + `/links","other":"https://other.example/"}`
+		if err != nil || res.StatusCode != 200 || res.Header.Get("Location") != tc.location+"/links/next" || res.Header.Get("ETag") != tc.etag || string(raw) != want {
+			t.Fatal(tc.path, res.StatusCode, res.Header, string(raw), err)
+		}
+	}
+	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(bundle, "supermockRewriteOriginHostname: true", "supermockRewriteOriginHostname: invalid", 1))
+	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 500)
 	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.ReplaceAll(bundle, up.URL, unapproved.URL))
 	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 500)
 	if got := playbackRequest(t, "GET", base+"/kept", "", 200); got != "/kept" || denied.Load() != 0 {

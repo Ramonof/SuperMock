@@ -121,7 +121,17 @@ class ExtensionHost implements Container {
         public byte[] body;
     }
 
-    private static class ProxyClient implements com.github.tomakehurst.wiremock.http.client.HttpClient {
+    private static class ProxyClient implements com.github.tomakehurst.wiremock.http.client.HttpClient,
+            ResponseDefinitionTransformerV2 {
+        private boolean rewrite;
+        public String getName() { return "supermock-proxy"; }
+        public ResponseDefinition transform(ServeEvent event) {
+            var stub = event.getStubMapping();
+            rewrite = stub != null && stub.getMetadata() != null
+                && Boolean.TRUE.equals(stub.getMetadata().get("supermockRewriteOriginHostname"));
+            return event.getResponseDefinition();
+        }
+
         private final BufferedReader in;
         private final PrintStream out;
         private Thread owner;
@@ -134,6 +144,7 @@ class ExtensionHost implements Container {
             for (var h : request.getHeaders().all()) headers.put(h.key(), h.values());
             var q = new HashMap<String,Object>();
             q.put("url", request.getAbsoluteUrl());
+            q.put("rewriteOriginHostname", rewrite);
             q.put("method", request.getMethod().getName());
             q.put("headers", headers);
             q.put("body", request.getBody());
@@ -175,6 +186,7 @@ class ExtensionHost implements Container {
         }
         if (count == 0) throw new IllegalArgumentException("no extensions");
         config.extensions(csv);
+        if (proxyEnabled) config.extensions(proxy);
         app = new WireMockApp(config, this);
         if (app.getExtensions().ofType(RequestMatcherExtension.class).get(csv.getName()) != csv)
             throw new IllegalArgumentException("reserved matcher name");
@@ -219,6 +231,10 @@ class ExtensionHost implements Container {
             if (mapping.getRequest() == null || response == null || response.specifiesBodyFile())
                 throw new IllegalArgumentException();
             if (response.isProxyResponse()) {
+                var meta = mapping.getMetadata();
+                if (meta != null && meta.containsKey("supermockRewriteOriginHostname")
+                        && !(meta.get("supermockRewriteOriginHostname") instanceof Boolean))
+                    throw new IllegalArgumentException();
                 if (!proxyEnabled || response.specifiesBodyContent() || response.getFault() != null)
                     throw new IllegalArgumentException();
                 // Standalone appends added headers. Cloud replaces existing
@@ -280,6 +296,7 @@ class ExtensionHost implements Container {
                     // Exception messages can include credentials or request data.
                     out.println("{\"error\":\"" + ex.getClass().getSimpleName() + "\"}");
                 } finally {
+                    proxy.rewrite = false;
                     proxy.owner = null;
                     csv.end();
                 }

@@ -76,3 +76,52 @@ func TestRunnerProxyForward(t *testing.T) {
 		t.Fatal(res, hits.Load())
 	}
 }
+
+func TestRunnerProxyRewriteTLSAndRanges(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		link := "http://" + r.Host + "/path?x=1"
+		w.Header().Set("Location", link)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("ETag", "old")
+		if r.Header.Get("Range") != "" {
+			w.WriteHeader(206)
+		} else if r.Header.Get("Accept-Encoding") != "identity" {
+			t.Error("expected uncompressed text")
+		}
+		io.WriteString(w, link)
+	}))
+	defer up.Close()
+	var origins Origins
+	if err := origins.Add(up.URL); err != nil {
+		t.Fatal(err)
+	}
+	local := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		res := origins.Forward(ListenerContext(r), Request{URL: up.URL + "/path", Method: "GET", Headers: r.Header, Rewrite: true})
+		for k, vs := range res.Headers {
+			w.Header()[k] = vs
+		}
+		w.WriteHeader(res.Status)
+		w.Write(res.Body)
+	}))
+	defer local.Close()
+	for _, partial := range []bool{false, true} {
+		r, err := http.NewRequest("GET", local.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, status, etag := local.URL, 200, ""
+		if partial {
+			r.Header.Set("Range", "bytes=0-")
+			want, status, etag = up.URL, 206, "old"
+		}
+		res, err := local.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil || res.StatusCode != status || res.Header.Get("ETag") != etag || res.Header.Get("Location") != local.URL+"/path?x=1" || string(body) != want+"/path?x=1" {
+			t.Fatal(res.StatusCode, res.Header, string(body), err)
+		}
+	}
+}

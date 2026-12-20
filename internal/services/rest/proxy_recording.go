@@ -20,6 +20,7 @@ import (
 
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/recording"
+	"SuperStub/internal/runnerproxy"
 	"SuperStub/internal/storage"
 	"github.com/gorilla/mux"
 )
@@ -289,7 +290,7 @@ func (s *Rest) saveProxyCapture(ctx context.Context, project int, session models
 	return disposition, err
 }
 
-func forwardRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget, base url.URL, client *http.Client, rewrite *originRewrite, save func(context.Context, models.RestStub, []byte) (string, error)) int {
+func forwardRecording(w http.ResponseWriter, r *http.Request, project int, target requestTarget, base url.URL, client *http.Client, rewrite *runnerproxy.OriginRewrite, save func(context.Context, models.RestStub, []byte) (string, error)) int {
 	fail := func(status int, message string) int { http.Error(w, message, status); return status }
 	if r.Header.Get(recorderHop) != "" {
 		return fail(508, "recording loop")
@@ -351,7 +352,7 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 		}
 	}
 	if save == nil {
-		changeBody := rewrite.prepare(headers, r.Method, response.StatusCode)
+		changeBody := rewrite.Prepare(headers, r.Method, response.StatusCode)
 		writeRecordingHead(w, headers, response.StatusCode, "forwarded")
 		var dest io.Writer = w
 		if response.ContentLength < 0 || strings.HasPrefix(strings.ToLower(headers.Get("Content-Type")), "text/event-stream") {
@@ -362,7 +363,7 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 				panic(http.ErrAbortHandler)
 			}
 		}
-		if err := rewrite.copyBody(dest, response.Body, changeBody); err != nil {
+		if err := rewrite.CopyBody(dest, response.Body, changeBody); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 		return response.StatusCode
@@ -383,9 +384,9 @@ func forwardRecording(w http.ResponseWriter, r *http.Request, project int, targe
 	if err != nil {
 		disposition = "conflict"
 	}
-	changeBody := rewrite.prepare(headers, r.Method, response.StatusCode)
+	changeBody := rewrite.Prepare(headers, r.Method, response.StatusCode)
 	writeRecordingHead(w, headers, response.StatusCode, disposition)
-	if err := rewrite.copyBody(w, bytes.NewReader(reply), changeBody); err != nil {
+	if err := rewrite.CopyBody(w, bytes.NewReader(reply), changeBody); err != nil {
 		panic(http.ErrAbortHandler)
 	}
 	return response.StatusCode

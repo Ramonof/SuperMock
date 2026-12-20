@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"SuperStub/internal/httpdelivery"
+	"SuperStub/internal/runnerproxy"
 )
 
 const maxBody = 20 << 20
@@ -49,7 +50,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid extension request", 400)
 		return
 	}
-	reply, err := e.send(r.Context(), op, payload, nil)
+	reply, err := e.send(runnerproxy.ListenerContext(r), op, payload, nil)
 	if err != nil {
 		http.Error(w, "WireMock extension processing failed", 502)
 		return

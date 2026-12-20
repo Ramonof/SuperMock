@@ -70,6 +70,7 @@ func (o Origins) ValidateBase(base string, templated bool) error {
 }
 
 type Request struct {
+	Rewrite bool        `json:"rewriteOriginHostname"`
 	URL     string      `json:"url"`
 	Method  string      `json:"method"`
 	Headers http.Header `json:"headers"`
@@ -111,6 +112,33 @@ func endToEnd(src http.Header) http.Header {
 	return h
 }
 
+// Use the listener address, never the client-supplied Host header, to
+// generate links. Store only the scheme and actual bound address.
+type listenerKey struct{}
+type listener struct{ scheme, addr string }
+
+func ListenerContext(r *http.Request) context.Context {
+	ctx := r.Context()
+	addr, ok := ctx.Value(http.LocalAddrContextKey).(net.Addr)
+	if !ok {
+		return ctx
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return context.WithValue(ctx, listenerKey{}, listener{scheme, addr.String()})
+}
+
+type limitedBuffer struct{ bytes.Buffer }
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if len(p) > MaxBody-b.Len() {
+		return 0, errors.New("proxy response exceeds limit")
+	}
+	return b.Buffer.Write(p)
+}
+
 func (o Origins) Forward(ctx context.Context, q Request) Response {
 	_, key, err := target(q.URL)
 	if err != nil || !o[key] {
@@ -130,6 +158,15 @@ func (o Origins) Forward(ctx context.Context, q Request) Response {
 	}
 	req.Header = endToEnd(q.Headers)
 	req.Header.Set(Hop, "1")
+	var rewrite *OriginRewrite
+	if local, ok := ctx.Value(listenerKey{}).(listener); ok && q.Rewrite {
+		// Only change the authority. A path supplied by the upstream is part
+		// of the link and must survive, even if it matches the request path.
+		rewrite = NewOriginRewrite(&url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host}, local.addr, local.scheme)
+		if req.Header.Get("Range") == "" {
+			req.Header.Set("Accept-Encoding", "identity")
+		}
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return Failure(http.StatusBadGateway)
@@ -138,9 +175,12 @@ func (o Origins) Forward(ctx context.Context, q Request) Response {
 	if res.StatusCode < 200 || res.StatusCode > 599 {
 		return Failure(http.StatusBadGateway)
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, MaxBody+1))
-	if err != nil || len(body) > MaxBody {
+	headers := endToEnd(res.Header)
+	change := rewrite.Prepare(headers, q.Method, res.StatusCode)
+	var dest limitedBuffer
+	src := &io.LimitedReader{R: res.Body, N: MaxBody + 1}
+	if err := rewrite.CopyBody(&dest, src, change); err != nil || src.N == 0 || dest.Len() > MaxBody {
 		return Failure(http.StatusBadGateway)
 	}
-	return Response{Status: res.StatusCode, Headers: endToEnd(res.Header), Body: body}
+	return Response{Status: res.StatusCode, Headers: headers, Body: dest.Bytes()}
 }
