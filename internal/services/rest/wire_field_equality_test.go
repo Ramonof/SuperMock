@@ -91,3 +91,16 @@ func TestWireFieldEqualToXML(t *testing.T) {
 		}
 	}
 }
+
+func TestWireFieldBinaryEqualTo(t *testing.T) {
+	checkWireFieldEquality(t, `{"binaryEqualTo":"AP9B"}`, map[string]int{
+		"\x00\xffA": 200, "\x00\xfeA": 404, "AP9B": 404, "\x00\xff": 404, "<missing>": 404,
+	})
+	checkWireFieldEquality(t, `{"binaryEqualTo":""}`, map[string]int{"": 200, "<missing>": 404, "a": 404})
+	for _, rule := range []string{`{"binaryEqualTo":"@bad"}`, `{"binaryEqualTo":"YQ==","equalTo":"a"}`, `{"binaryEqualTo":null}`, `{"binaryEqualTo":"YQ==","ignoreExtraElements":true}`} {
+		var m models.StringMatcher
+		if json.Unmarshal([]byte(rule), &m) == nil {
+			t.Errorf("accepted %s", rule)
+		}
+	}
+}

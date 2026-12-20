@@ -95,7 +95,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int, source st
 		if err := json.Unmarshal(data, &keys); err != nil {
 			return err
 		}
-		if keys["equalToJson"] != nil || keys["equalToXml"] != nil {
+		if keys["equalToJson"] != nil || keys["equalToXml"] != nil || keys["binaryEqualTo"] != nil {
 			var value BodyMatcher
 			if err := json.Unmarshal(data, &value); err != nil {
 				return err
