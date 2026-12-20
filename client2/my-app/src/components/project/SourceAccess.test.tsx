@@ -1,6 +1,7 @@
 import {cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
 import {afterEach, expect, it, vi} from "vitest";
+import { ShortcutButton, ShortcutProvider } from "../generic/Shortcuts";
 import SourceAccess from "./SourceAccess";
 
 const request = vi.hoisted(() => vi.fn());
@@ -66,4 +67,22 @@ it("loads metadata without row data and requests the preview explicitly", async 
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({url: "/api/v1/data-sources/9/metadata?data-view=preview"}));
     fireEvent.click(screen.getByText("Hide data"));
     expect(screen.queryByText(/42/)).toBeNull();
+});
+
+it("opens the source directory from the keyboard and keeps the current search", async () => {
+    request.mockResolvedValue({data: {dataSources: [], meta: {total: 0, totalPages: 0}}});
+    const navigate = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}><ShortcutProvider>
+        <ShortcutButton projects={vi.fn()} sources={navigate}/><SourceAccess/>
+    </ShortcutProvider></QueryClientProvider>);
+    const button = screen.getByRole("button", {name: "Data source access"});
+    button.scrollIntoView = vi.fn();
+    fireEvent.keyDown(document.body, {key: "D", shiftKey: true});
+    expect(document.activeElement).toBe(button);
+    const input = await screen.findByRole("searchbox");
+    fireEvent.change(input, {target: {value: "warehouse"}});
+    fireEvent.keyDown(button, {key: "D", shiftKey: true});
+    expect(screen.getByDisplayValue("warehouse")).toBe(input);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(button.scrollIntoView).toHaveBeenCalledTimes(2);
 });

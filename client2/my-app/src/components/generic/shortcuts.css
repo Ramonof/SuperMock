@@ -1,0 +1,15 @@
+.shortcut-guide {
+  position: fixed; inset: 0; margin: auto; width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px); padding: 20px 24px; overflow: auto;
+  color: var(--ink); background: var(--panel-solid); border: 1px solid var(--line);
+  box-shadow: var(--shadow); border-radius: 18px;
+}
+.shortcut-guide::backdrop { background: rgb(13 18 34 / 50%); }
+.shortcut-guide div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.shortcut-guide h2 { font-size: 18px; font-weight: 700; }
+.shortcut-guide button { min-width: 40px; font-size: 22px; }
+.shortcut-guide dl { margin: 14px 0; }
+.shortcut-guide dl div { padding-block: 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.shortcut-guide dd { white-space: nowrap; color: var(--muted); }
+.shortcut-guide kbd { padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-muted); color: var(--ink); }
+.shortcut-guide p { font-size: 13px; color: var(--muted); }

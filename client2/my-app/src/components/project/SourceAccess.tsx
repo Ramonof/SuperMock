@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useShortcut } from "@/components/generic/Shortcuts";
 import { useQuery } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
@@ -137,10 +138,16 @@ function Directory() {
     </section>;
 }
 
-export default function SourceAccess() {
-    const [open, setOpen] = useState(false);
+export default function SourceAccess({ initiallyOpen = false }: { initiallyOpen?: boolean }) {
+    const [open, setOpen] = useState(initiallyOpen);
+    const button = useRef<HTMLButtonElement>(null);
+    useShortcut("D", "Go to data sources", () => {
+        setOpen(true);
+        button.current?.focus({ preventScroll: true });
+        button.current?.scrollIntoView({ block: "center" });
+    });
     return <>
-        <button aria-expanded={open} onClick={() => setOpen(!open)}>Data source access</button>
+        <button id="data-sources" ref={button} aria-expanded={open} onClick={() => setOpen(!open)}>Data source access</button>
         {open && <Directory />}
     </>;
 }

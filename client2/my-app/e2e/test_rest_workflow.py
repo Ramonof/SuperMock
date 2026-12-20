@@ -2895,6 +2895,40 @@ class RestWorkflow(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_workspace_shortcuts(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            try:
+                page = browser.new_page()
+                page.goto(f"{ui}/login?redirect=/projects")
+                page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+                page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+                page.get_by_role("button", name="Sign in", exact=True).click()
+                name = page.get_by_label("Project name")
+                name.fill("draft")
+                name.press("Shift+M")
+                expect(name).to_have_value("draftM")
+                page.get_by_role("link", name="My profile").click()
+                page.wait_for_url("**/dashboard")
+                page.keyboard.press("Shift+/")
+                guide = page.get_by_role("dialog", name="Keyboard shortcuts")
+                expect(guide).to_be_visible()
+                expect(guide).to_contain_text("Go to data sources")
+                page.keyboard.press("Shift+D")
+                expect(guide).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(guide).not_to_be_visible()
+                page.keyboard.press("Shift+D")
+                expect(page.get_by_role("region", name="Data source access")).to_be_visible()
+                page.get_by_role("button", name="Data source access").click()
+                page.keyboard.press("Shift+D")
+                expect(page.get_by_role("region", name="Data source access")).to_be_visible()
+                page.keyboard.press("Shift+M")
+                page.wait_for_url(f"{ui}/projects")
+            finally:
+                browser.close()
+
     def test_first_stub_and_request_log(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")

@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useLocation } from '@tanstack/react-router'
 import ProjectForm from '@/components/project/ProjectForm'
 import DatabaseConnections from '@/components/project/DatabaseConnections'
 import SourceAccess from '@/components/project/SourceAccess'
@@ -9,6 +9,7 @@ import ProjectList from '@/components/project/ProjectList'
 export const Route = createFileRoute('/_authenticated/projects')({ component: Projects })
 
 function Projects() {
+  const sources = useLocation({ select: location => location.hash === 'data-sources' })
   return (
     <section className="page-wrap page-wrap--narrow">
       <div className="page-intro">
@@ -20,7 +21,7 @@ function Projects() {
       <DatabaseConnections />
       <Users />
       <Teams />
-      <SourceAccess />
+      <SourceAccess initiallyOpen={sources} />
       <ProjectList />
     </section>
   )

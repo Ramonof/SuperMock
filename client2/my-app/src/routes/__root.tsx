@@ -3,6 +3,7 @@ import { createRootRouteWithContext, Link, Outlet, useLocation, useNavigate } fr
 import { IoMoon } from 'react-icons/io5'
 import { LuSun, LuUserRound } from 'react-icons/lu'
 
+import { ShortcutButton, ShortcutProvider } from '@/components/generic/Shortcuts'
 import type { AuthState } from '@/context/auth'
 
 interface MyRouterContext {
@@ -20,7 +21,7 @@ function RootLayout() {
   }
 
   return (
-    <div className="app-shell">
+    <ShortcutProvider><div className="app-shell">
       <header className="site-header">
         <nav className="site-header__inner" aria-label="Main navigation">
           <Link to="/" className="brand" aria-label="SuperMock home">
@@ -32,6 +33,10 @@ function RootLayout() {
             <Link to="/projects" activeProps={{ className: 'active' }}>Projects</Link>
           </div>
           <div className="site-actions">
+            {auth.isAuthenticated && <ShortcutButton
+              projects={() => navigate({ to: '/projects' })}
+              sources={() => navigate({ to: '/projects', hash: 'data-sources' })}
+            />}
             {auth.isAuthenticated && <Link to="/dashboard" className="profile-link" aria-label="My profile">
               <LuUserRound aria-hidden="true" /><span className="site-user">{auth.user?.user}</span>
             </Link>}
@@ -51,7 +56,7 @@ function RootLayout() {
       </header>
       <main className="app-main"><Outlet /></main>
       <footer className="site-footer">SuperMock <span>·</span> API mocking workspace</footer>
-    </div>
+    </div></ShortcutProvider>
   )
 }
 
