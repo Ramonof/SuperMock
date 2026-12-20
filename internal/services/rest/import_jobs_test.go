@@ -270,7 +270,7 @@ func TestImportJobDuplicatePolicies(t *testing.T) {
 	if created := submit(first, "create_new", 200); len(created) != 1 || created[0] != store.stubs[1].MappingUUID || created[0] == ids[0] || *store.stubs[0].Priority != 2 || *store.stubs[1].Priority != 1 {
 		t.Fatal(created)
 	}
-	submit(second, "overwrite", 409)
+	submit(second, "overwrite", 400)
 	steps := submit(`{"mappings":[`+first+","+second+"]}", "create_scenarios", 200)
 	if len(steps) != 2 || steps[0] == steps[1] || len(store.stubs) != 4 {
 		t.Fatal(steps)
@@ -291,6 +291,20 @@ func TestImportJobMappingPage(t *testing.T) {
 	for _, meta := range []string{`null`, `{}`, `{"total":0}`, `{"total":1,"other":0}`, `{"total":-1}`, `{"total":"2"}`} {
 		if _, err := (importInput{file: []byte(`{"mappings":[` + jobMappingExample + `],"meta":` + meta + `}`)}).rows(7); err == nil {
 			t.Fatal(meta)
+		}
+	}
+}
+
+func TestImportJobJSONErrors(t *testing.T) {
+	jobs := testImportJobs(func(context.Context, []models.RestStub) error { return storage.ErrConflict })
+	for _, req := range []*http.Request{uploadImport(t, "file", jobMappingExample), uploadImport(t, "file", "invalid"), uploadImport(t, "file", "a", "file", "b"), uploadImport(t, "config", `{"import":{"syncTimeout":-1}}`, "file", "x")} {
+		w := httptest.NewRecorder()
+		jobs.submit(w, req)
+		var got struct {
+			Errors []struct{ Title, Detail string }
+		}
+		if w.Code != 400 || w.Header().Get("Content-Type") != "application/json" || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Errors) != 1 || got.Errors[0].Title == "" || got.Errors[0].Detail == "" {
+			t.Fatal(w)
 		}
 	}
 }

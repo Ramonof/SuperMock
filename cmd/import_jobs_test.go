@@ -31,7 +31,7 @@ func checkImportJobs(t *testing.T, router http.Handler, call mappingCall, owner,
 			Links               map[string]string
 			Outcome             struct {
 				Mappings []struct{ ID string }
-				Errors   []struct{ Detail string }
+				Errors   []struct{ Title, Detail string }
 			}
 		}
 	}
@@ -102,8 +102,13 @@ func checkImportJobs(t *testing.T, router http.Handler, call mappingCall, owner,
 	if raw := call("GET", "/projects/"+project+"/jobs-next", "", "", 200); raw != "second" {
 		t.Fatal(raw)
 	}
-	failed := run(`{"mappings":[` + strings.Replace(first, `"first"`, `"partial"`, 1) + `,{"name":"different","request":{"method":"GET","urlPath":"/jobs-next"},"response":{"body":"conflict"}}]}`)
-	if failed.Job.Status != "ERROR" || len(failed.Job.Outcome.Errors) == 0 || len(failed.Job.Outcome.Mappings) != 0 {
+	conflict := `{"mappings":[` + strings.Replace(first, `"first"`, `"partial"`, 1) + `,{"name":"different","request":{"method":"GET","urlPath":"/jobs-next"},"response":{"body":"conflict"}}]}`
+	var immediate result
+	if err := json.Unmarshal([]byte(call("POST", path, owner, conflict, 400)), &immediate.Job.Outcome); err != nil || len(immediate.Job.Outcome.Errors) != 1 || immediate.Job.Outcome.Errors[0].Title == "" || immediate.Job.Outcome.Errors[0].Detail == "" {
+		t.Fatal("incomplete import diagnostic", err, immediate)
+	}
+	failed := run(conflict)
+	if failed.Job.Status != "ERROR" || len(failed.Job.Outcome.Errors) != 1 || failed.Job.Outcome.Errors[0] != immediate.Job.Outcome.Errors[0] || len(failed.Job.Outcome.Mappings) != 0 {
 		t.Fatal(failed)
 	}
 	if raw := call("GET", "/projects/"+project+"/jobs-first", "", "", 200); raw != "first" {

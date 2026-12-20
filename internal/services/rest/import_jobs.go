@@ -102,7 +102,7 @@ func (j *importJobs) get(w http.ResponseWriter, r *http.Request) {
 	job := j.jobs[mux.Vars(r)["job_id"]]
 	if job == nil || job.project != project || job.Finished != nil && time.Since(*job.Finished) >= importRetention {
 		j.mu.Unlock()
-		http.NotFound(w, r)
+		writeJob(w, 404, importFailure("job not found"))
 		return
 	}
 	snapshot := *job
@@ -116,23 +116,23 @@ func (j *importJobs) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.RawQuery != "" {
-		http.Error(w, "unexpected import query", 400)
+		writeJob(w, 400, importFailure("unexpected import query"))
 		return
 	}
 	input, err := readImportInput(w, r)
 	if err != nil {
 		var limit *http.MaxBytesError
 		if errors.As(err, &limit) {
-			http.Error(w, "import exceeds 20 MiB", 413)
+			writeJob(w, 413, importFailure("import exceeds 20 MiB"))
 		} else {
-			http.Error(w, err.Error(), 400)
+			writeJob(w, 400, importFailure(err.Error()))
 		}
 		return
 	}
 	job := j.begin(project)
 	if job == nil {
 		w.Header().Set("Retry-After", "1")
-		http.Error(w, "too many active imports", 429)
+		writeJob(w, 429, importFailure("too many active imports"))
 		return
 	}
 	// PT0S always returns the running representation, even on a fast machine.
@@ -185,7 +185,7 @@ func importFailure(detail string) any {
 	if len(detail) > 1024 {
 		detail = detail[:1024] + "…"
 	}
-	return map[string]any{"errors": []map[string]string{{"detail": detail}}}
+	return map[string]any{"errors": []map[string]string{{"title": "Mock API import failed", "detail": detail}}}
 }
 
 func (s *Rest) executeImport(ctx context.Context, project int, input importInput) (int, any) {
@@ -216,7 +216,7 @@ func (s *Rest) executeImport(ctx context.Context, project int, input importInput
 	case errors.Is(err, storage.ErrAppNotFound):
 		return 404, importFailure("project not found")
 	case errors.Is(err, storage.ErrConflict):
-		return 409, importFailure("conflicting mapping identity, name, route or managed project")
+		return 400, importFailure("conflicting mapping identity, name, route or managed project")
 	case errors.Is(err, models.ErrUnknownRateLimit):
 		return 400, importFailure("unknown rate limit")
 	case err != nil:
