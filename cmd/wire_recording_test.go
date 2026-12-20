@@ -162,6 +162,35 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	if calls.Load() != 4 {
 		t.Fatal(calls.Load())
 	}
+	t.Run("Filters", func(t *testing.T) {
+		for _, bad := range []string{`"filters":{"urlPattern":"("}`, `"filters":{"customMatcher":{"name":"x"}}`, `"captureHeaders":{"Authorization":{}}`, `"captureHeaders":{"X-A":{},"x-a":{}}`, `"captureHeaders":{"X-A":{"typo":true}}`} {
+			call("POST", start, peer, body+","+bad+"}", 400)
+		}
+		call("POST", start, peer, body+`,"filters":{"method":"POST","urlPathPattern":"/sto.*","headers":{"X-Plan":{"equalTo":"Gold"}}},"captureHeaders":{"X-Plan":{"caseInsensitive":true}}}`, 200)
+		router := newWorkspaceHTTP(mux.NewRouter(), store, 0)
+		send := func(plan string, want int, disposition string) string {
+			t.Helper()
+			req := httptest.NewRequest("POST", target, nil)
+			req.Header.Set("X-Plan", plan)
+			req.Header.Set("X-Private", "not-a-matcher")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != want || rec.Header().Get("X-SuperMock-Recording") != disposition {
+				t.Fatal(rec.Code, rec.Header(), rec.Body.String())
+			}
+			return rec.Body.String()
+		}
+		send("Basic", 202, "discarded")
+		gold := send("Gold", 202, "staged")
+		got := call("POST", stop, peer, "", 200)
+		if !strings.Contains(got, `"caseInsensitive":true`) || strings.Contains(got, "Basic") || strings.Contains(got, "not-a-matcher") || strings.Contains(got, "scenarioName") {
+			t.Fatal(got)
+		}
+		if replay := send("GOLD", 202, ""); replay != gold {
+			t.Fatal(replay, gold)
+		}
+		send("Basic", 404, "")
+	})
 	call("POST", stop, owner, "", 409)
 	call("POST", start, owner, body+"}", 200)
 	if err := json.Unmarshal([]byte(call("GET", native, owner, "", 200)), &active); err != nil || !active.Deferred.Persist || !active.Deferred.RepeatsAsScenarios {

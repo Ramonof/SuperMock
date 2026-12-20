@@ -51,8 +51,10 @@ type wireRecorder interface {
 }
 
 type wireRecordingOptions struct {
-	Persist *bool `json:"persist,omitempty"`
-	Repeats *bool `json:"repeatsAsScenarios,omitempty"`
+	Filters *wireRequest                    `json:"filters,omitempty"`
+	Headers map[string]captureHeaderOptions `json:"captureHeaders,omitempty"`
+	Persist *bool                           `json:"persist,omitempty"`
+	Repeats *bool                           `json:"repeatsAsScenarios,omitempty"`
 }
 
 func recordingInput(w http.ResponseWriter, r *http.Request, input any) bool {
@@ -94,6 +96,10 @@ func (s *Rest) startWireRecording(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid recording options", 400)
 		return
 	}
+	if _, err := input.compile(); err != nil {
+		http.Error(w, "invalid recording filter or capture options", 400)
+		return
+	}
 	u, err := url.Parse(input.Target)
 	if err != nil || !validRecordingURL(u) {
 		http.Error(w, "expected an HTTP(S) targetBaseUrl", 400)
@@ -120,7 +126,22 @@ func (s *Rest) startWireRecording(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(200)
 }
 
-func (s *Rest) stageWireCapture(ctx context.Context, project int, session models.ProxyRecording, stub models.RestStub) (string, error) {
+func (s *Rest) stageWireCapture(r *http.Request, target requestTarget, body []byte, project int, session models.ProxyRecording, stub models.RestStub) (string, error) {
+	var opts wireRecordingOptions
+	if err := json.Unmarshal([]byte(session.WireOptions), &opts); err != nil {
+		return "", err
+	}
+	spec, err := opts.compile()
+	if err != nil {
+		return "", err
+	}
+	req := r.Clone(r.Context())
+	req.URL.Path, _ = url.PathUnescape(target.path)
+	req.URL.RawPath, req.RequestURI = target.path, target.full
+	req.Header = recordingRequestHeaders(r.Header)
+	if !spec.matches(req, target, body) {
+		return "discarded", nil
+	}
 	store, ok := s.stubProvider.(wireRecorder)
 	if !ok {
 		return "", errors.New("recording unavailable")
@@ -129,11 +150,14 @@ func (s *Rest) stageWireCapture(ctx context.Context, project int, session models
 	if err != nil {
 		return "", err
 	}
+	if err = spec.capture(&m, req, target, body); err != nil {
+		return "", err
+	}
 	raw, err := normalizeCapture(m, project)
 	if err != nil {
 		return "", err
 	}
-	return "staged", store.StageWireCapture(ctx, project, session.ID, raw)
+	return "staged", store.StageWireCapture(r.Context(), project, session.ID, raw)
 }
 
 func (s *Rest) stopWireRecording(w http.ResponseWriter, r *http.Request) {
