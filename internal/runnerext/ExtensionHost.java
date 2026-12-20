@@ -91,12 +91,13 @@ class ExtensionHost implements Container {
                 out.println("?" + Json.write(lookup).replace("\n", "").replace("\r", ""));
                 try {
                     String rows = in.readLine();
-                    if (rows == null || !rows.startsWith("[") || (remaining -= rows.length()) < 0)
+                    // An empty line means no match. [] is a successful optional selection.
+                    if (rows == null || (!rows.isEmpty() && !rows.startsWith("[")) || (remaining -= rows.length()) < 0)
                         throw new IllegalStateException();
                     matches.put(params, rows);
                 } catch (IOException ex) { throw new UncheckedIOException(ex); }
             }
-            return MatchResult.of(!matches.get(params).equals("[]"));
+            return MatchResult.of(!matches.get(params).isEmpty());
         }
 
         private static class Rows extends ArrayList<Object> {
@@ -109,7 +110,7 @@ class ExtensionHost implements Container {
             if (owner != Thread.currentThread() || event.getStubMapping() == null) return Map.of();
             var matcher = event.getStubMapping().getRequest().getCustomMatcher();
             String rows = matcher == null ? null : matches.get(matcher.getParameters());
-            return rows == null ? Map.of() : Map.of("data", Map.of("items", new Rows(rows)));
+            return rows == null || rows.isEmpty() ? Map.of() : Map.of("data", Map.of("items", new Rows(rows)));
         }
     }
 

@@ -330,6 +330,7 @@ func TestRunnerExtensionsCSV(t *testing.T) {
 	_, routes := startExtensionFixture(t, dir, "--watch")
 	base, admin := routes["Serving shop"], routes["Serving Runner admin"]
 	const first = `[{"note":"","price":7.25,"qty":12,"sku":"box"}]`
+	checkOptionalCSV(t, base)
 	for _, name := range []string{"Serving shop", "Serving other"} {
 		if got := playbackRequest(t, "GET", routes[name]+"/stock?sku=box", "", 200); got != first {
 			t.Fatal(name, got)

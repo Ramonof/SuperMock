@@ -29,16 +29,32 @@ func TestRunnerExtensionsDataLookup(t *testing.T) {
 			t.Fatal(rows, err)
 		}
 	}
-	lookup("[]", false)
+	lookup("", false)
 	ready := false
 	e.sources["stock"] = func() (models.CSVTable, bool) {
 		return models.CSVTable{Columns: []string{"sku"}, Rows: [][]string{{"box"}, {"small"}}}, ready
 	}
-	lookup("[]", false)
+	lookup("", false)
 	ready = true
 	lookup(`[{"sku":"box"}]`, false)
 	request["body"] = []byte(`{"item":"other"}`)
+	lookup("", false)
+	optional, err := rest.CompilePlaybackDataQuery([]byte(`{"name":"data-exists","parameters":{"id":"stock","matcherEnabled":false,"query":"sku = 'other'"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.queries[1] = optional
 	lookup("[]", false)
+	ready = false
+	lookup("", false)
+	ready = true
+	remote, err := rest.CompilePlaybackDataQuery([]byte(`{"name":"data-exists","parameters":{"id":"database:stock","matcherEnabled":false}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.queries[1] = remote
+	lookup("", false)
+	e.queries[1] = q
 	request["body"] = make([]byte, 1<<20+1)
 	lookup("", true)
 	delete(request, "body")

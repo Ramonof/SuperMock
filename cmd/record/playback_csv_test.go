@@ -52,6 +52,10 @@ func csvPlaybackBundle(ref string) string {
     response: {body: unknown}
   - request: {method: GET, urlPath: /remote, customMatcher: {name: data-exists, parameters: {id: remote}}}
     response: {body: remote}
+  - request: {method: GET, urlPath: /optional, customMatcher: {name: data-exists, parameters: {id: stock, matcherEnabled: false, query: "sku = '{{request.query.sku}}'"}}}
+    response: {body: '{{{data.items}}}', transformers: [response-template]}
+  - request: {method: GET, urlPath: /optional-missing, customMatcher: {name: data-exists, parameters: {id: missing, matcherEnabled: false}}}
+    response: {body: invalid}
   - request: {method: GET, urlPath: /ping}
     response: {body: ok}
 `, ref)
@@ -72,6 +76,7 @@ func TestPlaybackCSVReferencesAndTypedRows(t *testing.T) {
 	urls := startPlayback(t, 2, "--wiremock-dir", dir)
 	for _, id := range []string{"shop", "other"} {
 		base := urls[id]
+		checkOptionalCSV(t, base)
 		got := playbackRequest(t, "GET", base+"/stock?sku=box", "", 200)
 		if got != `[{"note":"","price":7.25,"qty":12,"sku":"box"}]` {
 			t.Fatal(id, got)
@@ -238,4 +243,15 @@ data_sources:
 	if got := playbackRequest(t, "GET", base+"/dates", "", 200); got != `[{"due":"29 февраля 2024"},{"due":"1 марта 2024"}]` {
 		t.Fatal(got)
 	}
+}
+
+func checkOptionalCSV(t *testing.T, base string) {
+	t.Helper()
+	if got := playbackRequest(t, "GET", base+"/optional?sku=absent", "", 200); got != "[]" {
+		t.Fatal(got)
+	}
+	if got := playbackRequest(t, "GET", base+"/optional?sku=box", "", 200); !strings.Contains(got, `"sku":"box"`) {
+		t.Fatal(got)
+	}
+	playbackRequest(t, "GET", base+"/optional-missing", "", 404)
 }

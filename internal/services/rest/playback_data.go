@@ -8,8 +8,10 @@ import (
 // PlaybackDataQuery lets a Runner extension apply the native CSV predicate to
 // the request after WireMock filters and URL template matching have run.
 type PlaybackDataQuery struct {
-	source string
-	filter csvFilter
+	source     string
+	allowEmpty bool
+	database   bool
+	filter     csvFilter
 }
 
 func CompilePlaybackDataQuery(matcher json.RawMessage) (*PlaybackDataQuery, error) {
@@ -21,19 +23,21 @@ func CompilePlaybackDataQuery(matcher json.RawMessage) (*PlaybackDataQuery, erro
 	if err != nil {
 		return nil, err
 	}
-	return &PlaybackDataQuery{source: binding.Name, filter: filter}, nil
+	return &PlaybackDataQuery{source: binding.Name, filter: filter, allowEmpty: binding.AllowEmpty, database: binding.Kind == "database"}, nil
 }
 
 func (q *PlaybackDataQuery) Source() string { return q.source }
 
+// Rows returns an empty line for a rejected candidate and a JSON array
+// for an accepted candidate, including [] when matching is disabled.
 func (q *PlaybackDataQuery) Rows(sources PlaybackSources, r *http.Request, params map[string]string, cookies map[string][]string) (string, error) {
 	lookup := sources[q.source]
-	if lookup == nil {
-		return "[]", nil
+	if q.database || lookup == nil {
+		return "", nil
 	}
 	table, ok := lookup()
 	if !ok {
-		return "[]", nil
+		return "", nil
 	}
 	meta := newRequestMetadata(r, r.URL.Path)
 	meta.pathParameters = params
@@ -43,5 +47,9 @@ func (q *PlaybackDataQuery) Rows(sources PlaybackSources, r *http.Request, param
 	if err := q.filter.prepareRequest(&meta, r); err != nil {
 		return "", err
 	}
-	return encodeDataRows(q.filter.selectRows(table, meta), maxTemplateOutput)
+	rows := q.filter.selectRows(table, meta)
+	if len(rows.Rows) == 0 && !q.allowEmpty {
+		return "", nil
+	}
+	return encodeDataRows(rows, maxTemplateOutput)
 }
