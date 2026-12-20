@@ -23,6 +23,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -31,14 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-)
-
-const (
-	host     = "localhost"
-	port     = 5432
-	user     = "postgres_user"
-	password = "postgres_password"
-	dbname   = "postgres_db"
+	"time"
 )
 
 const (
@@ -63,24 +57,38 @@ func App() {
 	srvRest := startRestServer(storage, logger, cfg.GRPC.Port, cfg.CORS.AllowedOrigins)
 	srvGrpc := startGrpcServer(storage, logger, cfg.GRPC)
 
-	gracefulShutdown(srvRest, srvGrpc, logger)
-}
-
-func gracefulShutdown(srv *http.Server, srvGrpc *grpc.Server, log *slog.Logger) {
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
-
-	<-stop
-
-	err := srv.Shutdown(context.TODO())
-	if err != nil {
-		log.Error(err.Error())
+	signals, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	<-signals.Done()
+	stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := shutdownServices(ctx, srvRest, srvGrpc, storage); err != nil {
+		logger.Error("shutdown services", "error", err)
 		return
 	}
+	logger.Info("Gracefully stopped")
+}
 
-	srvGrpc.GracefulStop()
-
-	log.Info("Gracefully stopped")
+func shutdownServices(ctx context.Context, srv *http.Server, srvGrpc *grpc.Server, storage io.Closer) error {
+	grpcDone := make(chan struct{})
+	go func() { srvGrpc.GracefulStop(); close(grpcDone) }()
+	var shutdownErr error
+	if err := srv.Shutdown(ctx); err != nil {
+		shutdownErr = fmt.Errorf("shutdown HTTP server: %w", err)
+		if closeErr := srv.Close(); closeErr != nil {
+			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("force close HTTP server: %w", closeErr))
+		}
+	}
+	select {
+	case <-grpcDone:
+	case <-ctx.Done():
+		srvGrpc.Stop()
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("shutdown gRPC server: %w", ctx.Err()))
+	}
+	if err := storage.Close(); err != nil {
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("close storage: %w", err))
+	}
+	return shutdownErr
 }
 
 func startGrpcServer(storage *postgresql.Storage, log *slog.Logger, cfg config.GRPCConfig) *grpc.Server {
@@ -230,7 +238,7 @@ func startRestServer(storage *postgresql.Storage, log *slog.Logger, grpcPort int
 	go func() {
 		log.Info("Starting server on http://" + srv.Addr)
 		err := srv.ListenAndServe()
-		if err != nil {
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			panic(err)
 		}
 	}()
@@ -409,7 +417,8 @@ func setupLogger(env string) *slog.Logger {
 		log = slog.New(
 			slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}),
 		)
+	default:
+		log = slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	}
-
 	return log
 }
