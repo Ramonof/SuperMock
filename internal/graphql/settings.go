@@ -8,13 +8,10 @@ import (
 	"math"
 	"math/big"
 	"math/rand/v2"
-	"regexp"
-	"regexp/syntax"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
-	"github.com/brianvoe/gofakeit/v7"
+	"SuperStub/internal/samplepattern"
 )
 
 type textSettings struct {
@@ -103,7 +100,7 @@ func (t textSettings) generator(fallback func() string) (func() string, error) {
 		if length {
 			return nil, errors.New("choose lengths or a pattern")
 		}
-		return patternGenerator(*t.Pattern)
+		return samplepattern.Compile(*t.Pattern, 0, nil)
 	}
 	if !length {
 		return fallback, nil
@@ -127,54 +124,6 @@ func (t textSettings) generator(fallback func() string) (func() string, error) {
 		}
 		return string(b)
 	}, nil
-}
-
-func patternGenerator(pattern string) (func() string, error) {
-	if len(pattern) > 2048 {
-		return nil, errors.New("pattern exceeds 2048 bytes")
-	}
-	tree, err := syntax.Parse(pattern, syntax.Perl)
-	if err != nil {
-		return nil, err
-	}
-	if regexBudget(tree) > 65536 {
-		return nil, errors.New("pattern expansion exceeds 65536 steps")
-	}
-	full, err := regexp.Compile("^(?:" + pattern + ")$")
-	if err != nil {
-		return nil, err
-	}
-	// Keep a known matching sample for patterns with zero-width assertions.
-	valid := func(s string) bool { return utf8.ValidString(s) && len(s) <= 65536 && full.MatchString(s) }
-	probe := gofakeit.New(1)
-	for i := 0; i < 16; i++ {
-		if saved := probe.Regex(pattern); valid(saved) {
-			return func() string {
-				if v := gofakeit.Regex(pattern); valid(v) {
-					return v
-				}
-				return saved
-			}, nil
-		}
-	}
-	return nil, errors.New("cannot generate a matching sample for this pattern")
-}
-
-func regexBudget(node *syntax.Regexp) int {
-	size := max(1, len(node.Rune))
-	for _, sub := range node.Sub {
-		size += regexBudget(sub)
-		if size > 65536 {
-			return 65537
-		}
-	}
-	switch node.Op {
-	case syntax.OpStar, syntax.OpPlus:
-		size *= 10
-	case syntax.OpRepeat:
-		size *= max(1, node.Min, min(10, node.Max))
-	}
-	return min(size, 65537)
 }
 
 // Compute interval endpoints on an exact decimal grid. This keeps bounds such

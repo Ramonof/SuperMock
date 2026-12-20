@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"SuperStub/internal/samplepattern"
+
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
@@ -118,7 +120,10 @@ func generateSchemaExample(s *openapi3.Schema, field string) (json.RawMessage, e
 	return data, nil
 }
 
-type sampleBudget struct{ nodes, bytes int }
+type sampleBudget struct {
+	nodes, bytes int
+	patterns     map[*openapi3.Schema]func() string
+}
 
 func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 	b.nodes--
@@ -252,7 +257,25 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 		if s.MaxLength != nil && uint64(len(value)) > *s.MaxLength {
 			value = value[:*s.MaxLength]
 		}
+		if s.Pattern != "" && s.VisitJSON(value) != nil {
+			gen := b.patterns[s]
+			if gen == nil {
+				var err error
+				gen, err = samplepattern.Compile(s.Pattern, s.MinLength, s.MaxLength)
+				if err != nil {
+					return nil, fmt.Errorf("cannot generate OpenAPI pattern example: %w", err)
+				}
+				if b.patterns == nil {
+					b.patterns = map[*openapi3.Schema]func() string{}
+				}
+				b.patterns[s] = gen
+			}
+			value = gen()
+		}
 		b.bytes -= len(value)
+		if b.bytes < 0 {
+			return nil, errSampleLimit
+		}
 		return value, nil
 	case s.Nullable:
 		return nil, nil
