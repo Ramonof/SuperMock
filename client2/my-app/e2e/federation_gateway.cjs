@@ -8,7 +8,7 @@ const { ApolloServer } = fromTest("@apollo/server");
 const { ApolloGateway, IntrospectAndCompose } = fromTest("@apollo/gateway");
 
 async function main() {
-    const [catalog, reviews] = process.argv.slice(2);
+    const [catalog, reviews, access, cart] = process.argv.slice(2);
     const gateway = new ApolloGateway({
         supergraphSdl: new IntrospectAndCompose({subgraphs: [
             {name: "catalog", url: catalog}, {name: "reviews", url: reviews}
@@ -24,6 +24,34 @@ async function main() {
         console.log("Apollo Gateway composed both subgraphs and joined their product fields.");
     } finally {
         await server.stop();
+    }
+
+    // Gateway cannot execute the SECURITY features of these supergraphs.
+    // Check SDL composition separately, then send a router-style entity fetch.
+    if (access && cart) {
+        const { composeServices } = fromTest("@apollo/composition");
+        const { parse } = fromTest("graphql");
+        async function query(url, operation, variables) {
+            const response = await fetch(url, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({query: operation, variables})
+            });
+            const body = await response.text();
+            assert.equal(response.status, 200, body);
+            return JSON.parse(body).data;
+        }
+        for (const [name, url, expected] of [["access", access, "@requiresScopes"], ["cart", cart, "@fed__fromContext"]]) {
+            const { _service: { sdl } } = await query(url, "{ _service { sdl } }");
+            assert.ok(sdl.includes(expected), sdl);
+            const result = composeServices([{name, typeDefs: parse(sdl)}]);
+            assert.ok(result.supergraphSdl, result.errors?.map(error => error.message).join("\n"));
+        }
+        const result = await query(cart,
+            'query P($unit:String){_entities(representations:[{__typename:"Price",id:"A"}]){... on Price{id amount(unit:$unit)}}}',
+            {unit:"EUR"});
+        assert.deepEqual(result._entities, [{id:"A", amount:20}]);
+        console.log("Apollo composed the access and context schemas. The entity fetch succeeded.");
     }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
