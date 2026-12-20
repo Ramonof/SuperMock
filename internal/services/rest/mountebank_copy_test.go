@@ -1,0 +1,138 @@
+package rest
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func serveMBCopy(t *testing.T, source, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	data, count, err := PrepareMountebankImport([]byte(source), 1, 0)
+	if err != nil || count == 0 {
+		t.Fatal("CLI:", count, err)
+	}
+	store := &testStore{}
+	if out := importMB(store, string(data), ""); out.Code != 200 || store.batchCalls != 1 {
+		t.Fatal("import:", out.Code, out.Body.String())
+	}
+	saved, err := json.Marshal(store.saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(saved, &store.stubs); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/projects/1"+path, strings.NewReader(body))
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	out := httptest.NewRecorder()
+	newTestService(store).ServeStub(out, req)
+	return out
+}
+
+const mbRegexDoc = `{"protocol":"http","stubs":[{"responses":[{"is":{
+ "statusCode":"${code}","headers":{"X-Ref":"${ref}","Set-Cookie":["a=NAME[1]","b=NAME[2]"],"Content-Length":"1"},
+ "body":"NAME / NAME[0] / NAME[1] / NAME[2] / NAME[3] / BODY / ${method} / {{request.method}}"
+ },"behaviors":[
+ {"copy":{"from":"path","into":"${code}","using":{"method":"regex","selector":"[0-9]+"}}},
+ {"copy":{"from":{"headers":"x-ref"},"into":"${ref}","using":{"method":"regex","selector":".+"}}},
+ {"wait":0},
+ {"copy":{"from":{"query":"name"},"into":"NAME","using":{"method":"regex","selector":"^([a-z]+)-([a-z]+)$","options":{"ignoreCase":true}}}},
+ {"copy":{"from":"body","into":"BODY","using":{"method":"regex","selector":"^id=.+$","options":{"multiline":true}}}},
+ {"copy":{"from":"method","into":"${method}","using":{"method":"regex","selector":".+"}}}
+ ]}]}]}`
+
+func TestMountebankCopyRegex(t *testing.T) {
+	out := serveMBCopy(t, mbRegexDoc, "/http/202?name=Ab-Cd", "first\nid=42\nlast", map[string]string{"X-Ref": "abc"})
+	want := "Ab-Cd / Ab-Cd / Ab / Cd / NAME[3] / id=42 / POST / {{request.method}}"
+	if out.Code != 202 || out.Body.String() != want || out.Header().Get("X-Ref") != "abc" || strings.Join(out.Header().Values("Set-Cookie"), ";") != "a=Ab;b=Cd" || out.Header().Get("Content-Length") != fmt.Sprint(len(want)) {
+		t.Fatal(out.Code, out.Body.String(), out.Header())
+	}
+}
+
+func TestMountebankCopyOrderAndSequence(t *testing.T) {
+	source := `{"protocol":"http","defaultResponse":{"headers":{"X-ID":"A"}},"stubs":[{"responses":[
+ {"is":{"body":{"label":"A","nested":["A","NONE"],"id":9007199254740993}},"behaviors":[
+ {"copy":{"from":{"form":"name"},"into":"A","using":{"method":"regex","selector":".+"}}},
+ {"copy":{"from":{"query":"v"},"into":"B","using":{"method":"regex","selector":".+"}}},
+ {"copy":{"from":{"query":"absent"},"into":"NONE","using":{"method":"regex","selector":".+"}}}
+ ],"repeat":2},{"is":{"statusCode":201,"body":"static A"}}]}]}`
+	store := &testStore{}
+	if out := importMB(store, source, ""); out.Code != 200 {
+		t.Fatal(out.Code, out.Body.String())
+	}
+	store.stubs = store.saved
+	service := newTestService(store)
+	for i := 0; i < 4; i++ {
+		req := httptest.NewRequest("POST", "/projects/1/run?v=%22%24%7B1%7D", strings.NewReader("name=B"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		out := httptest.NewRecorder()
+		service.ServeStub(out, req)
+		if i == 2 {
+			if out.Code != 201 || out.Body.String() != "static A" || out.Header().Get("X-ID") != "A" {
+				t.Fatal(i, out.Code, out.Body.String())
+			}
+			continue
+		}
+		var doc struct {
+			Label  string
+			Nested []string
+			ID     int64
+		}
+		if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &doc) != nil || doc.Label != `"${1}` || strings.Join(doc.Nested, "/") != `"${1}/NONE` || doc.ID != 9007199254740993 || out.Header().Get("X-ID") != doc.Label {
+			t.Fatal(i, out.Code, out.Body.String(), out.Header())
+		}
+	}
+}
+
+func TestMountebankCopyRejectsInvalidRules(t *testing.T) {
+	for _, rule := range []string{
+		`{"copy":{}}`, `{"copy":{"from":"body","into":"","using":{"method":"regex","selector":"."}}}`,
+		`{"copy":{"from":"body","into":"T","using":{"method":"regex","selector":"("}}}`,
+		`{"copy":{"from":"body","into":"T","using":{"method":"regex","selector":"x"}},"wait":1}`,
+		`{"copy":{"from":{"headers":"X","query":"q"},"into":"T","using":{"method":"regex","selector":"x"}}}`,
+		`{"copy":{"from":"body","into":"T","using":{"method":"unknown","selector":"x"}}}`,
+	} {
+		src := `{"protocol":"http","stubs":[{"responses":[{"is":{}}]},{"responses":[{"is":{},"behaviors":[` + rule + `]}]}]}`
+		store := &testStore{}
+		if out := importMB(store, src, ""); out.Code != 400 || store.batchCalls != 0 {
+			t.Errorf("accepted %s: %d", rule, out.Code)
+		}
+	}
+}
+
+func TestMountebankCopyOutputLimits(t *testing.T) {
+	if out := serveMBCopy(t, mbRegexDoc, "/http/999", "", nil); out.Code != 500 {
+		t.Error("invalid status", out.Code)
+	}
+	src := `{"protocol":"http","stubs":[{"responses":[{"is":{"headers":{"X-ID":"TOKEN"}},"behaviors":[{"copy":{"from":{"query":"v"},"into":"TOKEN","using":{"method":"regex","selector":"([\\s\\S]+)"}}}]}]}]}`
+	if out := serveMBCopy(t, src, "/ok?v=a%0D%0AX-Fake%3A1", "", nil); out.Code != 400 || out.Header().Get("X-Fake") != "" {
+		t.Error("header", out.Code)
+	}
+	if out := serveMBCopy(t, mbRegexDoc, "/http/200", strings.Repeat("a", (1<<20)+1), nil); out.Code != 413 {
+		t.Error("body", out.Code)
+	}
+}
+
+func TestMountebankCopyJSONAndSize(t *testing.T) {
+	src := `{"protocol":"http","stubs":[{"responses":[{"is":{"body":{"z":"Q","a":"a\"Q","Q":"Q[3]","n":1.00}},"behaviors":[{"copy":{"from":{"query":"v"},"into":"Q","using":{"method":"regex","selector":".+"}}}]}]}]}`
+	out := serveMBCopy(t, src, "/ok?v=%22%5C", "", nil)
+	want := `{
+    "z": "\"\\",
+    "a": "a\"\"\\",
+    "Q": "Q[3]",
+    "n": 1.00
+}`
+	if out.Code != 200 || out.Body.String() != want {
+		t.Errorf("%d: %q", out.Code, out.Body.String())
+	}
+	body := strings.Repeat("x", 1<<20)
+	src = `{"protocol":"http","stubs":[{"responses":[{"is":{"body":"QQQQQ"},"behaviors":[{"copy":{"from":"body","into":"Q","using":{"method":"regex","selector":".+"}}}]}]}]}`
+	if out = serveMBCopy(t, src, "/ok", body, nil); out.Code != 500 || out.Body.Len() > 100 {
+		t.Error(out.Code, out.Body.Len())
+	}
+}

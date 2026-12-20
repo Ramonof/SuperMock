@@ -1,0 +1,176 @@
+package mountebank
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"golang.org/x/net/http/httpguts"
+)
+
+// Copy is stored as data in the imported response. Request values are never
+// parsed as templates or interpreted as regular expression replacements.
+type Copy struct {
+	From  json.RawMessage `json:"from"`
+	Into  string          `json:"into"`
+	Using struct {
+		Method   string `json:"method"`
+		Selector string `json:"selector"`
+		Options  *struct {
+			IgnoreCase bool `json:"ignoreCase,omitempty"`
+			Multiline  bool `json:"multiline,omitempty"`
+		} `json:"options,omitempty"`
+	} `json:"using"`
+}
+
+type copyRule struct {
+	field, name, token string
+	selectValues       func(*input, string, string) []string
+}
+type CopyPlan struct{ rules []copyRule }
+
+func CompileCopies(copies []Copy) (CopyPlan, error) {
+	var plan CopyPlan
+	if len(copies) == 0 || len(copies) > 32 {
+		return plan, errors.New("expected 1 to 32 copy behaviors")
+	}
+	for _, c := range copies {
+		rule, err := c.compile()
+		if err != nil {
+			return CopyPlan{}, err
+		}
+		plan.rules = append(plan.rules, rule)
+	}
+	return plan, nil
+}
+
+func (c Copy) compile() (copyRule, error) {
+	rule := copyRule{token: c.Into}
+	if rule.token == "" || len(rule.token) > 1024 || c.Using.Selector == "" || len(c.Using.Selector) > 4096 {
+		return rule, errors.New("invalid copy token or selector")
+	}
+	if json.Unmarshal(c.From, &rule.field) == nil {
+		switch rule.field {
+		case "body", "method", "path":
+		default:
+			return rule, errors.New("unsupported copy source")
+		}
+	} else {
+		var from map[string]string
+		if json.Unmarshal(c.From, &from) != nil || len(from) != 1 {
+			return rule, errors.New("expected one copy source")
+		}
+		for field, name := range from {
+			rule.field, rule.name = field, name
+		}
+		if rule.name == "" {
+			return rule, errors.New("missing copy field name")
+		}
+		switch rule.field {
+		case "headers":
+			if !httpguts.ValidHeaderFieldName(rule.name) {
+				return rule, errors.New("invalid copy header name")
+			}
+		case "query", "form":
+		default:
+			return rule, errors.New("unsupported named copy source")
+		}
+	}
+	switch c.Using.Method {
+	case "regex":
+		opts := c.Using.Options
+		pattern, err := predicatePattern(c.Using.Selector, opts == nil || !opts.IgnoreCase)
+		if err != nil {
+			return rule, err
+		}
+		if opts != nil && opts.Multiline {
+			pattern = "(?m)" + pattern
+		}
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return rule, err
+		}
+		rule.selectValues = func(_ *input, _, raw string) []string {
+			return re.FindStringSubmatch(raw)
+		}
+	default:
+		return rule, errors.New("unsupported copy selector method")
+	}
+	return rule, nil
+}
+
+type replacement struct {
+	token  string
+	values []string
+}
+type Replacements struct{ items []replacement }
+
+func (p CopyPlan) Select(req *http.Request, path string, readBody func() ([]byte, error)) (Replacements, error) {
+	in := input{request: req, path: path, query: req.URL.Query(), readBody: readBody}
+	var result Replacements
+	for _, rule := range p.rules {
+		candidates := in.values(rule.field, rule.name, true)
+		if in.err != nil {
+			return Replacements{}, in.err
+		}
+		if len(candidates) == 0 {
+			continue
+		}
+		values := rule.selectValues(&in, rule.field, candidates[0])
+		if len(values) > 0 {
+			result.items = append(result.items, replacement{token: rule.token, values: values})
+		}
+	}
+	return result, nil
+}
+
+var errCopySize = errors.New("Mountebank copy output exceeds size limit")
+
+func (r Replacements) Apply(value string, remaining *int) (string, error) {
+	for _, sub := range r.items {
+		if !strings.Contains(value, sub.token) {
+			continue
+		}
+		var out strings.Builder
+		for {
+			prefix, tail, ok := strings.Cut(value, sub.token)
+			if len(prefix) > *remaining-out.Len() {
+				return "", errCopySize
+			}
+			out.WriteString(prefix)
+			if !ok {
+				break
+			}
+			replacement := sub.values[0]
+			if len(tail) > 2 && tail[0] == '[' {
+				i := 1
+				for i < len(tail) && tail[i] >= '0' && tail[i] <= '9' {
+					i++
+				}
+				if i > 1 && i < len(tail) && tail[i] == ']' {
+					n, err := strconv.Atoi(tail[1:i])
+					if err == nil && n < len(sub.values) {
+						replacement = sub.values[n]
+						tail = tail[i+1:]
+					} else {
+						replacement = sub.token
+					}
+				}
+			}
+			if len(replacement) > *remaining-out.Len() {
+				return "", errCopySize
+			}
+			out.WriteString(replacement)
+			value = tail
+		}
+		value = out.String()
+	}
+	if len(value) > *remaining {
+		return "", errCopySize
+	}
+	*remaining -= len(value)
+	return value, nil
+}

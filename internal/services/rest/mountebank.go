@@ -39,39 +39,47 @@ type mbStub struct {
 	Links      json.RawMessage   `json:"_links,omitempty"`
 }
 type mbResponseEntry struct {
-	Is              *mbResponse      `json:"is,omitempty"`
-	Repeat          *int             `json:"repeat,omitempty"`
-	Behaviors       []mbWaitBehavior `json:"behaviors,omitempty"`
-	LegacyBehaviors *mbWaitBehavior  `json:"_behaviors,omitempty"`
+	Is              *mbResponse  `json:"is,omitempty"`
+	Repeat          *int         `json:"repeat,omitempty"`
+	Behaviors       []mbBehavior `json:"behaviors,omitempty"`
+	LegacyBehaviors *mbBehavior  `json:"_behaviors,omitempty"`
 }
 
-type mbWaitBehavior struct {
-	Wait *int `json:"wait,omitempty"`
+type mbBehavior struct {
+	Wait *int             `json:"wait,omitempty"`
+	Copy *mountebank.Copy `json:"copy,omitempty"`
 }
 
-func (r mbResponseEntry) delay() (*int, error) {
+func (r mbResponseEntry) behaviors() (*int, []mountebank.Copy, error) {
 	behaviors := r.Behaviors
 	if r.LegacyBehaviors != nil {
 		if behaviors != nil {
-			return nil, errors.New("use either behaviors or _behaviors")
+			return nil, nil, errors.New("use either behaviors or _behaviors")
 		}
-		behaviors = []mbWaitBehavior{*r.LegacyBehaviors}
+		behaviors = []mbBehavior{*r.LegacyBehaviors}
 	}
-	if len(behaviors) == 0 {
-		return nil, nil
-	}
+	var delay *int
+	var copies []mountebank.Copy
 	total := 0
 	for _, b := range behaviors {
-		if b.Wait == nil || *b.Wait < 0 || *b.Wait > models.MaxResponseDelayMS-total {
-			return nil, fmt.Errorf("expected fixed wait values totalling at most %d milliseconds", models.MaxResponseDelayMS)
+		if (b.Copy == nil) == (b.Wait == nil) {
+			return nil, nil, errors.New("expected exactly one wait or copy per behavior")
+		}
+		if b.Copy != nil {
+			copies = append(copies, *b.Copy)
+			continue
+		}
+		if *b.Wait < 0 || *b.Wait > models.MaxResponseDelayMS-total {
+			return nil, nil, fmt.Errorf("expected fixed wait values totalling at most %d milliseconds", models.MaxResponseDelayMS)
 		}
 		total += *b.Wait
+		delay = &total
 	}
-	return &total, nil
+	return delay, copies, nil
 }
 
 type mbResponse struct {
-	StatusCode *int             `json:"statusCode,omitempty"`
+	StatusCode json.RawMessage  `json:"statusCode,omitempty"`
 	Headers    *responseHeaders `json:"headers,omitempty"`
 	Body       json.RawMessage  `json:"body,omitempty"`
 	Mode       string           `json:"_mode,omitempty"`
@@ -211,11 +219,10 @@ func (imp mbImposter) convert(project int) ([]models.RestStub, error) {
 
 func (response mbResponse) step(defaults mbResponse) (models.ResponseStep, error) {
 	status := 200
-	if defaults.StatusCode != nil {
-		status = *defaults.StatusCode
-	}
-	if response.StatusCode != nil {
-		status = *response.StatusCode
+	for _, raw := range []json.RawMessage{defaults.StatusCode, response.StatusCode} {
+		if len(raw) > 0 && json.Unmarshal(raw, &status) != nil {
+			return models.ResponseStep{}, errors.New("expected a numeric HTTP status")
+		}
 	}
 	if status < 200 || status > 599 {
 		return models.ResponseStep{}, errors.New("expected a final HTTP status")
@@ -289,13 +296,9 @@ func (entry mbStub) applyResponses(stub *models.RestStub, defaults mbResponse, r
 	var steps []models.ResponseStep
 	for _, r := range entry.Responses {
 		if r.Is == nil {
-			return errors.New("only static is responses are supported")
+			return errors.New("expected an is response")
 		}
-		step, err := r.Is.step(defaults)
-		if err != nil {
-			return err
-		}
-		step.Delay, err = r.delay()
+		step, err := r.step(defaults)
 		if err != nil {
 			return err
 		}

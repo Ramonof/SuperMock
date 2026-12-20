@@ -189,6 +189,11 @@ func (r *templateRenderer) applyState(tx models.DynamicState, ops []models.State
 }
 
 func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, project int, stub *models.RestStub, path, escapedPath string, rows models.CSVTable, batch *webhookBatch, proxy *proxyResponse, guard *stateGuard) error {
+	if stub.Type == "mountebank" && stub.Fault == "" {
+		if err := renderMBCopy(stub, req, path); err != nil {
+			return err
+		}
+	}
 	ops := stub.StateOperations()
 	hooks := stub.Webhooks()
 	if req.Header.Get(webhookHop) == "1" {

@@ -1,0 +1,208 @@
+package rest
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/mountebank"
+	"golang.org/x/net/http/httpguts"
+)
+
+// Keep copy rules on the response, so different steps in a cycle may use
+// different selectors without changing the conditions for choosing a stub.
+type mbCopyResponse struct {
+	Type   string            `json:"type"`
+	Body   string            `json:"body"`
+	Status string            `json:"statusCode,omitempty"`
+	Copies []mountebank.Copy `json:"copy"`
+}
+
+func (r mbResponseEntry) step(defaults mbResponse) (models.ResponseStep, error) {
+	delay, copies, err := r.behaviors()
+	if err != nil {
+		return models.ResponseStep{}, err
+	}
+	response := *r.Is
+	var status string
+	if len(copies) > 0 && len(response.StatusCode) > 0 && response.StatusCode[0] == '"' {
+		if json.Unmarshal(response.StatusCode, &status) != nil || status == "" {
+			return models.ResponseStep{}, errors.New("expected a statusCode token")
+		}
+		response.StatusCode = nil
+	}
+	step, err := response.step(defaults)
+	step.Delay = delay
+	if err != nil || len(copies) == 0 {
+		return step, err
+	}
+	cfg := mbCopyResponse{Type: step.Type, Body: *step.Body, Status: status, Copies: copies}
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		return step, err
+	}
+	step.Type = "mountebank"
+	*step.Body = string(data)
+	return step, nil
+}
+
+func parseMBCopy(source string) (mbCopyResponse, mountebank.CopyPlan, error) {
+	var cfg mbCopyResponse
+	var plan mountebank.CopyPlan
+	raw := []byte(source)
+	if !json.Valid(raw) || decodeMB(raw, &cfg) != nil || len(cfg.Body) > maxTemplateOutput {
+		return cfg, plan, errors.New("invalid Mountebank copy configuration")
+	}
+	switch cfg.Type {
+	case "text", "base64":
+	case "json":
+		if !json.Valid([]byte(cfg.Body)) {
+			return cfg, plan, errors.New("invalid Mountebank JSON response")
+		}
+	default:
+		return cfg, plan, errors.New("unsupported Mountebank copy response type")
+	}
+	plan, err := mountebank.CompileCopies(cfg.Copies)
+	if err != nil {
+		return cfg, plan, err
+	}
+	if cfg.Status != "" {
+		found := false
+		for _, rule := range cfg.Copies {
+			found = found || strings.Contains(cfg.Status, rule.Into)
+		}
+		if !found {
+			return cfg, plan, errors.New("statusCode requires a matching copy token")
+		}
+	}
+	return cfg, plan, nil
+}
+
+func renderMBCopy(stub *models.RestStub, req *http.Request, path string) error {
+	cfg, plan, err := parseMBCopy(stub.ResponseBody)
+	if err != nil {
+		return err
+	}
+	copies, err := plan.Select(req, path, func() ([]byte, error) { return peekRequestBody(req, 1<<20) })
+	if err != nil {
+		return err
+	}
+	if cfg.Status != "" {
+		limit := 1024
+		raw, err := copies.Apply(cfg.Status, &limit)
+		if err != nil {
+			return err
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || len(raw) != 3 || n < 200 || n > 599 {
+			return errors.New("invalid copied HTTP status")
+		}
+		stub.ResponseStatus = n
+	}
+	var headers responseHeaders
+	if stub.ResponseHeaders != "" {
+		if err := json.Unmarshal([]byte(stub.ResponseHeaders), &headers); err != nil {
+			return err
+		}
+	}
+	body, err := cfg.renderBody(copies)
+	if err != nil {
+		return err
+	}
+	length := len(body)
+	if cfg.Type == "base64" {
+		data, err := base64.StdEncoding.DecodeString(body)
+		if err != nil {
+			return errors.New("invalid copied binary response")
+		}
+		length = len(data)
+	}
+	remaining := 64 << 10
+	for name, values := range headers {
+		for i, v := range values {
+			remaining -= len(name)
+			if strings.EqualFold(name, "Content-Length") {
+				values[i] = strconv.Itoa(length)
+				remaining -= len(values[i])
+			} else {
+				values[i], err = copies.Apply(v, &remaining)
+				if err != nil {
+					return err
+				}
+			}
+			if remaining < 0 || !httpguts.ValidHeaderFieldValue(values[i]) {
+				return errInvalidRenderedHeader
+			}
+		}
+	}
+	if headers != nil {
+		data, _ := json.Marshal(headers)
+		stub.ResponseHeaders = string(data)
+	}
+	stub.ResponseBody, stub.Type = body, cfg.Type
+	return nil
+}
+
+func (cfg mbCopyResponse) renderBody(copies mountebank.Replacements) (string, error) {
+	remaining := maxTemplateOutput
+	if cfg.Type != "json" {
+		return copies.Apply(cfg.Body, &remaining)
+	}
+
+	// Preserve key order, numeric precision and unmodified strings. The
+	// decoder identifies complete JSON tokens, including escaped quotes.
+	dec := json.NewDecoder(strings.NewReader(cfg.Body))
+	dec.UseNumber()
+	var out strings.Builder
+	start := 0
+	for {
+		before := int(dec.InputOffset())
+		token, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		original, ok := token.(string)
+		if !ok {
+			continue
+		}
+		end := int(dec.InputOffset())
+		if strings.HasPrefix(strings.TrimLeft(cfg.Body[end:], " \t\r\n"), ":") {
+			continue
+		}
+		updated, err := copies.Apply(original, &remaining)
+		if err != nil {
+			return "", err
+		}
+		if original == updated {
+			continue
+		}
+		// Locate the opening quote after the previous token or separator.
+		pos := before + strings.IndexByte(cfg.Body[before:end], '"')
+		data, err := json.Marshal(updated)
+		if err != nil {
+			return "", err
+		}
+		if len(data)+pos-start > maxTemplateOutput-out.Len() {
+			return "", errors.New("copied JSON response exceeds size limit")
+		}
+		out.WriteString(cfg.Body[start:pos])
+		out.Write(data)
+		start = end
+	}
+	if start == 0 {
+		return cfg.Body, nil
+	}
+	if len(cfg.Body)-start > maxTemplateOutput-out.Len() {
+		return "", errors.New("copied JSON response exceeds size limit")
+	}
+	out.WriteString(cfg.Body[start:])
+	return out.String(), nil
+}

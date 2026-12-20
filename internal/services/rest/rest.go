@@ -275,7 +275,11 @@ func validateRestStub(stub models.RestStub) error {
 			return err
 		}
 	}
-	if stub.Type == "proxy" {
+	if stub.Type == "mountebank" {
+		if _, _, err := parseMBCopy(stub.ResponseBody); err != nil {
+			return err
+		}
+	} else if stub.Type == "proxy" {
 		if err := validateProxyResponse(stub, variables); err != nil {
 			return err
 		}
@@ -618,8 +622,12 @@ func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {
 			operation["x-supermock-variants"] = append(operation["x-supermock-variants"].([]openAPIVariant), variantFromStub(stub))
 			continue
 		}
-		if stub.Type == "proxy" {
-			pathItem[method] = map[string]interface{}{"x-supermock-variants": []openAPIVariant{variantFromStub(stub)}, "operationId": stub.Name, "responses": map[string]interface{}{"default": map[string]string{"description": "Proxied response"}}}
+		if stub.Type == "proxy" || stub.Type == "mountebank" {
+			description := "Proxied response"
+			if stub.Type == "mountebank" {
+				description = "Response with values copied from the request"
+			}
+			pathItem[method] = map[string]interface{}{"x-supermock-variants": []openAPIVariant{variantFromStub(stub)}, "operationId": stub.Name, "responses": map[string]interface{}{"default": map[string]string{"description": description}}}
 			continue
 		}
 		var body interface{}
