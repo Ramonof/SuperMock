@@ -81,6 +81,16 @@ func (c Copy) compile() (copyRule, error) {
 		}
 	}
 	switch c.Using.Method {
+	case "jsonpath":
+		if c.Using.Options != nil {
+			return rule, errors.New("regex options are not valid for jsonpath")
+		}
+		cfg, _ := json.Marshal(map[string]string{"selector": c.Using.Selector})
+		selectValues, err := (options{sensitive: true}).jsonSelector(cfg)
+		if err != nil {
+			return rule, err
+		}
+		rule.selectValues = copySelector(selectValues)
 	case "regex":
 		opts := c.Using.Options
 		pattern, err := predicatePattern(c.Using.Selector, opts == nil || !opts.IgnoreCase)
@@ -101,6 +111,58 @@ func (c Copy) compile() (copyRule, error) {
 		return rule, errors.New("unsupported copy selector method")
 	}
 	return rule, nil
+}
+
+// Structured selectors return indexed values. Match the string conversion
+// used by Mountebank's token replacement, including false, zero and null.
+func copySelector(s selector) func(*input, string, string) []string {
+	return func(in *input, field, raw string) []string {
+		values, ok := s(in, field, raw)
+		if !ok {
+			return nil
+		}
+		if len(values) > 65536 {
+			in.err = errCopySize
+			return nil
+		}
+		result := make([]string, len(values))
+		budget := 4 << 20
+		for i, value := range values {
+			result[i] = copyValue(value, 0)
+			budget -= len(result[i])
+			if budget < 0 {
+				in.err = errCopySize
+				return nil
+			}
+		}
+		return result
+	}
+}
+
+func copyValue(value any, depth int) string {
+	switch v := value.(type) {
+	case string:
+		return v
+	case map[string]any:
+		return "[object Object]"
+	case []any:
+		if depth >= 64 {
+			return ""
+		}
+		var b strings.Builder
+		for i, item := range v {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			if item != nil {
+				b.WriteString(copyValue(item, depth+1))
+			}
+		}
+		return b.String()
+	default:
+		data, _ := json.Marshal(v)
+		return string(data)
+	}
 }
 
 type replacement struct {
@@ -125,6 +187,7 @@ func firstCopyParam(raw, name string) []string {
 	}
 	return nil
 }
+
 func (p CopyPlan) Select(req *http.Request, path string, readBody func() ([]byte, error)) (Replacements, error) {
 	in := input{request: req, path: path, readBody: readBody}
 	var result Replacements
@@ -148,6 +211,9 @@ func (p CopyPlan) Select(req *http.Request, path string, readBody func() ([]byte
 			continue
 		}
 		values := rule.selectValues(&in, rule.field, candidates[0])
+		if in.err != nil {
+			return Replacements{}, in.err
+		}
 		if len(values) > 0 {
 			result.items = append(result.items, replacement{token: rule.token, values: values})
 		}

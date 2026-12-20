@@ -146,3 +146,39 @@ func TestMountebankCopyKeyCollision(t *testing.T) {
 		}
 	}
 }
+
+func TestMountebankCopyJSONPath(t *testing.T) {
+	doc := `{"protocol":"http","stubs":[{"responses":[{"is":{
+ "statusCode":"STATUS","headers":{"X-Name":"TITLE[1]"},
+ "body":"TITLE,TITLE[0],TITLE[1] / SKU[1] / YES / NOTE / GROUP / QUERY / MISSING"},
+ "behaviors":[
+ {"copy":{"from":"body","into":"TITLE","using":{"method":"jsonpath","selector":"$..title"}}},
+ {"copy":{"from":"body","into":"STATUS","using":{"method":"jsonpath","selector":"$.code"}}},
+ {"copy":{"from":"body","into":"YES","using":{"method":"jsonpath","selector":"$.active"}}},
+ {"copy":{"from":"body","into":"NOTE","using":{"method":"jsonpath","selector":"$.note"}}},
+ {"copy":{"from":"body","into":"GROUP","using":{"method":"jsonpath","selector":"$.books[?(@.price < 5)].title"}}},
+ {"copy":{"from":{"headers":"X-Book"},"into":"SKU","using":{"method":"regex","selector":"id=([0-9]+)"}}},
+ {"copy":{"from":{"query":"details"},"into":"QUERY","using":{"method":"jsonpath","selector":"$.code"}}},
+ {"copy":{"from":"body","into":"MISSING","using":{"method":"jsonpath","selector":"$.Title"}}}
+ ]}]}]}`
+	out := serveMBCopy(t, doc, "/ok?details=%7B%22code%22%3A17%7D", `{"books":[{"title":"Alpha","price":12},{"title":"β","price":3}],"code":202,"active":false,"note":null}`, map[string]string{"X-Book": "id=927"})
+	if out.Code != 202 || out.Header().Get("X-Name") != "β" || out.Body.String() != "Alpha,Alpha,β / 927 / false / null / β / 17 / MISSING" {
+		t.Fatal(out.Code, out.Header(), out.Body.String())
+	}
+}
+
+func TestMountebankCopyJSONPathMissing(t *testing.T) {
+	doc := `{"protocol":"http","stubs":[{"responses":[{"is":{"body":"KEY"},"behaviors":[{"copy":{"from":"body","into":"KEY","using":{"method":"jsonpath","selector":"$.val"}}}]}]}]}`
+	for input, want := range map[string]string{`{"val":0}`: "0", `{"val":""}`: "", `{"val":"{{request.method}}"}`: "{{request.method}}", `{"Val":1}`: "KEY", `{"val":2}x`: "KEY", `{}`: "KEY"} {
+		out := serveMBCopy(t, doc, "/", input, nil)
+		if out.Code != 200 || out.Body.String() != want {
+			t.Error(input, out.Code, out.Body.String())
+		}
+	}
+	for _, bad := range []string{`"$.val"` + "x", `"$["`, `"val"`, `"$.val","options":{"ignoreCase":true}`} {
+		store := &testStore{}
+		if out := importMB(store, strings.Replace(doc, `"$.val"`, bad, 1), ""); out.Code != 400 || store.batchCalls != 0 {
+			t.Error(bad, out.Code)
+		}
+	}
+}
