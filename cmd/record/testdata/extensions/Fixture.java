@@ -64,6 +64,9 @@ public class Fixture implements ExtensionFactory {
     public static class Filter implements StubRequestFilterV2 {
         public String getName() { return "fixture-filter"; }
         public RequestFilterAction filter(Request req, ServeEvent event) {
+            if (req.getUrl().equals("/upload") && req.isMultipart() && req.getPart("file") != null)
+                return RequestFilterAction.continueWith(RequestWrapper.create()
+                    .addHeader("X-Uploaded-File", req.getPart("file").getFileName()).wrap(req));
             if (req.getUrl().equals("/filtered"))
                 return RequestFilterAction.continueWith(RequestWrapper.create()
                     .addHeader("X-Product", "box").addCookie("quantity", Cookie.cookie("12")).wrap(req));

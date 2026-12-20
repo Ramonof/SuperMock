@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/http/httptrace"
 	"reflect"
+	"strings"
 	"testing"
 
 	"SuperStub/internal/domain/models"
@@ -87,6 +88,24 @@ func TestRunnerExtensionsHTTP2FaultPreservesConnection(t *testing.T) {
 		resp.Body.Close()
 		if conn == nil || conn != first || err != nil || resp.ProtoMajor != 2 || string(data) != "ok" {
 			t.Fatal("affected HTTP/2 connection", err)
+		}
+	}
+}
+
+func TestRunnerExtensionsMultipartLimit(t *testing.T) {
+	const media = "Multipart/Form-Data; boundary=test"
+	const entry = "--test\r\nContent-Disposition: form-data; name=\"part\"\r\n\r\ntext\r\n"
+	good := strings.Repeat(entry, 1000) + "--test--\r\n"
+	if !validMultipart(media, []byte(good)) || validMultipart(media, []byte(entry+good)) || validMultipart(media, []byte(entry)) {
+		t.Fatal("part count or framing check failed")
+	}
+	for _, body := range []string{entry, entry + good} {
+		req := httptest.NewRequest("POST", "/upload", strings.NewReader(body))
+		req.Header.Set("Content-Type", media)
+		w := httptest.NewRecorder()
+		new(Engine).ServeHTTP(w, req)
+		if w.Code != 400 {
+			t.Fatal(w.Code)
 		}
 	}
 }

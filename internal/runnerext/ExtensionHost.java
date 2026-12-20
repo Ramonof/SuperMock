@@ -6,6 +6,7 @@ import com.github.tomakehurst.wiremock.core.*;
 import com.github.tomakehurst.wiremock.extension.*;
 import com.github.tomakehurst.wiremock.extension.requestfilter.*;
 import com.github.tomakehurst.wiremock.http.*;
+import com.github.tomakehurst.wiremock.http.multipart.PartParser;
 import com.github.tomakehurst.wiremock.matching.MatchResult;
 import com.github.tomakehurst.wiremock.matching.RequestMatcherExtension;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
@@ -267,7 +268,24 @@ class ExtensionHost implements Container {
     // Match the servlet adapter's body-only view before invoking any filters.
     private static Request withForm(LoggedRequest request) {
         var type = request.contentTypeHeader();
-        if (!"application/x-www-form-urlencoded".equalsIgnoreCase(type.mimeTypePart())) return request;
+        String mime = Objects.toString(type.mimeTypePart(), "").trim().toLowerCase(Locale.ROOT);
+        if (mime.startsWith("multipart/")) {
+            Collection<Request.Part> parts;
+            try {
+                parts = PartParser.parseFrom(request);
+            } catch (Exception malformed) {
+                throw new IllegalArgumentException("invalid multipart body", malformed);
+            }
+            return new RequestWrapper(request) {
+                @Override public boolean isMultipart() { return true; }
+                @Override public Collection<Part> getParts() { return parts; }
+                @Override public Part getPart(String name) {
+                    return parts.stream().filter(p -> Objects.equals(name, p.getName()))
+                        .findFirst().orElse(null);
+                }
+            };
+        }
+        if (!mime.equals("application/x-www-form-urlencoded")) return request;
         var charset = type.charset();
         var raw = request.getBodyAsString();
         var fields = new LinkedHashMap<String,List<String>>();

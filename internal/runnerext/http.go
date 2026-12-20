@@ -1,8 +1,11 @@
 package runnerext
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"strconv"
@@ -14,6 +17,31 @@ import (
 )
 
 const maxBody = 20 << 20
+
+// Check framing and part count without retaining a second copy of the body.
+// WireMock parses the original bytes for its Request.Part implementation.
+func validMultipart(contentType string, body []byte) bool {
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(contentType)), "multipart/") {
+		return true
+	}
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil || params["boundary"] == "" {
+		return false
+	}
+	reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+	for n := 0; ; n++ {
+		part, err := reader.NextRawPart()
+		if err == io.EOF {
+			return true
+		}
+		if err != nil || n >= 1000 {
+			return false
+		}
+		if _, err = io.Copy(io.Discard, part); err != nil {
+			return false
+		}
+	}
+}
 
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	op := byte('R')
@@ -27,6 +55,10 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {
 		http.Error(w, "cannot read extension request within 20 MiB", 413)
+		return
+	}
+	if !validMultipart(r.Header.Get("Content-Type"), body) {
+		http.Error(w, "invalid multipart request or more than 1000 parts", http.StatusBadRequest)
 		return
 	}
 	if body == nil {
