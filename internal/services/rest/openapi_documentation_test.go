@@ -36,7 +36,7 @@ func TestPublicDocumentationIsOptInAndEscapesExamples(t *testing.T) {
 	call := func(project, method string) *httptest.ResponseRecorder {
 		r := mux.SetURLVars(httptest.NewRequest(method, "/", nil), map[string]string{"project_id": project})
 		w := httptest.NewRecorder()
-		service.PublicOpenAPIDocumentation(w, r)
+		service.ServeOpenAPIDocumentation(w, r, nil)
 		return w
 	}
 	if w := call("1", "GET"); w.Code != 404 || strings.Contains(w.Body.String(), "Inventory") {

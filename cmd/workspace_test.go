@@ -106,6 +106,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	checkMappingSave(t, call, admin, old, strconv.Itoa(original.ID))
 	checkTemporaryContract(t, call, admin, old, strconv.Itoa(original.ID))
 	checkWireSettings(t, call, admin, old, strconv.Itoa(original.ID))
+	checkOIDCPortal(t, root, call, admin, member, original.ID)
 	checkWireState(t, call, admin, old, strconv.Itoa(original.ID))
 	checkWireJournal(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMetadataRead(t, call, admin, old, strconv.Itoa(original.ID))

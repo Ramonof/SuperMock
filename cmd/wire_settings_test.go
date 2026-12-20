@@ -280,7 +280,7 @@ func checkWireContract(t *testing.T, call mappingCall, owner, reader, base, id s
 	call("PUT", local+"?scope=requests-and-responses", owner, document, 204)
 	defer call("DELETE", local, owner, "", 204)
 	call("PUT", path, reader, config, 403)
-	call("PUT", path, owner, strings.Replace(config, "NONE", "OIDC", 1), 422)
+	call("PUT", path, owner, strings.Replace(config, "NONE", "UNKNOWN", 1), 422)
 	call("GET", portal, "", "", 404)
 	for _, bad := range []string{`{"openapi":null}`, `{"openapi":{"validationMode":"unknown"}}`, `{"openapi":{"generateDefaultStub":true}}`, `{"openapi":{"validationMode":null}}`} {
 		call("PUT", path, owner, bad, 400)

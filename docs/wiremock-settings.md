@@ -46,7 +46,13 @@ PUT заменяет настройку целиком. Непустой `httpEr
 {"openapi":{"validationMode":"hard_spec_compliant","portalEnabled":false,"portalSecurity":{"type":"NONE"},"generateOpenApiFromStubs":false,"generateStubsFromOpenApi":false,"generateDefaultStubs":false}}
 ```
 
-Поддерживаются `none`, `soft`, `hard` и `hard_spec_compliant` (в SuperMock это `hard-spec`). Пропущенный режим означает `none`, пропущенные переключатели выключены. Область проверки ответов сохраняется. При `portalEnabled: true` документация становится публичной. Запрос с `portalSecurity.type: OIDC` отклоняется с 422 без изменения настроек, поскольку портал пока не проверяет OIDC.
+Поддерживаются `none`, `soft`, `hard` и `hard_spec_compliant` (в SuperMock это `hard-spec`). Пропущенный режим означает `none`, пропущенные переключатели выключены. Область проверки ответов сохраняется. При `portalEnabled: false` портал закрыт. Доступ к включённому порталу задаёт `portalSecurity.type`. При отсутствии поля сохраняется прежний режим.
+
+### Доступ к порталу
+
+После миграции 110 параметр `{"openapi":{"portalEnabled":true,"portalSecurity":{"type":"OIDC"},"validationMode":"soft"}}` открывает документацию только для пользователей общей рабочей области, вошедших через SSO и имеющих право чтения проекта. Для GET и HEAD по адресу `/api/v1/public/openapi/{project_id}` передайте `Authorization: Bearer` с токеном сессии SuperMock, полученным через SSO. Пароль и персональный API-токен для просмотра не подходят. Доступ прекращается при отзыве прав или удалении привязки OIDC. Без настроенного SSO защищённая страница остаётся закрытой.
+
+Режим `NONE` разрешает чтение всем, у кого есть ссылка. В собственном API SuperMock укажите `portalSecurity=OIDC` или `portalSecurity=NONE` при сохранении контракта. Восстановление версии всегда выключает публикацию. Откат миграции 110 снимает защищённые страницы с публикации.
 
 ## Сертификаты для шаблонов
 

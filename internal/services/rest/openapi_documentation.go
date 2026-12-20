@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 
+	"SuperStub/internal/utils"
+
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/gorilla/mux"
 )
@@ -34,7 +36,7 @@ type documentedOperation struct {
 
 // The page renders an allowlist of contract fields. Do not serve the source
 // document here: extensions can contain internal mappings and credentials.
-func (s *Rest) PublicOpenAPIDocumentation(w http.ResponseWriter, r *http.Request) {
+func (s *Rest) ServeOpenAPIDocumentation(w http.ResponseWriter, r *http.Request, auth utils.ProjectAuthorizer) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
@@ -55,9 +57,31 @@ func (s *Rest) PublicOpenAPIDocumentation(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Documentation unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if c.PortalOIDC {
+		// The document and its access policy come from the same revision.
+		// Personal workspaces have no provider links in the installation directory.
+		if auth == nil {
+			http.NotFound(w, r)
+			return
+		}
+		protected := utils.ProjectAccess(auth, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			principal, ok := utils.PrincipalFromContext(r.Context())
+			if !ok || principal.OIDCLinkID <= 0 || principal.APITokenID != 0 {
+				http.Error(w, "an OIDC sign-in is required", http.StatusForbidden)
+				return
+			}
+			renderOpenAPIDocumentation(w, r, c.Document)
+		}))
+		utils.AuthMiddleware(protected).ServeHTTP(w, r)
+		return
+	}
+	renderOpenAPIDocumentation(w, r, c.Document)
+}
+
+func renderOpenAPIDocumentation(w http.ResponseWriter, r *http.Request, document string) {
 	loader := openapi3.NewLoader()
 	loader.Context = r.Context()
-	doc, err := loader.LoadFromData([]byte(c.Document))
+	doc, err := loader.LoadFromData([]byte(document))
 	if err != nil || doc.Info == nil || doc.Paths == nil {
 		http.Error(w, "Documentation unavailable", http.StatusServiceUnavailable)
 		return

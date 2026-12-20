@@ -11,7 +11,7 @@ import (
 )
 
 func TestReplaceWireMappingsTransaction(t *testing.T) {
-	s := auditTestStorage(t, 79)
+	s := auditTestStorage(t, 110)
 	ctx := audit.WithActor(context.Background(), "publisher")
 	makeStub := func(name, path string) models.RestStub {
 		return models.RestStub{ProjectId: 1, Name: name, Path: path, Method: "GET", Type: "text", ResponseBody: "ok", ResponseStatus: 200, ResponseSequence: "[]", QueryParams: "{}"}

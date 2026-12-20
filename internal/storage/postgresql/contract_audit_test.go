@@ -15,7 +15,7 @@ import (
 )
 
 func TestSchemaAndContractAudit(t *testing.T) {
-	s := auditTestStorage(t, 70)
+	s := auditTestStorage(t, 110)
 	ctx := audit.WithActor(context.Background(), "api designer")
 	check := func(err error) {
 		t.Helper()
@@ -71,7 +71,7 @@ func TestSchemaAndContractAudit(t *testing.T) {
 }
 
 func TestOpenAPIContractConditionalWrites(t *testing.T) {
-	s := auditTestStorage(t, 70)
+	s := auditTestStorage(t, 110)
 	ctx := context.Background()
 	doc := models.OpenAPIContract{Document: "original", Mode: "hard"}
 	var absent int64
@@ -146,5 +146,32 @@ func TestOpenAPIContractConditionalWrites(t *testing.T) {
 	}
 	if err = s.DeleteOpenAPIContract(ctx, 1, &current.Revision); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal("deleted new version", err)
+	}
+}
+
+func TestOpenAPIPortalSecurityAudit(t *testing.T) {
+	s := auditTestStorage(t, 110)
+	ctx := audit.WithActor(context.Background(), "portal admin")
+	c := models.OpenAPIContract{Document: "openapi: 3.0.3", Mode: "none"}
+	on := true
+	if err := s.PutOpenAPIContract(ctx, 1, c, nil, models.OpenAPIStubGeneration{PublicDocumentation: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutOpenAPIContract(ctx, 1, c, nil, models.OpenAPIStubGeneration{PortalOIDC: &on}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.ProjectAuditEvents(ctx, 1, 0, 20, true)
+	if err != nil || len(events) != 2 || strings.Join(events[0].ChangedFields, ",") != "portal_oidc" {
+		t.Fatal(events, err)
+	}
+	saved, err := s.OpenAPIContract(ctx, 1, -1)
+	if err != nil || !saved.PortalOIDC || !saved.PublicDocumentation || saved.Document != "" {
+		t.Fatal(saved, err)
+	}
+	if err = s.PutOpenAPIContract(ctx, 1, c, &saved.Revision, models.OpenAPIStubGeneration{}); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := s.OpenAPIContract(ctx, 1, 0); err != nil || !after.PortalOIDC || !after.PublicDocumentation || after.Revision == saved.Revision {
+		t.Fatal(after, err)
 	}
 }

@@ -11,13 +11,13 @@ import (
 )
 
 func TestRestoreContractsWithFreshRuntimeRevision(t *testing.T) {
-	s := auditTestStorage(t, 70)
+	s := auditTestStorage(t, 110)
 	ctx := context.Background()
 	if _, err := s.db.Exec(`BEGIN;
 		INSERT INTO project_graphql_schemas(project_id,document,record_calls,federated,validation_mode,generation)
 		VALUES(1,'type Query { name: String }',true,true,'soft','{"string":{"fixed":"Archive"}}');
-		INSERT INTO project_openapi_contracts(project_id,document,mode,validate_responses,generate_document,generate_defaults,public_documentation)
-		VALUES(1,'{"openapi":"3.0.3","info":{"title":"Inventory","version":"1"},"paths":{}}','hard-spec',true,true,true,true);
+		INSERT INTO project_openapi_contracts(project_id,document,mode,validate_responses,generate_document,generate_defaults,public_documentation,portal_oidc)
+		VALUES(1,'{"openapi":"3.0.3","info":{"title":"Inventory","version":"1"},"paths":{}}','hard-spec',true,true,true,true,true);
 		COMMIT`); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestRestoreContractsWithFreshRuntimeRevision(t *testing.T) {
 			h := restore("before", "latest")
 			if asset == "openapi" {
 				restored, err := s.OpenAPIContract(ctx, 1, 0)
-				if err != nil || restored.PublicDocumentation {
+				if err != nil || restored.PublicDocumentation || !restored.PortalOIDC {
 					t.Fatal("unexpected publication on restore", restored, err)
 				}
 			}

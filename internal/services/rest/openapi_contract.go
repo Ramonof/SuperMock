@@ -118,6 +118,9 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			if editor || contract.PublicDocumentation {
 				reply["publicDocumentation"] = contract.PublicDocumentation
 			}
+			if editor || contract.PortalOIDC {
+				reply["portalSecurity"] = portalSecurity(contract.PortalOIDC)
+			}
 			if editor || contract.GenerateDefaults {
 				reply["generateDefaults"] = contract.GenerateDefaults
 			}
@@ -180,7 +183,16 @@ func (s *Rest) ManageOpenAPIContract(w http.ResponseWriter, r *http.Request) {
 			enabled := value[0] == "true"
 			*target = &enabled
 		}
-		generation := models.OpenAPIStubGeneration{Enabled: option, GenerateDocument: generateDocument, GenerateDefaults: generateDefaults, PublicDocumentation: publicDocumentation}
+		var portalOIDC *bool
+		if values, ok := r.URL.Query()["portalSecurity"]; ok {
+			if len(values) != 1 || values[0] != "NONE" && values[0] != "OIDC" {
+				http.Error(w, "invalid portal security", 400)
+				return
+			}
+			on := values[0] == "OIDC"
+			portalOIDC = &on
+		}
+		generation := models.OpenAPIStubGeneration{Enabled: option, PortalOIDC: portalOIDC, GenerateDocument: generateDocument, GenerateDefaults: generateDefaults, PublicDocumentation: publicDocumentation}
 		contract := models.OpenAPIContract{Document: document, ValidateResponses: scope == "requests-and-responses", Mode: mode}
 		if !saveProjectContract(w, ctx, store, project, contract, revision, generation) {
 			return

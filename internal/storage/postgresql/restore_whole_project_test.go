@@ -18,6 +18,14 @@ func TestWholeProjectRestore(t *testing.T) {
 
 func checkWholeProjectRestore(t *testing.T, version int) {
 	s := auditTestStorage(t, version)
+	// Exercise both legacy stub layouts with the current OpenAPI snapshot schema.
+	portal, err := os.ReadFile("../../../migrations/110_openapi_portal_oidc.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(string(portal)); err != nil {
+		t.Fatal(err)
+	}
 	ctx := audit.WithActor(context.Background(), "editor")
 	run := func(q string, args ...any) {
 		t.Helper()

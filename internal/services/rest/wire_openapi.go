@@ -24,6 +24,13 @@ type wireOpenAPI struct {
 	Defaults bool                `json:"generateDefaultStubs"`
 }
 
+func portalSecurity(oidc bool) string {
+	if oidc {
+		return "OIDC"
+	}
+	return "NONE"
+}
+
 func asWireOpenAPI(c models.OpenAPIContract) wireOpenAPI {
 	mode := c.Mode
 	switch mode {
@@ -32,7 +39,7 @@ func asWireOpenAPI(c models.OpenAPIContract) wireOpenAPI {
 	case "":
 		mode = "none"
 	}
-	return wireOpenAPI{Portal: c.PublicDocumentation, Security: &wirePortalSecurity{Type: "NONE"}, Mode: mode, Document: c.GenerateDocument, Stubs: c.GenerateStubs, Defaults: c.GenerateDefaults}
+	return wireOpenAPI{Portal: c.PublicDocumentation, Security: &wirePortalSecurity{Type: portalSecurity(c.PortalOIDC)}, Mode: mode, Document: c.GenerateDocument, Stubs: c.GenerateStubs, Defaults: c.GenerateDefaults}
 }
 
 func (s *Rest) wireOpenAPISettings(w http.ResponseWriter, r *http.Request) {
@@ -68,9 +75,12 @@ func (s *Rest) wireOpenAPISettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		v := body.Settings
-		if v.Security != nil && v.Security.Type != "NONE" {
-			http.Error(w, "only NONE portal security is supported", 422)
-			return
+		if v.Security != nil {
+			if v.Security.Type != "NONE" && v.Security.Type != "OIDC" {
+				http.Error(w, "expected portal security NONE or OIDC", 422)
+				return
+			}
+			c.PortalOIDC = v.Security.Type == "OIDC"
 		}
 		switch v.Mode {
 		case "":
@@ -84,7 +94,7 @@ func (s *Rest) wireOpenAPISettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.PublicDocumentation, c.GenerateDocument, c.GenerateStubs, c.GenerateDefaults = v.Portal, v.Document, v.Stubs, v.Defaults
-		generation := models.OpenAPIStubGeneration{Enabled: &v.Stubs, GenerateDocument: &v.Document, GenerateDefaults: &v.Defaults, PublicDocumentation: &v.Portal}
+		generation := models.OpenAPIStubGeneration{Enabled: &v.Stubs, GenerateDocument: &v.Document, GenerateDefaults: &v.Defaults, PublicDocumentation: &v.Portal, PortalOIDC: &c.PortalOIDC}
 		if !saveProjectContract(w, ctx, store, project, c, &c.Revision, generation) {
 			return
 		}

@@ -88,7 +88,11 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 				mocks = services(store).mocks
 			}
 			if documentation {
-				mocks.PublicOpenAPIDocumentation(w, r)
+				var auth utils.ProjectAuthorizer
+				if store == root {
+					auth = root
+				}
+				mocks.ServeOpenAPIDocumentation(w, r, auth)
 				return
 			}
 			mocks.ServeStub(w, r)

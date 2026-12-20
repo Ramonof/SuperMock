@@ -11,7 +11,7 @@ import (
 )
 
 func TestApplyRecordedMappingsTransaction(t *testing.T) {
-	s := auditTestStorage(t, 82)
+	s := auditTestStorage(t, 110)
 	ctx := audit.WithActor(context.Background(), "recorder")
 	first := models.RestStub{ProjectId: 1, Name: "one", Path: "/one", Method: "GET", Type: "text", ResponseStatus: 200, ResponseBody: "original", QueryParams: "{}", ResponseSequence: "[]"}
 	other := first

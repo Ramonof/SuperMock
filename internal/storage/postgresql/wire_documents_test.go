@@ -10,7 +10,7 @@ import (
 )
 
 func TestWireDocumentsAtomicPublication(t *testing.T) {
-	s := auditTestStorage(t, 79)
+	s := auditTestStorage(t, 110)
 	ctx := context.Background()
 	stub := models.RestStub{Name: "hello", Type: "text", Method: "GET", Path: "/hello", ResponseBody: "one", ResponseStatus: 200, ResponseSequence: "[]", QueryParams: "{}"}
 	docs := models.WireDocuments{OpenAPI: &models.WireDocument{Data: []byte("first")}, GraphQL: &models.WireDocument{Data: []byte("type Query { one: String }")}}
