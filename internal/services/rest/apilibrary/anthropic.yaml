@@ -1,0 +1,210 @@
+openapi: 3.0.3
+info:
+  title: Anthropic Claude
+  version: '1.0'
+  description: 'Offline Messages API with streaming, a fixed token count and model discovery. Send X-SuperMock-Status:
+    529 to simulate overload.'
+  x-tags:
+    - claude
+    - llm
+    - ai
+    - sse
+paths:
+  /v1/models:
+    get:
+      summary: List models
+      responses:
+        '200':
+          description: List models
+  /v1/models/{model}:
+    parameters:
+      - name: model
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Retrieve a model
+      responses:
+        '200':
+          description: Retrieve a model
+  /v1/messages/count_tokens:
+    post:
+      summary: Count input tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - messages
+              properties:
+                messages: {}
+      responses:
+        '200':
+          description: Count input tokens
+        '400':
+          description: Error response
+  /v1/messages:
+    post:
+      summary: Create message
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - messages
+              properties:
+                messages: {}
+      responses:
+        '200':
+          description: Create message
+        '400':
+          description: Error response
+        '529':
+          description: Error response
+x-supermock-mappings:
+  - name: List models
+    request:
+      method: GET
+      urlPath: /v1/models
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        data:
+          - type: model
+            id: claude-sonnet-4-5
+            display_name: Claude Sonnet 4.5
+            created_at: '2025-09-29T00:00:00Z'
+        has_more: false
+        first_id: claude-sonnet-4-5
+        last_id: claude-sonnet-4-5
+  - name: Retrieve a model
+    request:
+      method: GET
+      urlPathTemplate: /v1/models/{model}
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {"type":"model","id":{{{toJson request.path.model}}},"display_name":"Claude Sonnet 4.5","created_at":"2025-09-29T00:00:00Z"}
+      transformers:
+        - response-template
+  - name: Count input tokens
+    priority: 3
+    request:
+      method: POST
+      urlPath: /v1/messages/count_tokens
+      bodyPatterns:
+        - matchesJsonPath: $.messages
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        input_tokens: 5
+  - name: Invalid token count request
+    priority: 10
+    request:
+      method: POST
+      urlPath: /v1/messages/count_tokens
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        type: error
+        error:
+          type: invalid_request_error
+          message: Missing messages
+  - name: Simulate overloaded API
+    priority: 1
+    request:
+      method: POST
+      urlPath: /v1/messages
+      headers:
+        X-SuperMock-Status:
+          equalTo: '529'
+    response:
+      status: 529
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        type: error
+        error:
+          type: overloaded_error
+          message: Overloaded
+  - name: Stream message
+    priority: 2
+    request:
+      method: POST
+      urlPath: /v1/messages
+      bodyPatterns:
+        - matchesJsonPath: $.messages
+        - matchesJsonPath:
+            expression: $.stream
+            equalTo: 'true'
+    response:
+      status: 200
+      headers:
+        Content-Type: text/event-stream
+        Cache-Control: no-cache
+      body: |+
+        event: message_start
+        data: {"type":"message_start","message":{"id":"msg_local","type":"message","role":"assistant","model":{{{toJson (jsonPath request.body '$.model' default='claude-sonnet-4-5')}}},"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":0}}}
+
+        event: content_block_start
+        data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+        event: content_block_delta
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello "}}
+
+        event: content_block_delta
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"from SuperMock!"}}
+
+        event: content_block_stop
+        data: {"type":"content_block_stop","index":0}
+
+        event: message_delta
+        data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}
+
+        event: message_stop
+        data: {"type":"message_stop"}
+
+      transformers:
+        - response-template
+  - name: Create message
+    priority: 3
+    request:
+      method: POST
+      urlPath: /v1/messages
+      bodyPatterns:
+        - matchesJsonPath: $.messages
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {"id":"msg_local","type":"message","role":"assistant","model":{{{toJson (jsonPath request.body '$.model' default='claude-sonnet-4-5')}}},"content":[{"type":"text","text":"Hello from SuperMock!"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":4}}
+      transformers:
+        - response-template
+  - name: Invalid message request
+    priority: 10
+    request:
+      method: POST
+      urlPath: /v1/messages
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        type: error
+        error:
+          type: invalid_request_error
+          message: Missing messages
