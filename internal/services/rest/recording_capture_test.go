@@ -88,3 +88,33 @@ func TestRecordingFormImport(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingPathImport(t *testing.T) {
+	rules := mustRecordingRules(t, `{"urlPathTemplate":"/accounts/{region}/order-{ref}","pathParameters":{"region":{"equalTo":"{{recordedValue}}"},"ref":{"equalTo":"{{recordedValue}}"}}}`)
+	for source, want := range map[string]string{
+		`"url":"/accounts/eu%2Fus/order-a%2Bb?ref=other"`:    "eu/us",
+		`"urlPath":"/accounts/north/order-a+b"`:              "north",
+		`"urlPathTemplate":"/accounts/{region}/order-{ref}"`: "",
+		`"urlPattern":"/accounts/.*"`:                        "",
+		`"url":"/accounts/eu/us/order-a%2Bb"`:                "",
+	} {
+		mappings, err := ReadImportFile([]byte(`{"mappings":[{"request":{"method":"GET",` + source + `},"response":{"status":200}}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = mappings.Transform(rules)
+		if want == "" {
+			if err == nil || !strings.Contains(err.Error(), "recordedValue") {
+				t.Fatal(source, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := mappings[0].Request
+		if req.URL != "" || req.Path != "" || *req.PathParameters["region"].EqualTo != want || *req.PathParameters["ref"].EqualTo != "a+b" {
+			t.Error(source, req)
+		}
+	}
+}

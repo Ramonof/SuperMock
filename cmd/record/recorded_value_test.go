@@ -223,3 +223,50 @@ func TestRecordingFormValuesReplay(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingPathValuesReplay(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(202) }))
+	defer up.Close()
+	manifest := writeManifest(t, "services: {orders: {}}\n")
+	config := writeManifest(t, `import:
+  stubTemplateTransformationRules:
+    - template:
+        request:
+          urlPathTemplate: "/files/{name}.{ext}"
+          pathParameters:
+            name: {equalTo: "{{ recordedValue }}"}
+            ext: {equalTo: "txt"}
+`)
+	opts, err := parseOptions([]string{up.URL, "--to=local:orders", "--config", manifest, "--import-config-file", config}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, _, err := opts.handler(io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, out string }{
+		{"/files/x%2Fy.txt?private=skip-me", "created"},
+		{"/files/z+a.txt", "created"},
+		{"/files/z+a.json", "discarded"},
+		{"/files/x/y.txt", "discarded"},
+	} {
+		w := httptest.NewRecorder()
+		proxy.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
+		if w.Code != 202 || w.Header().Get("X-SuperMock-Recording") != tc.out {
+			t.Fatal(tc, w.Code, w.Header())
+		}
+	}
+	data, err := readMappingBundle(opts.directory, false)
+	if err != nil || bytes.Contains(data, []byte("skip-me")) || bytes.Contains(data, []byte("recordedValue")) {
+		t.Fatal(string(data), err)
+	}
+	service, _ := importRecordedBundle(t, opts.directory)
+	for path, want := range map[string]int{"/files/x%2fy.txt?other=1": 202, "/files/x/y.txt": 404, "/files/z+a.txt": 202, "/files/z%20a.txt": 404, "/files/z+a.json": 404} {
+		w := httptest.NewRecorder()
+		service.ServeStub(w, httptest.NewRequest("GET", "/projects/7"+path, nil))
+		if w.Code != want {
+			t.Error(path, w.Code, w.Body.String())
+		}
+	}
+}

@@ -93,14 +93,8 @@ func (items ImportMappings) Transform(rules *RecordingRules) error {
 				applyRecordingPatch(&patch, rule.template)
 			}
 		}
-		captures, err := recordingCaptures(&patch)
-		if err != nil {
-			return err
-		}
-		for _, capture := range captures {
-			if err = capture.apply(&patch, r, body); err != nil {
-				return fmt.Errorf("mapping %d: cannot resolve recordedValue for %s %s: %w", i+1, capture.field, capture.name, err)
-			}
+		if err = resolveRecordingCaptures(&patch, r, body); err != nil {
+			return fmt.Errorf("mapping %d: %w", i+1, err)
 		}
 		// Header names in source mappings may use different casing.
 		for key := range m.Request.Headers {

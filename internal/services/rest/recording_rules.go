@@ -81,7 +81,7 @@ func applyRecordingPatch(dst *wireRequest, patch wireRequest) {
 	}
 	if patch.URL != "" || patch.Path != "" || patch.Template != "" || patch.Pattern != "" || patch.PathPattern != "" {
 		dst.URL, dst.Path, dst.Template, dst.Pattern, dst.PathPattern = patch.URL, patch.Path, patch.Template, patch.Pattern, patch.PathPattern
-		dst.PathParameters = patch.PathParameters
+		dst.PathParameters = maps.Clone(patch.PathParameters)
 	}
 	if patch.BodyPatterns != nil {
 		dst.BodyPatterns = slices.Clone(patch.BodyPatterns)
@@ -132,18 +132,11 @@ func (rules *RecordingRules) transform(m *wireMapping, r *http.Request, target r
 	}
 	// Resolve only the winning matchers. A rule may override an earlier
 	// capture of a field that is absent on this request.
-	captures, err := recordingCaptures(&patch)
-	if err != nil {
-		return false, err
-	}
-	for _, capture := range captures {
-		err = capture.apply(&patch, r, body)
+	if err := resolveRecordingCaptures(&patch, r, body); err != nil {
 		if errors.Is(err, errMissingRecordedValue) {
 			return false, nil
 		}
-		if err != nil {
-			return false, err
-		}
+		return false, err
 	}
 	applyRecordingPatch(m.Request, patch)
 	stub, err := m.stub(1)

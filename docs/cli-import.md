@@ -179,3 +179,19 @@ import:
           formParameters:
             team: {equalTo: "{{ recordedValue }}"}
 ```
+
+### Именованные параметры пути
+
+Чтобы игнорировать query и сохранить конкретное имя файла, задайте `urlPathTemplate` и `pathParameters`. Пример для `/files/x%2Fy.txt?page=1` сохранит значение `x/y` в одном параметре. Неэкранированный разделитель в `/files/x/y.txt` образует два сегмента и под условие не подходит.
+
+```yaml
+import:
+  stubTemplateTransformationRules:
+    - template:
+        request:
+          urlPathTemplate: "/files/{name}.txt"
+          pathParameters:
+            name: {equalTo: "{{ recordedValue }}"}
+```
+
+Для импорта нужен конкретный путь. По регулярному выражению или шаблону без исходного адреса значение не восстанавливается.
