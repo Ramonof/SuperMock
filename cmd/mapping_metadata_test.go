@@ -16,6 +16,7 @@ func checkMetadataRead(t *testing.T, call func(string, string, string, string, i
 		path := url + "/mappings/find-by-metadata"
 		call("POST", path, "", pattern, 401)
 		call("POST", url+"/mappings/remove-by-metadata", member, pattern, 403)
+		call("POST", url+"/requests/remove-by-metadata", member, pattern, 403)
 		var result struct {
 			Meta     struct{ Total int }
 			Mappings []struct {
@@ -28,6 +29,7 @@ func checkMetadataRead(t *testing.T, call func(string, string, string, string, i
 			t.Fatal(body, err)
 		}
 	}
+	call("GET", "/projects/"+id+"/stock?hidden=1", "", "", 200)
 	remove := root + "/mappings/remove-by-metadata"
 	call("POST", remove, admin, `{"contains":"x","contains":"warehouse"}`, 400)
 	call("POST", remove, admin, `{}`, 400)
@@ -39,5 +41,21 @@ func checkMetadataRead(t *testing.T, call func(string, string, string, string, i
 	}
 	if body := call("POST", root+"/mappings/find-by-metadata", member, pattern, 200); !strings.Contains(body, `"total":0`) {
 		t.Fatal(body)
+	}
+	logPath := "/api/v1/mock-apis/" + id + "/requests/remove-by-metadata"
+	call("POST", logPath, admin, `{}`, 400)
+	var response struct {
+		Requests []struct {
+			URL        string
+			Method     string
+			LoggedDate int64
+		}
+	}
+	raw = call("POST", logPath, admin, pattern, 200)
+	if err := json.Unmarshal([]byte(raw), &response); err != nil || len(response.Requests) != 1 || response.Requests[0].URL != "/stock" || response.Requests[0].Method != "GET" || response.Requests[0].LoggedDate <= 0 || strings.Contains(raw, "hidden") {
+		t.Fatal(raw, err)
+	}
+	if again := call("POST", root+"/requests/remove-by-metadata", admin, pattern, 200); !strings.Contains(again, `"requests":[]`) {
+		t.Fatal(again)
 	}
 }

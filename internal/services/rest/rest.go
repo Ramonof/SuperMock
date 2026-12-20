@@ -495,6 +495,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		projectDelay = &d
 	}
 	stub, found, rejectedBodies, err := service.selectResponse(w, r, projectNumber, path, target.path, matching)
+	r = withJournalStubMetadata(r, stub)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		var limited *models.RateLimitExceeded

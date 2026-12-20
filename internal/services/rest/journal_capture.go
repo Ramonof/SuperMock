@@ -189,3 +189,17 @@ func (s *Rest) journalLogger(r *http.Request) (requestLogger, bool) {
 	}
 	return logger, ok
 }
+
+// Preserve the selected mapping's annotations even if the mapping is later
+// edited or deleted. This does not enable capture of any client-supplied data.
+func withJournalStubMetadata(r *http.Request, stub models.RestStub) *http.Request {
+	if stub.RequestConditions == nil || len(stub.RequestConditions.Metadata) == 0 {
+		return r
+	}
+	data, _ := r.Context().Value(journalCaptureKey{}).(journalCapture)
+	if data.fields == nil {
+		data.fields = &models.JournalFields{}
+	}
+	data.fields.StubMetadata = stub.RequestConditions.Metadata
+	return r.WithContext(context.WithValue(r.Context(), journalCaptureKey{}, data))
+}

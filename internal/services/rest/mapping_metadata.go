@@ -21,6 +21,7 @@ import (
 const mappingMetadataPath = "/{scope:projects|mock-apis}/{project_id}/mappings/"
 
 func (s *Rest) RegisterMappingMetadata(api *mux.Router, auth utils.ProjectAuthorizer) {
+	api.Handle("/{scope:projects|mock-apis}/{project_id}/requests/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveRequestsByMetadata))).Methods("POST", "OPTIONS")
 	api.Handle(mappingMetadataPath+"remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveMappingsByMetadata))).Methods("POST", "OPTIONS")
 	api.Handle(mappingMetadataPath+"find-by-metadata", utils.ProjectReadAccess(auth, http.HandlerFunc(s.FindMappingsByMetadata))).Methods("POST", "OPTIONS")
 }

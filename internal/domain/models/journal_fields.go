@@ -80,6 +80,7 @@ type ExpressionDiagnostics struct {
 }
 
 type JournalFields struct {
+	StubMetadata          StubMetadata           `json:"stubMetadata,omitempty"`
 	ExpressionDiagnostics *ExpressionDiagnostics `json:"expressionDiagnostics,omitempty"`
 	Scheme                string                 `json:"scheme,omitempty"`
 	Host                  string                 `json:"host,omitempty"`
