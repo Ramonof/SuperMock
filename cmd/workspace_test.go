@@ -186,6 +186,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	checkMetadataRead(t, call, admin, old, strconv.Itoa(original.ID))
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "write"))
 	checkCatalogue(t, call, admin, old, "shared-template")
+	checkProviderProjects(t, call, old, router)
 	checkStripeProjects(t, call, old, router)
 	checkTemplateProject(t, call, admin, old)
 	checkTemplateVersion(t, router, old)
@@ -229,6 +230,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 		t.Fatal("new workspace inherited usage", empty)
 	}
 	checkCatalogue(t, call, fresh, fresh, "private-template")
+	checkProviderProjects(t, call, fresh, router)
 	checkStripeProjects(t, call, fresh, router)
 	// The catalogue tests exercise and delete temporary projects. Their calls
 	// remain in the monthly counters, but not in the inventory.

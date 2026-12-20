@@ -334,3 +334,45 @@ func checkStripePayments(t *testing.T, router http.Handler, base string) {
 		t.Fatal(got)
 	}
 }
+
+// Verify the embedded OpenAPI and mappings survive catalogue creation,
+// PostgreSQL persistence and routing in both kinds of workspace.
+func checkProviderProjects(t *testing.T, call workspaceCall, reader string, router http.Handler) {
+	t.Helper()
+	for _, tc := range []struct {
+		slug, path, body, want string
+		status                 int
+	}{
+		{"openai", "/v1/responses", `{"input":"hello","stream":true}`, "event: response.completed", 200},
+		{"anthropic", "/v1/messages", `{"messages":[{"role":"user","content":"hello"}]}`, "end_turn", 200},
+		{"gemini", "/v1beta/models/gemini-2.5-flash:generateContent", `{"contents":[{"parts":[{"text":"Hello"}]}]}`, "SuperMock!", 200},
+		{"github", "/repos/example/app/issues", `{"title":"Check storage"}`, "Check storage", 201},
+		{"okta", "/api/v1/users", `{"profile":{"email":"alex@example.org","login":"alex@example.org"}}`, "alex@example.org", 200},
+	} {
+		source := catalogueAPI + "/builtin." + tc.slug
+		var s models.TemplateSummary
+		if err := json.Unmarshal([]byte(call("GET", source+"/preview", reader, "", 200)), &s); err != nil || s.Count == 0 || s.Digest == "" {
+			t.Fatal(tc.slug, s, err)
+		}
+		raw := call("POST", source+"/projects?name=provider-"+tc.slug, reader, `{"digest":"`+s.Digest+`"}`, 201)
+		var created struct{ ID, Imported int }
+		if err := json.Unmarshal([]byte(raw), &created); err != nil || created.ID < 1 || created.Imported != s.Count {
+			t.Fatal(tc.slug, raw, err)
+		}
+		id := strconv.Itoa(created.ID)
+		path := "/projects/" + id + tc.path
+		req := httptest.NewRequest("POST", path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.want) {
+			t.Fatal(tc.slug, w.Code, w.Body.String())
+		}
+		if tc.slug == "github" || tc.slug == "okta" {
+			if got := call("GET", path, "", "", 200); !strings.Contains(got, tc.want) {
+				t.Fatal(tc.slug, got)
+			}
+		}
+		call("DELETE", "/api/v1/mock-apis/"+id, reader, "", 204)
+	}
+}
