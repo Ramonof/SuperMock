@@ -3,8 +3,6 @@ package postgresql
 import (
 	"context"
 	"database/sql"
-
-	"SuperStub/internal/storage"
 )
 
 // DeleteMockAPI checks effective access and removes legacy dependencies and
@@ -16,18 +14,7 @@ func (s *Storage) DeleteMockAPI(ctx context.Context, actor, project int) error {
 		return err
 	}
 	defer tx.Rollback()
-	var permitted bool
-	if err = tx.GetContext(ctx, &permitted, `SELECT EXISTS (
-        SELECT 1 FROM users WHERE id=$1 AND role='admin'
-        UNION ALL SELECT 1 FROM effective_project_roles WHERE project_id=$2 AND user_id=$1 AND role='admin'
-    )`, actor, project); err != nil {
-		return err
-	}
-	if !permitted {
-		return storage.ErrNotProjectAdmin
-	}
-	var locked int
-	if err = tx.GetContext(ctx, &locked, "SELECT id FROM projects WHERE id=$1 FOR UPDATE", project); err != nil {
+	if err = lockManagedMockAPI(ctx, tx, actor, project); err != nil {
 		return err
 	}
 	// The four original references predate ON DELETE CASCADE. Removing their

@@ -14,3 +14,9 @@ type MockAPI struct {
 var mockLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
 func ValidMockLabel(label string) bool { return mockLabel.MatchString(label) }
+
+// MockAPIUpdate distinguishes an omitted field from an explicit release of the hostname.
+type MockAPIUpdate struct {
+	Name     *string `json:"name,omitempty"`
+	Hostname *string `json:"hostname,omitempty"`
+}

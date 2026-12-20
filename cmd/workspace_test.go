@@ -81,6 +81,44 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	}
 	admin, old := login("owner"), login("peer")
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "read"))
+	t.Run("MockAPIUpdate", func(t *testing.T) {
+		call := workspaceTestCall(t, router)
+		p, err := root.CreateMockAPI(ctx, "Before", "before", manager.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/v1/mock-apis/" + strconv.Itoa(p.ID)
+		const change = `{"mockApi":{"name":"After","hostname":"AFTER"}}`
+		call("PUT", path, "", change, 401)
+		call("PUT", "/api/v1/mock-apis/2147483647", admin, change, 404)
+		call("POST", path+"/mappings", admin, `{"request":{"method":"GET","url":"/probe"},"response":{"status":202,"body":"served"}}`, 201)
+		for _, role := range []string{"read", "write", "admin"} {
+			if err = root.SetProjectRole(ctx, p.ID, "user", member.ID, role); err != nil {
+				t.Fatal(err)
+			}
+			if role != "admin" {
+				call("PUT", path, old, change, 403)
+			}
+		}
+		before := call("GET", path, old, "", 200)
+		call("PUT", path, admin, `{"mockApi":{"name":"Shared","hostname":"free"}}`, 409)
+		call("PUT", path, old, `{"mockApi":{"name":"Other","hostname":"team"}}`, 409)
+		if got := call("GET", path, old, "", 200); got != before {
+			t.Fatal(got)
+		}
+		call("GET", "http://before.mock.localhost/probe", "", "", 202)
+		after := call("PUT", path, old, change, 200)
+		if !strings.Contains(after, `"name":"After"`) || !strings.Contains(after, `"host":"after.mock.localhost"`) || call("GET", path, admin, "", 200) != after {
+			t.Fatal(after)
+		}
+		call("GET", "http://before.mock.localhost/probe", "", "", 404)
+		call("GET", "http://after.mock.localhost/probe", "", "", 202)
+		call("PUT", path, admin, `{"mockApi":{"hostname":""}}`, 200)
+		call("GET", "http://after.mock.localhost/probe", "", "", 404)
+		call("PUT", path, admin, `{"mockApi":{"hostname":"before"}}`, 200)
+		call("GET", "http://before.mock.localhost/probe", "", "", 202)
+		call("DELETE", path, old, "", 204)
+	})
 	t.Run("RunnerPull", func(t *testing.T) {
 		project, err := root.CreateMockAPI(ctx, "Runner export", "runner-export", manager.ID)
 		if err != nil {
@@ -180,6 +218,10 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	}
 	must(json.Unmarshal([]byte(data), &created))
 	id := created.MockAPI.ID
+	call("PUT", base+"/mock-apis/"+id, fresh, `{"mockApi":{"name":"Rejected","hostname":"team"}}`, 409)
+	if got := call("GET", base+"/mock-apis/"+id, fresh, "", 200); got != data {
+		t.Fatal(got)
+	}
 	call("GET", base+"/mock-apis/"+id, admin, "", 404)
 	call("GET", base+"/mock-apis/"+id, fresh, "", 200)
 	stub := `{"name":"hello","request":{"method":"GET","urlPath":"/hello"},"response":{"body":"private reply"}}`

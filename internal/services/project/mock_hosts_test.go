@@ -150,8 +150,38 @@ func TestCreateAndReadMockHost(t *testing.T) {
 		t.Fatal(read)
 	}
 	call("GET", "/43", "", true, 403)
+	call("PUT", "/42", valid, false, 401)
+	call("PUT", "/43", valid, true, 403)
+	for _, path := range []string{"/0", "/no", "/2147483648", "/42?replace=true"} {
+		call("PUT", path, valid, true, 400)
+	}
+	for _, body := range []string{`{}`, valid + "{}", `{"mockApi":{}}`, `{"mockApi":{"name":"  "}}`, `{"mockApi":{"name":"a\u0000b"}}`, `{"mockApi":{"hostname":null}}`, `{"mockApi":{"hostname":"a.b"}}`, `{"mockApi":{"hostname":"good","hostname":""}}`, `{"mockApi":{"adminSecurityEnabled":false}}`, `{"mockApi":{"name":"a"},"mockApi":{"name":"b"}}`, `{"mockApi":{"name":"` + strings.Repeat("x", 65536) + `"}}`} {
+		call("PUT", "/42", body, true, 400)
+	}
+	if read := call("GET", "/42", "", true, 200); read != created {
+		t.Fatal(read)
+	}
+	if got := call("PUT", "/42", `{"mockApi":{"name":" New "}}`, true, 200); !strings.Contains(got, `"name":"New"`) || !strings.Contains(got, "shop.mocks.example.test") {
+		t.Fatal(got)
+	}
+	if got := call("PUT", "/42", `{"mockApi":{"hostname":""}}`, true, 200); strings.Contains(got, "host") || f.entry.Name != "New" {
+		t.Fatal(got)
+	}
 	call("GET", "/42", "", false, 401)
 	if plain := call("POST", "", `{"mockApi":{"name":"Simple"}}`, true, 201); strings.Contains(plain, "host") {
 		t.Fatal(plain)
 	}
+}
+
+func (f *mockHostFixture) UpdateMockAPI(_ context.Context, actor, id int, patch models.MockAPIUpdate) (models.MockAPI, error) {
+	if actor != 7 || id != 42 {
+		return models.MockAPI{}, storage.ErrNotProjectAdmin
+	}
+	if patch.Name != nil {
+		f.entry.Name = *patch.Name
+	}
+	if patch.Hostname != nil {
+		f.entry.Hostname = *patch.Hostname
+	}
+	return f.entry, nil
 }

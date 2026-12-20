@@ -20,6 +20,7 @@ import (
 type mockHostStore interface {
 	utils.ProjectAuthorizer
 	CreateMockAPI(context.Context, string, string, int) (models.MockAPI, error)
+	UpdateMockAPI(context.Context, int, int, models.MockAPIUpdate) (models.MockAPI, error)
 	MockAPI(context.Context, int) (models.MockAPI, error)
 	MockProjectID(context.Context, string) (int, error)
 }
@@ -46,7 +47,8 @@ func MockRouter(management, api *mux.Router, store mockHostStore, serve http.Han
 		}
 	}
 	h := mockHosts{"." + domain, store, serve}
-	api.HandleFunc("/mock-apis", h.create).Methods("POST", "OPTIONS")
+	api.HandleFunc("/mock-apis", h.change).Methods("POST", "OPTIONS")
+	api.HandleFunc("/mock-apis/{project_id}", h.change).Methods("PUT")
 	api.Handle("/mock-apis/{project_id}", utils.ProjectReadAccess(store, http.HandlerFunc(h.get))).Methods("GET")
 
 	root := mux.NewRouter().SkipClean(true)
@@ -91,9 +93,10 @@ func (h mockHosts) route(w http.ResponseWriter, r *http.Request) {
 	r.Body = req.Body
 }
 
-func (h mockHosts) create(w http.ResponseWriter, r *http.Request) {
+func (h mockHosts) change(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodOptions {
-		w.WriteHeader(http.StatusNoContent)
+		w.WriteHeader(204)
 		return
 	}
 	actor, ok := utils.PrincipalFromContext(r.Context())
@@ -101,33 +104,34 @@ func (h mockHosts) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "authentication required", http.StatusUnauthorized)
 		return
 	}
-	var input struct {
-		API struct {
-			Name     string `json:"name"`
-			Hostname string `json:"hostname"`
-		} `json:"mockApi"`
+	var id int64
+	if r.Method == http.MethodPut {
+		var err error
+		id, err = strconv.ParseInt(mux.Vars(r)["project_id"], 10, 32)
+		if err != nil || id < 1 || r.URL.RawQuery != "" {
+			http.Error(w, "invalid mock API update", 400)
+			return
+		}
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-		http.Error(w, "invalid mock API definition", http.StatusBadRequest)
+	patch, ok := h.definition(json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)))
+	if !ok || id == 0 && patch.Name == nil {
+		http.Error(w, "invalid mock API definition", 400)
 		return
 	}
-	name := strings.TrimSpace(input.API.Name)
-	label := strings.ToLower(input.API.Hostname)
-	if name == "" || strings.ContainsRune(name, 0) || label != "" && (!models.ValidMockLabel(label) || len(label)+len(h.suffix) > 253) {
-		http.Error(w, "expected a name and an optional DNS label for hostname", http.StatusBadRequest)
+	if id > 0 {
+		entry, err := h.store.UpdateMockAPI(r.Context(), actor.UserID, int(id), patch)
+		h.respond(w, entry, err, http.StatusOK)
 		return
+	}
+	label := ""
+	if patch.Hostname != nil {
+		label = *patch.Hostname
 	}
 	owner := 0
 	if actor.Role == "user" {
 		owner = actor.UserID
 	}
-	entry, err := h.store.CreateMockAPI(r.Context(), name, label, owner)
-	if errors.Is(err, storage.ErrConflict) {
-		http.Error(w, "mock API name or hostname already in use", http.StatusConflict)
-		return
-	}
+	entry, err := h.store.CreateMockAPI(r.Context(), *patch.Name, label, owner)
 	h.respond(w, entry, err, http.StatusCreated)
 }
 
@@ -143,6 +147,14 @@ func (h mockHosts) get(w http.ResponseWriter, r *http.Request) {
 
 func (h mockHosts) respond(w http.ResponseWriter, entry models.MockAPI, err error, status int) {
 	w.Header().Set("Cache-Control", "no-store")
+	if errors.Is(err, storage.ErrConflict) {
+		http.Error(w, "mock API name or hostname already in use", http.StatusConflict)
+		return
+	}
+	if errors.Is(err, storage.ErrNotProjectAdmin) {
+		http.Error(w, err.Error(), 403)
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "mock API not found", http.StatusNotFound)
 		return
@@ -157,4 +169,45 @@ func (h mockHosts) respond(w http.ResponseWriter, entry models.MockAPI, err erro
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]models.MockAPI{"mockApi": entry})
+}
+
+// Read the small envelope token by token so duplicate keys and null cannot
+// silently overwrite a previous value or release a host.
+func (h mockHosts) definition(dec *json.Decoder) (models.MockAPIUpdate, bool) {
+	var patch models.MockAPIUpdate
+	take := func(expected any) bool {
+		token, err := dec.Token()
+		return err == nil && token == expected
+	}
+	if !take(json.Delim('{')) || !take("mockApi") || !take(json.Delim('{')) || !dec.More() {
+		return patch, false
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return patch, false
+		}
+		token, err := dec.Token()
+		value, ok := token.(string)
+		if err != nil || !ok || strings.ContainsRune(value, 0) {
+			return patch, false
+		}
+		switch key {
+		case "name":
+			value = strings.TrimSpace(value)
+			if patch.Name != nil || value == "" {
+				return patch, false
+			}
+			patch.Name = &value
+		case "hostname":
+			value = strings.ToLower(value)
+			if patch.Hostname != nil || value != "" && (!models.ValidMockLabel(value) || len(value)+len(h.suffix) > 253) {
+				return patch, false
+			}
+			patch.Hostname = &value
+		default:
+			return patch, false
+		}
+	}
+	return patch, take(json.Delim('}')) && take(json.Delim('}')) && dec.Decode(&struct{}{}) == io.EOF
 }
