@@ -81,3 +81,40 @@ func TestRejectInvalidGenerationSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestGeneratedIntWithOnlyUpperBound(t *testing.T) {
+	schema, err := CompileSchema("type Query { values: [Int!]! }")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		bounds   string
+		min, max int32
+	}{
+		{`{"max":-10}`, -2147483648, -10},
+		{`{"max":0}`, -2147483648, 0},
+		{`{"max":-2147483648}`, -2147483648, -2147483648},
+		{`{"min":-10,"max":-10}`, -10, -10},
+		{`{"max":100}`, 0, 100},
+	} {
+		cfg, err := CompileGeneration([]byte(`{"listSize":64,"int":` + tc.bounds + `}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := Generate(schema, httptest.NewRequest("POST", "/", nil), []byte(`{"query":"{values}"}`), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[int32]bool{}
+		for _, v := range result["values"].([]any) {
+			n := v.(int32)
+			if n < tc.min || n > tc.max {
+				t.Errorf("%s generated out-of-range %d", tc.bounds, n)
+			}
+			seen[n] = true
+		}
+		if tc.min != tc.max && len(seen) < 2 {
+			t.Errorf("%s produced a constant %v", tc.bounds, seen)
+		}
+	}
+}

@@ -73,8 +73,9 @@ func CompileGeneration(data []byte) (*Generation, error) {
 	}
 	if raw.Int.Max != nil {
 		hi = int64(*raw.Int.Max)
-		if raw.Int.Min == nil {
-			lo = min(lo, hi)
+		if raw.Int.Min == nil && hi <= 0 {
+			// The usual non-negative default leaves no room for a random value.
+			lo = math.MinInt32
 		}
 	}
 	if hi < lo {
