@@ -193,3 +193,45 @@ func readOpenAPIImport(data []byte) (ImportMappings, error) {
 	}
 	return mappings, nil
 }
+
+// PrepareMountebankImport returns a nil payload for other import formats.
+// Only send the selected imposter, without captured requests or match history.
+func PrepareMountebankImport(data []byte, project, index int) ([]byte, int, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil || (fields["imposters"] == nil && (fields["protocol"] == nil || fields["stubs"] == nil)) {
+		if index != 0 {
+			return nil, 0, errors.New("--imposter requires a Mountebank JSON document")
+		}
+		return nil, 0, nil
+	}
+	if len(data) > mbImportLimit {
+		return nil, 0, errors.New("Mountebank import exceeds 5 MiB")
+	}
+	for _, k := range []string{"request", "mappings", "log", "item", "openapi", "swagger"} {
+		if fields[k] != nil {
+			return nil, 0, errors.New("ambiguous import format")
+		}
+	}
+	imp, err := parseMB(data, index)
+	if err != nil {
+		return nil, 0, err
+	}
+	stubs, err := imp.convert(project)
+	if err != nil {
+		return nil, 0, err
+	}
+	imp.Requests, imp.Links, imp.NumberOfRequests = nil, nil, 0
+	for i := range imp.Stubs {
+		imp.Stubs[i].Matches, imp.Stubs[i].Links = nil, nil
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err = enc.Encode(imp); err != nil {
+		return nil, 0, err
+	}
+	if buf.Len() > mbImportLimit {
+		return nil, 0, errors.New("selected imposter exceeds 5 MiB")
+	}
+	return buf.Bytes(), len(stubs), nil
+}

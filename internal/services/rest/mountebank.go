@@ -18,33 +18,35 @@ import (
 	"github.com/gorilla/mux"
 )
 
+const mbImportLimit = 5 << 20
+
 type mbImposter struct {
-	Protocol         string
-	Name             string
-	Port             int
-	RecordRequests   bool
-	AllowCORS        bool
-	Stubs            []mbStub
-	DefaultResponse  mbResponse
-	Links            json.RawMessage `json:"_links"`
-	Requests         json.RawMessage
-	NumberOfRequests int
+	Protocol         string          `json:"protocol,omitempty"`
+	Name             string          `json:"name,omitempty"`
+	Port             int             `json:"port,omitempty"`
+	RecordRequests   bool            `json:"recordRequests,omitempty"`
+	AllowCORS        bool            `json:"allowCORS,omitempty"`
+	Stubs            []mbStub        `json:"stubs"`
+	DefaultResponse  mbResponse      `json:"defaultResponse,omitempty"`
+	Links            json.RawMessage `json:"_links,omitempty"`
+	Requests         json.RawMessage `json:"requests,omitempty"`
+	NumberOfRequests int             `json:"numberOfRequests,omitempty"`
 }
 type mbStub struct {
-	Predicates []json.RawMessage
-	Responses  []mbResponseEntry
-	Matches    json.RawMessage
-	Links      json.RawMessage `json:"_links"`
+	Predicates []json.RawMessage `json:"predicates,omitempty"`
+	Responses  []mbResponseEntry `json:"responses,omitempty"`
+	Matches    json.RawMessage   `json:"matches,omitempty"`
+	Links      json.RawMessage   `json:"_links,omitempty"`
 }
 type mbResponseEntry struct {
-	Is              *mbResponse
-	Repeat          *int
-	Behaviors       []mbWaitBehavior
-	LegacyBehaviors *mbWaitBehavior `json:"_behaviors"`
+	Is              *mbResponse      `json:"is,omitempty"`
+	Repeat          *int             `json:"repeat,omitempty"`
+	Behaviors       []mbWaitBehavior `json:"behaviors,omitempty"`
+	LegacyBehaviors *mbWaitBehavior  `json:"_behaviors,omitempty"`
 }
 
 type mbWaitBehavior struct {
-	Wait *int
+	Wait *int `json:"wait,omitempty"`
 }
 
 func (r mbResponseEntry) delay() (*int, error) {
@@ -69,10 +71,10 @@ func (r mbResponseEntry) delay() (*int, error) {
 }
 
 type mbResponse struct {
-	StatusCode *int
-	Headers    map[string]string
-	Body       json.RawMessage
-	Mode       string `json:"_mode"`
+	StatusCode *int              `json:"statusCode,omitempty"`
+	Headers    map[string]string `json:"headers"`
+	Body       json.RawMessage   `json:"body,omitempty"`
+	Mode       string            `json:"_mode,omitempty"`
 }
 
 func decodeMB(raw []byte, into any) error {
@@ -91,7 +93,7 @@ func (service *Rest) ImportMountebank(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid project", 400)
 		return
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mbImportLimit))
 	if err != nil {
 		contractReadError(w, err)
 		return
@@ -142,7 +144,7 @@ func parseMB(raw []byte, index int) (mbImposter, error) {
 	}
 	if index == 0 {
 		if len(items) > 1 {
-			return imp, errors.New("select one imposter by number with ?imposter=1")
+			return imp, errors.New("select one imposter by number with ?imposter=1 or CLI --imposter 1")
 		}
 		index = 1
 	}

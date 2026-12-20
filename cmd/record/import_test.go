@@ -176,7 +176,7 @@ func TestImportHAR(t *testing.T) {
 	runImport(t, admin.URL, filepath.Join(root, "input.har"), "--import-config-file", filepath.Join(root, "settings.yaml"))
 	for _, bad := range []string{`{"log":{}}`, `{"log":{"entries":[]}}`, strings.Replace(raw, "201", "0", 1), strings.Replace(raw, `"log"`, `"request":{},"log"`, 1)} {
 		writePlayback(t, root, "invalid.har", bad)
-		if _, err := readImport(filepath.Join(root, "invalid.har")); err == nil {
+		if _, err := (options{}).readImport(filepath.Join(root, "invalid.har"), 0); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -220,7 +220,7 @@ func TestImportPostmanForms(t *testing.T) {
 	}
 	for _, bad := range []string{strings.Replace(collection, "2.0.0", "1.0.0", 1), strings.Replace(collection, "urlencoded", "file", 1), strings.Replace(collection, "yes", "{{missing}}", 1)} {
 		writePlayback(t, root, "collection.json", bad)
-		if _, err := readImport(path); err == nil {
+		if _, err := (options{}).readImport(path, 0); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -262,7 +262,7 @@ components:
 	for _, bad := range []string{`{"openapi":"3.0.0","paths":null}`, `{"openapi":"2.0","paths":{}}`, `openapi: 3.0.1
 paths: {"/bad": {get: {responses: {"200": {$ref: 'file:///other.yaml'}}}}}`} {
 		writePlayback(t, root, "bad.yml", bad)
-		if _, err := readImport(filepath.Join(root, "bad.yml")); err == nil {
+		if _, err := (options{}).readImport(filepath.Join(root, "bad.yml"), 0); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -317,7 +317,7 @@ responses:
 	}
 	for _, bad := range []string{strings.Replace(spec, "#/definitions/Tag", "file:///untrusted.yaml", 1), strings.Replace(spec, "2.0", "1.2", 1), `{"swagger":"2.0","paths":{"/test":null}}`, `{"swagger":"2.0","paths":{"/test":{"get":{"responses":{"200":null}}}}}`} {
 		writePlayback(t, root, "bad.json", bad)
-		if _, err := readImport(filepath.Join(root, "bad.json")); err == nil {
+		if _, err := (options{}).readImport(filepath.Join(root, "bad.json"), 0); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -398,5 +398,59 @@ func TestImportMissingCapturePreventsUpload(t *testing.T) {
 	err := runCommand([]string{"import", root, "--api", api, "--to", "42", "--import-config-file", config}, io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "recordedValue") || len(store.saved) != 0 {
 		t.Fatal(err, store.sizes)
+	}
+}
+
+func TestImportMountebankSelectsOnlyRequestedConfiguration(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "mb-cli")
+	store := &batchStore{}
+	service := rest.New(nil, store, store, nil, nil)
+	router := mux.NewRouter()
+	router.HandleFunc("/api/v1/projects/{project_id}/mountebank", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer mb-cli" || mux.Vars(r)["project_id"] != "42" || r.Header.Get("Content-Type") != "application/json" {
+			t.Error("wrong destination or credentials")
+		}
+		data, err := io.ReadAll(r.Body)
+		if err != nil || bytes.Contains(data, []byte("private")) || bytes.Contains(data, []byte("imposters")) {
+			t.Error("sent unselected data or request history")
+		}
+		r.Body = io.NopCloser(bytes.NewReader(data))
+		service.ImportMountebank(w, r)
+	})
+	server := httptest.NewServer(router)
+	defer server.Close()
+	root := t.TempDir()
+	const one = `{"protocol":"http","requests":["private"],"_links":{"self":"private"},"defaultResponse":{"statusCode":404,"headers":{"X-Fallback":"yes"}},"stubs":[{"matches":["private"],"_links":{"self":"private"},"predicates":[{"not":{"exists":{"query":{"debug":true}}}}],"responses":[{"is":{"statusCode":201,"headers":{},"body":"<ok>"}},{"is":{"statusCode":202}}]}]}`
+	writePlayback(t, root, "many.json", `{"imposters":[{"protocol":"tcp","name":"private"},`+one+`]}`)
+	writePlayback(t, root, "empty.json", `{"protocol":"https","defaultResponse":{"statusCode":410},"stubs":[]}`)
+	if got := runImport(t, server.URL, filepath.Join(root, "many.json"), "--imposter", "2"); got != "imported 2\n" {
+		t.Fatal(got)
+	}
+	if got := runImport(t, server.URL, filepath.Join(root, "empty.json")); got != "imported 1\n" {
+		t.Fatal(got)
+	}
+	if len(store.saved) != 3 || store.saved[0].ResponseBody != "<ok>" || store.saved[0].RequestConditions.Mountebank == nil || store.saved[0].ResponseSequence == "[]" || store.saved[1].ResponseStatus != 404 || store.saved[2].ResponseStatus != 410 {
+		t.Fatal(store.saved)
+	}
+}
+
+func TestImportMountebankFailsBeforeUpload(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "mb-cli")
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unexpected upload") }))
+	defer server.Close()
+	root := t.TempDir()
+	writePlayback(t, root, "many.json", `{"imposters":[{"protocol":"tcp"},{"protocol":"http","stubs":[]}]}`)
+	writePlayback(t, root, "mixed.json", `{"imposters":[{"protocol":"http","stubs":[]}],"mappings":[]}`)
+	writePlayback(t, root, "wire.json", singleImport)
+	writePlayback(t, root, "config.yaml", "import:\n  duplicatePolicy: overwrite\n")
+	for _, args := range [][]string{
+		{"many.json"}, {"many.json", "--imposter=0"}, {"many.json", "--imposter=1"}, {"many.json", "--imposter=3"},
+		{"many.json", "--imposter=2", "--imposter=2"}, {"many.json", "--imposter=2", "--import-config-file", filepath.Join(root, "config.yaml")},
+		{"mixed.json"}, {"wire.json", "--imposter=1"}, {".", "--imposter=1"},
+	} {
+		args[0] = filepath.Join(root, args[0])
+		if err := runCommand(append([]string{"import", "--api", server.URL, "--to=42"}, args...), io.Discard, io.Discard); err == nil {
+			t.Error(args)
+		}
 	}
 }
