@@ -4,6 +4,7 @@ import (
 	"SuperStub/internal/domain/models"
 	"SuperStub/internal/goroovy"
 	storageerrors "SuperStub/internal/storage"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -814,20 +815,42 @@ func (service *Rest) handleGoroovyResponse(w http.ResponseWriter, r *http.Reques
 
 	newParser := goroovy.NewParser(tokens)
 	newParser.AddVariable("res1", "{\"test\":\"body\"}")
-	data, err := io.ReadAll(r.Body)
-	if err == nil {
-		var jsonMap map[string]interface{}
-		json.Unmarshal(data, &jsonMap)
-		id, ok := jsonMap["id"]
-		if ok {
-			newParser.AddVariable("request.body.id", id.(string))
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			http.Error(w, "request body exceeds 1 MiB limit", http.StatusRequestEntityTooLarge)
 		} else {
-			newParser.AddVariable("request.body.id", "a")
+			http.Error(w, "failed to read request body", http.StatusBadRequest)
+		}
+		return
+	}
+	id := "a"
+	if len(data) > 0 {
+		var request map[string]any
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.UseNumber()
+		if dec.Decode(&request) != nil || request == nil || dec.Decode(new(any)) != io.EOF {
+			http.Error(w, "request body must be a single JSON object", http.StatusBadRequest)
+			return
+		}
+		if raw, ok := request["id"]; ok {
+			switch value := raw.(type) {
+			case string:
+				id = value
+			case json.Number:
+				id = value.String()
+			default:
+				http.Error(w, "request id must be a string or number", http.StatusBadRequest)
+				return
+			}
 		}
 	}
+	newParser.AddVariable("request.body.id", id)
 	res, err := newParser.ParseTokens()
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "failed to render configured response", http.StatusInternalServerError)
+		return
 	}
 	service.writeStubResponse(w, r, stub, []byte(res), "application/json")
 }

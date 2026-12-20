@@ -183,6 +183,55 @@ func TestServeStubCyclesSequenceAndRecordsMiss(t *testing.T) {
 	}
 }
 
+func TestGoroovyRequestID(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		want       string
+	}{
+		{"numeric", `{"id":9007199254740993}`, 200, "9007199254740993"},
+		{"string", `{"id":"ABC"}`, 200, "ABC"},
+		{"empty", "", 200, "a"},
+		{"missing", "{}", 200, "a"},
+		{"object", `{"id":{}}`, 400, ""},
+		{"invalid", "{", 400, ""},
+		{"trailing", "{}{}", 400, ""},
+		{"too large", strings.Repeat("x", 1<<20+1), 413, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := newTestService(&testStore{})
+			res := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+			service.handleGoroovyResponse(res, req, models.RestStub{Type: "goroovy", ResponseBody: "return request.body.id"})
+			if res.Code != tc.status || (tc.status == 200 && res.Body.String() != tc.want) {
+				t.Fatalf("status=%d body=%q", res.Code, res.Body.String())
+			}
+		})
+	}
+}
+
+func TestGoroovyUnknownReturnVariableBecomesHTTPError(t *testing.T) {
+	service := newTestService(&testStore{})
+	res := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"id":"ok"}`))
+	service.handleGoroovyResponse(res, req, models.RestStub{Type: "goroovy", ResponseBody: "return missing"})
+	if res.Code != http.StatusInternalServerError {
+		t.Fatalf("status=%d, want 500; body=%s", res.Code, res.Body.String())
+	}
+}
+
+func TestRequestLogCapturesGeneratedGoroovyErrorStatus(t *testing.T) {
+	store := &testStore{stubs: []models.RestStub{{ID: 3, ProjectId: 7, Name: "broken", Path: "/broken", Method: http.MethodGet, Type: "goroovy", ResponseBody: "return missing", ResponseStatus: http.StatusCreated}}}
+	res := httptest.NewRecorder()
+	newTestService(store).ServeStub(res, httptest.NewRequest(http.MethodGet, "/projects/7/broken", nil))
+	if res.Code != http.StatusInternalServerError {
+		t.Fatalf("response status=%d, want 500", res.Code)
+	}
+	if len(store.logs) != 1 || store.logs[0].Status != http.StatusInternalServerError {
+		t.Fatalf("logged status should match generated response: %#v", store.logs)
+	}
+}
+
 func TestServeStubWritesTextAndBase64Responses(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte{0x00, 0x7f, 0xff})
 	cases := []struct {

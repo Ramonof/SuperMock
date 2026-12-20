@@ -88,7 +88,11 @@ func (p *Parser) handleReturn() (string, error) {
 	}
 	switch token.Token {
 	case IDENT:
-		v, _ := p.variables[token.Lit]
+		name, _ := p.parseIdent()
+		v, ok := p.variables[name]
+		if !ok {
+			return "", errors.New("unknown return variable")
+		}
 		return v.v.(string), nil
 	}
 	return "", errors.New("illegal return token")
@@ -238,7 +242,7 @@ func (c *Condition) checkCondition(p *Parser) bool {
 	l, r := fillVars(p, c)
 	switch c.operator {
 	case EQUALS:
-		return l.v == r.v
+		return l != nil && r != nil && l.v == r.v
 	}
 	return false
 }
