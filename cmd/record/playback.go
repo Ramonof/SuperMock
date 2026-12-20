@@ -74,9 +74,6 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 			return cfg, err
 		}
 	}
-	if cfg.coreJar != "" && len(cfg.webhookOrigins) > 0 {
-		return cfg, errors.New("--allow-webhook-origin requires the built-in Runner, incompatible with --wiremock-jar")
-	}
 	if cfg.adminPort < -1 || cfg.adminPort > 65535 {
 		return cfg, errors.New("invalid admin port")
 	}

@@ -248,3 +248,18 @@ func (d *webhookDispatcher) dispatch(batch webhookBatch, project, stub int) {
 		}
 	}
 }
+
+func (d *webhookDispatcher) prepareBatch(batch *webhookBatch, hooks []models.Webhook, r *templateRenderer, project, stub int) {
+	for i, hook := range hooks {
+		batch.trace = r.request.id
+		delivery, err := d.prepare(hook, r)
+		if err != nil {
+			batch.events = append(batch.events, models.WebhookEvent{Result: err.Error()})
+			d.event(r.request.id, project, stub, i, err.Error(), 0)
+			continue
+		}
+		delivery.index = i
+		batch.deliveries = append(batch.deliveries, delivery)
+		batch.events = append(batch.events, models.WebhookEvent{Result: "scheduled", Method: delivery.request.Method, Origin: recordingOrigin(delivery.request.URL)})
+	}
+}

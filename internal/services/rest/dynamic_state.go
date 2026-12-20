@@ -228,18 +228,7 @@ func (s *Rest) prepareStubResponse(w http.ResponseWriter, req *http.Request, pro
 			}
 		}
 		// Snapshot callback values while this request's state transaction is still open.
-		for i, hook := range hooks {
-			batch.trace = r.request.id
-			delivery, err := s.webhooks.prepare(hook, &r)
-			if err != nil {
-				batch.events = append(batch.events, models.WebhookEvent{Result: err.Error()})
-				s.webhooks.event(r.request.id, project, stub.ID, i, err.Error(), 0)
-				continue
-			}
-			delivery.index = i
-			batch.deliveries = append(batch.deliveries, delivery)
-			batch.events = append(batch.events, models.WebhookEvent{Result: "scheduled", Method: delivery.request.Method, Origin: recordingOrigin(delivery.request.URL)})
-		}
+		s.webhooks.prepareBatch(batch, hooks, &r, project, stub.ID)
 		return nil
 	}
 	store, ok := s.stubProvider.(dynamicStateStorage)

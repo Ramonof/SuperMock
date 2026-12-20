@@ -48,6 +48,25 @@ class ExtensionHost implements Container {
         }
     }
 
+    private static Map<String,Object> requestSnapshot(Request req) {
+        var headers = new LinkedHashMap<String,List<String>>();
+        for (var h : req.getHeaders().all()) headers.put(h.key(), h.values());
+        var lookup = new HashMap<String,Object>();
+        lookup.put("method", req.getMethod().getName());
+        lookup.put("url", req.getUrl());
+        lookup.put("scheme", req.getScheme());
+        lookup.put("headers", headers);
+        lookup.put("params", req.getPathParameters());
+        var cookies = new LinkedHashMap<String,List<String>>();
+        req.getCookies().forEach((name, cookie) -> cookies.put(name, cookie.values()));
+        lookup.put("cookies", cookies);
+        // One byte past the native JSONPath limit lets Go detect truncation.
+        byte[] body = req.getBody();
+        if (body != null && body.length > 0)
+            lookup.put("body", body.length > (1 << 20) ? Arrays.copyOf(body, (1 << 20) + 1) : body);
+        return lookup;
+    }
+
     // One worker handles one request at a time. Keep matches by rule, since
     // scenario selection can discard an otherwise matching candidate.
     private static class CSV extends RequestMatcherExtension implements TemplateModelDataProviderExtension {
@@ -109,22 +128,8 @@ class ExtensionHost implements Container {
             Integer index = indices.get(params);
             if (index == null) return MatchResult.noMatch();
             if (!matches.containsKey(params)) {
-                var headers = new LinkedHashMap<String,List<String>>();
-                for (var h : req.getHeaders().all()) headers.put(h.key(), h.values());
-                var lookup = new HashMap<String,Object>();
+                var lookup = requestSnapshot(req);
                 lookup.put("index", index);
-                lookup.put("method", req.getMethod().getName());
-                lookup.put("url", req.getUrl());
-                lookup.put("scheme", req.getScheme());
-                lookup.put("headers", headers);
-                lookup.put("params", req.getPathParameters());
-                var cookies = new LinkedHashMap<String,List<String>>();
-                req.getCookies().forEach((name, cookie) -> cookies.put(name, cookie.values()));
-                lookup.put("cookies", cookies);
-                // One byte past the native JSONPath limit lets Go detect truncation.
-                byte[] body = req.getBody();
-                if (body != null && body.length > 0)
-                    lookup.put("body", body.length > (1 << 20) ? Arrays.copyOf(body, (1 << 20) + 1) : body);
                 out.println("?" + Json.write(lookup).replace("\n", "").replace("\r", ""));
                 try {
                     String rows = in.readLine();
@@ -261,6 +266,57 @@ class ExtensionHost implements Container {
         }
     }
 
+    // Validate both listener formats, including loader defaults, before
+    // committing a reload. The worker never opens a webhook connection.
+    private class Callbacks {
+        private final BufferedReader in;
+        private final PrintStream out;
+        private Set<UUID> ids = Set.of();
+
+        Callbacks(BufferedReader in, PrintStream out) { this.in = in; this.out = out; }
+
+        Set<UUID> validate(List<StubMapping> mappings) {
+            var groups = new HashMap<UUID,List<Parameters>>();
+            for (var mapping : mappings) {
+                var hooks = new ArrayList<Parameters>();
+                if (mapping.getServeEventListeners() != null) {
+                    for (var listener : mapping.getServeEventListeners()) {
+                        if (!"webhook".equals(listener.getName())) continue;
+                        if (!listener.shouldFireFor(ServeEventListener.RequestPhase.AFTER_COMPLETE))
+                            throw new IllegalArgumentException("webhook must run after completion");
+                        hooks.add(listener.getParameters());
+                    }
+                }
+                if (mapping.getPostServeActions() != null) {
+                    for (var action : mapping.getPostServeActions())
+                        if ("webhook".equals(action.getName())) hooks.add(action.getParameters());
+                }
+                if (!hooks.isEmpty() && groups.put(mapping.getId(), hooks) != null)
+                    throw new IllegalArgumentException("duplicate webhook mapping");
+            }
+            if (groups.isEmpty()) return Set.of();
+            String message = Json.write(groups).replace("\n", "").replace("\r", "");
+            if (message.getBytes(StandardCharsets.UTF_8).length > (20 << 20))
+                throw new IllegalArgumentException("webhooks too large");
+            out.println("@" + message);
+            try {
+                if (!"ok".equals(in.readLine())) throw new IllegalArgumentException("invalid webhooks");
+            } catch (IOException ex) { throw new UncheckedIOException(ex); }
+            return Set.copyOf(groups.keySet());
+        }
+
+        void snapshot(ServeEvent event) {
+            var mapping = event.getStubMapping();
+            if (mapping == null || mapping.getId() == null || !ids.contains(mapping.getId())) return;
+            var message = requestSnapshot(event.getRequest());
+            message.put("mapping", mapping.getId());
+            var matcher = mapping.getRequest().getCustomMatcher();
+            if (matcher != null) message.put("rows", csv.matches.get(matcher.getParameters()));
+            out.println("&" + Json.write(message).replace("\n", "").replace("\r", ""));
+        }
+    }
+
+    private final Callbacks callbacks;
     private final Limits limits;
     private final CSV csv;
     private final WireMockApp app;
@@ -274,6 +330,7 @@ class ExtensionHost implements Container {
 
     private ExtensionHost(ClassLoader loader, BufferedReader in, PrintStream out) {
         csv = new CSV(in, out);
+        callbacks = new Callbacks(in, out);
         proxy = new ProxyClient(in, out);
         var config = WireMockConfiguration.options().usingFilesUnderDirectory("files")
             .extensionScanningEnabled(false).stubRequestLoggingDisabled(true)
@@ -327,14 +384,22 @@ class ExtensionHost implements Container {
     // WireMock's normal responder completes as soon as it returns to Java.
     // Here it only hands the response to Go. Keep the original event until
     // the HTTP writer finishes, without holding the JVM during a slow stream.
-    private static class DeliveryHandler extends StubRequestHandler {
+    private class DeliveryHandler extends StubRequestHandler {
         private record Pending(ServeEvent event, Response response, long bytes) {}
         private final Map<Long,Pending> pending = new HashMap<>();
         private long retained, sequence;
 
+        // Standalone registers its own webhook listener even with extension
+        // scanning off. Only the Runner dispatcher may send these callbacks.
+        private static <T extends Extension> Map<String,T> withoutWebhooks(Map<String,T> all) {
+            var filtered = new LinkedHashMap<>(all);
+            filtered.remove("webhook");
+            return filtered;
+        }
+
         DeliveryHandler(WireMockApp app, WireMockConfiguration config, Extensions extensions) {
-            super(app, renderer(config, extensions), app, extensions.ofType(PostServeAction.class),
-                extensions.ofType(ServeEventListener.class),
+            super(app, renderer(config, extensions), app, withoutWebhooks(extensions.ofType(PostServeAction.class)),
+                withoutWebhooks(extensions.ofType(ServeEventListener.class)),
                 new com.github.tomakehurst.wiremock.verification.DisabledRequestJournal(),
                 extensions.ofType(RequestFilter.class).values().stream().filter(RequestFilter::applyToStubs).toList(),
                 extensions.ofType(RequestFilterV2.class).values().stream().filter(RequestFilterV2::applyToStubs).toList(),
@@ -360,6 +425,7 @@ class ExtensionHost implements Container {
         boolean busy() { return pending.size() >= 256 || retained >= (32 << 20); }
 
         @Override protected void afterResponseSent(ServeEvent event, Response response) {
+            callbacks.snapshot(event);
             var requestBody = event.getRequest().getBody();
             var responseBody = response.getBody();
             long bytes = (requestBody == null ? 0L : requestBody.length)
@@ -448,7 +514,9 @@ class ExtensionHost implements Container {
             });
             app.resetScenarios();
             boolean active = limits.validate(mappings, defaults);
+            var webhookIDs = callbacks.validate(app.listAllStubMappings().getMappings());
             csv.register(mappings, defaults);
+            callbacks.ids = webhookIDs;
             limits.active = active;
             loaded = true;
         } catch (RuntimeException failure) {

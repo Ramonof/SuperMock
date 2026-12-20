@@ -2,11 +2,14 @@ package rest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"maps"
+	"net/http"
 	"strings"
 
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/runnerproxy"
 )
 
@@ -57,4 +60,51 @@ func (p *PlaybackWebhooks) validate(raw string) error {
 		return errors.New("invalid or unapproved webhook origin")
 	}
 	return nil
+}
+
+// Validate checks all callbacks of an extension-supplied mapping at reload.
+func (p *PlaybackWebhooks) Validate(hooks []models.Webhook) error {
+	if err := validateWebhooks(hooks, nil); err != nil {
+		return err
+	}
+	for _, hook := range hooks {
+		if err := p.validate(hook.URL); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Prepare snapshots the filtered WireMock request and the selected CSV rows.
+// The returned action is safe to run after the response or a concurrent reload.
+func (p *PlaybackWebhooks) Prepare(hooks []models.Webhook, req *http.Request, body []byte, params map[string]string, cookies map[string][]string, rows string) func() {
+	if p == nil || len(hooks) == 0 || req.Header.Get(webhookHop) == "1" {
+		return nil
+	}
+	r := templateRenderer{request: newRequestMetadata(req, req.URL.Path), readBody: func() ([]byte, error) {
+		if len(body) > 1<<20 {
+			return nil, &http.MaxBytesError{Limit: 1 << 20}
+		}
+		return body, nil
+	}}
+	r.request.pathParameters = params
+	if cookies != nil {
+		r.request.cookies = cookies
+	}
+	if rows != "" {
+		// Cell references, loops and collection helpers all use the same typed
+		// table. Keep exact JSON numbers when reconstructing the selected rows.
+		var entries []json.RawMessage
+		if len(rows) > maxTemplateOutput || json.Unmarshal([]byte(rows), &entries) != nil {
+			return nil
+		}
+		for _, entry := range entries {
+			if r.rows.AppendJSONRow(entry) != nil {
+				return nil
+			}
+		}
+	}
+	var batch webhookBatch
+	p.dispatcher.prepareBatch(&batch, hooks, &r, 0, 0)
+	return func() { p.dispatcher.dispatch(batch, 0, 0) }
 }

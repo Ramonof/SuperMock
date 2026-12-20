@@ -107,6 +107,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = e.send(context.WithoutCancel(r.Context()), 'C', receipt, nil)
 		}()
 	}
+	if reply.callbacks != nil {
+		defer reply.callbacks()
+	}
 	reply.writeTo(w, r)
 }
 

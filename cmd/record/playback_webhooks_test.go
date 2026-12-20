@@ -23,7 +23,10 @@ const localCallback = `mappings:
           delay: {type: fixed, milliseconds: 10}
 `
 
-func TestPlaybackWebhookReload(t *testing.T) {
+func TestPlaybackWebhookReload(t *testing.T)         { testWebhookReload(t, false) }
+func TestRunnerExtensionsWebhookReload(t *testing.T) { testWebhookReload(t, true) }
+
+func testWebhookReload(t *testing.T, java bool) {
 	dir := t.TempDir()
 	var denied atomic.Int32
 	bad := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { denied.Add(1) }))
@@ -35,12 +38,22 @@ func TestPlaybackWebhookReload(t *testing.T) {
 		http.Redirect(w, r, bad.URL, 307)
 	}))
 	defer receiver.Close()
-	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n")
+	if java {
+		dir = setupLocalCSV(t)
+	} else {
+		writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n")
+	}
 	write := func(target string) {
 		writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(localCallback, "TARGET", target, 1))
 	}
 	write(receiver.URL)
-	routes := startPlayback(t, 2, "--wiremock-dir", dir, "--admin-port=-1", "--allow-webhook-origin", receiver.URL)
+	var routes map[string]string
+	if java {
+		_, addresses := startExtensionFixture(t, dir, "--allow-webhook-origin", receiver.URL)
+		routes = map[string]string{"shop": addresses["Serving shop"], "Runner admin": addresses["Serving Runner admin"]}
+	} else {
+		routes = startPlayback(t, 2, "--wiremock-dir", dir, "--admin-port=-1", "--allow-webhook-origin", receiver.URL)
+	}
 	send := func(q string) {
 		if got := playbackRequest(t, "POST", routes["shop"]+"/pay?id=7&client=abc"+q, "apple", 202); got != "accepted" {
 			t.Fatal(got)
@@ -69,6 +82,41 @@ func TestPlaybackWebhookReload(t *testing.T) {
 	send("&peer=" + strings.TrimPrefix(bad.URL, "http://"))
 	send("&peer=" + strings.TrimPrefix(receiver.URL, "http://"))
 	check()
+	if java {
+		const legacy = `mappings:
+  - request:
+      method: GET
+      url: /filtered
+      customMatcher:
+        name: data-exists
+        parameters: {id: stock, query: "sku = '{{request.headers.X-Product}}'"}
+    response: {status: 204}
+    postServeActions:
+      webhook:
+        method: POST
+        url: 'TARGET/received/7'
+        headers: {X-Client: abc}
+        body: '{{originalRequest.headers.X-Product}}|{{data.items.0.price}}'
+`
+		writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(legacy, "TARGET", receiver.URL, 1))
+		writePlayback(t, dir, "shop/rate-limits.yaml", "rateLimits: {once: {rate: 1, unit: days}}\ndefault: once")
+		playbackRequest(t, "POST", reload, "", 200)
+		playbackRequest(t, "GET", routes["shop"]+"/filtered", "", 204)
+		playbackRequest(t, "GET", routes["shop"]+"/filtered", "", 429)
+		select {
+		case got := <-calls:
+			if got != "POST|/received/7|abc|1|box|7.25" {
+				t.Fatal(got)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing legacy webhook")
+		}
+		select {
+		case extra := <-calls:
+			t.Fatal("duplicate or denied webhook", extra)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 	if denied.Load() != 0 {
 		t.Fatal("followed a redirect or contacted an unapproved host")
 	}
@@ -100,7 +148,19 @@ func TestPlaybackWebhookPermissions(t *testing.T) {
 	if _, err := (modeRequest{Mode: "serve", Config: map[string]string{"allow-webhook-origin": target}}).prepare(io.Discard); err == nil {
 		t.Fatal("HTTP caller changed permissions")
 	}
-	if _, err := playbackFlags([]string{"--wiremock-jar", "runner.jar", "--allow-webhook-origin", target}, io.Discard, true); err == nil {
-		t.Fatal("Java engine silently ignored permission")
+	if _, err := playbackFlags([]string{"--wiremock-jar", "runner.jar", "--allow-webhook-origin", target}, io.Discard, true); err != nil {
+		t.Fatal(err)
 	}
+}
+
+func TestRunnerExtensionsWebhookNeedsSeparatePermission(t *testing.T) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+	writePlayback(t, dir, "shop/stub-mappings.yaml", "mappings: []")
+	writePlayback(t, dir, "other/stub-mappings.yaml", "mappings: []")
+	const target = "https://notify.example.test"
+	_, routes := startExtensionFixture(t, dir, "--allow-proxy-origin", target)
+	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(localCallback, "TARGET", target, 1))
+	playbackRequest(t, "POST", routes["Serving Runner admin"]+"/v1/serve/reload", "", 500)
+	playbackRequest(t, "POST", routes["Serving shop"]+"/pay", "", 404)
 }

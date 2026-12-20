@@ -85,6 +85,8 @@ func regularJar(path string) bool {
 }
 
 type Engine struct {
+	webhooks     *rest.PlaybackWebhooks
+	groups       callbackGroups
 	proxyOrigins runnerproxy.Origins
 	sources      rest.PlaybackSources
 	missing      func(stub, ref string)
@@ -99,14 +101,15 @@ type Engine struct {
 }
 
 type response struct {
-	Error    string
-	Delivery uint64
-	Status   int
-	Headers  http.Header
-	Body     []byte
-	Delay    int64
-	Chunks   *models.ChunkedDelay
-	Fault    models.ResponseFault
+	callbacks func()
+	Error     string
+	Delivery  uint64
+	Status    int
+	Headers   http.Header
+	Body      []byte
+	Delay     int64
+	Chunks    *models.ChunkedDelay
+	Fault     models.ResponseFault
 }
 
 func (cfg *Config) Start(ctx context.Context, bundle []byte, opts rest.PlaybackOptions) (*Engine, error) {
@@ -117,7 +120,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte, opts rest.PlaybackO
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{dir: dir, proxyOrigins: opts.ProxyOrigins, sources: opts.Sources, missing: opts.Missing, gate: make(chan struct{}, 1)}
+	e := &Engine{dir: dir, webhooks: opts.Webhooks, proxyOrigins: opts.ProxyOrigins, sources: opts.Sources, missing: opts.Missing, gate: make(chan struct{}, 1)}
 	started := false
 	defer func() {
 		if !started {
@@ -173,6 +176,7 @@ func (e *Engine) Close() {
 }
 
 type pendingLoad struct {
+	groups  callbackGroups
 	queries map[int]*rest.PlaybackDataQuery
 	limits  *rest.PlaybackRateLimits
 }
@@ -255,9 +259,23 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, pending *pen
 	timer := time.AfterFunc(45*time.Second, func() { _ = e.cmd.Process.Kill() })
 	defer timer.Stop()
 	var loaderErr, dataErr error
+	var dispatch func()
 	_, err := request.WriteTo(e.input)
 	for err == nil && e.output.Scan() {
 		line := e.output.Bytes()
+		if op == 'L' && bytes.HasPrefix(line, []byte("@")) {
+			pending.groups, loaderErr = e.callbacks(line[1:])
+			ack := "ok"
+			if loaderErr != nil {
+				ack = "invalid"
+			}
+			_, err = fmt.Fprintln(e.input, ack)
+			continue
+		}
+		if op == 'R' && bytes.HasPrefix(line, []byte("&")) {
+			dispatch = e.prepareCallbacks(line[1:])
+			continue
+		}
 		if op == 'L' && bytes.HasPrefix(line, []byte("+")) {
 			// Compile extension-provided predicates during reload, never from
 			// HTTP request data. The worker rolls back on a negative reply.
@@ -331,9 +349,10 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, pending *pen
 			return response{}, dataErr
 		}
 		reply, err := decodeReply(line)
+		reply.callbacks = dispatch
 		if err == nil && op == 'L' {
 			// Commit predicates and budgets together after JVM validation.
-			e.queries, e.limits = pending.queries, pending.limits
+			e.queries, e.limits, e.groups = pending.queries, pending.limits, pending.groups
 		}
 		return reply, err
 	}
