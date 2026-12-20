@@ -105,3 +105,33 @@ func TestGzipExclusions(t *testing.T) {
 		}
 	}
 }
+
+func TestGzipConditionalHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		method, header, value, want, etag string
+		disabled                          bool
+	}{
+		{"GET", "If-None-Match", `W/"a,b--gzip", "v1--gzip", "x"`, `W/"a,b", "v1", "x"`, `"v1--gzip"`, false},
+		{"GET", "If-Match", `W/"v1--gzip"`, `W/"v1"`, `"v1--gzip"`, false},
+		{"GET", "If-None-Match", `"v1", "prefix-v1--gzip"`, `"v1", "prefix-v1"`, `"v1"`, false},
+		{"GET", "If-None-Match", `"v1--GZIP"`, `"v1--GZIP"`, `"v1"`, false},
+		{"HEAD", "If-None-Match", `"v1--gzip"`, `"v1"`, `"v1"`, false},
+		{"GET", "If-Range", `"v1--gzip"`, `"v1--gzip"`, `"v1"`, false},
+		{"GET", "If-None-Match", `"v1--gzip"`, `"v1--gzip"`, `"v1"`, true},
+	} {
+		req := httptest.NewRequest(tc.method, "/", nil)
+		req.Header[tc.header] = []string{`"old"`, tc.value}
+		req.Header.Set("Accept-Encoding", "identity")
+		rec := httptest.NewRecorder()
+		ServeHTTP(rec, req, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if vals := r.Header.Values(tc.header); len(vals) != 2 || vals[0] != `"old"` || vals[1] != tc.want {
+				t.Fatal(tc, vals)
+			}
+			w.Header().Set("ETag", `"v1"`)
+			w.WriteHeader(304)
+		}), "always", tc.disabled)
+		if req.Header.Values(tc.header)[1] != tc.value || rec.Header().Get("ETag") != tc.etag || rec.Header().Get("Content-Encoding") != "" || rec.Code != 304 || rec.Body.Len() != 0 {
+			t.Fatal(tc, req.Header, rec)
+		}
+	}
+}

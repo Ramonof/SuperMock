@@ -32,6 +32,14 @@ func checkResponseGzip(t *testing.T, java bool) {
     response: {status: 200, body: opaque, headers: {Content-Encoding: br}}
   - request: {method: GET, urlPath: /empty}
     response: {status: 204}
+  - request:
+      method: GET
+      urlPath: /cached
+      headers:
+        If-None-Match: {equalTo: 'W/"v1"'}
+        If-Match: {equalTo: '"v2"'}
+        If-Range: {equalTo: '"v1--gzip"'}
+    response: {status: 304, headers: {ETag: 'W/"v1"'}}
 `)
 	var base string
 	if java {
@@ -39,6 +47,22 @@ func checkResponseGzip(t *testing.T, java bool) {
 		base = routes["Serving shop"]
 	} else {
 		base = startPlayback(t, 2, "--wiremock-dir", dir)["shop"]
+	}
+	cached, err := http.NewRequest("GET", base+"/cached", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached.Header.Set("Accept-Encoding", "gzip")
+	cached.Header.Set("If-None-Match", `W/"v1--gzip"`)
+	cached.Header.Set("If-Match", `"v2--gzip"`)
+	cached.Header.Set("If-Range", `"v1--gzip"`)
+	result, err := http.DefaultClient.Do(cached)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result.Body.Close()
+	if result.StatusCode != 304 || result.Header.Get("ETag") != `W/"v1--gzip"` || result.Header.Get("Content-Encoding") != "" {
+		t.Fatal(result.StatusCode, result.Header)
 	}
 	for _, tc := range []struct{ method, path, accept, encoding, want string }{
 		{"GET", "/item?q=42", "gzip", "gzip", "value=42"},

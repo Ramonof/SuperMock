@@ -56,13 +56,14 @@ var compressors = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) 
 // ServeGzip wraps only Runner HTTP services. Validation, proxy rewriting,
 // response transformers and callbacks continue to use the original body.
 func ServeGzip(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	r, validators := gzipValidators(r)
 	switch r.Method {
 	case "GET", "POST", "PUT", "PATCH", "DELETE":
 	default:
 		next.ServeHTTP(w, r)
 		return
 	}
-	out := &gzipResponse{ResponseWriter: w, enabled: acceptsGzip(r.Header) && r.Header.Get("Range") == "" &&
+	out := &gzipResponse{ResponseWriter: w, validators: validators, enabled: acceptsGzip(r.Header) && r.Header.Get("Range") == "" &&
 		!httpguts.HeaderValuesContainsToken(r.Header.Values("Cache-Control"), "no-transform")}
 	next.ServeHTTP(out, r)
 	out.finish()
@@ -88,6 +89,7 @@ type gzipResponse struct {
 	status           int
 	enabled, started bool
 	writer           *gzip.Writer
+	validators       []string
 }
 
 func (w *gzipResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -116,6 +118,18 @@ func (w *gzipResponse) start(first []byte) {
 	if h.Get("Content-Type") == "" && h.Get("Content-Encoding") == "" && len(first) > 0 {
 		h.Set("Content-Type", http.DetectContentType(first))
 	}
+	// A 304 refers to the cached representation and carries no body.
+	if w.status == http.StatusNotModified && len(w.validators) > 0 {
+		tag := gzipTag(h.Get("ETag"))
+		if tag != "" {
+			for _, line := range w.validators {
+				if strings.Contains(line, strings.TrimPrefix(tag, "W/")) {
+					h.Set("ETag", tag)
+					break
+				}
+			}
+		}
+	}
 	if compressible(h, w.status) {
 		vary := h.Values("Vary")
 		if !httpguts.HeaderValuesContainsToken(vary, "Accept-Encoding") && !httpguts.HeaderValuesContainsToken(vary, "*") {
@@ -124,8 +138,8 @@ func (w *gzipResponse) start(first []byte) {
 		if w.enabled {
 			h.Del("Content-Length")
 			h.Set("Content-Encoding", "gzip")
-			if tag := h.Get("ETag"); (strings.HasPrefix(tag, `"`) || strings.HasPrefix(tag, `W/"`)) && strings.HasSuffix(tag, `"`) && len(tag) >= 2 {
-				h.Set("ETag", tag[:len(tag)-1]+`--gzip"`)
+			if tag := gzipTag(h.Get("ETag")); tag != "" {
+				h.Set("ETag", tag)
 			}
 			w.writer = compressors.Get().(*gzip.Writer)
 			w.writer.Reset(w.ResponseWriter)
@@ -150,4 +164,32 @@ func (w *gzipResponse) FlushError() error {
 		}
 	}
 	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+// Jetty exposes the original validators to matchers, filters, templates and
+// proxy targets. Preserve the incoming request for the caller and access logs.
+func gzipValidators(r *http.Request) (*http.Request, []string) {
+	var original []string
+	for _, name := range []string{"If-Match", "If-None-Match"} {
+		for i, value := range r.Header.Values(name) {
+			if !strings.Contains(value, "--gzip") {
+				continue
+			}
+			if original == nil {
+				r = r.WithContext(r.Context())
+				r.Header = r.Header.Clone()
+			}
+			original = append(original, value)
+			r.Header[name][i] = strings.ReplaceAll(value, "--gzip", "")
+		}
+	}
+	return r, original
+}
+
+func gzipTag(tag string) string {
+	opaque := strings.TrimPrefix(tag, "W/")
+	if len(opaque) < 2 || opaque[0] != '"' || opaque[len(opaque)-1] != '"' || strings.Contains(opaque[1:len(opaque)-1], `"`) {
+		return ""
+	}
+	return tag[:len(tag)-1] + `--gzip"`
 }
