@@ -60,7 +60,8 @@ var federationScalars = map[string][]string{
 }
 
 func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error) {
-	names := map[string]string{}
+	names := map[string]string{"Purpose": "link__Purpose", "Import": "link__Import"}
+	var explicitLink bool
 	namespace := ""
 	minor := -1 // No federation link indicates Federation 1.
 	available := func(name string) bool {
@@ -94,6 +95,20 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 			if url == nil {
 				return nil, "", errors.New("missing subgraph @link URL")
 			}
+			imports, err := linkImports(d)
+			if err != nil {
+				return nil, "", err
+			}
+			if strings.TrimSuffix(url.Value.Raw, "/") == "https://specs.apollo.dev/link/v1.0" {
+				if explicitLink {
+					return nil, "", errors.New("multiple link specification links")
+				}
+				explicitLink = true
+				if err := linkSpecification(names, d, imports); err != nil {
+					return nil, "", err
+				}
+				continue
+			}
 			match := federationURL.FindStringSubmatch(url.Value.Raw)
 			if match == nil {
 				return nil, "", errors.New("unsupported subgraph @link URL")
@@ -106,46 +121,16 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 				return nil, "", errors.New("invalid federation version")
 			}
 			minor = version
-			namespace = "federation"
-			if as := d.Arguments.ForName("as"); as != nil {
-				namespace = as.Value.Raw
-				if !graphName.MatchString(namespace) {
-					return nil, "", errors.New("invalid federation namespace")
-				}
+			namespace, err = linkNamespace(d, "federation")
+			if err != nil {
+				return nil, "", err
 			}
-			if imports := d.Arguments.ForName("import"); imports != nil {
-				values, err := imports.Value.Value(nil)
-				if err != nil {
-					return nil, "", err
+			for imported, alias := range imports {
+				name, isDirective := strings.CutPrefix(imported, "@")
+				if (isDirective && federationDirectives[name] == "") || (!isDirective && federationScalars[name] == nil) || !available(name) {
+					return nil, "", fmt.Errorf("invalid or unsupported federation import %q", imported)
 				}
-				list, ok := values.([]any)
-				if !ok {
-					return nil, "", errors.New("expected a list of federation imports")
-				}
-				for _, v := range list {
-					name, ok := v.(string)
-					alias := name
-					if !ok {
-						obj, _ := v.(map[string]any)
-						name, _ = obj["name"].(string)
-						alias = name
-						if as, present := obj["as"]; present {
-							alias, _ = as.(string)
-						}
-					}
-					if strings.HasPrefix(name, "@") && strings.HasPrefix(alias, "@") {
-						name, alias = name[1:], alias[1:]
-						if federationDirectives[name] == "" {
-							return nil, "", fmt.Errorf("unknown federation directive %q", name)
-						}
-					} else if federationScalars[name] == nil {
-						return nil, "", errors.New("expected a federation directive or scalar import")
-					}
-					if !available(name) || !graphName.MatchString(alias) || names[name] != "" {
-						return nil, "", fmt.Errorf("invalid or unsupported federation import %q", name)
-					}
-					names[name] = alias
-				}
+				names[name] = strings.TrimPrefix(alias, "@")
 			}
 		}
 	}
@@ -223,7 +208,9 @@ func prepareSubgraph(sdl *ast.SchemaDocument, document string) (*subgraph, error
 		}
 	}
 	var extra strings.Builder
-	extra.WriteString("scalar _Any\nscalar link__Import\nenum link__Purpose { SECURITY EXECUTION }\ntype _Service { sdl: String! }\ndirective @link(url: String!, as: String, for: link__Purpose, import: [link__Import]) repeatable on SCHEMA\n")
+	extra.WriteString("scalar _Any\ntype _Service { sdl: String! }\n")
+	fmt.Fprintf(&extra, "scalar %s\nenum %s { SECURITY EXECUTION }\n", names["Import"], names["Purpose"])
+	fmt.Fprintf(&extra, "directive @link(url: String!, as: String, for: %s, import: [%s]) repeatable on SCHEMA\n", names["Purpose"], names["Import"])
 	var directives []string
 	for scalar := range federationScalars {
 		if alias := names[scalar]; alias != "" {
