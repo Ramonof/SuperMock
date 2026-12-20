@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sync/atomic"
 
 	"strconv"
@@ -368,6 +371,62 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 		call("DELETE", mapping, peer, "", 200)
 		call("GET", file, peer, "", 404)
 	})
+	t.Run("RecordingTransformers", func(t *testing.T) {
+		for _, raw := range []string{`"withExtensions":true`, `"transformers":[""]`, `"transformers":[3]`, `"transformerParameters":[]`, `"transformerParameters":{"key":1,"key":2}`} {
+			call("POST", start, peer, body+","+raw+"}", 400)
+			call("POST", snap, peer, "{"+raw+"}", 400)
+		}
+		// The Cloud example only changes a header if the extension is installed.
+		const options = `"transformers":["modify-response-header"],"transformerParameters":{"headerValue":"123"}`
+		call("POST", start, peer, body+`,"persist":false,`+options+"}", 200)
+		reply := call("DELETE", target, "", "", 202)
+		plain := call("POST", stop, peer, "", 200)
+		if !strings.Contains(plain, reply) || strings.Contains(plain, "X-Captured") || strings.Contains(plain, "headerValue") {
+			t.Fatal(plain)
+		}
+		t.Run("JDK", func(t *testing.T) {
+			configureRecordingExtensions(t)
+			withExtensions := workspaceTestCall(t, newWorkspaceHTTP(mux.NewRouter(), store, 0))
+			withExtensions("POST", start, peer, body+","+options+"}", 200)
+			expected := withExtensions("DELETE", target, "", "", 202)
+			call("POST", stop, peer, "", 503)
+			failed := withExtensions("POST", snap, peer, "{"+strings.Replace(options, "123", "fail", 1)+"}", 422)
+			if strings.Contains(failed, "private failure") {
+				t.Fatal(failed)
+			}
+			preview := withExtensions("POST", snap, peer, `{"persist":false,"transformers":["missing"]}`, 200)
+			if !strings.Contains(preview, "recorded /stock?a=1") || strings.Contains(preview, "X-Captured") || !strings.Contains(preview, expected) {
+				t.Fatal(preview)
+			}
+			result := withExtensions("POST", stop, peer, "", 200)
+			var batch struct {
+				Mappings []struct {
+					ID       string
+					Response struct{ Headers map[string]any }
+				}
+			}
+			if json.Unmarshal([]byte(result), &batch) != nil || len(batch.Mappings) != 1 || batch.Mappings[0].Response.Headers["X-Captured"] != "123" || !strings.Contains(result, expected) {
+				t.Fatal(result)
+			}
+			mapping := path + "/mappings/" + batch.Mappings[0].ID
+			if saved := call("GET", mapping, peer, "", 200); !strings.Contains(saved, `"X-Captured":"123"`) {
+				t.Fatal(saved)
+			}
+			call("DELETE", mapping, peer, "", 200)
+			withExtensions("POST", start, peer, body+","+strings.Replace(options, "123", "fail", 1)+"}", 200)
+			withExtensions("DELETE", target, "", "", 202)
+			withExtensions("POST", stop, peer, "", 422)
+			if status := withExtensions("GET", links["status"], peer, "", 200); !strings.Contains(status, `"Recording"`) {
+				t.Fatal(status)
+			}
+			var session struct{ ID string }
+			if err := json.Unmarshal([]byte(call("GET", native, peer, "", 200)), &session); err != nil {
+				t.Fatal(err)
+			}
+			call("DELETE", native+"?discard=true&id="+session.ID, peer, "", 200)
+			call("DELETE", target, "", "", 404)
+		})
+	})
 	t.Run("JournalResponses", func(t *testing.T) {
 		settings := "/api/v1/projects/" + strconv.Itoa(p.ID) + "/journal-settings"
 		grant("read")
@@ -458,4 +517,36 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	call("DELETE", native+"?id="+active.ID+"&discard=true", owner, "", 200)
 	call("POST", stop, owner, "", 409)
 	call("DELETE", path, owner, "", 204)
+}
+
+func configureRecordingExtensions(t *testing.T) {
+	t.Helper()
+	core := os.Getenv("SUPERMOCK_TEST_WIREMOCK_JAR")
+	if core == "" {
+		t.Skip("set SUPERMOCK_TEST_WIREMOCK_JAR and JAVA_HOME to exercise recording extensions")
+	}
+	dir := t.TempDir()
+	classes, plugins := filepath.Join(dir, "classes"), filepath.Join(dir, "plugins")
+	spi := filepath.Join(classes, "META-INF", "services")
+	for _, folder := range []string{spi, plugins} {
+		if err := os.MkdirAll(folder, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for iface, provider := range map[string]string{"Extension": "fixture.RecordingFixture", "ExtensionFactory": "fixture.RecordingFixture$Factory"} {
+		if err := os.WriteFile(filepath.Join(spi, "com.github.tomakehurst.wiremock.extension."+iface), []byte(provider+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	build := func(tool string, args ...string) {
+		out, err := exec.Command(filepath.Join(os.Getenv("JAVA_HOME"), "bin", tool), args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", tool, err, out)
+		}
+	}
+	build("javac", "-proc:none", "-cp", core, "-d", classes, "../internal/runnerext/jvm/testdata/RecordingFixture.java")
+	build("jar", "cf", filepath.Join(plugins, "fixture.jar"), "-C", classes, ".")
+	t.Setenv("WMC_API_TOKEN", "must not be inherited")
+	t.Setenv("SUPERMOCK_RECORDING_WIREMOCK_JAR", core)
+	t.Setenv("SUPERMOCK_RECORDING_EXTENSIONS", plugins)
 }

@@ -20,13 +20,19 @@ type recordingPeer struct {
 }
 
 type recordingConfig struct {
-	origins map[string]bool
-	clients map[recordingPeer]*http.Client
-	tlsErr  error
+	transform    recordingTransform
+	transformErr error
+	origins      map[string]bool
+	clients      map[recordingPeer]*http.Client
+	tlsErr       error
 }
 
 func loadRecordingConfig(logger *slog.Logger) recordingConfig {
 	cfg := recordingConfig{origins: recordingOrigins()}
+	cfg.transform, cfg.transformErr = loadRecordingTransformers()
+	if cfg.transformErr != nil && logger != nil {
+		logger.Error("invalid recording extensions configuration", "error", cfg.transformErr)
+	}
 	path := os.Getenv("SUPERMOCK_RECORDING_TLS_FILE")
 	if path != "" {
 		cfg.clients, cfg.tlsErr = loadRecordingClients(path, cfg.origins)

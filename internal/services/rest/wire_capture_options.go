@@ -24,6 +24,11 @@ type captureSpec struct {
 
 func (opts wireRecordingOptions) compile() (captureSpec, error) {
 	spec := captureSpec{allHeaders: opts.AllHeaders}
+	for _, name := range opts.Transformers {
+		if strings.TrimSpace(name) == "" || strings.ContainsRune(name, 0) {
+			return spec, errors.New("invalid recording transformer name")
+		}
+	}
 	if opts.AllHeaders && opts.Headers != nil || !opts.AllHeaders && opts.ExcludeHeaders != nil {
 		return spec, errors.New("captureAllHeaders conflicts with captureHeaders and is required by excludeHeaders")
 	}

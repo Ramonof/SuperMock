@@ -56,6 +56,9 @@ func (s *Rest) snapshotWireRecording(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid snapshot filter or capture options", 400)
 		return
 	}
+	if !s.recording.checkTransformers(w, input.wireRecordingOptions) {
+		return
+	}
 	store, ok := s.stubProvider.(recordingEvents)
 	if !ok {
 		http.Error(w, "recording journal unavailable", 503)
@@ -90,7 +93,7 @@ func (s *Rest) snapshotWireRecording(w http.ResponseWriter, r *http.Request) {
 		recordingFailure(w, err)
 		return
 	}
-	batch := recordedBatch{project: project, request: r, options: input.wireRecordingOptions}
+	batch := recordedBatch{project: project, request: r, options: input.wireRecordingOptions, transform: s.recording.transform}
 	if !batch.persist() || len(group) == 0 {
 		_, err = batch.plan(nil, group)
 	} else {

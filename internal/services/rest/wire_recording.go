@@ -51,6 +51,8 @@ type wireRecorder interface {
 }
 
 type wireRecordingOptions struct {
+	Transformers   []string                        `json:"transformers,omitempty"`
+	Parameters     map[string]json.RawMessage      `json:"transformerParameters,omitempty"`
 	Extract        *extractBodyCriteria            `json:"extractBodyCriteria,omitempty"`
 	AllHeaders     bool                            `json:"captureAllHeaders,omitempty"`
 	ExcludeHeaders []string                        `json:"excludeHeaders,omitempty"`
@@ -60,6 +62,13 @@ type wireRecordingOptions struct {
 	Headers        map[string]captureHeaderOptions `json:"captureHeaders,omitempty"`
 	Persist        *bool                           `json:"persist,omitempty"`
 	Repeats        *bool                           `json:"repeatsAsScenarios,omitempty"`
+}
+
+// Keep server configuration out of the client-supplied options. An active
+// session must not silently lose its transformers if another node stops it.
+type storedRecordingOptions struct {
+	wireRecordingOptions
+	WithExtensions bool `json:"withExtensions,omitempty"`
 }
 
 func recordingInput(w http.ResponseWriter, r *http.Request, input any) bool {
@@ -81,6 +90,10 @@ func recordingInput(w http.ResponseWriter, r *http.Request, input any) bool {
 }
 
 func recordingFailure(w http.ResponseWriter, err error) {
+	if errors.Is(err, errRecordingTransformer) {
+		http.Error(w, "cannot transform recorded mappings", http.StatusUnprocessableEntity)
+		return
+	}
 	if errors.Is(err, storage.ErrConflict) {
 		http.Error(w, "recording session or mappings conflict", 409)
 		return
@@ -110,6 +123,9 @@ func (s *Rest) startWireRecording(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected an HTTP(S) targetBaseUrl", 400)
 		return
 	}
+	if !s.recording.checkTransformers(w, input.wireRecordingOptions) {
+		return
+	}
 	if !s.recording.origins[recordingOrigin(u)] {
 		http.Error(w, "recording origin is not configured", 403)
 		return
@@ -119,7 +135,7 @@ func (s *Rest) startWireRecording(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "recording unavailable", 503)
 		return
 	}
-	options, err := json.Marshal(input.wireRecordingOptions)
+	options, err := json.Marshal(storedRecordingOptions{wireRecordingOptions: input.wireRecordingOptions, WithExtensions: s.recording.transform != nil})
 	if err != nil || len(options) > 65536 {
 		http.Error(w, "invalid recording options", 400)
 		return
@@ -204,12 +220,20 @@ func (s *Rest) stopWireRecording(w http.ResponseWriter, r *http.Request) {
 		recordingFailure(w, storage.ErrConflict)
 		return
 	}
-	var opts wireRecordingOptions
-	if err = json.Unmarshal([]byte(session.WireOptions), &opts); err != nil {
+	var stored storedRecordingOptions
+	if err = json.Unmarshal([]byte(session.WireOptions), &stored); err != nil {
 		recordingFailure(w, err)
 		return
 	}
-	batch := recordedBatch{request: r, project: project, options: opts}
+	if stored.WithExtensions != (s.recording.transform != nil) {
+		http.Error(w, "recording extension configuration changed", http.StatusServiceUnavailable)
+		return
+	}
+	opts := stored.wireRecordingOptions
+	if !s.recording.checkTransformers(w, opts) {
+		return
+	}
+	batch := recordedBatch{request: r, project: project, options: opts, transform: s.recording.transform}
 	err = store.FinishWireRecording(r.Context(), project, session.ID, batch.persist(), batch.plan)
 	if err != nil {
 		recordingFailure(w, err)
@@ -231,10 +255,11 @@ func (b *recordedBatch) respond(w http.ResponseWriter) {
 }
 
 type recordedBatch struct {
-	request *http.Request
-	project int
-	options wireRecordingOptions
-	output  []wireMapping
+	transform recordingTransform
+	request   *http.Request
+	project   int
+	options   wireRecordingOptions
+	output    []wireMapping
 }
 
 func (b *recordedBatch) persist() bool { return b.options.Persist == nil || *b.options.Persist }
@@ -242,6 +267,16 @@ func (b *recordedBatch) persist() bool { return b.options.Persist == nil || *b.o
 // Resolve duplicates within this session first, so previous project mappings
 // cannot consume a recorded request. Assign the response UUIDs before commit.
 func (b *recordedBatch) plan(current []models.RestStub, group []json.RawMessage) ([]models.RestStub, error) {
+	if b.transform != nil && len(group) > 0 {
+		transformed, err := b.transform(b.request.Context(), b.options.Transformers, b.options.Parameters, group)
+		if err != nil || len(transformed) != len(group) {
+			return nil, errRecordingTransformer
+		}
+		group, err = validateTransformedCaptures(b.project, transformed)
+		if err != nil {
+			return nil, errRecordingTransformer
+		}
+	}
 	policy := recording.CreateScenarios
 	if b.options.Repeats != nil && !*b.options.Repeats {
 		var unique recording.Bundle
