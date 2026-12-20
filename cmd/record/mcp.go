@@ -33,6 +33,9 @@ const (
 )
 
 func runMCP(ctx context.Context, args []string, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "serve" {
+		return serveRemoteMCP(ctx, args[1:], stderr)
+	}
 	server, err := newMCPServer(args, stderr)
 	if err != nil {
 		return err
@@ -77,14 +80,7 @@ func newMCPServer(args []string, stderr io.Writer) (*mcpTools, error) {
 	if err := tools.files(*fileDir); err != nil {
 		return nil, err
 	}
-	tools.projects()
-	tools.templates()
-	tools.stubs()
-	tools.journal()
-	tools.sources()
-	tools.sourceChanges()
-	tools.settings()
-	tools.documentation()
+	tools.managementTools()
 	var auth httpAuthMap
 	if !*noAuth && !*readOnly && !disabled["make_http_request"] {
 		auth, err = loadHTTPAuth(*authFile, client.token)
@@ -98,6 +94,17 @@ func newMCPServer(args []string, stderr io.Writer) (*mcpTools, error) {
 		return nil, fmt.Errorf("unknown disabled tool %q", name)
 	}
 	return tools, nil
+}
+
+func (tools *mcpTools) managementTools() {
+	tools.projects()
+	tools.templates()
+	tools.stubs()
+	tools.journal()
+	tools.sources()
+	tools.sourceChanges()
+	tools.settings()
+	tools.documentation()
 }
 
 func registerTool[I any](t *mcpTools, name, description string, access toolAccess, call func(context.Context, I) (any, error)) {
