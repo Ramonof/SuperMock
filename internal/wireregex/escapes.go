@@ -48,6 +48,7 @@ func expandEscapes(expr string) (string, error) {
 			continue
 		}
 		var r rune
+		var set string
 		n := 2
 		switch expr[i+1] {
 		case 'Q':
@@ -58,6 +59,12 @@ func expandEscapes(expr string) (string, error) {
 				i += end + 4
 			}
 			continue
+		case 'p', 'P':
+			set, n = readProperty(expr[i:])
+			if n == 0 {
+				i += 2
+				continue
+			}
 		case 'u':
 			var err error
 			r, n, err = unicodeEscape(expr[i:])
@@ -78,9 +85,13 @@ func expandEscapes(expr string) (string, error) {
 			continue
 		}
 		out.WriteString(expr[start:i])
-		out.WriteString(`\x{`)
-		out.WriteString(strconv.FormatInt(int64(r), 16))
-		out.WriteByte('}')
+		if set != "" {
+			out.WriteString(set)
+		} else {
+			out.WriteString(`\x{`)
+			out.WriteString(strconv.FormatInt(int64(r), 16))
+			out.WriteByte('}')
+		}
 		i += n
 		start = i
 		if out.Len()-start > 1<<20 {
