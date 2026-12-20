@@ -121,8 +121,10 @@ func generateSchemaExample(s *openapi3.Schema, field string) (json.RawMessage, e
 }
 
 type sampleBudget struct {
-	nodes, bytes int
-	patterns     map[*openapi3.Schema]func() string
+	nodes, bytes      int
+	patterns          map[*openapi3.Schema]func() string
+	alternativeChecks int
+	nextAlternative   map[*openapi3.Schema]int
 }
 
 func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
@@ -161,11 +163,8 @@ func (b *sampleBudget) generate(s *openapi3.Schema, field string) (any, error) {
 		}
 		return value, err
 	}
-	if len(s.OneOf) > 0 {
-		return b.generate(s.OneOf[0].Value, field)
-	}
-	if len(s.AnyOf) > 0 {
-		return b.generate(s.AnyOf[0].Value, field)
+	if len(s.OneOf) > 0 || len(s.AnyOf) > 0 {
+		return b.alternative(s, field)
 	}
 	switch {
 	case s.Type.Is("object") || len(s.Properties) > 0 || len(s.AllOf) > 0:
