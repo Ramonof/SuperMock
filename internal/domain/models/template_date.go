@@ -201,6 +201,8 @@ func useDateTimeFormatter(format string) bool {
 			i++
 		}
 		switch c {
+		case '[', ']':
+			return true
 		case 'y', 'Y':
 			year = true
 		case 'u':

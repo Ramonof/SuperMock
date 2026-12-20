@@ -21,6 +21,12 @@ var parseDateExamples = []struct{ source, want string }{
 	{`{{parseDate '2024-060' format='uuuu-DDD'}}`, "2024-02-29T00:00:00Z"},
 	{`{{parseDate '2024-02-29 12:12:12+05:30' format='uuuu-MM-dd HH:mm:ssXXX'}}`, "2024-02-29T12:12:12+05:30"},
 	{`{{date (parseDate '2024-02-29 12:12:12.123456' format='uuuu-MM-dd HH:mm:ss.SSSSSS') format='SSS'}}`, "123"},
+	{`{{parseDate '2024-02-29 11:12:13.123456' format='yyyy-MM-dd[ HH:mm[:ss[.SSSSSS]]]'}}`, "2024-02-29T11:12:13Z"},
+	{`{{parseDate '2024-02-29 11:12' format='yyyy-MM-dd[ HH:mm[:ss[.SSSSSS]]]'}}`, "2024-02-29T11:12:00Z"},
+	{`{{parseDate '2024-02-29' format='yyyy-MM-dd[ HH:mm[:ss[.SSSSSS]]]'}}`, "2024-02-29T00:00:00Z"},
+	{`{{parseDate '2024-02-29T23:45+05:30' format="yyyy-MM-dd['T'HH:mm[:ss][XXX]]"}}`, "2024-02-29T23:45:00+05:30"},
+	{`{{parseDate '2024-02-29' format="yyyy-MM-dd['T'HH:mm[:ss][XXX]]"}}`, "2024-02-29T00:00:00Z"},
+	{`{{date (parseDate '2024-02-29 12:12:12+05:30' format='uuuu-MM-dd HH:mm:ssXXX') format='yyyy-MM-dd HH:mm:ss Z'}}`, "2024-02-29 12:12:12 +0530"},
 }
 
 func TestParseDateReferenceCases(t *testing.T) {
@@ -112,5 +118,31 @@ class DateReference {
 	}
 	if index != len(parseDateExamples) {
 		t.Fatalf("received %d reference results: %s", index, output)
+	}
+}
+
+func TestParseDateOptionalSections(t *testing.T) {
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Pattern", "yyyy-MM-dd[ HH:mm[:ss]]")
+	req.Header.Set("Stamp", "2024-02-29 13:01")
+	r := templateRenderer{request: newRequestMetadata(req, "/")}
+	for source, want := range map[string]string{
+		`{{parseDate request.headers.Stamp format=request.headers.Pattern.first}}`: "2024-02-29T13:01:00Z",
+		`{{parseDate '2024-02-29[11:12]' format="yyyy-MM-dd'['HH:mm']'"}}`:         "2024-02-29T11:12:00Z",
+		`{{parseDate '29 février 2024' format='d MMMM yyyy[ HH:mm]' locale='fr'}}`: "2024-02-29T00:00:00Z",
+	} {
+		if got, err := r.render(source, 256); err != nil || got != want {
+			t.Errorf("%s: got %q (%v), want %q", source, got, err, want)
+		}
+	}
+	for _, format := range []string{"yyyy-MM-dd[ HH:mm", "yyyy-MM-dd]", "yyyy-MM-dd" + strings.Repeat("[", 17) + "HH" + strings.Repeat("]", 17)} {
+		if _, err := parseRequestTemplate("{{parseDate '2024-02-29' format='" + format + "'}}"); err == nil {
+			t.Errorf("accepted %q", format)
+		}
+	}
+	for _, input := range []string{"", "2024-02-29 11:", "2024-02-29 11:12:", "2024-02-29 11:12:60", "2024-02-29 11:12:13+"} {
+		if _, err := r.render("{{parseDate '"+input+"' format='yyyy-MM-dd[ HH:mm[:ss]]'}}", 256); err == nil {
+			t.Errorf("accepted %q", input)
+		}
 	}
 }
