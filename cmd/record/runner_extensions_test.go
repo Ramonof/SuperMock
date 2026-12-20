@@ -492,6 +492,8 @@ func TestRunnerExtensionsLoaderData(t *testing.T) {
 		playbackRequest(t, "GET", addr+"/stock?sku=box", "", 200)
 		playbackRequest(t, "GET", addr+"/stock?sku=small", "", 404)
 	}
+	playbackRequest(t, "POST", base+"/loaded-data", strings.Repeat("x", (1<<20)+1), 413)
+	playbackRequest(t, "POST", base+"/loaded-data", strings.Repeat("x", 1<<20), 404)
 	checkFirst(base)
 	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(csvPlaybackBundle("stock"), "qty > 2", "qty < 3", 1))
 	// The second loader run returns a malformed predicate. Neither the

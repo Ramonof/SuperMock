@@ -243,7 +243,7 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, queries map[
 	request.WriteByte('\n')
 	timer := time.AfterFunc(45*time.Second, func() { _ = e.cmd.Process.Kill() })
 	defer timer.Stop()
-	var loaderErr error
+	var loaderErr, dataErr error
 	_, err := request.WriteTo(e.input)
 	for err == nil && e.output.Scan() {
 		line := e.output.Bytes()
@@ -266,6 +266,9 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, queries map[
 		if op == 'R' && bytes.HasPrefix(line, []byte("?")) {
 			rows, lookupErr := e.lookup(line[1:])
 			if lookupErr != nil {
+				// Let the worker finish this exchange before reporting the
+				// original lookup failure to the HTTP handler.
+				dataErr = lookupErr
 				rows = "null"
 			}
 			_, err = io.WriteString(e.input, rows+"\n")
@@ -282,6 +285,9 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte, queries map[
 		}
 		if loaderErr != nil {
 			return response{}, fmt.Errorf("extension mappings: %w", loaderErr)
+		}
+		if dataErr != nil {
+			return response{}, dataErr
 		}
 		reply, err := decodeReply(line)
 		if err == nil && op == 'L' {

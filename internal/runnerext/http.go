@@ -3,6 +3,7 @@ package runnerext
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -84,6 +85,11 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, err := e.send(runnerproxy.ListenerContext(r), op, payload, nil)
 	if err != nil {
+		var large *http.MaxBytesError
+		if errors.As(err, &large) {
+			http.Error(w, "request body exceeds 1 MiB for data-exists", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "WireMock extension processing failed", 502)
 		return
 	}

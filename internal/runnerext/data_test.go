@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -123,6 +124,37 @@ func TestRunnerExtensionsLoaderQueryProtocol(t *testing.T) {
 		t.Fatal(err, e.queries)
 	}
 	if !strings.Contains(input.String(), "\nok\nL[]\ninvalid\nL[]\n") {
+		t.Fatal(input.String())
+	}
+}
+
+func TestRunnerExtensionsBodyLimitProtocol(t *testing.T) {
+	q, err := rest.CompilePlaybackDataQuery([]byte(`{"name":"data-exists","parameters":{"id":"stock","query":"sku = '{{request.body}}'"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := json.Marshal(map[string]any{"index": 0, "method": "POST", "url": "/cart", "body": make([]byte, (1<<20)+1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replies := "?" + string(request) + "\n" + `{"error":"IllegalStateException"}
+{"status":201}
+?{"index":42,"method":"POST","url":"/cart"}
+{"error":"IllegalStateException"}
+`
+	input := new(loaderInput)
+	e := &Engine{gate: make(chan struct{}, 1), input: input, output: bufio.NewScanner(strings.NewReader(replies)),
+		queries: map[int]*rest.PlaybackDataQuery{0: q}, sources: rest.PlaybackSources{"stock": func() (models.CSVTable, bool) { return models.CSVTable{}, true }},
+	}
+	e.output.Buffer(nil, 2<<20)
+	for _, status := range []int{413, 201, 502} {
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, httptest.NewRequest("POST", "/cart", nil))
+		if w.Code != status {
+			t.Fatalf("got %d %q, want %d", w.Code, w.Body.String(), status)
+		}
+	}
+	if strings.Count(input.String(), "\nnull\n") != 2 {
 		t.Fatal(input.String())
 	}
 }
