@@ -183,7 +183,7 @@ func NewLocalizedDateParser(format string, locale *datelocale.Locale) (TemplateD
 	if err != nil {
 		return TemplateDateParser{}, err
 	}
-	pattern.resolveLocalZone = true
+	pattern.resolution = templateDateValue
 	parser := TemplateDateParser{pattern: pattern}
 	// A region in z selects DateTimeFormatter semantics, including the
 	// precision of S. Preserve the legacy parser for short zone labels.
@@ -191,7 +191,7 @@ func NewLocalizedDateParser(format string, locale *datelocale.Locale) (TemplateD
 		for _, token := range pattern.fields {
 			if token[0] == 'z' {
 				if modern, err := compileLocalePattern(format, false, locale); err == nil {
-					modern.resolveLocalZone = true
+					modern.resolution = templateDateValue
 					parser.region = modern
 				}
 				break

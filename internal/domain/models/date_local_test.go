@@ -82,3 +82,21 @@ class MatcherReference {
 		t.Fatalf("%v: %s", err, out)
 	}
 }
+
+var regionalDateMatches = []dateMatchExample{
+	{"UTC", "2024-03-10T07:30Z", "2024-03-10 02:30 America/New_York", "yyyy-MM-dd HH:mm VV", true},
+	{"UTC", "2024-03-10T07:30Z", "2024-03-10 02:30 America/New_York", "yyyy-MM-dd HH:mm z", true},
+	{"UTC", "2024-10-27T00:30Z", "2024-10-27 02:30 Europe/Paris", "yyyy-MM-dd HH:mm zzz", true},
+	{"UTC", "2024-10-27T00:30Z", "2024-10-27 02:30 Central European Standard Time", "yyyy-MM-dd HH:mm zzzz", true},
+	{"UTC", "2024-10-27T01:30Z", "2024-10-27 02:30 Europe/Paris +01:00", "yyyy-MM-dd HH:mm VV XXX", true},
+	{"UTC", "2024-10-27T02:30Z", "2024-10-27 02:30 Europe/Paris Z", "yyyy-MM-dd HH:mm VV XXX", true},
+	{"UTC", "2024-10-27T02:30", "2024-10-27 02:30 Europe/Paris Z", "yyyy-MM-dd HH:mm VV XXX", true},
+	{"UTC", "2024-10-27T00:00Z", "2024-10-27 Europe/Paris", "yyyy-MM-dd[ HH:mm] VV", true},
+	{"America/New_York", "2024-10-27T04:00Z", "2024-10-27 +04:00", "yyyy-MM-dd XXX", true},
+	{"UTC", "2024-03-10T02:30", "2024-03-10 02:30 America/New_York", "yyyy-MM-dd HH:mm VV", true},
+	{"UTC", "2024-03-10T03:30", "2024-03-10T02:30-05:00[America/New_York]", "", true},
+	{"UTC", "2024-01-01T00:00Z", "2024-01-01 00:00 Invalid/Zone", "yyyy-MM-dd HH:mm VV", false},
+}
+
+func TestRegionalDateMatches(t *testing.T)         { checkDateMatches(t, regionalDateMatches) }
+func TestWireMockRegionalDateMatches(t *testing.T) { checkDateReference(t, regionalDateMatches) }

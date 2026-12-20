@@ -73,6 +73,10 @@ func compileDate(before, after, equal *string, format, language string, adjust D
 		if err != nil {
 			return nil, err
 		}
+		rule.pattern.resolution = localDateMatch
+		if rule.zoned || rule.now {
+			rule.pattern.resolution = zonedDateMatch
+		}
 	}
 	return rule, nil
 }

@@ -13,19 +13,30 @@ import (
 	"SuperStub/internal/domain/models/datelocale"
 )
 
+// The same input grammar is shared by CSV, parseDate and request matchers.
+// Only a zoned comparison or parseDate needs to resolve a region to an instant.
+type dateResolution uint8
+
+const (
+	strictDateFields dateResolution = iota
+	templateDateValue
+	localDateMatch
+	zonedDateMatch
+)
+
 // Keep literals out of Go's reference-time layout: quoted Java text such as
 // 'Jan 2006' must match verbatim, even though it has special meaning to Go.
 type datePattern struct {
-	locale           *datelocale.Locale
-	template         bool
-	resolveLocalZone bool // parseDate resolves region IDs using ZonedDateTime rules
-	hasClock         bool
-	hasEra           bool
-	timestampUnit    string
-	match            *regexp.Regexp
-	fields           []string
-	legacy           string
-	legacyZoned      bool
+	locale        *datelocale.Locale
+	template      bool
+	resolution    dateResolution
+	hasClock      bool
+	hasEra        bool
+	timestampUnit string
+	match         *regexp.Regexp
+	fields        []string
+	legacy        string
+	legacyZoned   bool
 }
 
 func compileDatePattern(pattern string) (*datePattern, error) {
@@ -584,7 +595,8 @@ func (p *datePattern) parseFields(match []string) (time.Time, bool, error) {
 		layout.WriteString("2006|01|02|")
 		values.WriteString(inferred.Format("2006|01|02|"))
 	}
-	if p.resolveLocalZone && hasZone && clock.hour24 < 0 && clock.hour12 < 0 {
+	withoutTime := clock.hour24 < 0 && clock.hour12 < 0
+	if p.resolution == templateDateValue && hasZone && withoutTime {
 		return time.Time{}, false, errors.New("a region in parseDate requires a time of day")
 	}
 	hour, err := clock.resolve(p.template)
@@ -608,10 +620,17 @@ func (p *datePattern) parseFields(match []string) (time.Time, bool, error) {
 		}
 		offset = &resolved
 	}
+	// A formatter can read the original LocalDateTime even if the supplied
+	// zone would move it across a gap. With no clock WireMock falls back
+	// to LocalDate.atStartOfDay(), after validating the zone syntax.
+	if p.resolution == localDateMatch || p.resolution == zonedDateMatch && withoutTime {
+		loc, hasZone, offset = time.UTC, false, nil
+	}
+	resolveRegion := hasZone && p.resolution != strictDateFields
 	zone := loc
 	if offset != nil {
 		zone = time.FixedZone("", *offset)
-	} else if p.resolveLocalZone && hasZone {
+	} else if resolveRegion {
 		// Validate the original wall clock before resolving gaps or overlaps.
 		zone = time.UTC
 	}
@@ -629,7 +648,7 @@ func (p *datePattern) parseFields(match []string) (time.Time, bool, error) {
 	if era.present && (t.Year() <= 0) != (era.shift != 0) {
 		return time.Time{}, false, errors.New("date conflicts with era")
 	}
-	if hasZone && p.resolveLocalZone {
+	if resolveRegion {
 		if offset == nil {
 			t = resolveLocalDateTime(t, loc)
 		} else {
