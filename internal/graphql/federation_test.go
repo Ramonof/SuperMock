@@ -99,3 +99,36 @@ func TestDiscoverLargeSubgraph(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSubgraphCostMetadata(t *testing.T) {
+	const doc = `extend schema @link(url:"https://specs.apollo.dev/federation/v2.9", import:["@key", {name:"@cost",as:"@weight"}, "@listSize"])
+ type Query { products(first:Int @weight(weight:1)): [Product!]! @listSize(slicingArguments:["first"], requireOneSlicingArgument:false) }
+ type Product @key(fields:"sku") @weight(weight:3){sku:ID! title:String @weight(weight:2)}
+ `
+	for _, source := range []string{doc, strings.Replace(doc, "v2.9", "v2.10", 1),
+		`extend schema @link(url:"https://specs.apollo.dev/federation/v2.9",as:"fed")
+ type Query { items: [Int] @fed__listSize(assumedSize:8) @fed__cost(weight:2) }`} {
+		schema, err := CompileProjectSchema(source, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := Generate(schema, httptest.NewRequest("POST", "/", nil), []byte(`{"query":"{ _service { sdl } }"}`), nil)
+		if err != nil || result["_service"].(map[string]any)["sdl"] != source {
+			t.Fatal(err, result)
+		}
+	}
+	for _, bad := range []string{
+		strings.Replace(doc, "v2.9", "v2.8", 1), strings.Replace(doc, "(weight:1)", "", 1),
+		strings.Replace(doc, "@weight(weight:3)", "@listSize(assumedSize:1)", 1),
+		strings.Replace(doc, "@weight(weight:3)", "@cost(weight:3)", 1),
+		`type Query { items:[Int] @listSize(assumedSize:3) }`,
+		`extend schema @link(url:"https://specs.apollo.dev/federation/v2.8") type Query{items:[Int] @federation__cost(weight:1)}`,
+	} {
+		if _, err := CompileProjectSchema(bad, true); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	if _, err := CompileSchema(doc); err == nil {
+		t.Error("accepted subgraph metadata in ordinary GraphQL mode")
+	}
+}

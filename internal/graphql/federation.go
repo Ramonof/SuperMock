@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/vektah/gqlparser/v2/ast"
@@ -23,11 +24,13 @@ type entityKey struct {
 }
 
 var graphName = regexp.MustCompile(`^[_A-Za-z][_0-9A-Za-z]*$`)
-var federationURL = regexp.MustCompile(`^https://specs\.apollo\.dev/federation/v2\.[0-9]+/?$`)
+var federationURL = regexp.MustCompile(`^https://specs\.apollo\.dev/federation/v2\.([0-9]+)/?$`)
 
 // Each signature is installed under the name imported by @link, or the
 // specification namespace when the directive is not imported.
 var federationDirectives = map[string]string{
+	"cost":             "(weight: Int!) on ARGUMENT_DEFINITION | ENUM | FIELD_DEFINITION | INPUT_FIELD_DEFINITION | OBJECT | SCALAR",
+	"listSize":         "(assumedSize: Int, slicingArguments: [String!], sizedFields: [String!], requireOneSlicingArgument: Boolean = true) on FIELD_DEFINITION",
 	"key":              "(fields: _FieldSet!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE",
 	"external":         "(reason: String) on OBJECT | FIELD_DEFINITION",
 	"requires":         "(fields: _FieldSet!) on FIELD_DEFINITION",
@@ -44,6 +47,13 @@ var federationDirectives = map[string]string{
 func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error) {
 	names := map[string]string{}
 	namespace := ""
+	minor := -1 // No federation link indicates Federation 1.
+	available := func(name string) bool {
+		if name == "cost" || name == "listSize" {
+			return minor >= 9
+		}
+		return federationDirectives[name] != ""
+	}
 	root := "Query"
 	for _, def := range slices.Concat(sdl.Schema, sdl.SchemaExtension) {
 		for _, op := range def.OperationTypes {
@@ -56,12 +66,21 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 				continue
 			}
 			url := d.Arguments.ForName("url")
-			if url == nil || !federationURL.MatchString(url.Value.Raw) {
+			if url == nil {
+				return nil, "", errors.New("missing subgraph @link URL")
+			}
+			match := federationURL.FindStringSubmatch(url.Value.Raw)
+			if match == nil {
 				return nil, "", errors.New("unsupported subgraph @link URL")
 			}
 			if namespace != "" {
 				return nil, "", errors.New("multiple federation links")
 			}
+			version, err := strconv.Atoi(match[1])
+			if err != nil {
+				return nil, "", errors.New("invalid federation version")
+			}
+			minor = version
 			namespace = "federation"
 			if as := d.Arguments.ForName("as"); as != nil {
 				namespace = as.Value.Raw
@@ -90,7 +109,7 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 						return nil, "", errors.New("expected a federation directive import")
 					}
 					name, alias = name[1:], alias[1:]
-					if federationDirectives[name] == "" || !graphName.MatchString(alias) || names[name] != "" {
+					if !available(name) || !graphName.MatchString(alias) || names[name] != "" {
 						return nil, "", fmt.Errorf("invalid or unsupported federation import %q", name)
 					}
 					names[name] = alias
@@ -99,6 +118,9 @@ func federationNames(sdl *ast.SchemaDocument) (map[string]string, string, error)
 		}
 	}
 	for name := range federationDirectives {
+		if !available(name) {
+			continue
+		}
 		if names[name] == "" {
 			names[name] = name
 			if namespace != "" {
@@ -158,8 +180,9 @@ func prepareSubgraph(sdl *ast.SchemaDocument, document string) (*subgraph, error
 	var extra strings.Builder
 	extra.WriteString("scalar _Any\nscalar _FieldSet\nscalar link__Import\nenum link__Purpose { SECURITY EXECUTION }\ntype _Service { sdl: String! }\ndirective @link(url: String!, as: String, for: link__Purpose, import: [link__Import]) repeatable on SCHEMA\n")
 	var directives []string
-	for name, signature := range federationDirectives {
-		directives = append(directives, "directive @"+names[name]+" "+signature+"\n")
+	for name, alias := range names {
+		signature := federationDirectives[name]
+		directives = append(directives, "directive @"+alias+" "+signature+"\n")
 	}
 	sort.Strings(directives)
 	for _, d := range directives {
