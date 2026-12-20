@@ -256,3 +256,24 @@ func TestISODateDispatchAcrossOverlap(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPDateHeaderDispatchAndResponse(t *testing.T) {
+	var mapping wireMapping
+	if err := json.Unmarshal([]byte(`{"request":{"method":"GET","urlPath":"/modified","headers":{"If-Modified-Since":{"before":"1 Mar 2024 00:00 GMT"}}},"response":{"status":200,"transformers":["response-template"],"body":"{{date (parseDate request.headers.If-Modified-Since) timezone='UTC' format='yyyy-MM-dd HH:mm'}}"}}`), &mapping); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := mapping.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newTestService(&testStore{stubs: []models.RestStub{stub}})
+	for value, code := range map[string]int{"Fri, 1 Mar 2024 00:30 +0100": 200, "Fri, 1 Mar 2024 00:30 -0100": 404, "Thu, 1 Mar 2024 00:30 +0100": 404} {
+		req := httptest.NewRequest("GET", "/projects/1/modified", nil)
+		req.Header.Set("If-Modified-Since", value)
+		w := httptest.NewRecorder()
+		service.ServeStub(w, req)
+		if w.Code != code || code == 200 && w.Body.String() != "2024-02-29 23:30" {
+			t.Errorf("%s: %d %s", value, w.Code, w.Body)
+		}
+	}
+}

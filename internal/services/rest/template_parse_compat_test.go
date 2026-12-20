@@ -13,6 +13,13 @@ import (
 
 // These templates are also executed by the optional WireMock reference test.
 var parseDateExamples = []struct{ source, want string }{
+	{`{{parseDate 'Fri, 1 Mar 2024 12:30:00 +0200'}}`, "2024-03-01T12:30:00+02:00"},
+	{`{{parseDate '1 Mar 2024 12:30 GMT'}}`, "2024-03-01T12:30:00Z"},
+	{`{{parseDate 'fri, 1 mar 2024 12:30 gmt'}}`, "2024-03-01T12:30:00Z"},
+	{`{{parseDate '1 Mar 2024 12:30:00 +03'}}`, "2024-03-01T12:30:00+03:00"},
+	{`{{parseDate 'Fri, 1 Mar 2024 12:30:00 -0330'}}`, "2024-03-01T12:30:00-03:30"},
+	{`{{parseDate 'Friday, 01-Mar-24 12:30:00 GMT'}}`, "2024-03-01T12:30:00Z"},
+	{`{{parseDate 'Fri Mar  1 12:30:00 2024'}}`, "2024-03-01T12:30:00Z"},
 	{`{{date (truncateDate (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') 'first hour of day') format='HH:mm Z'}}`, "00:00 -0500"},
 	{`{{val (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') assign='stamp'}}{{date (truncateDate stamp 'first hour of day') format='HH:mm Z'}}`, "00:00 -0500"},
 	{`{{val (truncateDate (parseDate '2024-03-09 12:00:00.789 America/New_York' format='yyyy-MM-dd HH:mm:ss.SSS VV') 'first hour of day') assign='d'}}{{date d format='HH:mm Z'}}`, "00:00 -0500"},

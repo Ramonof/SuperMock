@@ -3,7 +3,6 @@ package models
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
 	"SuperStub/internal/domain/models/datelocale"
@@ -86,7 +85,7 @@ func parseDate(value string) (time.Time, bool, error) {
 		t, err := time.Parse(time.DateOnly, value)
 		return t, false, err
 	}
-	t, err := http.ParseTime(value)
+	t, err := parseHTTPDate(value)
 	return t, true, err
 }
 
