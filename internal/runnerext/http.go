@@ -72,7 +72,14 @@ func (reply response) writeTo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if reply.Fault != "" {
-		panic(http.ErrAbortHandler)
+		if reply.Fault.Validate() != nil {
+			http.Error(w, "unknown extension fault", 502)
+			return
+		}
+		if _, abort := httpdelivery.SendFault(w, reply.Fault); abort {
+			panic(http.ErrAbortHandler)
+		}
+		return
 	}
 	for k, values := range reply.Headers {
 		switch http.CanonicalHeaderKey(k) {

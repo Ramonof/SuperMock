@@ -97,7 +97,7 @@ type response struct {
 	Body    []byte
 	Delay   int64
 	Chunks  *models.ChunkedDelay
-	Fault   string
+	Fault   models.ResponseFault
 }
 
 func (cfg *Config) Start(ctx context.Context, bundle []byte) (*Engine, error) {

@@ -2,14 +2,19 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -84,6 +89,14 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
       queryParameters: {q: {equalTo: one}}
       cookies: {session: {equalTo: two}}
     response: {status: 201, base64Body: AP8B}
+  - request: {method: GET, url: /empty}
+    response: {fault: EMPTY_RESPONSE}
+  - request: {method: GET, url: /broken}
+    response: {fault: MALFORMED_RESPONSE_CHUNK}
+  - request: {method: GET, url: /noise}
+    response: {fault: RANDOM_DATA_THEN_CLOSE}
+  - request: {method: GET, url: /reset}
+    response: {fault: CONNECTION_RESET_BY_PEER}
   - request: {method: ANY, url: /paced}
     response:
       status: 200
@@ -142,6 +155,7 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
 	if json.Unmarshal([]byte(other), &counts) != nil || counts.Served != 0 {
 		t.Fatal("shared extension state between services", other)
 	}
+	testExtensionFaults(t, strings.TrimPrefix(base, "http://"))
 	start := time.Now()
 	paced, err := http.Get(base + "/paced")
 	if err != nil {
@@ -206,5 +220,51 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
 	}
 	if got := playbackRequest(t, "GET", base+"/plain", "", 200); got != "second" {
 		t.Fatal(got)
+	}
+}
+
+func testExtensionFaults(t *testing.T, addr string) {
+	t.Helper()
+	for _, path := range []string{"empty", "noise", "broken", "reset"} {
+		conn, err := net.DialTimeout("tcp", addr, 3*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		_, err = io.WriteString(conn, "GET /"+path+" HTTP/1.1\r\nHost: "+addr+"\r\nConnection: close\r\n\r\n")
+		if err != nil {
+			conn.Close()
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(conn)
+		conn.Close()
+		switch path {
+		case "empty":
+			if len(raw) != 0 || err != nil {
+				t.Fatal(path, string(raw), err)
+			}
+		case "noise":
+			if len(raw) == 0 || raw[0] != 0 || err != nil {
+				t.Fatal(path, string(raw), err)
+			}
+		case "broken":
+			res, parseErr := http.ReadResponse(bufio.NewReader(bytes.NewReader(raw)), nil)
+			if parseErr != nil || res.StatusCode != 200 {
+				t.Fatal(path, string(raw), parseErr)
+			}
+			_, readErr := io.ReadAll(res.Body)
+			res.Body.Close()
+			if readErr == nil {
+				t.Fatal("expected invalid chunk framing")
+			}
+		case "reset":
+			reset := error(syscall.ECONNRESET)
+			if runtime.GOOS == "windows" {
+				reset = syscall.Errno(10054)
+			}
+			if !errors.Is(err, reset) || len(raw) != 0 {
+				t.Fatal(path, string(raw), err)
+			}
+		}
 	}
 }

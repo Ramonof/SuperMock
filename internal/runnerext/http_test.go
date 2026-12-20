@@ -2,7 +2,11 @@ package runnerext
 
 import (
 	"context"
+	"io"
+	"net"
+	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"reflect"
 	"testing"
 
@@ -44,6 +48,45 @@ func TestRunnerExtensionsPacing(t *testing.T) {
 		reply.writeTo(w, req)
 		if w.Body.Len() != 0 || len(w.sizes) != 0 {
 			t.Fatal(status)
+		}
+	}
+}
+
+func TestRunnerExtensionsHTTP2FaultPreservesConnection(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply := response{Status: 200, Body: []byte("ok")}
+		if r.URL.Path == "/fault" {
+			reply.Fault = models.ConnectionReset
+		}
+		reply.writeTo(w, r)
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	var first net.Conn
+	for _, path := range []string{"/fault", "/ok"} {
+		var conn net.Conn
+		trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { conn = info.Conn }}
+		req, err := http.NewRequestWithContext(httptrace.WithClientTrace(context.Background(), trace), "POST", srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := srv.Client().Do(req)
+		if path == "/fault" {
+			if err == nil {
+				resp.Body.Close()
+				t.Fatal("expected HTTP/2 stream error")
+			}
+			first = conn
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if conn == nil || conn != first || err != nil || resp.ProtoMajor != 2 || string(data) != "ok" {
+			t.Fatal("affected HTTP/2 connection", err)
 		}
 	}
 }
