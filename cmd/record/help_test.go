@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"flag"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -50,5 +51,32 @@ func TestCLIHelpLiteralValue(t *testing.T) {
 	cfg, err := readCLIConfig()
 	if err != nil || cfg.Token != "--help" {
 		t.Fatal("help consumed a config value", err)
+	}
+}
+
+func TestCLIVersion(t *testing.T) {
+	t.Setenv("WMC_API_ENDPOINT", "invalid")
+	if buildVersion(nil) != "dev" || buildVersion(&debug.BuildInfo{Main: debug.Module{Version: "v0.1.2"}}) != "v0.1.2" {
+		t.Fatal("unexpected build version")
+	}
+	info := &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}, Settings: []debug.BuildSetting{{Key: "vcs.modified", Value: "true"}, {Key: "vcs.revision", Value: "0123456789abcdef"}}}
+	if got := buildVersion(info); got != "dev+0123456789ab.dirty" {
+		t.Fatal(got)
+	}
+	for _, cmd := range append([]cliCommand{{}}, cliCommands...) {
+		for _, action := range append([]string{""}, strings.Fields(cmd.actions)...) {
+			for _, opt := range []string{"--version", "-V"} {
+				args := append(strings.Fields(cmd.name+" "+action), opt)
+				var buf bytes.Buffer
+				if err := runCommand(args, &buf, &buf); err != nil || buf.String() != "SuperMock CLI "+cliVersion+"\n" {
+					t.Fatalf("%v: %q %v", args, buf.String(), err)
+				}
+			}
+		}
+	}
+	for _, args := range [][]string{{"config", "set", "api_token", "--version"}, {"record", "--out", "-V"}, {"unknown", "--version"}, {"mock-apis", "unknown", "-V"}} {
+		if handled, _ := commandInfo(args, &bytes.Buffer{}); handled {
+			t.Fatal("version swallowed", args)
+		}
 	}
 }

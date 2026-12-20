@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"runtime/debug"
 	"strings"
 )
 
@@ -50,9 +51,16 @@ func cliPath(args []string) (cliCommand, int) {
 	return cliCommand{}, 0
 }
 
-func commandHelp(args []string, out io.Writer) (bool, error) {
+func commandInfo(args []string, out io.Writer) (bool, error) {
 	cmd, n := cliPath(args)
-	if len(args) != n+1 || args[n] != "--help" && args[n] != "-h" {
+	if len(args) != n+1 {
+		return false, nil
+	}
+	if args[n] == "--version" || args[n] == "-V" {
+		_, err := fmt.Fprintln(out, "SuperMock CLI", cliVersion)
+		return true, err
+	}
+	if args[n] != "--help" && args[n] != "-h" {
 		return false, nil
 	}
 	if n == 0 {
@@ -61,7 +69,7 @@ func commandHelp(args []string, out io.Writer) (bool, error) {
 		for _, entry := range cliCommands {
 			fmt.Fprintf(&b, "  %-16s %s\n", entry.name, entry.description)
 		}
-		b.WriteString("\nUse supermock COMMAND --help for options or subcommands.\n")
+		b.WriteString("\n  -h, --help       Show help\n  -V, --version    Show the CLI version\n\nUse supermock COMMAND --help for options or subcommands.\n")
 		_, err := io.WriteString(out, b.String())
 		return true, err
 	}
@@ -70,4 +78,32 @@ func commandHelp(args []string, out io.Writer) (bool, error) {
 		return true, err
 	}
 	return false, nil
+}
+
+var cliVersion = func() string {
+	info, _ := debug.ReadBuildInfo()
+	return buildVersion(info)
+}()
+
+func buildVersion(info *debug.BuildInfo) string {
+	if info == nil {
+		return "dev"
+	}
+	if info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	version, dirty := "dev", ""
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			if s.Value != "" {
+				version += "+" + s.Value[:min(len(s.Value), 12)]
+			}
+		case "vcs.modified":
+			if s.Value == "true" {
+				dirty = ".dirty"
+			}
+		}
+	}
+	return version + dirty
 }
