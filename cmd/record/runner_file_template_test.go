@@ -1,0 +1,55 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestRunnerExtensionsFileTemplates(t *testing.T) {
+	dir := setupFileTemplates(t)
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+	writePlayback(t, dir, "other/stub-mappings.yaml", "mappings: []")
+	_, urls := startExtensionFixture(t, dir, "--use-chunked-encoding", "body_file")
+	base, admin := urls["Serving shop"], urls["Serving Runner admin"]
+	checkFileTemplates(t, dir, base, admin)
+	// A failed reload must not replace the file data of the active mappings.
+	writePlayback(t, dir, "shop/__files/pages/en.txt", "{{#if}}")
+	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 500)
+	if got := playbackRequest(t, "GET", base+"/page/en?name=Jo", "", 200); got != "Updated Jo" {
+		t.Fatal(got)
+	}
+	writePlayback(t, dir, "shop/__files/pages/en.txt", "replacement")
+	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(fileTemplateBundle, "status: 200", "status: 200, invalid", 1))
+	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 500)
+	if got := playbackRequest(t, "GET", base+"/page/en?name=Jo", "", 200); got != "Updated Jo" {
+		t.Fatal(got)
+	}
+	writePlayback(t, dir, "shop/stub-mappings.yaml", "mappings: []")
+	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 200)
+	playbackRequest(t, "GET", base+"/page/en", "", 404)
+}
+
+func TestRunnerExtensionsFilteredFileTemplate(t *testing.T) {
+	dir := setupFileTemplates(t)
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+	writePlayback(t, dir, "other/stub-mappings.yaml", "mappings: []")
+	writePlayback(t, dir, "shop/stub-mappings.yaml", `mappings:
+  - id: 2db46023-1212-4997-a903-18483f7bdcee
+    request: {method: GET, url: /filtered}
+    response:
+      status: 200
+      bodyFileName: "stock/{{request.headers.X-Product}}.txt"
+      transformers: [response-template]
+`)
+	writePlayback(t, dir, "shop/__files/stock/box.txt", "product={{request.headers.X-Product}}")
+	_, urls := startExtensionFixture(t, dir)
+	base := urls["Serving shop"]
+	if got := playbackRequest(t, "GET", base+"/filtered", "", 200); got != "product=box" {
+		t.Fatal(got)
+	}
+	writePlayback(t, dir, "shop/__files/stock/box.txt", "reloaded={{request.headers.X-Product}}")
+	playbackRequest(t, "POST", urls["Serving Runner admin"]+"/v1/serve/reload", "", 200)
+	if got := playbackRequest(t, "GET", base+"/filtered", "", 200); got != "reloaded=box" {
+		t.Fatal(got)
+	}
+}

@@ -36,7 +36,7 @@ func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recor
 			}
 			snapshot := *service.current.Load()
 			engine, err := p.group.extensions.Start(ctx, service.initial, rest.PlaybackOptions{
-				BodyFiles: snapshot.bodyFiles, Sources: service.catalog.byID, Missing: service.missingSource, ProxyOrigins: service.proxyOrigins, RateLimits: snapshot.limits.limits,
+				FileTemplates: service.initialFiles, BodyFiles: snapshot.bodyFiles, Sources: service.catalog.byID, Missing: service.missingSource, ProxyOrigins: service.proxyOrigins, RateLimits: snapshot.limits.limits,
 				Webhooks: service.webhooks, OpenAPI: snapshot.contract.validator, GraphQL: snapshot.schema.graphQL,
 			})
 			if err != nil {
@@ -45,6 +45,7 @@ func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recor
 			defer engine.Close()
 			service.engine = engine
 			service.initial = nil
+			service.initialFiles = nil
 			snapshot.handler = engine
 			service.current.Store(&snapshot)
 		}

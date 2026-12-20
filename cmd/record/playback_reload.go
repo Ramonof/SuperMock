@@ -41,6 +41,7 @@ type playbackService struct {
 	proxyOrigins            runnerproxy.Origins
 	useExtensions           bool
 	initial                 []byte
+	initialFiles            map[int]rest.PlaybackFileTemplate
 	engine                  *runnerext.Engine
 	rpc                     *localGRPC
 	config, key, path, name string
@@ -132,19 +133,16 @@ func (s *playbackService) reload() (bool, error) {
 		indexes = []int{}
 		track = &indexes
 	}
-	var catalog playbackFileCatalog
-	var selector *playbackFileCatalog
-	if !s.useExtensions {
-		selector = &catalog
-	}
-	data, files, err := expandBodyFiles(dir, data, track, selector)
+	catalog := playbackFileCatalog{java: s.useExtensions}
+	data, files, err := expandBodyFiles(dir, data, track, &catalog)
 	if err != nil {
 		return false, err
 	}
 	if s.useExtensions {
 		if s.engine == nil {
 			s.initial = data
-		} else if err := s.engine.LoadSnapshot(context.Background(), data, rest.PlaybackOptions{BodyFiles: indexes, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL}); err != nil {
+			s.initialFiles = catalog.templates
+		} else if err := s.engine.LoadSnapshot(context.Background(), data, rest.PlaybackOptions{FileTemplates: catalog.templates, BodyFiles: indexes, RateLimits: limits.limits, OpenAPI: contract.validator, GraphQL: schema.graphQL}); err != nil {
 			return false, err
 		}
 		s.current.Store(&playbackSnapshot{fileWatches: catalog.watches, bodyFiles: indexes, schema: schema, implicitMappings: implicit, hash: hash, files: files, contract: contract, handler: s.engine, limits: limits})

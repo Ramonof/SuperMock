@@ -21,6 +21,7 @@ import (
 type filePattern struct{ directory, prefix, suffix string }
 type fileWatches map[filePattern][]string
 type playbackFileCatalog struct {
+	java      bool
 	size      int
 	entries   int
 	watches   fileWatches
@@ -120,7 +121,11 @@ func fileTemplateOptions(res rawObject) (bool, error) {
 }
 
 func (c *playbackFileCatalog) collect(dir, name string, index int, res rawObject, hashes bodyFileHashes, remaining *int) (bool, error) {
+	params := res["transformerParameters"]
 	disable, err := fileTemplateOptions(res)
+	if c.java && params != nil {
+		res["transformerParameters"] = params
+	}
 	if err != nil {
 		return false, err
 	}
@@ -182,6 +187,9 @@ func (c *playbackFileCatalog) collect(dir, name string, index int, res rawObject
 		if err != nil {
 			return false, fmt.Errorf("__files/%q: %w", path, err)
 		}
+		if c.java && !disable && (!utf8.Valid(body) || slices.Contains(body, byte(0))) {
+			return false, fmt.Errorf("binary response file %q requires disableBodyFileTemplating", path)
+		}
 		c.size += len(body) + len(path)
 		*remaining -= len(body) + len(path)
 		if *remaining < 0 {
@@ -198,6 +206,12 @@ func (c *playbackFileCatalog) collect(dir, name string, index int, res rawObject
 		c.templates = make(map[int]rest.PlaybackFileTemplate)
 	}
 	c.templates[index] = set
+	if c.java {
+		// WireMock resolves the filename after its request filters. Isolate each
+		// mapping so a name cannot select another rule's files.
+		res["bodyFileName"], _ = json.Marshal(fmt.Sprintf("%d/%s", index, name))
+		return true, nil
+	}
 	// Compile the path as a normal response template, then render the chosen
 	// contents using the same request, data source and state transaction.
 	res["body"] = res["bodyFileName"]

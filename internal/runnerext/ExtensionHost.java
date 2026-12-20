@@ -2,6 +2,10 @@ import com.github.tomakehurst.wiremock.admin.*;
 import com.github.tomakehurst.wiremock.admin.tasks.NotFoundAdminTask;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.common.Json;
+import com.github.tomakehurst.wiremock.common.FileSource;
+import com.github.tomakehurst.wiremock.common.SingleRootFileSource;
+import com.github.tomakehurst.wiremock.common.InputStreamSource;
+import com.github.tomakehurst.wiremock.store.files.BlobStoreFileSource;
 import com.github.tomakehurst.wiremock.core.*;
 import com.github.tomakehurst.wiremock.extension.*;
 import com.github.tomakehurst.wiremock.extension.requestfilter.*;
@@ -317,6 +321,27 @@ class ExtensionHost implements Container {
     }
 
     private final Callbacks callbacks;
+    // Both WireMock's Handlebars transformer and the final response renderer
+    // must see the same snapshot. Never resolve a rendered name on disk.
+    private static final class ResponseFiles implements BlobStore {
+        private volatile Map<String,byte[]> data = Map.of();
+        public java.util.stream.Stream<String> getAllKeys() { return data.keySet().stream(); }
+        public Optional<byte[]> get(String key) {
+            return Optional.ofNullable(data.get(key)).map(bytes -> bytes.clone());
+        }
+        public Optional<InputStream> getStream(String key) {
+            return Optional.ofNullable(data.get(key)).map(ByteArrayInputStream::new);
+        }
+        public InputStreamSource getStreamSource(String key) {
+            byte[] bytes = Optional.ofNullable(data.get(key)).orElseThrow();
+            return () -> new ByteArrayInputStream(bytes);
+        }
+        public void put(String key, byte[] bytes) { throw new UnsupportedOperationException(); }
+        public void remove(String key) { throw new UnsupportedOperationException(); }
+        public void clear() { throw new UnsupportedOperationException(); }
+    }
+    private final ResponseFiles responseFiles = new ResponseFiles();
+
     private final Limits limits;
     private final CSV csv;
     private final WireMockApp app;
@@ -332,7 +357,12 @@ class ExtensionHost implements Container {
         csv = new CSV(in, out);
         callbacks = new Callbacks(in, out);
         proxy = new ProxyClient(in, out);
-        var config = WireMockConfiguration.options().usingFilesUnderDirectory("files")
+        var root = new SingleRootFileSource("files") {
+            @Override public FileSource child(String name) {
+                return name.equals("__files") ? new BlobStoreFileSource(responseFiles) : super.child(name);
+            }
+        };
+        var config = WireMockConfiguration.options().fileSource(root)
             .extensionScanningEnabled(false).stubRequestLoggingDisabled(true)
             .disableRequestJournal().withPermittedSystemKeys("(?!)");
         // A transformer can turn a static response into a proxy after mapping validation.
@@ -351,6 +381,7 @@ class ExtensionHost implements Container {
         var stores = new DefaultStores(config.filesRoot()) {
             final Limits admission = new Limits(getScenariosStore(), in, out);
             @Override public StubMappingStore getStubStore() { return admission; }
+            @Override public BlobStore getFilesBlobStore() { return responseFiles; }
         };
         config.withStores(stores);
         limits = stores.admission;
@@ -485,7 +516,7 @@ class ExtensionHost implements Container {
 
     private boolean loaded;
     private Set<UUID> fileMappings = Set.of();
-    private record Bundle(StubMapping[] mappings, int[] bodyFiles) {}
+    private record Bundle(StubMapping[] mappings, int[] bodyFiles, Map<String,byte[]> files) {}
 
     private static void checkChunks(ChunkedDribbleDelay chunks) {
         if (chunks != null && (chunks.getNumberOfChunks() < 1 || chunks.getNumberOfChunks() > 10000
@@ -493,10 +524,11 @@ class ExtensionHost implements Container {
             throw new IllegalArgumentException();
     }
 
-    private void prepare(StubMapping mapping) {
+    private void prepare(StubMapping mapping, String namespace) {
         var response = mapping.getResponse();
         if (response != null) checkChunks(response.getChunkedDribbleDelay());
-        if (mapping.getRequest() == null || response == null || response.specifiesBodyFile())
+        if (mapping.getRequest() == null || response == null || (response.specifiesBodyFile()
+                && (namespace == null || !response.getBodyFileName().startsWith(namespace))))
             throw new IllegalArgumentException();
         if (response.isProxyResponse()) {
             var meta = mapping.getMetadata();
@@ -523,9 +555,22 @@ class ExtensionHost implements Container {
 
     private void reload(String json) {
         var bundle = json.startsWith("{") ? Json.read(json, Bundle.class)
-                : new Bundle(Json.read(json, StubMapping[].class), new int[0]);
+                : new Bundle(Json.read(json, StubMapping[].class), new int[0], Map.of());
         var mappings = bundle.mappings();
-        for (var mapping : mappings) prepare(mapping);
+        var nextFiles = Map.copyOf(bundle.files());
+        var templates = app.getExtensions().getTemplateEngine();
+        for (int i = 0; i < mappings.length; i++) {
+            prepare(mappings[i], i + "/");
+            var response = mappings[i].getResponse();
+            if (response.specifiesBodyFile()) templates.getUncachedTemplate(response.getBodyFileName());
+        }
+        for (var entry : nextFiles.entrySet()) {
+            String path = entry.getKey();
+            int index = Integer.parseInt(path.substring(0, path.indexOf('/')));
+            var params = mappings[index].getResponse().getTransformerParameters();
+            if (params == null || !Boolean.TRUE.equals(params.get("disableBodyFileTemplating")))
+                templates.getUncachedTemplate(new String(entry.getValue(), StandardCharsets.UTF_8));
+        }
 
         // WireMockApp already ran MappingsLoaderExtension on startup. On a
         // changed bundle refresh these defaults before installing local rules.
@@ -537,7 +582,7 @@ class ExtensionHost implements Container {
         try {
             if (loaded) app.resetToDefaultMappings();
             var defaults = app.listAllStubMappings().getMappings();
-            for (var mapping : defaults) prepare(mapping);
+            for (var mapping : defaults) prepare(mapping, null);
             // Avoid persisting YAML mappings to the worker's default file
             // source, which would load stale copies during the next reset.
             app.loadMappingsUsing(store -> {
@@ -550,8 +595,10 @@ class ExtensionHost implements Container {
             boolean active = limits.validate(mappings, defaults);
             var webhookIDs = callbacks.validate(app.listAllStubMappings().getMappings());
             var files = new HashSet<UUID>();
-            for (int index : bundle.bodyFiles()) files.add(mappings[index].getId());
+            if (bundle.bodyFiles() != null)
+                for (int index : bundle.bodyFiles()) files.add(mappings[index].getId());
             csv.register(mappings, defaults);
+            responseFiles.data = nextFiles;
             fileMappings = files;
             callbacks.ids = webhookIDs;
             limits.active = active;

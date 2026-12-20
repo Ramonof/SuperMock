@@ -208,11 +208,18 @@ func (e *Engine) LoadSnapshot(ctx context.Context, bundle []byte, opts rest.Play
 		return err
 	}
 	payload := data.Mappings
-	if len(opts.BodyFiles) > 0 {
+	if len(opts.BodyFiles) > 0 || len(opts.FileTemplates) > 0 {
+		files := make(map[string][]byte)
+		for i, set := range opts.FileTemplates {
+			for path, body := range set.Files {
+				files[fmt.Sprintf("%d/%s", i, path)] = body
+			}
+		}
 		payload, err = json.Marshal(struct {
-			Mappings  json.RawMessage `json:"mappings"`
-			BodyFiles []int           `json:"bodyFiles"`
-		}{data.Mappings, opts.BodyFiles})
+			Mappings  json.RawMessage   `json:"mappings"`
+			BodyFiles []int             `json:"bodyFiles"`
+			Files     map[string][]byte `json:"files"`
+		}{data.Mappings, opts.BodyFiles, files})
 		if err != nil {
 			return err
 		}
