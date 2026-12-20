@@ -234,3 +234,21 @@ func TestMountebankInvalidLogicalPredicatesAreAtomic(t *testing.T) {
 		}
 	}
 }
+
+func TestMountebankRejectsAmbiguousImport(t *testing.T) {
+	bundle := `{"imposters":[` + mbExample + `,` + mbExample + `]}`
+	for _, tc := range []struct{ source, query string }{
+		{bundle, "?imposter=1&imposter=2"},
+		{mbExample, "?imposter=1&imposter=1"},
+		{mbExample, "?imposter=%xx"},
+		{mbExample, "?imposter="},
+		{mbExample, "?imposter=0"},
+		{strings.Replace(mbExample, `"method":"post"`, `"method":"get","method":"post"`, 1), ""},
+		{strings.Replace(bundle, `"imposters"`, `"protocol":"http","stubs":[],"imposters"`, 1), "?imposter=2"},
+	} {
+		store := &testStore{}
+		if w := importMB(store, tc.source, tc.query); w.Code != 400 || store.batchCalls != 0 {
+			t.Fatal(tc.query, w.Code, w.Body.String(), store.batchCalls)
+		}
+	}
+}

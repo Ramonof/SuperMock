@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -95,32 +96,22 @@ func (service *Rest) ImportMountebank(w http.ResponseWriter, r *http.Request) {
 		contractReadError(w, err)
 		return
 	}
-	var envelope map[string]json.RawMessage
-	if json.Unmarshal(raw, &envelope) != nil || envelope == nil {
-		http.Error(w, "expected a Mountebank imposter or imposters document", 400)
+	params, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(params["imposter"]) > 1 {
+		http.Error(w, "invalid imposter selection", 400)
 		return
 	}
-	items := []json.RawMessage{raw}
-	if bundle, ok := envelope["imposters"]; ok {
-		if json.Unmarshal(bundle, &items) != nil || len(items) == 0 {
-			http.Error(w, "imposters must be a nonempty array", 400)
-			return
-		}
-	}
-	index := 1
-	if r.URL.Query().Has("imposter") {
-		index, err = strconv.Atoi(r.URL.Query().Get("imposter"))
-		if err != nil || index < 1 || index > len(items) {
+	index := 0
+	if params.Has("imposter") {
+		index, err = strconv.Atoi(params.Get("imposter"))
+		if err != nil || index < 1 {
 			http.Error(w, "invalid imposter number", 400)
 			return
 		}
-	} else if len(items) > 1 {
-		http.Error(w, "select one imposter by number with ?imposter=1", 400)
-		return
 	}
-	var imp mbImposter
-	if err := decodeMB(items[index-1], &imp); err != nil {
-		http.Error(w, "invalid or unsupported imposter: "+err.Error(), 400)
+	imp, err := parseMB(raw, index)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
 		return
 	}
 	stubs, err := imp.convert(project)
@@ -129,6 +120,39 @@ func (service *Rest) ImportMountebank(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	service.saveImportedStubs(w, r, stubs)
+}
+
+// An omitted index (zero) is unambiguous only for a single imposter.
+func parseMB(raw []byte, index int) (mbImposter, error) {
+	var imp mbImposter
+	var envelope map[string]json.RawMessage
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if !uniquePattern(dec, 0) || json.Unmarshal(raw, &envelope) != nil || envelope == nil {
+		return imp, errors.New("expected a Mountebank document with unique keys")
+	}
+	items := []json.RawMessage{raw}
+	if bundle, ok := envelope["imposters"]; ok {
+		if envelope["protocol"] != nil || envelope["stubs"] != nil {
+			return imp, errors.New("cannot combine an imposter and an imposters array")
+		}
+		if json.Unmarshal(bundle, &items) != nil || len(items) == 0 {
+			return imp, errors.New("imposters must be a nonempty array")
+		}
+	}
+	if index == 0 {
+		if len(items) > 1 {
+			return imp, errors.New("select one imposter by number with ?imposter=1")
+		}
+		index = 1
+	}
+	if index < 1 || index > len(items) {
+		return imp, errors.New("invalid imposter number")
+	}
+	if err := decodeMB(items[index-1], &imp); err != nil {
+		return imp, fmt.Errorf("invalid or unsupported imposter: %w", err)
+	}
+	return imp, nil
 }
 
 func (imp mbImposter) convert(project int) ([]models.RestStub, error) {
