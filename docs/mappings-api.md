@@ -21,6 +21,8 @@ Authorization: Bearer <token>
 
 ## XML в полях запроса
 
+`equalToXml` сравнивает XML-документы в полях запроса с учётом структуры. Порядок атрибутов не важен. Для одноимённых дочерних элементов можно задать `ignoreOrderOfSameNode: true`, для заполнителей XMLUnit — `enablePlaceholders: true`.
+
 `matchesXPath` проверяет XML в отдельном значении заголовка, cookie, параметра URL или поля формы. Например, это условие для `request.headers` проверяет код товара в заголовке `X-Doc`.
 
 ```json

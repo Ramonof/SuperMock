@@ -73,3 +73,21 @@ func TestWireFieldEqualToJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestWireFieldEqualToXML(t *testing.T) {
+	checkWireFieldEquality(t, `{"equalToXml":"<order id='${xmlunit.ignore}'><i>1</i><i>2</i></order>","enablePlaceholders":true,"ignoreOrderOfSameNode":true}`, map[string]int{
+		`<order id="abc"><i>2</i><i>1</i></order>`: 200,
+		`<order id="42"><i>1</i><i>1</i></order>`:  404,
+		`<order id="42"><i>1</i></order>`:          404,
+		"not XML":                                  404, "<missing>": 404,
+	})
+	checkWireFieldEquality(t, `{"and":[{"matchesXPath":"//book"},{"equalToXml":"<book lang='en' id='7'/>"}]}`, map[string]int{
+		`<book id="7" lang="en"></book>`: 200, `<book lang="fr" id="7"/>`: 404,
+	})
+	for _, rule := range []string{`{"equalToXml":"<bad>"}`, `{"equalToXml":"<x/>","equalTo":"x"}`, `{"equalToXml":"<x/>","namespaceAwareness":"bad"}`, `{"enablePlaceholders":true}`} {
+		var m models.StringMatcher
+		if json.Unmarshal([]byte(rule), &m) == nil {
+			t.Errorf("accepted %s", rule)
+		}
+	}
+}
