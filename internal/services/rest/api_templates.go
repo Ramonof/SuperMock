@@ -31,6 +31,7 @@ type templateStore interface {
 func (s *Rest) RegisterAPITemplates(api *mux.Router) {
 	api.HandleFunc("/api-templates", s.apiTemplates).Methods("GET", "OPTIONS")
 	api.HandleFunc("/api-templates/sync", s.apiTemplates).Methods("POST", "OPTIONS")
+	api.HandleFunc("/api-templates/{slug}/preview", s.apiTemplates).Methods("GET", "OPTIONS").Name("api-template-preview")
 	api.HandleFunc("/api-templates/{slug}/projects", s.apiTemplates).Methods("POST", "OPTIONS")
 	api.HandleFunc("/api-templates/{slug}", s.apiTemplates).Methods("GET", "OPTIONS")
 }
@@ -80,6 +81,23 @@ func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "template changed", 412)
 				return
 			}
+			// Browser clients can pin a version without requiring an
+			// additional cross-origin request header.
+			if r.ContentLength != 0 {
+				var body struct {
+					Digest string `json:"digest"`
+				}
+				d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+				d.DisallowUnknownFields()
+				if d.Decode(&body) != nil || body.Digest == "" || d.Decode(new(any)) != io.EOF {
+					http.Error(w, "expected template digest", 400)
+					return
+				}
+				if body.Digest != summary.Digest {
+					http.Error(w, "template changed", 412)
+					return
+				}
+			}
 			name, ok := wireProjectName(w, r)
 			if !ok {
 				return
@@ -97,6 +115,15 @@ func (s *Rest) apiTemplates(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("ETag", tag)
+		if mux.CurrentRoute(r).GetName() == "api-template-preview" {
+			preview, err := previewAPITemplate(item, summary)
+			if err != nil {
+				http.Error(w, "cannot preview template", 500)
+				return
+			}
+			writeJSON(w, preview)
+			return
+		}
 		writeJSON(w, item)
 		return
 	}
@@ -280,4 +307,52 @@ func syncTemplates(w http.ResponseWriter, r *http.Request, store templateStore) 
 		}
 	}
 	writeJSON(w, plan)
+}
+
+type templateRoute struct {
+	Method string `json:"method"`
+	URL    string `json:"url"`
+	Status int    `json:"status"`
+}
+
+type apiTemplatePreview struct {
+	models.TemplateSummary
+	Logo   *models.TemplateLogo `json:"logo,omitempty"`
+	Routes []templateRoute      `json:"routes"`
+}
+
+// Keep response bodies, credential matchers and full contracts out of the
+// project picker. It only needs a short sample of the template's routes.
+func previewAPITemplate(item models.APITemplate, summary models.TemplateSummary) (apiTemplatePreview, error) {
+	preview := apiTemplatePreview{TemplateSummary: summary, Logo: item.Logo, Routes: []templateRoute{}}
+	for _, raw := range item.Mappings[:min(8, len(item.Mappings))] {
+		var m wireMapping
+		if err := json.Unmarshal(raw, &m); err != nil || m.Request == nil || m.Response == nil {
+			return preview, errors.New("missing request or response")
+		}
+		req := m.Request
+		pattern := "*"
+		for _, value := range []wireURL{req.Path, req.Template, req.URL, req.PathPattern, req.Pattern} {
+			if value != "" {
+				pattern = string(value)
+				break
+			}
+		}
+		if req.URL != "" {
+			pattern, _, _ = strings.Cut(pattern, "?")
+		}
+		if len(pattern) > 256 {
+			pattern = strings.ToValidUTF8(pattern[:256], "") + "…"
+		}
+		method := req.Method
+		if method == "" {
+			method = "ANY"
+		}
+		status := m.Response.Status
+		if status == 0 && m.Response.Fault == "" {
+			status = 200
+		}
+		preview.Routes = append(preview.Routes, templateRoute{Method: method, URL: pattern, Status: status})
+	}
+	return preview, nil
 }

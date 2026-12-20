@@ -86,3 +86,22 @@ func TestAPITemplatePlan(t *testing.T) {
 		t.Fatal("duplicate slug accepted")
 	}
 }
+
+func TestAPITemplatePreview(t *testing.T) {
+	item := models.APITemplate{Logo: &models.TemplateLogo{ContentType: "image/svg+xml", Data: []byte("<svg/>")}}
+	for range 10 {
+		item.Mappings = append(item.Mappings, json.RawMessage(`{"request":{"url":"/items?key=private","headers":{"X-Key":{"equalTo":"private"}}},"response":{"body":"private"}}`))
+	}
+	_, summary, err := item.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := previewAPITemplate(item, summary)
+	if err != nil || result.Count != 10 || len(result.Routes) != 8 || result.Logo == nil || result.Routes[0] != (templateRoute{"ANY", "/items", 200}) {
+		t.Fatal(result, err)
+	}
+	body, _ := json.Marshal(result)
+	if strings.Contains(string(body), "private") {
+		t.Fatal(string(body))
+	}
+}

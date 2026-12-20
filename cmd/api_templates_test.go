@@ -55,6 +55,10 @@ func checkCatalogue(t *testing.T, call workspaceCall, owner, reader, slug string
 	if !strings.Contains(call("GET", catalogueAPI+"/"+slug, reader, "", 200), "ready") {
 		t.Fatal("missing template body")
 	}
+	preview := call("GET", catalogueAPI+"/"+slug+"/preview", reader, "", 200)
+	if strings.Contains(preview, "ready") || !strings.Contains(preview, `"url":"/demo"`) || !strings.Contains(preview, saved.Templates[0].Digest) {
+		t.Fatal(preview)
+	}
 	call("GET", catalogueAPI+"/absent", reader, "", 404)
 	call("POST", syncPath, owner, `{"revision":"`+saved.Revision+`","templates":[`+raw+`,{}],"prune":true}`, 400)
 	if snapshot().Revision != saved.Revision {
@@ -86,11 +90,17 @@ func checkTemplateProject(t *testing.T, call workspaceCall, owner, member string
 	call("POST", path, member, "", 400)
 	call("POST", path+"?name=example&name=second", member, "", 400)
 	call("POST", catalogueAPI+"/absent/projects?name=example", member, "", 404)
+	call("POST", path+"?name=example", member, `{"digest":"stale"}`, 412)
+	call("POST", path+"?name=example", member, `{"digest":""}`, 400)
+	var summary models.TemplateSummary
+	if err := json.Unmarshal([]byte(call("GET", catalogueAPI+"/rest-demo/preview", member, "", 200)), &summary); err != nil {
+		t.Fatal(err)
+	}
 	var created struct {
 		ID, Imported int
 		Name         string
 	}
-	if err := json.Unmarshal([]byte(call("POST", path+"?name=example", member, "", 201)), &created); err != nil || created.ID < 1 || created.Imported != 1 || created.Name != "example" {
+	if err := json.Unmarshal([]byte(call("POST", path+"?name=example", member, `{"digest":"`+summary.Digest+`"}`, 201)), &created); err != nil || created.ID < 1 || created.Imported != 1 || created.Name != "example" {
 		t.Fatal(created, err)
 	}
 	id := strconv.Itoa(created.ID)
