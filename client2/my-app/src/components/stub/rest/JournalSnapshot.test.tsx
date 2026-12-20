@@ -145,3 +145,24 @@ it("validates snapshot header rules and distinguishes clearing from inheriting",
         }});
     }
 });
+
+it("overrides only the active body matcher and can restore staged rules", async () => {
+    const {snapshot} = setup();
+    snapshot.mockResolvedValue({data: {mappings: []}});
+    fireEvent.click(await screen.findByText("Select all visible responses"));
+    fireEvent.click(screen.getByText("Snapshot matching"));
+    const mode = screen.getByLabelText("Request body matching");
+    for (const [matcher, options] of [
+        ["equalToJson", {ignoreArrayOrder: true, ignoreExtraElements: false}],
+        ["equalTo", {caseInsensitive: true}], ["equalToXml", {}], ["auto", {}], ["", {}],
+    ] as const) {
+        fireEvent.change(mode, {target: {value: matcher}});
+        if (matcher === "equalToJson") fireEvent.click(screen.getByLabelText("Allow extra JSON fields"));
+        if (matcher === "equalTo") fireEvent.click(screen.getByLabelText("Ignore case in request body"));
+        fireEvent.click(screen.getByText("Download selected (2)"));
+        await screen.findByText(/No selected responses remain/);
+        const body = matcher ? {requestBodyPattern: {matcher, ...options}} : {};
+        expect(snapshot).toHaveBeenLastCalledWith({method: "POST", data: {persist: false, repeatsAsScenarios: true,
+            filters: {ids: [first, second], allowNonProxied: true}, ...body}});
+    }
+});

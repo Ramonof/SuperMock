@@ -1,3 +1,4 @@
+import { useRecordingBodyPattern } from "./useRecordingBodyPattern";
 import { useRecordingHeaders } from "./useRecordingHeaders";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isAxiosError } from "axios";
@@ -90,6 +91,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const [persist, setPersist] = useState(true);
     const [repeats, setRepeats] = useState(true);
     const headers = useRecordingHeaders();
+    const body = useRecordingBodyPattern();
     const [transformerNames, setTransformerNames] = useState("");
     const [transformerParameters, setTransformerParameters] = useState("");
     const [disabledSession, setDisabledSession] = useState<string>();
@@ -132,7 +134,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
             }
             if (!session.id && deferred) {
                 const started = await apiClient({url: recordingURL + "/start", method: "POST",
-                    data: {targetBaseUrl: target.trim(), persist, repeatsAsScenarios: repeats, ...headers.value, ...transformers.value,
+                    data: {targetBaseUrl: target.trim(), persist, repeatsAsScenarios: repeats, ...headers.value, ...body.value, ...transformers.value,
                         ...((textSize.trim() || binarySize.trim()) && {extractBodyCriteria: {
                             ...(textSize.trim() && {textSizeThreshold: textSize.trim()}),
                             ...(binarySize.trim() && {binarySizeThreshold: binarySize.trim()}),
@@ -201,6 +203,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
                     <label><input type="checkbox" checked={repeats} disabled={change.isPending}
                         onChange={e => setRepeats(e.target.checked)} /> Replay repeated requests in order</label>
                     {headers.fields(change.isPending, change.reset)}
+                    {body.fields(change.isPending, change.reset)}
                 </> : <label>Duplicate requests
                     <select value={policy} onChange={e => setPolicy(e.target.value as Policy)} disabled={change.isPending}>
                         {Object.entries(policies).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

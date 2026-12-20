@@ -81,7 +81,9 @@ JAR исполняются с правами системного пользов
 
 ## Сопоставление тела
 
-Для выбора способа сравнения тела добавьте к параметрам запуска `requestBodyPattern`.
+В браузере выберите **Request body matching** при запуске отложенной записи или в разделе **Snapshot matching** журнала. Для JSON можно отключить игнорирование порядка массива и разрешение дополнительных полей независимо друг от друга. Для текста можно включить сравнение без учёта регистра. В снимке **Keep recorded rule** оставляет исходное условие, а **Detect from Content-Type** явно запускает автоопределение по сохранённым данным.
+
+Через API передайте `requestBodyPattern` при запуске или создании снимка.
 
 ```json
 {"targetBaseUrl":"https://example.org","requestBodyPattern":{"matcher":"equalToJson","ignoreArrayOrder":false,"ignoreExtraElements":true}}

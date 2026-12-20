@@ -329,3 +329,22 @@ it("retries empty or failed snapshots and refreshes a replaced session", async (
     expect(screen.queryByText("Download snapshot")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("starts a deferred session with independent JSON comparison flags", async () => {
+    panel();
+    const deferred = {persist: true, repeatsAsScenarios: true};
+    request.mockResolvedValueOnce({data: ""}).mockResolvedValueOnce({data: {id, target, deferred}});
+    expect(screen.queryByLabelText("Request body matching")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Target API base URL"), {target: {value: target}});
+    fireEvent.click(screen.getByLabelText("Collect mappings until stopped"));
+    const matcher = screen.getByLabelText("Request body matching");
+    fireEvent.change(matcher, {target: {value: "equalTo"}});
+    fireEvent.click(screen.getByLabelText("Ignore case in request body"));
+    fireEvent.change(matcher, {target: {value: "equalToJson"}});
+    fireEvent.click(screen.getByLabelText("Ignore array order"));
+    fireEvent.click(screen.getByText("Start recording"));
+    await screen.findByText("Stop and save");
+    expect(request).toHaveBeenCalledWith({url: "/api/v1/mock-apis/7/recordings/start", method: "POST",
+        data: {targetBaseUrl: target, ...deferred,
+            requestBodyPattern: {matcher: "equalToJson", ignoreArrayOrder: false, ignoreExtraElements: true}}});
+});

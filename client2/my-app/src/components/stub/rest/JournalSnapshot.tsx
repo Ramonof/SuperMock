@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
+import { useRecordingBodyPattern } from "./useRecordingBodyPattern";
 import { useRecordingHeaders } from "./useRecordingHeaders";
 import { downloadSnapshot } from "./recordingDownload";
 
@@ -34,6 +35,7 @@ export default function JournalSnapshot({project, entries, children}: Props) {
     const [selection, setSelection] = useState<string[]>([]);
     const [repeats, setRepeats] = useState(true);
     const headers = useRecordingHeaders(true);
+    const body = useRecordingBodyPattern(true);
     const selected = selection.filter(id => available.has(id));
     useEffect(() => {
         setSelection(previous => previous.some(id => !available.has(id))
@@ -47,7 +49,7 @@ export default function JournalSnapshot({project, entries, children}: Props) {
             if (!ids.length) throw new Error("Select a recorded response.");
             const {data} = await apiClient({
                 url: BASE_URL + `/mock-apis/${project}/recordings/snapshot`, method: "POST",
-                data: {persist, filters: {ids, allowNonProxied: true}, repeatsAsScenarios, ...headers.value,
+                data: {persist, filters: {ids, allowNonProxied: true}, repeatsAsScenarios, ...headers.value, ...body.value,
                     ...(persist && {outputFormat: "IDS"})},
             });
             return data;
@@ -90,6 +92,7 @@ export default function JournalSnapshot({project, entries, children}: Props) {
                 <summary>Snapshot matching</summary>
                 <p>Only recorded request fields are available. Missing headers do not create matchers.</p>
                 {headers.fields(pending, snapshot.reset)}
+                {body.fields(pending, snapshot.reset)}
             </details>
             <button type="button" disabled={!selected.length || pending || !!headers.error} onClick={() => submit(false)}>Download selected ({selected.length})</button>
             <button type="button" disabled={!selected.length || pending || !!headers.error} onClick={() => submit(true)}>Save selected to project</button>
