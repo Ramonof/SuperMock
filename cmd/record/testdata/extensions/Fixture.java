@@ -143,6 +143,25 @@ public class Fixture implements ExtensionFactory {
         }
     }
 
+    public static class AdminFilter implements AdminRequestFilterV2 {
+        public String getName() { return "fixture-admin-filter"; }
+        public RequestFilterAction filter(Request req, ServeEvent event) {
+            if ("stop".equals(req.getHeader("X-Fixture-Mode")))
+                return RequestFilterAction.stopWith(ResponseDefinition.noContent());
+            return RequestFilterAction.continueWith(RequestWrapper.create()
+                .addHeader("X-Admin-Filtered", "yes").wrap(req));
+        }
+    }
+
+    public static class AdminEcho implements AdminApiExtension {
+        public String getName() { return "fixture-admin-echo"; }
+        public void contributeAdminApiRoutes(Router router) {
+            router.add(RequestMethod.GET, "/echo", (admin, event, params) ->
+                ResponseDefinition.okForJson(Map.of("filtered",
+                    "yes".equals(event.getRequest().getHeader("X-Admin-Filtered")))));
+        }
+    }
+
     public static class Filter implements StubRequestFilterV2 {
         public String getName() { return "fixture-filter"; }
         public RequestFilterAction filter(Request req, ServeEvent event) {
