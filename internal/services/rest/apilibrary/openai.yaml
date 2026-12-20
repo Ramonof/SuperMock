@@ -1,0 +1,340 @@
+openapi: 3.0.3
+info:
+  title: OpenAI
+  version: '1.0'
+  description: Local Responses, Chat Completions, embeddings and model discovery. Set stream to true for SSE or
+    X-SuperMock-Status to 429 for throttling.
+  x-tags:
+    - ai
+    - llm
+    - chat
+    - sse
+    - embeddings
+paths:
+  /v1/models:
+    get:
+      summary: List fixture models
+      responses:
+        '200':
+          description: List fixture models
+  /v1/models/{model}:
+    parameters:
+      - name: model
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Get model metadata
+      responses:
+        '200':
+          description: Get model metadata
+  /v1/chat/completions:
+    post:
+      summary: Chat completion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - messages
+              properties:
+                messages: {}
+      responses:
+        '200':
+          description: Chat completion
+        '400':
+          description: Error response
+        '429':
+          description: Error response
+  /v1/responses:
+    post:
+      summary: Create response
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - input
+              properties:
+                input: {}
+      responses:
+        '200':
+          description: Create response
+        '400':
+          description: Error response
+        '429':
+          description: Error response
+  /v1/embeddings:
+    post:
+      summary: Create embedding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - input
+              properties:
+                input: {}
+      responses:
+        '200':
+          description: Create embedding
+        '400':
+          description: Error response
+        '429':
+          description: Error response
+x-supermock-mappings:
+  - name: List models
+    request:
+      method: GET
+      urlPath: /v1/models
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        object: list
+        data:
+          - id: gpt-4.1-mini
+            object: model
+            created: 1740000000
+            owned_by: supermock
+          - id: text-embedding-3-small
+            object: model
+            created: 1740000000
+            owned_by: supermock
+  - name: Retrieve model
+    request:
+      method: GET
+      urlPathTemplate: /v1/models/{model}
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {"id":{{{toJson request.path.model}}},"object":"model","created":1740000000,"owned_by":"supermock"}
+      transformers:
+        - response-template
+  - name: Chat completion rate limit
+    priority: 1
+    request:
+      method: POST
+      urlPath: /v1/chat/completions
+      headers:
+        X-SuperMock-Status:
+          equalTo: '429'
+    response:
+      status: 429
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          message: Simulated rate limit
+          type: rate_limit_error
+          code: rate_limit_exceeded
+          param: null
+  - name: Chat completion stream
+    priority: 2
+    request:
+      method: POST
+      urlPath: /v1/chat/completions
+      bodyPatterns:
+        - matchesJsonPath: $.messages
+        - matchesJsonPath:
+            expression: $.stream
+            equalTo: 'true'
+    response:
+      status: 200
+      headers:
+        Content-Type: text/event-stream
+        Cache-Control: no-cache
+      body: |+
+        data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1740000000,"model":{{{toJson (jsonPath request.body '$.model' default='gpt-4.1-mini')}}},"choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+        data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1740000000,"model":{{{toJson (jsonPath request.body '$.model' default='gpt-4.1-mini')}}},"choices":[{"index":0,"delta":{"content":"Hello "},"finish_reason":null}]}
+
+        data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1740000000,"model":{{{toJson (jsonPath request.body '$.model' default='gpt-4.1-mini')}}},"choices":[{"index":0,"delta":{"content":"from SuperMock!"},"finish_reason":null}]}
+
+        data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1740000000,"model":{{{toJson (jsonPath request.body '$.model' default='gpt-4.1-mini')}}},"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+        data: [DONE]
+
+      transformers:
+        - response-template
+  - name: Chat completion
+    priority: 3
+    request:
+      method: POST
+      urlPath: /v1/chat/completions
+      bodyPatterns:
+        - matchesJsonPath: $.messages
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {"id":"chatcmpl-demo","object":"chat.completion","created":1740000000,"model":{{{toJson (jsonPath request.body '$.model' default='gpt-4.1-mini')}}},"choices":[{"index":0,"message":{"role":"assistant","content":"Hello from SuperMock!","refusal":null},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":4,"total_tokens":9}}
+      transformers:
+        - response-template
+  - name: Chat completion invalid request
+    priority: 10
+    request:
+      method: POST
+      urlPath: /v1/chat/completions
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          message: 'Missing required parameter: messages'
+          type: invalid_request_error
+          param: messages
+          code: missing_required_parameter
+  - name: Create response rate limit
+    priority: 1
+    request:
+      method: POST
+      urlPath: /v1/responses
+      headers:
+        X-SuperMock-Status:
+          equalTo: '429'
+    response:
+      status: 429
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          message: Simulated rate limit
+          type: rate_limit_error
+          code: rate_limit_exceeded
+          param: null
+  - name: Create response stream
+    priority: 2
+    request:
+      method: POST
+      urlPath: /v1/responses
+      bodyPatterns:
+        - matchesJsonPath: $.input
+        - matchesJsonPath:
+            expression: $.stream
+            equalTo: 'true'
+    response:
+      status: 200
+      headers:
+        Content-Type: text/event-stream
+        Cache-Control: no-cache
+      body: |+
+        event: response.created
+        data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_demo","object":"response","created_at":1740000000,"status":"in_progress","error":null,"incomplete_details":null,"instructions":null,"model":{{{toJson (jsonPath request.body '$.model' default='gpt-4.1-mini')}}},"output":[],"parallel_tool_calls":true,"tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":null}}
+
+        event: response.output_item.added
+        data: {"type":"response.output_item.added","sequence_number":1,"item":{"id":"msg_demo","type":"message","status":"in_progress","role":"assistant","content":[]},"output_index":0}
+
+        event: response.content_part.added
+        data: {"type":"response.content_part.added","sequence_number":2,"item_id":"msg_demo","output_index":0,"content_index":0,"part":{"type":"output_text","annotations":[],"text":""}}
+
+        event: response.output_text.delta
+        data: {"type":"response.output_text.delta","sequence_number":3,"item_id":"msg_demo","output_index":0,"content_index":0,"delta":"Hello "}
+
+        event: response.output_text.delta
+        data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_demo","output_index":0,"content_index":0,"delta":"from SuperMock!"}
+
+        event: response.output_text.done
+        data: {"type":"response.output_text.done","sequence_number":5,"item_id":"msg_demo","output_index":0,"content_index":0,"text":"Hello from SuperMock!"}
+
+        event: response.content_part.done
+        data: {"type":"response.content_part.done","sequence_number":6,"item_id":"msg_demo","output_index":0,"content_index":0,"part":{"type":"output_text","annotations":[],"text":"Hello from SuperMock!"}}
+
+        event: response.output_item.done
+        data: {"type":"response.output_item.done","sequence_number":7,"output_index":0,"item":{"id":"msg_demo","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","annotations":[],"text":"Hello from SuperMock!"}]}}
+
+        event: response.completed
+        data: {"type":"response.completed","sequence_number":8,"response":{"id":"resp_demo","object":"response","created_at":1740000000,"status":"completed","error":null,"incomplete_details":null,"instructions":null,"model":{{{toJson (jsonPath request.body '$.model' default='gpt-4.1-mini')}}},"output":[{"id":"msg_demo","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","annotations":[],"text":"Hello from SuperMock!"}]}],"parallel_tool_calls":true,"tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":5,"output_tokens":4,"total_tokens":9}}}
+
+      transformers:
+        - response-template
+  - name: Create response
+    priority: 3
+    request:
+      method: POST
+      urlPath: /v1/responses
+      bodyPatterns:
+        - matchesJsonPath: $.input
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {"id":"resp_demo","object":"response","created_at":1740000000,"status":"completed","error":null,"incomplete_details":null,"instructions":null,"model":{{{toJson (jsonPath request.body '$.model' default='gpt-4.1-mini')}}},"output":[{"id":"msg_demo","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","annotations":[],"text":"Hello from SuperMock!"}]}],"parallel_tool_calls":true,"tool_choice":"auto","tools":[],"temperature":1,"top_p":1,"usage":{"input_tokens":5,"output_tokens":4,"total_tokens":9}}
+      transformers:
+        - response-template
+  - name: Create response invalid request
+    priority: 10
+    request:
+      method: POST
+      urlPath: /v1/responses
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          message: 'Missing required parameter: input'
+          type: invalid_request_error
+          param: input
+          code: missing_required_parameter
+  - name: Create embedding rate limit
+    priority: 1
+    request:
+      method: POST
+      urlPath: /v1/embeddings
+      headers:
+        X-SuperMock-Status:
+          equalTo: '429'
+    response:
+      status: 429
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          message: Simulated rate limit
+          type: rate_limit_error
+          code: rate_limit_exceeded
+          param: null
+  - name: Create embedding
+    priority: 3
+    request:
+      method: POST
+      urlPath: /v1/embeddings
+      bodyPatterns:
+        - matchesJsonPath: $.input
+    response:
+      status: 200
+      headers:
+        Content-Type: application/json
+      body: |-
+        {"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.6,0,0.8]}],"model":{{{toJson (jsonPath request.body '$.model' default='text-embedding-3-small')}}},"usage":{"prompt_tokens":5,"total_tokens":5}}
+      transformers:
+        - response-template
+  - name: Create embedding invalid request
+    priority: 10
+    request:
+      method: POST
+      urlPath: /v1/embeddings
+    response:
+      status: 400
+      headers:
+        Content-Type: application/json
+      jsonBody:
+        error:
+          message: 'Missing required parameter: input'
+          type: invalid_request_error
+          param: input
+          code: missing_required_parameter

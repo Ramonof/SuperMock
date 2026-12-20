@@ -12,6 +12,7 @@
 
 | Сервис | Идентификатор | Примеры |
 | --- | --- | --- |
+| [OpenAI](https://developers.openai.com/api/docs/guides/streaming-responses) | `builtin.openai` | Responses, Chat Completions с SSE, список моделей и один тестовый вектор размерности 3. Для ошибки 429 передайте `X-SuperMock-Status: 429` |
 | [Stripe](https://www.wiremock.io/sandboxes/stripe) | `builtin.stripe` | Клиенты, тестовые платежи и связанные с ними записи Charge |
 | [Jira Cloud Platform](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/) | `builtin.jira-cloud` | Профиль пользователя, создание и чтение задачи |
 | [Resend](https://resend.com/docs/api-reference/emails/send-email) | `builtin.resend` | Отправка, статус доставки и список писем |
