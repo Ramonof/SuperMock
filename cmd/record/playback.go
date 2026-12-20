@@ -70,7 +70,7 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
-	if err := runnerDefaults(fs, "WMC_RUN_", "request-log-level", "wiremock-dir", "config", "profile", "watch"); err != nil {
+	if err := runnerDefaults(fs, "WMC_RUN_", "request-log-level", "wiremock-dir", "config", "profile", "watch", "disable-gzip", "use-chunked-encoding"); err != nil {
 		return cfg, err
 	}
 	if serve {

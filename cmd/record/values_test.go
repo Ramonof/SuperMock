@@ -109,3 +109,40 @@ func TestImportValuesFile(t *testing.T) {
 		t.Fatal(store.sizes, err)
 	}
 }
+
+func TestPlaybackTransferConfig(t *testing.T) {
+	for _, mode := range []string{"run", "serve"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("WMC_VALUES_CONFIG_FILE", writeManifest(t, "run: {disable_gzip: true, use_chunked_encoding: body_file}\n"))
+			t.Setenv("WMC_RUN_DISABLE_GZIP", "")
+			t.Setenv("WMC_RUN_USE_CHUNKED_ENCODING", "")
+			check := func(disabled bool, policy string, args ...string) {
+				t.Helper()
+				cfg, err := playbackFlags(args, io.Discard, mode == "serve")
+				if err != nil || cfg.disableGzip != disabled || cfg.chunked != policy {
+					t.Fatalf("disable-gzip=%t policy=%q err=%v", cfg.disableGzip, cfg.chunked, err)
+				}
+			}
+			check(true, "body_file")
+			t.Setenv("WMC_RUN_DISABLE_GZIP", "false")
+			t.Setenv("WMC_RUN_USE_CHUNKED_ENCODING", "never")
+			check(false, "never")
+			check(true, "always", "--disable-gzip", "--use-chunked-encoding=always")
+			t.Setenv("WMC_RUN_USE_CHUNKED_ENCODING", "invalid")
+			if _, err := playbackFlags(nil, io.Discard, mode == "serve"); err == nil || !strings.Contains(err.Error(), "use-chunked-encoding") {
+				t.Fatal(err)
+			}
+			t.Setenv("WMC_RUN_DISABLE_GZIP", "invalid")
+			if _, err := playbackFlags(nil, io.Discard, mode == "serve"); err == nil || !strings.Contains(err.Error(), "WMC_RUN_DISABLE_GZIP") {
+				t.Fatal(err)
+			}
+			check(false, "never", "--disable-gzip=false", "--use-chunked-encoding=never")
+			t.Setenv("WMC_RUN_DISABLE_GZIP", "")
+			t.Setenv("WMC_RUN_USE_CHUNKED_ENCODING", "")
+			t.Setenv("WMC_VALUES_CONFIG_FILE", writeManifest(t, "run: {use_chunked_encoding: [always, never]}\n"))
+			if _, err := playbackFlags(nil, io.Discard, mode == "serve"); err == nil || !strings.Contains(err.Error(), "run.use_chunked_encoding") {
+				t.Fatal(err)
+			}
+		})
+	}
+}

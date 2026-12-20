@@ -30,6 +30,8 @@ func TestCLICompletion(t *testing.T) {
 
 func TestCLICompletionScopedOptions(t *testing.T) {
 	for _, tc := range []struct{ path, want, exclude string }{
+		{"run", "--use-chunked-encoding", "--wiremock-jar"},
+		{"serve", "--disable-gzip", "--include-services"},
 		{"open-api push", "--watch", "--overwrite"},
 		{"open-api pull", "--overwrite", "--watch"},
 		{"config get", "api_endpoint", "--api"},

@@ -77,6 +77,8 @@ services:
 
 Команды `run` и `serve` поддерживают [параметр WireMock Standalone](https://wiremock.org/docs/configuration/#transfer-encoding) `--use-chunked-encoding`. Правило применяется и при работе с Java-расширениями.
 
+В SuperMock для CI можно задать `WMC_RUN_USE_CHUNKED_ENCODING` и `WMC_RUN_DISABLE_GZIP` или поля `run.use_chunked_encoding` и `run.disable_gzip` в файле `WMC_VALUES_CONFIG_FILE`. Флаги командной строки имеют приоритет над переменными окружения, а переменные — над YAML. Это локальные настройки SuperMock.
+
 | Режим | Передача тела ответа |
 | --- | --- |
 | `always` (по умолчанию) | `Transfer-Encoding: chunked`, в том числе для короткого текста |
@@ -366,6 +368,8 @@ run:
   wiremock_dir: ./fixtures
   request_log_level: summary
   watch: true
+  disable_gzip: false
+  use_chunked_encoding: body_file
 record_many:
   include_services: orders,cart
   max_batch_requests: 20
