@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -100,5 +101,72 @@ func TestRunnerGzipForwardAfterTransformation(t *testing.T) {
 	data, err := io.ReadAll(z)
 	if err != nil || string(data) != "after" {
 		t.Fatal(string(data), err)
+	}
+}
+
+func TestProxyGzipRewriteLimits(t *testing.T) {
+	base, _ := url.Parse("https://api.example")
+	rewrite := NewOriginRewrite(base, "127.0.0.1:4455", "http")
+	raw := gzipBytes(t, base.String())
+	corrupt := bytes.Clone(raw)
+	corrupt[len(raw)-8] ^= 1
+	for _, tc := range []struct {
+		name    string
+		payload []byte
+		limit   int64
+		want    string
+	}{
+		{"exact limit", raw, 21, "http://127.0.0.1:4455"},
+		{"expanded links", raw, 20, ""},
+		{"expanded input", gzipBytes(t, strings.Repeat("x", 2049)), 2048, ""},
+		{"corrupt", corrupt, 64, ""},
+		{"truncated", raw[:len(raw)-1], 64, ""},
+		{"invalid header", []byte("bad"), 64, ""},
+		{"multi member", append(bytes.Clone(raw), gzipBytes(t, "/x")...), 23, "http://127.0.0.1:4455/x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var dst bytes.Buffer
+			err := rewrite.copyRewrittenGzip(&dst, bytes.NewReader(tc.payload), tc.limit)
+			if tc.want == "" {
+				if err == nil {
+					t.Fatal("expected error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			z, err := gzip.NewReader(&dst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer z.Close()
+			data, err := io.ReadAll(z)
+			if err != nil || string(data) != tc.want {
+				t.Fatal(string(data), err)
+			}
+		})
+	}
+}
+
+func TestProxyGzipEligibility(t *testing.T) {
+	base, _ := url.Parse("https://api.example")
+	rewrite := NewOriginRewrite(base, "localhost:8000", "http")
+	for _, tc := range []struct {
+		encoding []string
+		media    string
+		status   int
+		want     bool
+	}{
+		{[]string{"X-Gzip"}, "application/json", 200, true},
+		{[]string{"gzip"}, "application/octet-stream", 200, false},
+		{[]string{"gzip"}, "text/plain", 206, false},
+		{[]string{"gzip", "br"}, "text/plain", 200, false},
+		{[]string{"gzip, gzip"}, "text/plain", 200, false},
+	} {
+		h := http.Header{"Content-Type": {tc.media}, "Content-Encoding": tc.encoding, "Etag": {"original"}}
+		if got := rewrite.prepare(h, "GET", tc.status, true); got != tc.want || (h.Get("ETag") == "") != tc.want {
+			t.Errorf("%+v: %v %v", tc, got, h)
+		}
 	}
 }

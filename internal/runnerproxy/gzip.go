@@ -106,3 +106,39 @@ func outboundBody(ctx context.Context, headers http.Header, body []byte) ([]byte
 	}
 	return buf.Bytes(), nil
 }
+
+// The outer request path limits the wire bytes on both sides. Bound the
+// decompressed input and the rewritten plaintext independently as well.
+func (r *OriginRewrite) copyRewrittenGzip(dst io.Writer, src io.Reader, limit int64) error {
+	reader, err := gzip.NewReader(src)
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	input := &io.LimitedReader{R: reader, N: limit + 1}
+	writer := gzip.NewWriter(dst)
+	output := &plaintextLimit{w: writer, remaining: limit}
+	// Reading to EOF verifies every member's checksum before any bytes
+	// from the buffered result are made available to the caller.
+	if err := r.CopyBody(output, input, true); err != nil {
+		return err
+	}
+	if input.N == 0 {
+		return http.ErrContentLength
+	}
+	return writer.Close()
+}
+
+type plaintextLimit struct {
+	w         io.Writer
+	remaining int64
+}
+
+func (b *plaintextLimit) Write(p []byte) (int, error) {
+	if int64(len(p)) > b.remaining {
+		return 0, http.ErrContentLength
+	}
+	n, err := b.w.Write(p)
+	b.remaining -= int64(n)
+	return n, err
+}

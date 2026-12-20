@@ -227,10 +227,15 @@ func (o Origins) Forward(ctx context.Context, q Request) Response {
 		return Failure(http.StatusBadGateway)
 	}
 	headers := endToEnd(res.Header)
-	change := rewrite.Prepare(headers, q.Method, res.StatusCode)
+	change := rewrite.prepare(headers, q.Method, res.StatusCode, true)
 	var dest limitedBuffer
 	src := &io.LimitedReader{R: res.Body, N: MaxBody + 1}
-	if err := rewrite.CopyBody(&dest, src, change); err != nil || src.N == 0 || dest.Len() > MaxBody {
+	if change && gzipEncoding(strings.TrimSpace(headers.Get("Content-Encoding"))) {
+		err = rewrite.copyRewrittenGzip(&dest, src, MaxBody)
+	} else {
+		err = rewrite.CopyBody(&dest, src, change)
+	}
+	if err != nil || src.N == 0 || dest.Len() > MaxBody {
 		return Failure(http.StatusBadGateway)
 	}
 	return Response{Status: res.StatusCode, Headers: headers, Body: dest.Bytes()}

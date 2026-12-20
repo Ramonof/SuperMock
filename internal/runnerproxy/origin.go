@@ -103,6 +103,12 @@ func (r *OriginRewrite) chunk(data []byte, prev byte, final bool) ([]byte, int) 
 // Only live responses point at the recorder. Saved captures keep their upstream
 // values so a transient local port never becomes part of an exported mapping.
 func (r *OriginRewrite) Prepare(h http.Header, method string, status int) bool {
+	return r.prepare(h, method, status, false)
+}
+
+// Only proxy stubs buffer the result before sending it to the client.
+// A streaming recorder cannot roll back a corrupt compressed response.
+func (r *OriginRewrite) prepare(h http.Header, method string, status int, allowGzip bool) bool {
 	if r == nil {
 		return false
 	}
@@ -113,13 +119,13 @@ func (r *OriginRewrite) Prepare(h http.Header, method string, status int) bool {
 			h[key][i] = string(v)
 		}
 	}
-	encoding := h.Get("Content-Encoding")
+	encoding := strings.TrimSpace(strings.Join(h.Values("Content-Encoding"), ","))
 	charset := strings.ToLower(params["charset"])
 	textual := strings.HasPrefix(media, "text/") || media == "application/json" || media == "application/xml" ||
 		media == "application/javascript" || media == "application/x-www-form-urlencoded" ||
 		strings.HasSuffix(media, "+json") || strings.HasSuffix(media, "+xml")
 	if !textual || (charset != "" && charset != "utf-8" && charset != "us-ascii") ||
-		(encoding != "" && !strings.EqualFold(encoding, "identity")) || status == 206 || h.Get("Content-Range") != "" {
+		(encoding != "" && !strings.EqualFold(encoding, "identity") && !(allowGzip && gzipEncoding(encoding))) || status == 206 || h.Get("Content-Range") != "" {
 		return false
 	}
 	for _, k := range []string{"Content-Length", "ETag", "Content-MD5", "Digest", "Content-Digest", "Repr-Digest", "Accept-Ranges"} {

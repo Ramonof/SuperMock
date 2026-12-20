@@ -1,6 +1,7 @@
 package main
 
 import (
+	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -34,6 +35,8 @@ const proxyBundle = `mappings:
     response: {proxyBaseUrl: UPSTREAM}
   - request: {method: GET, urlPath: /wire-links}
     response: {proxyBaseUrl: UPSTREAM, transformers: [response-template, proxied-hostname-rewrite]}
+  - request: {method: GET, urlPath: /gzip-links}
+    response: {proxyBaseUrl: UPSTREAM, transformers: [proxied-hostname-rewrite]}
   - request: {method: GET, urlPath: /binary-links}
     metadata: {supermockRewriteOriginHostname: true}
     response: {proxyBaseUrl: UPSTREAM}
@@ -73,7 +76,7 @@ func checkProxyPlayback(t *testing.T, start func(string, string) (string, string
 			w.Header().Add("X-V", "two")
 			w.WriteHeader(207)
 			w.Write([]byte{255, 0, 1})
-		case "/links", "/wire-links", "/raw-links", "/binary-links":
+		case "/links", "/wire-links", "/raw-links", "/binary-links", "/gzip-links":
 			if r.URL.Path == "/binary-links" {
 				w.Header().Set("Content-Type", "application/octet-stream")
 			} else {
@@ -81,7 +84,14 @@ func checkProxyPlayback(t *testing.T, start func(string, string) (string, string
 			}
 			w.Header().Set("Location", "http://"+r.Host+"/links/next")
 			w.Header().Set("ETag", "original")
-			io.WriteString(w, `{"self":"http://`+r.Host+`/links","other":"https://other.example/"}`)
+			var dst io.Writer = w
+			if r.URL.Path == "/gzip-links" {
+				w.Header().Set("Content-Encoding", "gzip")
+				z := gzip.NewWriter(w)
+				defer z.Close()
+				dst = z
+			}
+			io.WriteString(dst, `{"self":"http://`+r.Host+`/links","other":"https://other.example/"}`)
 		case "/redirect":
 			http.Redirect(w, r, unapproved.URL, 307)
 		default:
@@ -131,6 +141,7 @@ func checkProxyPlayback(t *testing.T, start func(string, string) (string, string
 	for _, tc := range []struct{ path, location, body, etag string }{
 		{"/links", base, base, ""},
 		{"/wire-links", base, base, ""},
+		{"/gzip-links", base, base, ""},
 		{"/raw-links", up.URL, up.URL, "original"},
 		{"/binary-links", base, up.URL, "original"},
 	} {
