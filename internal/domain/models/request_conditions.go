@@ -21,7 +21,7 @@ type StringMatcher struct {
 	MatchesJSONPath json.RawMessage `json:"matchesJsonPath,omitempty"`
 	MatchesXPath    json.RawMessage `json:"matchesXPath,omitempty"`
 	XPathNamespaces json.RawMessage `json:"xPathNamespaces,omitempty"`
-	pathMatcher     *BodyMatcher
+	valueMatcher    *BodyMatcher
 	NumberConditions
 	DateAdjustment
 	Before          *string `json:"before,omitempty"`
@@ -70,6 +70,14 @@ const (
 	xmlPathValue
 )
 
+func (m StringMatcher) MarshalJSON() ([]byte, error) {
+	if m.valueMatcher != nil && m.MatchesJSONPath == nil && m.MatchesXPath == nil {
+		return m.valueMatcher.MarshalJSON()
+	}
+	type fields StringMatcher
+	return json.Marshal(fields(m))
+}
+
 func (m *StringMatcher) UnmarshalJSON(data []byte) error {
 	remaining := 256
 	return m.decode(data, 0, &remaining, requestFieldValue)
@@ -80,6 +88,22 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int, source st
 		return errors.New("string matcher exceeds nesting or size limit")
 	}
 	*remaining--
+	if source == requestFieldValue {
+		// Delegate complete equality predicates to the body matcher. Its
+		// strict decoder also rejects conflicting operators and options.
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(data, &keys); err != nil {
+			return err
+		}
+		if keys["equalToJson"] != nil {
+			var value BodyMatcher
+			if err := json.Unmarshal(data, &value); err != nil {
+				return err
+			}
+			*m = StringMatcher{valueMatcher: &value}
+			return nil
+		}
+	}
 	type fields StringMatcher
 	var wire struct {
 		fields
@@ -112,7 +136,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int, source st
 		if err != nil {
 			return err
 		}
-		parsed.pathMatcher = &BodyMatcher{jsonPath: path}
+		parsed.valueMatcher = &BodyMatcher{jsonPath: path}
 		count++
 	}
 	if parsed.MatchesXPath != nil {
@@ -127,7 +151,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int, source st
 		if err != nil {
 			return err
 		}
-		parsed.pathMatcher = &BodyMatcher{xmlPath: path}
+		parsed.valueMatcher = &BodyMatcher{xmlPath: path}
 		count++
 	} else if parsed.XPathNamespaces != nil {
 		return errors.New("xPathNamespaces requires matchesXPath")
@@ -236,8 +260,8 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 		return !present
 	case !present && !body:
 		return false
-	case m.pathMatcher != nil:
-		return m.pathMatcher.matches(&bodyMatchInput{body: []byte(value)})
+	case m.valueMatcher != nil:
+		return m.valueMatcher.matches(&bodyMatchInput{body: []byte(value)})
 	case m.date != nil:
 		return m.date.matches(value)
 	case m.NumberConditions.count() != 0:
