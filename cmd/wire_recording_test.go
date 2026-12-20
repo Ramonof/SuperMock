@@ -2,11 +2,18 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+
 	"strconv"
 	"strings"
 	"testing"
 
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage/postgresql"
+	"github.com/gorilla/mux"
 )
 
 func checkRecordingStatus(t *testing.T, store *postgresql.Storage, call mappingCall, owner, reader string, project int) {
@@ -44,4 +51,104 @@ func checkRecordingStatus(t *testing.T, store *postgresql.Storage, call mappingC
 		t.Fatal(err)
 	}
 	check("Stopped")
+}
+
+func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer string, manager, member int) {
+	t.Helper()
+	ctx := context.Background()
+	p, err := store.CreateMockAPI(ctx, models.MockAPI{Name: "Recording test", Hostname: "recording"}, manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := func(role string) {
+		if err := store.SetProjectRole(ctx, p.ID, "user", member, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grant("read")
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/stock" || r.URL.RawQuery != "a=1" || r.Header.Get("Authorization") != "" {
+			t.Error(r.URL)
+		}
+		w.Header().Set("Set-Cookie", "private=do-not-record")
+		w.WriteHeader(202)
+		_, _ = w.Write([]byte("reply-" + strconv.Itoa(int(calls.Add(1)))))
+	}))
+	defer upstream.Close()
+	t.Setenv("SUPERMOCK_RECORDING_ORIGINS", upstream.URL)
+	call := workspaceTestCall(t, newWorkspaceHTTP(mux.NewRouter(), store, 0))
+	path := "/api/v1/mock-apis/" + strconv.Itoa(p.ID)
+	var info struct {
+		MockAPI struct {
+			Links struct{ Recordings map[string]string }
+		}
+	}
+	if err = json.Unmarshal([]byte(call("GET", path, owner, "", 200)), &info); err != nil {
+		t.Fatal(err)
+	}
+	links := info.MockAPI.Links.Recordings
+	for _, key := range []string{"start", "status", "stop"} {
+		if links[key] != path+"/recordings/"+key {
+			t.Fatal(links)
+		}
+	}
+	start, stop := links["start"], links["stop"]
+	body := `{"targetBaseUrl":"` + upstream.URL + `/v1"`
+	call("POST", start, peer, body+"}", 403)
+	call("POST", stop, peer, "", 403)
+	grant("write")
+	call("POST", start, peer, `{"targetBaseUrl":"https://denied.invalid"}`, 403)
+	for _, invalid := range []string{"{}", body + `,"persist":null}`, body + `,"typo":true}`, body + `,"persist":true,"persist":false}`, body + "}{}"} {
+		call("POST", start, owner, invalid, 400)
+	}
+	call("POST", stop, owner, "", 409)
+	call("POST", start, peer, body+`,"persist":false,"repeatsAsScenarios":false}`, 200)
+	call("POST", start, owner, body+"}", 409)
+	call("POST", stop, owner, "{}", 400)
+	const target = "http://recording.mock.localhost/stock?a=1"
+	hit := func(want string) {
+		t.Helper()
+		if got := call("GET", target, owner, "", 202); got != want {
+			t.Fatal(got, want)
+		}
+	}
+	hit("reply-1")
+	hit("reply-2")
+	if got := call("GET", path+"/mappings", owner, "", 200); !strings.Contains(got, `"total":0`) {
+		t.Fatal(got)
+	}
+	preview := call("POST", stop, peer, "", 200)
+	if !strings.Contains(preview, `"persistent":false`) || !strings.Contains(preview, "reply-1") || strings.Contains(preview, "reply-2") || strings.Contains(preview, "do-not-record") {
+		t.Fatal(preview)
+	}
+	call("GET", target, "", "", 404)
+	call("POST", start, owner, body+"}", 200)
+	hit("reply-3")
+	hit("reply-4")
+	// A new router must see staged captures and the active session.
+	call = workspaceTestCall(t, newWorkspaceHTTP(mux.NewRouter(), store, 0))
+	result := call("POST", stop, peer, "", 200)
+	var out struct {
+		Mappings []struct {
+			ID, UUID, ScenarioName string
+			Persistent             bool
+		}
+	}
+	if err = json.Unmarshal([]byte(result), &out); err != nil || len(out.Mappings) != 2 || out.Mappings[0].ScenarioName == "" || out.Mappings[0].ScenarioName != out.Mappings[1].ScenarioName {
+		t.Fatal(result, err)
+	}
+	for _, m := range out.Mappings {
+		if !m.Persistent || m.ID == "" || m.UUID != m.ID {
+			t.Fatal(m)
+		}
+		call("GET", path+"/mappings/"+m.ID, peer, "", 200)
+	}
+	hit("reply-3")
+	hit("reply-4")
+	if calls.Load() != 4 {
+		t.Fatal(calls.Load())
+	}
+	call("POST", stop, owner, "", 409)
+	call("DELETE", path, owner, "", 204)
 }

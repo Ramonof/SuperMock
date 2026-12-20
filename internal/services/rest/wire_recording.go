@@ -1,8 +1,19 @@
 package rest
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"net/url"
+	"unicode/utf8"
+
+	"SuperStub/internal/domain/models"
+	"SuperStub/internal/recording"
+	"SuperStub/internal/storage"
+	"github.com/google/uuid"
 )
 
 type recordingStatusReader interface {
@@ -29,4 +40,179 @@ func (s *Rest) wireRecordingStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]string{"status": status})
+}
+
+type wireRecorder interface {
+	ProxyRecording(context.Context, int) (models.ProxyRecording, error)
+	StartWireRecording(context.Context, int, string, string) error
+	StageWireCapture(context.Context, int, int64, []byte) error
+	FinishWireRecording(context.Context, int, int64, bool, func([]models.RestStub, []json.RawMessage) ([]models.RestStub, error)) error
+}
+
+type wireRecordingOptions struct {
+	Persist *bool `json:"persist,omitempty"`
+	Repeats *bool `json:"repeatsAsScenarios,omitempty"`
+}
+
+func recordingInput(w http.ResponseWriter, r *http.Request, input any) bool {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err != nil || r.URL.RawQuery != "" {
+		return false
+	}
+	if input == nil {
+		return len(bytes.TrimSpace(raw)) == 0
+	}
+	check := json.NewDecoder(bytes.NewReader(raw))
+	check.UseNumber()
+	if !json.Valid(raw) || !utf8.Valid(raw) || !uniqueJSONValue(check, 0, false) {
+		return false
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	return dec.Decode(input) == nil
+}
+
+func recordingFailure(w http.ResponseWriter, err error) {
+	if errors.Is(err, storage.ErrConflict) {
+		http.Error(w, "recording session or mappings conflict", 409)
+		return
+	}
+	http.Error(w, "could not complete recording operation", 500)
+}
+
+func (s *Rest) startWireRecording(w http.ResponseWriter, r *http.Request) {
+	project, _, ok := mappingTarget(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Target string `json:"targetBaseUrl"`
+		wireRecordingOptions
+	}
+	if !recordingInput(w, r, &input) || len(input.Target) > 8192 {
+		http.Error(w, "invalid recording options", 400)
+		return
+	}
+	u, err := url.Parse(input.Target)
+	if err != nil || !validRecordingURL(u) {
+		http.Error(w, "expected an HTTP(S) targetBaseUrl", 400)
+		return
+	}
+	if !s.recording.origins[recordingOrigin(u)] {
+		http.Error(w, "recording origin is not configured", 403)
+		return
+	}
+	store, ok := s.stubProvider.(wireRecorder)
+	if !ok || s.recording.tlsErr != nil {
+		http.Error(w, "recording unavailable", 503)
+		return
+	}
+	options, err := json.Marshal(input.wireRecordingOptions)
+	if err != nil || len(options) > 65536 {
+		http.Error(w, "invalid recording options", 400)
+		return
+	}
+	if err = store.StartWireRecording(r.Context(), project, u.String(), string(options)); err != nil {
+		recordingFailure(w, err)
+		return
+	}
+	w.WriteHeader(200)
+}
+
+func (s *Rest) stageWireCapture(ctx context.Context, project int, session models.ProxyRecording, stub models.RestStub) (string, error) {
+	store, ok := s.stubProvider.(wireRecorder)
+	if !ok {
+		return "", errors.New("recording unavailable")
+	}
+	m, err := mappingFromStub(stub)
+	if err != nil {
+		return "", err
+	}
+	raw, err := normalizeCapture(m, project)
+	if err != nil {
+		return "", err
+	}
+	return "staged", store.StageWireCapture(ctx, project, session.ID, raw)
+}
+
+func (s *Rest) stopWireRecording(w http.ResponseWriter, r *http.Request) {
+	project, _, ok := mappingTarget(w, r)
+	if !ok {
+		return
+	}
+	if !recordingInput(w, r, nil) {
+		http.Error(w, "stop takes no parameters", 400)
+		return
+	}
+	store, ok := s.stubProvider.(wireRecorder)
+	if !ok {
+		http.Error(w, "recording unavailable", 503)
+		return
+	}
+	session, err := store.ProxyRecording(r.Context(), project)
+	if err != nil {
+		recordingFailure(w, err)
+		return
+	}
+	if session.WireOptions == "" {
+		recordingFailure(w, storage.ErrConflict)
+		return
+	}
+	var opts wireRecordingOptions
+	if err = json.Unmarshal([]byte(session.WireOptions), &opts); err != nil {
+		recordingFailure(w, err)
+		return
+	}
+	batch := recordedBatch{request: r, project: project, options: opts}
+	err = store.FinishWireRecording(r.Context(), project, session.ID, batch.persist(), batch.plan)
+	if err != nil {
+		recordingFailure(w, err)
+		return
+	}
+	writeJSON(w, map[string]any{"mappings": batch.output})
+}
+
+type recordedBatch struct {
+	request *http.Request
+	project int
+	options wireRecordingOptions
+	output  []wireMapping
+}
+
+func (b *recordedBatch) persist() bool { return b.options.Persist == nil || *b.options.Persist }
+
+// Resolve duplicates within this session first, so previous project mappings
+// cannot consume a recorded request. Assign the response UUIDs before commit.
+func (b *recordedBatch) plan(current []models.RestStub, group []json.RawMessage) ([]models.RestStub, error) {
+	policy := recording.CreateScenarios
+	if b.options.Repeats != nil && !*b.options.Repeats {
+		var unique recording.Bundle
+		if _, err := unique.Merge(group, recording.Ignore, ""); err != nil {
+			return nil, err
+		}
+		group = unique.Mappings
+		policy = recording.CreateNew
+	}
+	changes, err := planCaptures(current, b.project, group, policy, uuid.NewString())
+	if err != nil {
+		return nil, err
+	}
+	b.output = make([]wireMapping, 0, len(group))
+	for i := range changes {
+		row := &changes[i]
+		if row.ID != 0 {
+			continue
+		}
+		if rule := row.ScenarioRule(); rule != nil && rule.Required == "Started" && rule.Next == "" {
+			row.RequestConditions.Scenario = nil
+		}
+		row.MappingUUID = uuid.NewString()
+		row.MappingTemporary = !b.persist()
+		result, err := identifiedMapping(b.request, *row)
+		if err != nil {
+			return nil, err
+		}
+		b.output = append(b.output, result)
+	}
+	return changes, nil
 }

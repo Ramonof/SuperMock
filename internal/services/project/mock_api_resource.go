@@ -46,11 +46,11 @@ func mockOrigin(raw, suffix string) (*url.URL, error) {
 
 type mockAPIResource struct {
 	models.MockAPI
-	AdminSecurityEnabled bool              `json:"adminSecurityEnabled"`
-	Links                map[string]string `json:"links"`
-	BaseURL              string            `json:"baseUrl,omitempty"`
-	Domains              []string          `json:"domains"`
-	DomainNames          []mockDomain      `json:"domainNames"`
+	AdminSecurityEnabled bool           `json:"adminSecurityEnabled"`
+	Links                map[string]any `json:"links"`
+	BaseURL              string         `json:"baseUrl,omitempty"`
+	Domains              []string       `json:"domains"`
+	DomainNames          []mockDomain   `json:"domainNames"`
 }
 type mockDomain struct {
 	DomainName string    `json:"domainName"`
@@ -65,10 +65,15 @@ func (h mockHosts) resource(api models.MockAPI) mockAPIResource {
 	id := strconv.Itoa(api.ID)
 	self := "/api/v1/mock-apis/" + id
 	item := mockAPIResource{MockAPI: api, AdminSecurityEnabled: true,
-		Links: map[string]string{"self": self}, Domains: []string{}, DomainNames: []mockDomain{}}
+		Links: map[string]any{"self": self}, Domains: []string{}, DomainNames: []mockDomain{}}
 	for _, resource := range []string{"mappings", "requests", "scenarios", "imports"} {
 		item.Links[resource] = self + "/" + resource
 	}
+	recordings := map[string]string{}
+	for _, action := range []string{"start", "stop", "status"} {
+		recordings[action] = self + "/recordings/" + action
+	}
+	item.Links["recordings"] = recordings
 	if api.Host == "" {
 		if h.origin != nil {
 			item.BaseURL = h.origin.String() + "/projects/" + id

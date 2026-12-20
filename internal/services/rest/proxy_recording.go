@@ -229,6 +229,9 @@ func (s *Rest) recordExchange(w http.ResponseWriter, r *http.Request, project in
 		}
 	}
 	return forwardRecording(w, r, project, target, *base, client, nil, func(ctx context.Context, stub models.RestStub, body []byte) (string, error) {
+		if session.WireOptions != "" {
+			return s.stageWireCapture(ctx, project, session, stub)
+		}
 		if rules != nil {
 			// Match the public path and the same sanitized headers as the proxy.
 			req := r.Clone(ctx)

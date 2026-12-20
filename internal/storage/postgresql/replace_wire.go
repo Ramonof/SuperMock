@@ -181,13 +181,23 @@ func (s *Storage) applyRecordedMappings(ctx context.Context, project int, sessio
 			return 0, err
 		}
 	}
-	ids := make(map[int]string, len(current))
-	for _, row := range current {
-		ids[row.ID] = row.Name
-	}
 	changes, err := plan(current)
 	if err != nil {
 		return 0, err
+	}
+	if err = writeRecordedChanges(ctx, tx, project, current, changes); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, wireWriteError(err)
+	}
+	return len(changes), nil
+}
+
+func writeRecordedChanges(ctx context.Context, tx *sqlx.Tx, project int, current, changes []models.RestStub) error {
+	ids := make(map[int]string, len(current))
+	for _, row := range current {
+		ids[row.ID] = row.Name
 	}
 	for _, row := range changes {
 		row.ProjectId = project
@@ -198,17 +208,14 @@ func (s *Storage) applyRecordedMappings(ctx context.Context, project int, sessio
 		}
 		if row.ID != 0 {
 			if name, ok := ids[row.ID]; !ok || name != row.Name {
-				return 0, storage.ErrConflict
+				return storage.ErrConflict
 			}
 			delete(ids, row.ID)
 			query = updateRestStub + ", response_sequence_index=:response_sequence_index WHERE project_id=:project_id AND id=:id"
 		}
 		if _, err := tx.NamedExecContext(ctx, query, &row); err != nil {
-			return 0, wireWriteError(err)
+			return wireWriteError(err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return 0, wireWriteError(err)
-	}
-	return len(changes), nil
+	return nil
 }

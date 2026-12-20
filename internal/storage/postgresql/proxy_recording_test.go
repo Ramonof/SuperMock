@@ -11,7 +11,7 @@ import (
 
 func TestProxySessionsBelongToProjectAndRejectStaleStops(t *testing.T) {
 	s := Storage{db: journalTestDB(t)}
-	_, err := s.db.Exec("CREATE TEMP TABLE project_proxy_recording(project_id int PRIMARY KEY,session_id bigserial UNIQUE,target text NOT NULL,duplicate_policy text NOT NULL,transformation_rules text NOT NULL)")
+	_, err := s.db.Exec("CREATE TEMP TABLE project_proxy_recording(project_id int PRIMARY KEY,session_id bigserial UNIQUE,target text NOT NULL,duplicate_policy text NOT NULL,transformation_rules text NOT NULL,wire_options text NOT NULL DEFAULT '')")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestProxySessionsBelongToProjectAndRejectStaleStops(t *testing.T) {
 }
 
 func TestProxyPolicyRejectsLateResults(t *testing.T) {
-	s := auditTestStorage(t, 85)
+	s := auditTestStorage(t, 114)
 	ctx := context.Background()
 	if _, err := s.StartProxyRecording(ctx, 1, "http://example.org", "invalid", ""); err == nil {
 		t.Fatal("invalid policy")

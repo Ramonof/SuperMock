@@ -11,7 +11,7 @@ import (
 
 func (s *Storage) ProxyRecording(ctx context.Context, project int) (models.ProxyRecording, error) {
 	var session models.ProxyRecording
-	err := s.db.GetContext(ctx, &session, "SELECT session_id,target,duplicate_policy,transformation_rules FROM project_proxy_recording WHERE project_id=$1", project)
+	err := s.db.GetContext(ctx, &session, "SELECT session_id,target,duplicate_policy,transformation_rules,wire_options FROM project_proxy_recording WHERE project_id=$1", project)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}

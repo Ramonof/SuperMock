@@ -2,6 +2,7 @@ package postgresql
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -93,5 +94,58 @@ func TestApplyRecordedMappingsTransaction(t *testing.T) {
 	}
 	if _, err := s.ApplyRecordedMappings(ctx, 1, plan); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
+	}
+}
+
+func TestWireRecordingRejectsStaleCapturesAndRollsBack(t *testing.T) {
+	s := auditTestStorage(t, 114)
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func() int64 {
+		must(s.StartWireRecording(ctx, 1, "https://target.invalid", "{}"))
+		session, err := s.ProxyRecording(ctx, 1)
+		must(err)
+		return session.ID
+	}
+	id := start()
+	must(s.StageWireCapture(ctx, 1, id, []byte("first")))
+	must(s.StageWireCapture(ctx, 1, id, []byte("second")))
+	abort := errors.New("reject plan")
+	plan := func(_ []models.RestStub, raw []json.RawMessage) ([]models.RestStub, error) {
+		if len(raw) != 2 || string(raw[0]) != "first" || string(raw[1]) != "second" {
+			t.Fatal(raw)
+		}
+		return nil, abort
+	}
+	if err := s.FinishWireRecording(ctx, 1, id, true, plan); !errors.Is(err, abort) {
+		t.Fatal(err)
+	}
+	abort = nil
+	must(s.FinishWireRecording(ctx, 1, id, false, plan))
+	next := start()
+	if err := s.StageWireCapture(ctx, 1, id, []byte("late")); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+	if err := s.FinishWireRecording(ctx, 1, id, true, plan); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+	if err := s.StageWireCapture(ctx, 2, next, []byte("other")); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+	_, err := s.db.Exec("INSERT INTO wire_recording_captures(session_id,mapping) SELECT $1,'{}' FROM generate_series(1,1000)", next)
+	must(err)
+	if err := s.StageWireCapture(ctx, 1, next, []byte("too many")); !errors.Is(err, storage.ErrConflict) {
+		t.Fatal(err)
+	}
+	must(s.StopProxyRecording(ctx, 1, next))
+	var rows int
+	must(s.db.Get(&rows, "SELECT count(*) FROM wire_recording_captures"))
+	if rows != 0 {
+		t.Fatal(rows)
 	}
 }

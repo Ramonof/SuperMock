@@ -22,8 +22,8 @@ import (
 )
 
 type mockAPIInfo struct {
-	BaseURL string            `json:"baseUrl"`
-	Links   map[string]string `json:"links"`
+	BaseURL string         `json:"baseUrl"`
+	Links   map[string]any `json:"links"`
 }
 
 func TestPersonalWorkspaceRoutes(t *testing.T) {
@@ -133,7 +133,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 			if info.Links[name] != path+"/"+name {
 				t.Fatal(info)
 			}
-			call("GET", info.Links[name], old, "", 200)
+			call("GET", info.Links[name].(string), old, "", 200)
 		}
 		call("GET", info.BaseURL+"/probe", "", "", 202)
 		call("PUT", path, admin, `{"mockApi":{"hostname":""}}`, 200)
@@ -151,6 +151,9 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkRunnerDelivery(t, router, workspaceTestCall(t, router), admin, old, strconv.Itoa(project.ID))
+	})
+	t.Run("WireRecording", func(t *testing.T) {
+		checkWireRecording(t, root, admin, old, manager.ID, member.ID)
 	})
 	t.Run("RecordingStatus", func(t *testing.T) {
 		checkRecordingStatus(t, root, workspaceTestCall(t, router), admin, old, original.ID)
