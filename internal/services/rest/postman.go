@@ -216,7 +216,7 @@ func collectionStubs(items []collectionItem, vars map[string]string, project int
 				if err != nil {
 					return fmt.Errorf("%s: %w", name, err)
 				}
-				headers := map[string]string{}
+				headers := responseHeaders{}
 				for _, h := range ex.Header {
 					if !h.Disabled {
 						key := http.CanonicalHeaderKey(h.Key)
@@ -224,10 +224,7 @@ func collectionStubs(items []collectionItem, vars map[string]string, project int
 						case "Connection", "Transfer-Encoding", "Content-Length":
 							continue
 						}
-						if _, ok := headers[key]; ok {
-							return fmt.Errorf("%s: repeated response header %s", name, key)
-						}
-						headers[key] = h.Value
+						headers[key] = append(headers[key], h.Value)
 					}
 				}
 				headerJSON, _ := json.Marshal(headers)
