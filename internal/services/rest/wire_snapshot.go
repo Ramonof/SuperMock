@@ -178,6 +178,11 @@ func (spec captureSpec) snapshotMapping(project int, event models.WireJournalEnt
 		if err != nil {
 			return nil, err
 		}
+	} else if spec.body == nil {
+		// The staged matcher is authoritative. The journal may omit the
+		// original Content-Type or contain only part of the captured data.
+		// Filters above still evaluate the available request body.
+		body = nil
 	}
 	if err = spec.capture(&m, req, target, body); err != nil {
 		return nil, err

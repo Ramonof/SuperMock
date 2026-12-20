@@ -247,7 +247,18 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	t.Run("BodyPattern", func(t *testing.T) {
 		call("POST", start, peer, body+`,"requestBodyPattern":{"matcher":"equalToXml","ignoreExtraElements":true}}`, 400)
 		call("POST", start, peer, body+`,"requestBodyPattern":{"matcher":"equalToJson","ignoreArrayOrder":false,"ignoreExtraElements":true}}`, 200)
+		settings := "/api/v1/projects/" + strconv.Itoa(p.ID) + "/journal-settings"
+		call("PUT", settings, owner, `{"recordBodies":true}`, 200)
 		reply := call("PUT", target, "", `{"lines":[1,2]}`, 202)
+		inherited := call("POST", snap, peer, `{"persist":false,"filters":{"bodyPatterns":[{"contains":"lines"}]}}`, 200)
+		if !strings.Contains(inherited, `"equalToJson"`) || !strings.Contains(inherited, `"ignoreExtraElements":true`) || strings.Contains(inherited, `"ignoreArrayOrder":true`) {
+			t.Fatal(inherited)
+		}
+		changed := call("POST", snap, peer, `{"persist":false,"requestBodyPattern":{"matcher":"equalTo","caseInsensitive":true}}`, 200)
+		if strings.Contains(changed, `"equalToJson"`) || !strings.Contains(changed, `"caseInsensitive":true`) {
+			t.Fatal(changed)
+		}
+		call("PUT", settings, owner, `{"recordBodies":false}`, 200)
 		raw := call("POST", stop, peer, "", 200)
 		if !strings.Contains(raw, `"ignoreExtraElements":true`) || !strings.Contains(raw, `"equalToJson"`) {
 			t.Fatal(raw)

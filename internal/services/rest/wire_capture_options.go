@@ -17,7 +17,7 @@ type captureHeaderOptions struct {
 type captureSpec struct {
 	allHeaders bool
 	excluded   map[string]bool
-	body       models.RecordingBodyPattern
+	body       *models.RecordingBodyPattern
 	filter     *models.RestStub
 	headers    map[string]captureHeaderOptions
 }
@@ -49,7 +49,7 @@ func (opts wireRecordingOptions) compile() (captureSpec, error) {
 		if !opts.Body.Valid() {
 			return spec, errors.New("invalid request body matcher")
 		}
-		spec.body = *opts.Body
+		spec.body = opts.Body
 	}
 	if opts.Filters != nil {
 		filter, err := recordingPattern(*opts.Filters)
@@ -76,7 +76,11 @@ func (spec captureSpec) matches(req *http.Request, target requestTarget, body []
 
 func (spec captureSpec) capture(m *wireMapping, req *http.Request, target requestTarget, body []byte) error {
 	if len(body) > 0 {
-		m.Request.BodyPatterns = []models.BodyMatcher{spec.body.Capture(body, req.Header.Get("Content-Type"))}
+		var pattern models.RecordingBodyPattern
+		if spec.body != nil {
+			pattern = *spec.body
+		}
+		m.Request.BodyPatterns = []models.BodyMatcher{pattern.Capture(body, req.Header.Get("Content-Type"))}
 	}
 	headers := spec.headers
 	source := req.Header
