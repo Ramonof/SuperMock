@@ -33,6 +33,7 @@ type templatePart struct {
 	path        jp.Expr
 	pathSource  *templatePart
 	pathDefault *templatePart
+	pathExpr    *templatePart
 	xmlPath     *xpath.Expr
 	loop        *templateLoop
 	branches    []conditionalBranch
@@ -57,20 +58,13 @@ func (p *templateParser) parseBodyPath(tail, close string, part *templatePart, d
 				return "", true, err
 			}
 			pattern := strings.TrimLeft(tail, " \t\r\n")
-			if pattern == tail || len(pattern) == 0 || (pattern[0] != '\'' && pattern[0] != '"') {
-				return "", true, errors.New("JSONPath requires a quoted expression")
-			}
-			expr, rest, err := p.jsonPathArguments(pattern, close, part, depth)
-			if err != nil {
-				return "", true, err
+			if pattern == tail || len(pattern) == 0 {
+				return "", true, errors.New("JSONPath requires a path expression")
 			}
 			if source.field != "body" {
 				part.pathSource = &source
 			}
-			if !strings.HasPrefix(expr, "$") {
-				return "", true, errors.New("JSONPath must start with $")
-			}
-			part.path, err = jp.ParseString(expr)
+			rest, err := p.jsonPathArguments(pattern, close, part, depth)
 			return rest, true, err
 		}
 		expr, rest, err := parseBodyPathArgument(args, close)

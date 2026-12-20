@@ -293,7 +293,7 @@ func (r *templateRenderer) requestMap(key string, remaining int) (*templateJSONO
 
 func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopItem, error) {
 	remaining := 4096 - r.iterations
-	if p.pathDefault != nil {
+	if p.hasPathArguments() {
 		value, err := r.operandValue(p, scope)
 		if err != nil {
 			return nil, err
@@ -519,7 +519,7 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		}
 		return csvTemplateValue(r.rows, p, limit)
 	case "jsonPath":
-		if p.pathDefault != nil {
+		if p.hasPathArguments() {
 			value, err := r.operandValue(p, scope)
 			if err != nil {
 				return "", err

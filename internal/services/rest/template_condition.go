@@ -115,7 +115,7 @@ func (r *templateRenderer) writeConditional(out *strings.Builder, branches []con
 
 func (r *templateRenderer) conditionValue(test *templatePart, scope []loopItem) (bool, error) {
 	// Path helpers read the same request body on every loop iteration.
-	if len(scope) == 0 || test.pathSource != nil || test.pathDefault != nil || (test.xmlPath == nil && test.path == nil) {
+	if len(scope) == 0 || test.pathSource != nil || test.hasPathArguments() || (test.xmlPath == nil && test.path == nil) {
 		return r.truth(*test, scope)
 	}
 	if value, ok := r.pathConditions[test]; ok {
@@ -132,7 +132,7 @@ func (r *templateRenderer) conditionValue(test *templatePart, scope []loopItem) 
 }
 
 func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error) {
-	if p.pathDefault != nil || p.helper != nil || p.calendar != nil || p.field == "variable" || p.field == "requestMap" || p.field == "multipart" || p.field == "parts" {
+	if p.hasPathArguments() || p.helper != nil || p.calendar != nil || p.field == "variable" || p.field == "requestMap" || p.field == "multipart" || p.field == "parts" {
 		value, err := r.operandValue(p, scope)
 		return jsonTruthy(value), err
 	}

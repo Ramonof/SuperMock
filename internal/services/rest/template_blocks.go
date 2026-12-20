@@ -213,7 +213,7 @@ func (p *templateParser) parseLoop(kind, args string, part *templatePart) error 
 		switch source.field {
 		case "listState", "jsonPath", "xPath", "soapXPath", "pickRandom", "split", "array", "arrayAdd", "arrayRemove", "range", "formData", "val", "parseJson", "jsonSort":
 			part.field, part.path, part.pathSource, part.pathDefault = source.field, source.path, source.pathSource, source.pathDefault
-			part.xmlPath, part.helper = source.xmlPath, source.helper
+			part.pathExpr, part.xmlPath, part.helper = source.pathExpr, source.xmlPath, source.helper
 		default:
 			return errors.New("each requires a collection")
 		}

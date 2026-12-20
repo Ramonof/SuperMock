@@ -297,6 +297,13 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 		}
 		return nil, nil
 	case "jsonPath":
+		if p.pathExpr != nil {
+			path, err := r.dynamicJSONPath(*p.pathExpr, scope)
+			if err != nil {
+				return nil, err
+			}
+			p.path = path
+		}
 		doc, err := r.pathDocument(p, scope)
 		if err != nil {
 			return nil, err

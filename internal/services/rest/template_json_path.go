@@ -192,29 +192,41 @@ func nativeJSONQuery(value any) (any, error) {
 	}
 }
 
-func (p *templateParser) jsonPathArguments(pattern, close string, part *templatePart, depth int) (string, string, error) {
-	expr, tail, err := readQuotedArgument(pattern)
+func (p *templateParser) jsonPathArguments(pattern, close string, part *templatePart, depth int) (string, error) {
+	expr, tail, err := p.operand(pattern, depth+1)
 	if err != nil {
-		return "", "", err
+		return "", err
+	}
+	if expr.field == "constant" {
+		path, ok := expr.constant.(string)
+		if !ok || !strings.HasPrefix(path, "$") {
+			return "", errors.New("JSONPath must start with $")
+		}
+		part.path, err = jp.ParseString(path)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		part.pathExpr = &expr
 	}
 	rest := strings.TrimLeft(tail, " \t\r\n")
 	if arg, ok := strings.CutPrefix(rest, "default="); ok && len(tail) != len(rest) {
 		p.count++
 		if p.count > 4096 {
-			return "", "", errors.New("too many template expressions")
+			return "", errors.New("too many template expressions")
 		}
 		fallback, next, err := p.operand(arg, depth+1)
 		if err != nil {
-			return "", "", err
+			return "", err
 		}
 		part.pathDefault = &fallback
 		rest = strings.TrimLeft(next, " \t\r\n")
 	}
 	tail, ok := strings.CutPrefix(rest, close)
 	if !ok {
-		return "", "", errors.New("invalid path template arguments")
+		return "", errors.New("invalid path template arguments")
 	}
-	return expr, tail, nil
+	return tail, nil
 }
 
 // An existing array with no hits is still a result. Only a missing definite
@@ -246,4 +258,36 @@ func (r *templateRenderer) jsonPathFallback(p templatePart, scope []loopItem) (a
 		}
 	}
 	return v, err
+}
+
+// Arguments can depend on the current loop item even when the source is
+// request.body. Evaluate them through operandValue rather than a cached path.
+func (p *templatePart) hasPathArguments() bool {
+	return p.pathDefault != nil || p.pathExpr != nil
+}
+
+func (r *templateRenderer) dynamicJSONPath(expr templatePart, scope []loopItem) (jp.Expr, error) {
+	v, err := r.operandValue(expr, scope)
+	if err != nil {
+		return nil, err
+	}
+	if items, ok := v.([]any); ok && expr.collection && len(items) == 1 {
+		v = items[0]
+	}
+	path, ok := v.(string)
+	if !ok || len(path) > 4096 || !strings.HasPrefix(path, "$") {
+		return nil, errors.New("expected a rooted JSONPath up to 4096 bytes")
+	}
+	if len(path) > 65536-r.steps {
+		return nil, errors.New("JSONPath exceeds template processing limit")
+	}
+	r.steps += len(path)
+	parsed, err := jp.ParseString(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(parsed) > 128 {
+		return nil, errors.New("too many JSONPath segments")
+	}
+	return parsed, nil
 }
