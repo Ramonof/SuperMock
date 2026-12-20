@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"SuperStub/internal/services/rest"
@@ -176,7 +177,7 @@ func TestImportHAR(t *testing.T) {
 	runImport(t, admin.URL, filepath.Join(root, "input.har"), "--import-config-file", filepath.Join(root, "settings.yaml"))
 	for _, bad := range []string{`{"log":{}}`, `{"log":{"entries":[]}}`, strings.Replace(raw, "201", "0", 1), strings.Replace(raw, `"log"`, `"request":{},"log"`, 1)} {
 		writePlayback(t, root, "invalid.har", bad)
-		if _, err := (options{}).readImport(filepath.Join(root, "invalid.har"), 0, false); err == nil {
+		if _, err := (options{}).readImport(filepath.Join(root, "invalid.har"), rest.ImportFileOptions{}); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -220,7 +221,7 @@ func TestImportPostmanForms(t *testing.T) {
 	}
 	for _, bad := range []string{strings.Replace(collection, "2.0.0", "1.0.0", 1), strings.Replace(collection, "urlencoded", "file", 1), strings.Replace(collection, "yes", "{{missing}}", 1)} {
 		writePlayback(t, root, "collection.json", bad)
-		if _, err := (options{}).readImport(path, 0, false); err == nil {
+		if _, err := (options{}).readImport(path, rest.ImportFileOptions{}); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -262,7 +263,7 @@ components:
 	for _, bad := range []string{`{"openapi":"3.0.0","paths":null}`, `{"openapi":"2.0","paths":{}}`, `openapi: 3.0.1
 paths: {"/bad": {get: {responses: {"200": {$ref: 'file:///other.yaml'}}}}}`} {
 		writePlayback(t, root, "bad.yml", bad)
-		if _, err := (options{}).readImport(filepath.Join(root, "bad.yml"), 0, false); err == nil {
+		if _, err := (options{}).readImport(filepath.Join(root, "bad.yml"), rest.ImportFileOptions{}); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -317,7 +318,7 @@ responses:
 	}
 	for _, bad := range []string{strings.Replace(spec, "#/definitions/Tag", "file:///untrusted.yaml", 1), strings.Replace(spec, "2.0", "1.2", 1), `{"swagger":"2.0","paths":{"/test":null}}`, `{"swagger":"2.0","paths":{"/test":{"get":{"responses":{"200":null}}}}}`} {
 		writePlayback(t, root, "bad.json", bad)
-		if _, err := (options{}).readImport(filepath.Join(root, "bad.json"), 0, false); err == nil {
+		if _, err := (options{}).readImport(filepath.Join(root, "bad.json"), rest.ImportFileOptions{}); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -544,5 +545,53 @@ func TestImportGeneratedParametersRejectBeforeUpload(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "flag provided but not defined") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestImportMountebankLookupSources(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "mb-cli")
+	t.Setenv("WMC_IMPORT_LOOKUP_SOURCE", "")
+	const selected = `{"protocol":"http","stubs":[{"responses":[
+ {"is":{"body":"R[name]"},"behaviors":[{"lookup":{"key":{"from":"path","using":{"method":"regex","selector":".+"}},"fromDataSource":{"csv":{"path":"/private/rows.csv","keyColumn":"ID","delimiter":";"}},"into":"R"}}]},
+ {"is":{"body":"R[books]"},"_behaviors":{"lookup":{"key":{"from":"body","using":{"method":"jsonpath","selector":"$.id"}},"fromDataSource":{"csv":{"path":"private/library.txt","keyColumn":"ref","delimiter":"\t"}},"into":"R"}}}
+ ]}]}`
+	root := t.TempDir()
+	writePlayback(t, root, "many.json", `{"imposters":[{"protocol":"tcp"},`+selected+`]}`)
+	writePlayback(t, root, "wire.json", singleImport)
+	file := filepath.Join(root, "many.json")
+	store := &batchStore{}
+	service := rest.New(nil, store, store, nil, nil)
+	var uploads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uploads.Add(1)
+		data, err := io.ReadAll(r.Body)
+		if err != nil || r.URL.Path != "/api/v1/projects/42/mountebank" || bytes.Contains(data, []byte("private")) || bytes.Contains(data, []byte("delimiter")) ||
+			!bytes.Contains(data, []byte(`"path":"fruits"`)) || !bytes.Contains(data, []byte(`"path":"books.csv"`)) {
+			t.Error(string(data), err)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(data))
+		service.ImportMountebank(w, mux.SetURLVars(r, map[string]string{"project_id": "42"}))
+	}))
+	defer server.Close()
+	const first = "--lookup-source=/private/rows.csv=fruits"
+	const second = "--lookup-source=private/library.txt=books.csv"
+	for _, args := range [][]string{
+		{file, "--imposter=2", first}, {file, "--imposter=2", first, first, second},
+		{file, "--imposter=2", first, second, "--lookup-source=missing=foo"},
+		{file, "--imposter=2", first, "--lookup-source=private/library.txt=../bad"},
+		{file, "--imposter=2", first, second, "--lookup-source==foo"},
+		{filepath.Join(root, "wire.json"), first}, {root, first},
+	} {
+		err := runCommand(append([]string{"import", "--api", server.URL, "--to=42"}, args...), io.Discard, io.Discard)
+		if err == nil || uploads.Load() != 0 {
+			t.Fatalf("unexpected upload or success, err=%v", err)
+		}
+	}
+	if got := runImport(t, server.URL, file, "--imposter=2", first, second); got != "imported 1\n" {
+		t.Fatal(got)
+	}
+	if uploads.Load() != 1 || len(store.saved) != 1 || !strings.Contains(store.saved[0].ResponseBody, `"source":"fruits"`) ||
+		!strings.Contains(store.saved[0].ResponseSequence, "books.csv") {
+		t.Fatal(store.saved)
 	}
 }

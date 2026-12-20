@@ -87,3 +87,35 @@ func (s *Rest) mbLookupRows(ctx context.Context, project int) mountebank.LookupR
 		return nil, nil
 	}
 }
+
+// An explicit mapping refers to a CSV already stored in SuperMock format.
+// Match the original path literally. Never open or send the mapped path.
+func (imp *mbImposter) mapLookupSources(sources map[string]string) error {
+	if len(sources) == 0 {
+		return nil
+	}
+	used := make(map[string]bool)
+	remap := func(b *mbBehavior) {
+		if b == nil || b.Lookup == nil {
+			return
+		}
+		csv := &b.Lookup.FromDataSource.CSV
+		if name, ok := sources[csv.Path]; ok {
+			used[csv.Path] = true
+			csv.Path = name
+			csv.Delimiter = ""
+		}
+	}
+	for _, stub := range imp.Stubs {
+		for _, response := range stub.Responses {
+			remap(response.LegacyBehaviors)
+			for i := range response.Behaviors {
+				remap(&response.Behaviors[i])
+			}
+		}
+	}
+	if len(used) != len(sources) {
+		return errors.New("--lookup-source path not used in selected Mountebank imposter")
+	}
+	return nil
+}

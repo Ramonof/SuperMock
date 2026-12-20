@@ -73,6 +73,15 @@ go run ./cmd/record import spec.yaml --to 42 --generate-parameters
 
 При импорте [`lookup` из Mountebank](https://www.mbtest.dev/docs/api/behaviors#lookup) поле `path` обозначает имя источника в текущем проекте. Загрузите CSV с запятыми в разделе источников данных, например под именем `stock.csv`. Сервер принимает `stock.csv` и `./stock.csv`. Он не открывает файлы на диске и не загружает URL. При переименовании источника обновите имя в правиле.
 
+Для переноса конфигурации с путями к файлам используйте `--lookup-source ПУТЬ=ИМЯ`. Например, если в Mountebank указаны `path: "data/stock.txt"` и `delimiter: ";"`, а в проекте 42 уже есть CSV `stock.csv` с ID 7, сначала [замените его содержимое](data-sources-cli.md#замена-содержимого-csv), затем импортируйте заглушки.
+
+```sh
+go run ./cmd/record data-sources push 7 -f ./data/stock.txt --delimiter ";"
+go run ./cmd/record import imposters.json --to 42 --lookup-source data/stock.txt=stock.csv
+```
+
+Сопоставление действует только для выбранного сервиса. Путь должен точно совпадать со значением из JSON. Ключ можно повторить для разных путей. CLI не открывает эти пути при импорте. Он подставляет имена источников и убирает прежний разделитель до отправки. Путь без совпадения в документе или повторное сопоставление того же пути прерывают импорт до загрузки.
+
 ```csv
 ID,Name,code
 42,Tea,201

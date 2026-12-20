@@ -19,6 +19,8 @@ type ImportMappings []wireMapping
 const ImportLimit = wireProjectLimit
 
 type ImportFileOptions struct {
+	Imposter           int
+	LookupSources      map[string]string
 	GenerateParameters bool
 }
 
@@ -210,10 +212,14 @@ func readOpenAPIImport(data []byte, generate bool) (ImportMappings, error) {
 // PrepareMountebankImport returns a nil payload for other import formats.
 // Only send the selected imposter, without captured requests or match history.
 func PrepareMountebankImport(data []byte, project, index int) ([]byte, int, error) {
+	return ImportFileOptions{Imposter: index}.PrepareMountebankImport(data, project)
+}
+
+func (opts ImportFileOptions) PrepareMountebankImport(data []byte, project int) ([]byte, int, error) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(data, &fields) != nil || (fields["imposters"] == nil && (fields["protocol"] == nil || fields["stubs"] == nil)) {
-		if index != 0 {
-			return nil, 0, errors.New("--imposter requires a Mountebank JSON document")
+		if opts.Imposter != 0 || len(opts.LookupSources) > 0 {
+			return nil, 0, errors.New("--imposter and --lookup-source require a Mountebank JSON document")
 		}
 		return nil, 0, nil
 	}
@@ -225,8 +231,11 @@ func PrepareMountebankImport(data []byte, project, index int) ([]byte, int, erro
 			return nil, 0, errors.New("ambiguous import format")
 		}
 	}
-	imp, err := parseMB(data, index)
+	imp, err := parseMB(data, opts.Imposter)
 	if err != nil {
+		return nil, 0, err
+	}
+	if err := imp.mapLookupSources(opts.LookupSources); err != nil {
 		return nil, 0, err
 	}
 	stubs, err := imp.convert(project)
