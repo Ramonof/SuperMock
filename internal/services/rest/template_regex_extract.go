@@ -2,12 +2,11 @@ package rest
 
 import (
 	"errors"
-	"regexp"
 
 	"SuperStub/internal/wireregex"
 )
 
-func (call *templateHelperCall) compileRegex(pattern string) (*regexp.Regexp, error) {
+func (call *templateHelperCall) compileRegex(pattern string) (*wireregex.Pattern, error) {
 	if len(pattern) > 16384 {
 		return nil, errors.New("regular expression exceeds 16 KiB")
 	}
@@ -44,7 +43,7 @@ func (p *templateParser) prepareRegexHelper(call *templateHelperCall) error {
 	return nil
 }
 
-func (r *templateRenderer) regexInput(call *templateHelperCall, scope []loopItem) (string, *regexp.Regexp, error) {
+func (r *templateRenderer) regexInput(call *templateHelperCall, scope []loopItem) (string, *wireregex.Pattern, error) {
 	input, err := r.textArgument(call.args[0], scope)
 	if err != nil {
 		return "", nil, err
@@ -75,7 +74,7 @@ func (r *templateRenderer) extractRegex(call *templateHelperCall, scope []loopIt
 		}
 	} else if n := pattern.NumSubexp(); n > 0 {
 		remaining := (65536 - r.steps) / n
-		matches, err := templateRegexMatches(pattern, input, remaining)
+		matches, err := pattern.FindAll(input, remaining)
 		if err != nil {
 			return nil, err
 		}

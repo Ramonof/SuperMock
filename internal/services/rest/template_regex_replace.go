@@ -2,8 +2,9 @@ package rest
 
 import (
 	"errors"
-	"regexp"
 	"strings"
+
+	"SuperStub/internal/wireregex"
 )
 
 type regexReplacementPart struct {
@@ -12,7 +13,7 @@ type regexReplacementPart struct {
 }
 
 // Java replacement strings read the longest existing group number after a dollar.
-func regexReplacement(pattern *regexp.Regexp, source string) ([]regexReplacementPart, error) {
+func regexReplacement(pattern *wireregex.Pattern, source string) ([]regexReplacementPart, error) {
 	var parts []regexReplacementPart
 	var namedGroups map[string]int
 	var literal strings.Builder
@@ -90,7 +91,7 @@ func (r *templateRenderer) replaceRegex(call *templateHelperCall, scope []loopIt
 	}
 	cost := 1 + pattern.NumSubexp()
 	remaining := (65536 - r.steps) / cost
-	matches, err := templateRegexMatches(pattern, input, remaining)
+	matches, err := pattern.FindAll(input, remaining)
 	if err != nil {
 		return "", err
 	}

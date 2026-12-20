@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"SuperStub/internal/graphql"
@@ -43,22 +42,7 @@ type StringMatcher struct {
 	And             []StringMatcher `json:"and,omitempty"`
 	Or              []StringMatcher `json:"or,omitempty"`
 	Not             *StringMatcher  `json:"not,omitempty"`
-	pattern         *regexp.Regexp
-}
-
-func compileFullValuePattern(expression string) (*regexp.Regexp, error) {
-	pattern, err := wireregex.Compile(expression)
-	if err != nil {
-		return nil, err
-	}
-	// A shorter alternative must not hide a full-value match at the same offset.
-	pattern.Longest()
-	return pattern, nil
-}
-
-func matchesFullValue(pattern *regexp.Regexp, value string) bool {
-	span := pattern.FindStringIndex(value)
-	return span != nil && span[0] == 0 && span[1] == len(value)
+	pattern         *wireregex.FullPattern
 }
 
 // Nested text predicates may contain logical operators. Track their
@@ -209,7 +193,7 @@ func (m *StringMatcher) decode(data []byte, depth int, remaining *int, source st
 		expression = parsed.DoesNotMatch
 	}
 	if expression != nil {
-		pattern, err := compileFullValuePattern("(?s)" + *expression)
+		pattern, err := wireregex.CompileFull("(?s)" + *expression)
 		if err != nil {
 			return fmt.Errorf("invalid regular expression: %w", err)
 		}
@@ -274,7 +258,7 @@ func (m StringMatcher) acceptsValue(value string, present, body bool) bool {
 	case m.DoesNotContain != nil:
 		return !strings.Contains(value, *m.DoesNotContain)
 	case m.pattern != nil:
-		return matchesFullValue(m.pattern, value) == (m.Matches != nil)
+		return m.pattern.MatchString(value) == (m.Matches != nil)
 	}
 	return false
 }

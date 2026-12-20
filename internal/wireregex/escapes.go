@@ -76,6 +76,14 @@ func expandEscapes(expr string) (string, error) {
 				i += 2
 				continue
 			}
+		case 'b', 'B':
+			if !mode.enabled || mode.brackets != 0 {
+				i += 2
+				continue
+			}
+			// Mark just this assertion for boundaryProgram. RE2's U flag
+			// cannot affect the greediness of a zero-width assertion.
+			set = "(?U:" + expr[i:i+2] + ")"
 		case 'd', 'D', 's', 'S', 'w', 'W':
 			if !mode.enabled {
 				i += 2

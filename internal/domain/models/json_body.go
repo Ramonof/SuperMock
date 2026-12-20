@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"SuperStub/internal/wireregex"
 )
 
 type jsonBodyPattern struct {
@@ -84,7 +85,7 @@ func compileJSONPlaceholder(source string) (any, error) {
 		return jsonPlaceholder(token), nil
 	}
 	if expression, ok := strings.CutPrefix(token, "${json-unit.regex}"); ok {
-		return compileFullValuePattern(expression)
+		return wireregex.CompileFull(expression)
 	}
 	return nil, errors.New("unsupported JSON placeholder")
 }
@@ -105,9 +106,9 @@ func (p *jsonBodyPattern) matchesValue(expected, actual any) bool {
 		default: // json-unit.ignore accepts any present value, including null.
 			return true
 		}
-	case *regexp.Regexp:
+	case *wireregex.FullPattern:
 		s, ok := actual.(string)
-		return ok && matchesFullValue(v, s)
+		return ok && v.MatchString(s)
 	case []any:
 		items, ok := actual.([]any)
 		if !ok || len(items) < len(v) || (!p.ignoreExtra && len(items) != len(v)) {

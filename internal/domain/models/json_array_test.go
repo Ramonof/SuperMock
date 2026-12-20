@@ -1,8 +1,9 @@
 package models
 
 import (
-	"regexp"
 	"testing"
+
+	"SuperStub/internal/wireregex"
 )
 
 // A regex can match any subset of these three values. Compare all 512
@@ -17,7 +18,11 @@ func TestUnorderedJSONOverlappingPatterns(t *testing.T) {
 				chars += item.(string)
 			}
 		}
-		rules[mask] = regexp.MustCompile("^[" + chars + "]$")
+		rule, err := wireregex.CompileFull("^[" + chars + "]$")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rules[mask] = rule
 	}
 	pattern := jsonBodyPattern{ignoreOrder: true}
 	for graph := 0; graph < 512; graph++ {

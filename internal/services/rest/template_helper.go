@@ -4,13 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strings"
+
+	"SuperStub/internal/wireregex"
 )
 
 type templateHelperCall struct {
-	pattern *regexp.Regexp
+	pattern *wireregex.Pattern
 	name    string
 	options map[string]templatePart
 	args    []templatePart

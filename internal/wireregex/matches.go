@@ -1,8 +1,7 @@
-package rest
+package wireregex
 
 import (
 	"errors"
-	"regexp"
 	"regexp/syntax"
 	"unicode/utf8"
 )
@@ -10,9 +9,30 @@ import (
 // Matcher.find() includes an empty match immediately after a non-empty one.
 // Go's FindAll omits it. Restore that match with its original boundary context
 // and capture groups, without repeatedly searching the remaining input.
-func templateRegexMatches(pattern *regexp.Regexp, input string, limit int) ([][]int, error) {
-	matches := pattern.FindAllStringSubmatchIndex(input, limit+1)
+func (p *Pattern) FindAll(input string, limit int) ([][]int, error) {
 	tooMany := errors.New("too many regular expression matches")
+	if p.prog != nil {
+		s := p.scanner(input, p.NumSubexp())
+		var result [][]int
+		for {
+			m := s.find(false)
+			if m == nil {
+				return result, nil
+			}
+			if len(result) >= limit {
+				return nil, tooMany
+			}
+			result = append(result, m)
+			if m[0] == m[1] {
+				if s.at.pos == len(input) {
+					return result, nil
+				}
+				s.at, _ = s.at.step(input)
+			}
+		}
+	}
+	pattern := p.native
+	matches := pattern.FindAllStringSubmatchIndex(input, limit+1)
 	if len(matches) > limit {
 		return nil, tooMany
 	}

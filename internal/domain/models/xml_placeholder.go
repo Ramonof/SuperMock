@@ -5,11 +5,13 @@ import (
 	"regexp"
 	"strings"
 
+	"SuperStub/internal/wireregex"
+
 	"github.com/antchfx/xmlquery"
 )
 
 // A nil expression is the ignore marker and also permits a missing value.
-type xmlMarker struct{ expression *regexp.Regexp }
+type xmlMarker struct{ expression func(string) bool }
 
 var xmlNumber = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
 
@@ -42,20 +44,21 @@ func (p *xmlBodyPattern) compileMarkers() error {
 			return nil
 		}
 		keyword := m[1+start.NumSubexp()]
-		var re *regexp.Regexp
+		var matches func(string) bool
 		switch {
 		case keyword == "ignore":
 		case keyword == "isNumber":
-			re = xmlNumber
+			matches = xmlNumber.MatchString
 		case strings.HasPrefix(keyword, "matchesRegex(") && strings.HasSuffix(keyword, ")"):
-			re, err = compileFullValuePattern(keyword[len("matchesRegex(") : len(keyword)-1])
+			re, err := wireregex.CompileFull(keyword[len("matchesRegex(") : len(keyword)-1])
 			if err != nil {
 				return err
 			}
+			matches = re.MatchString
 		default:
 			return errors.New("unsupported XMLUnit placeholder")
 		}
-		p.markers[value] = xmlMarker{re}
+		p.markers[value] = xmlMarker{matches}
 		return nil
 	}
 	var visit func(xmlValue) error
@@ -80,7 +83,7 @@ func (p *xmlBodyPattern) compileMarkers() error {
 
 func (p *xmlBodyPattern) acceptsValue(expected, actual string, present bool) bool {
 	if m, ok := p.markers[expected]; ok {
-		return m.expression == nil || (present && matchesFullValue(m.expression, actual))
+		return m.expression == nil || (present && m.expression(actual))
 	}
 	return present && expected == actual
 }

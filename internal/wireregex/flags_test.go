@@ -40,8 +40,8 @@ func TestUnicodeModeKeepsQuantifiersGreedy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := re.FindStringSubmatch("aaa")
-		if len(got) != 3 || got[1] != "aaa" {
+		got, err := re.FindAll("aaa", 1)
+		if err != nil || len(got) != 1 || len(got[0]) != 6 || got[0][2] != 0 || got[0][3] != 3 {
 			t.Error(pattern, got)
 		}
 	}

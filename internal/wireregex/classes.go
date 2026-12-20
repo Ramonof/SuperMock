@@ -298,7 +298,7 @@ func reduceClasses(expr string) (string, error) {
 	return out.String(), nil
 }
 
-func Compile(expr string) (*regexp.Regexp, error) {
+func compileNative(expr string) (*regexp.Regexp, error) {
 	expr, err := expandEscapes(expr)
 	if err != nil {
 		return nil, err

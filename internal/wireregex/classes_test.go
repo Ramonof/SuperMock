@@ -51,7 +51,10 @@ func TestJavaClassesScopesAndLimits(t *testing.T) {
 		{`\[[a-z&&[^b]]\]`, "[x]"},
 	} {
 		re, err := Compile(tc.pattern)
-		if err != nil || re.FindString(tc.value) != tc.value {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if span := re.FindStringIndex(tc.value); span == nil || span[0] != 0 || span[1] != len(tc.value) {
 			t.Error(tc, err)
 		}
 	}

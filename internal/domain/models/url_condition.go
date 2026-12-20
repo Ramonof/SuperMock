@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
-	"regexp"
 	"strings"
+
+	"SuperStub/internal/wireregex"
 )
 
 type URLCondition struct {
@@ -14,7 +15,7 @@ type URLCondition struct {
 	EqualTo      string        `json:"equalTo,omitempty"`
 	Matches      string        `json:"matches,omitempty"`
 	PathMatches  string        `json:"pathMatches,omitempty"`
-	pattern      *regexp.Regexp
+	pattern      *wireregex.FullPattern
 }
 
 func (c *URLCondition) UnmarshalJSON(data []byte) error {
@@ -66,7 +67,7 @@ func NewURLPattern(expression string, pathOnly bool) (*URLCondition, error) {
 	if expression == "" {
 		return nil, errors.New("URL pattern must not be empty")
 	}
-	re, err := compileFullValuePattern(expression)
+	re, err := wireregex.CompileFull(expression)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +94,7 @@ func (c *URLCondition) Accepts(path, full string) bool {
 	if c.PathMatches != "" {
 		value = path
 	}
-	return matchesFullValue(c.pattern, value)
+	return c.pattern.MatchString(value)
 }
 
 func NewExactURL(target string) (*URLCondition, error) {

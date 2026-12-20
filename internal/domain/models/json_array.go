@@ -2,8 +2,9 @@ package models
 
 import (
 	"encoding/binary"
-	"regexp"
 	"slices"
+
+	"SuperStub/internal/wireregex"
 )
 
 // Assign the same ID to equal literal subtrees. Compound keys consist of a
@@ -22,7 +23,7 @@ func (idx jsonValueIndex) intern(key any) int {
 
 func (idx jsonValueIndex) literalID(v any, allowExtra bool) (int, bool) {
 	switch item := v.(type) {
-	case jsonPlaceholder, *regexp.Regexp:
+	case jsonPlaceholder, *wireregex.FullPattern:
 		return 0, false
 	case []any:
 		if allowExtra {
