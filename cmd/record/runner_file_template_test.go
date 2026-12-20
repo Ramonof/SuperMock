@@ -72,3 +72,24 @@ func TestRunnerExtensionsNestedFileTemplates(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRunnerExtensionsPublishedFileTemplate(t *testing.T) {
+	source := t.TempDir()
+	selectedFileProject(t, source)
+	bundle, err := readPublishedBundle(source, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+	writePlayback(t, dir, "other/stub-mappings.yaml", "mappings: []")
+	writePlayback(t, dir, "shop/stub-mappings.yaml", string(bundle))
+	_, urls := startExtensionFixture(t, dir)
+	base := urls["Serving shop"]
+	if got := playbackRequest(t, "GET", base+"/page?lang=en&name=Lee", "", 200); got != "Welcome Lee" {
+		t.Fatal(got)
+	}
+	if got := playbackRequest(t, "GET", base+"/raw", "", 200); got != "\x00\xff{{request.method}}" {
+		t.Fatal(got)
+	}
+}

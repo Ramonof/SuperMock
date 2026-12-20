@@ -84,7 +84,7 @@ type rawObject map[string]json.RawMessage
 // Inline only the response body. Keep unknown extension fields and numeric
 // values as raw JSON so a round trip cannot change parameters or identifiers.
 func inlineBodyFiles(dir string, data []byte) ([]byte, bodyFileHashes, error) {
-	return expandBodyFiles(dir, data, nil, nil)
+	return expandBodyFiles(dir, data, nil, &playbackFileCatalog{publish: true})
 }
 
 func expandBodyFiles(dir string, data []byte, fileMappings *[]int, catalog *playbackFileCatalog) ([]byte, bodyFileHashes, error) {
@@ -113,19 +113,17 @@ func expandBodyFiles(dir string, data []byte, fileMappings *[]int, catalog *play
 		if json.Unmarshal(ref, &name) != nil || name == "" || res["body"] != nil || res["base64Body"] != nil || res["jsonBody"] != nil {
 			return nil, nil, fmt.Errorf("mapping %d: expected a single bodyFileName", index+1)
 		}
-		if catalog != nil {
-			handled, err := catalog.collect(dir, name, index, res, hashes, &remaining)
-			if err != nil {
-				return nil, nil, fmt.Errorf("mapping %d: %w", index+1, err)
+		handled, err := catalog.collect(dir, name, index, res, hashes, &remaining)
+		if err != nil {
+			return nil, nil, fmt.Errorf("mapping %d: %w", index+1, err)
+		}
+		if handled {
+			if fileMappings != nil {
+				*fileMappings = append(*fileMappings, index)
 			}
-			if handled {
-				if fileMappings != nil {
-					*fileMappings = append(*fileMappings, index)
-				}
-				mapping["response"], _ = json.Marshal(res)
-				bundle.Mappings[index], _ = json.Marshal(mapping)
-				continue
-			}
+			mapping["response"], _ = json.Marshal(res)
+			bundle.Mappings[index], _ = json.Marshal(mapping)
+			continue
 		}
 		file, seen := cache[name]
 		if !seen {
@@ -162,11 +160,11 @@ func expandBodyFiles(dir string, data []byte, fileMappings *[]int, catalog *play
 		mapping["response"], _ = json.Marshal(res)
 		bundle.Mappings[index], _ = json.Marshal(mapping)
 	}
-	if len(hashes) == 0 {
+	if len(hashes) == 0 && len(catalog.templates) == 0 {
 		return data, nil, nil
 	}
 	expanded, err := json.Marshal(bundle)
-	if err != nil || len(expanded) > bundleLimit || catalog != nil && len(expanded)+catalog.size > bundleLimit {
+	if err != nil || len(expanded) > bundleLimit || len(expanded)+catalog.size > bundleLimit {
 		return nil, nil, errors.New("expanded mapping bundle exceeds 20 MiB")
 	}
 	return expanded, hashes, nil

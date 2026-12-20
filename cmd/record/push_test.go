@@ -217,3 +217,103 @@ func TestPushBodyFilesPreflight(t *testing.T) {
 		t.Fatal("expected local preflight before all network requests", err, requests.Load())
 	}
 }
+
+const selectedFileBundle = `mappings:
+  - request: {method: GET, urlPath: /page}
+    response:
+      status: 200
+      transformers: [response-template]
+      bodyFileName: "pages/{{request.query.lang}}.txt"
+      transformerParameters: {supermockFileNames: [pages/en.txt]}
+  - request: {method: GET, urlPath: /raw}
+    response:
+      status: 200
+      transformers: [response-template]
+      transformerParameters: {disableBodyFileTemplating: true}
+      bodyFileName: logo.bin
+`
+
+func selectedFileProject(t *testing.T, dir string) {
+	t.Helper()
+	writePlayback(t, dir, "stub-mappings.yaml", selectedFileBundle)
+	writePlayback(t, dir, "__files/pages/en.txt", "Welcome {{request.query.name}}")
+	writePlayback(t, dir, "__files/pages/private.txt", "confidential")
+	writePlayback(t, dir, "__files/logo.bin", "\x00\xff{{request.method}}")
+}
+
+func TestPushSelectedFilesThroughProjectAPI(t *testing.T) {
+	t.Setenv("SUPERMOCK_TOKEN", "test-secret")
+	store := &syncStore{}
+	svc := rest.New(nil, store, store, nil, nil)
+	router := mux.NewRouter()
+	router.HandleFunc("/api/v1/projects/{project_id}/wiremock", svc.ExportWireMock).Methods("GET")
+	router.HandleFunc("/api/v1/projects/{project_id}/wiremock", svc.ReplaceWireMock).Methods("PUT")
+	admin := httptest.NewServer(router)
+	defer admin.Close()
+	manifest := "api: " + admin.URL + "\nservices: {shop: {project: 9, type: unstructured, port: -1}}"
+	run := func(cfg, action string) {
+		t.Helper()
+		if err := runCommand([]string{"mock-apis", action, "shop", "--config", cfg}, io.Discard, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := writeManifest(t, manifest)
+	run(cfg, "pull")
+	dir := filepath.Dir(cfg)
+	selectedFileProject(t, filepath.Join(dir, "shop"))
+	run(cfg, "push")
+	if len(store.saved) != 2 || store.saved[0].Type != "file-template" || strings.Contains(store.saved[0].ResponseBody, "private") {
+		t.Fatal(store.saved)
+	}
+	other := writeManifest(t, manifest)
+	run(other, "pull")
+	run(other, "push")
+	if store.writes != 2 {
+		t.Fatal(store.writes)
+	}
+	for _, folder := range []string{dir, filepath.Dir(other)} {
+		writePlayback(t, folder, "wiremock.yaml", manifest)
+		urls := startPlayback(t, 1, "--wiremock-dir", folder)
+		base := urls["shop"]
+		if got := playbackRequest(t, "GET", base+"/page?lang=en&name=Lee", "", 200); got != "Welcome Lee" {
+			t.Fatal(got)
+		}
+		playbackRequest(t, "GET", base+"/page?lang=private", "", 500)
+		if got := playbackRequest(t, "GET", base+"/raw", "", 200); got != "\x00\xff{{request.method}}" {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestPublishedFileSelectionValidation(t *testing.T) {
+	dir := t.TempDir()
+	selectedFileProject(t, dir)
+	for _, invalid := range []string{
+		"{}", "{supermockFileNames: []}", "{supermockFileNames: null}", "{supermockFileNames: [pages/en.txt, pages/en.txt]}",
+		"{supermockFileNames: [pages/missing.txt]}", "{supermockFileNames: [pages/../logo.bin]}",
+		"{supermockBodyFiles: {logo.bin: YQ==}}", "{supermockBodyFiles: null}", "{supermockBodyFiles: {pages/en.txt: null}}",
+		"{supermockFileNames: [pages/en.txt], supermockBodyFiles: {pages/en.txt: YQ==}}",
+	} {
+		writePlayback(t, dir, "stub-mappings.yaml", strings.Replace(selectedFileBundle, "{supermockFileNames: [pages/en.txt]}", invalid, 1))
+		if _, err := readPublishedBundle(dir, false); err == nil {
+			t.Error("accepted", invalid)
+		}
+	}
+}
+
+func TestImportSelectedFilesFromFolder(t *testing.T) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "mappings/page.json", `{"request":{"method":"GET","urlPath":"/page"},"response":{"status":200,"transformers":["response-template"],"bodyFileName":"pages/{{request.query.lang}}.txt","transformerParameters":{"supermockFileNames":["pages/en.txt"]}}}`)
+	writePlayback(t, dir, "__files/pages/en.txt", "hello")
+	writePlayback(t, dir, "__files/pages/private.txt", "secret")
+	mappings, err := readImportDirectory(dir)
+	if err != nil || len(mappings) != 1 {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "__files/pages/en.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readImportDirectory(dir); err == nil {
+		t.Fatal("missing selected file")
+	}
+}
