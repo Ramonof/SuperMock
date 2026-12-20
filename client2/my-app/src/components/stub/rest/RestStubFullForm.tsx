@@ -1,5 +1,6 @@
 import { stubMethods } from "@/utils/httpMethods";
 import StubSectionHeading from "./StubSectionHeading";
+import MountebankCopyFields, { readCopyDraft, serializeCopy } from "./MountebankCopyFields";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ExpressionMatcherField from "./ExpressionMatcherField";
 import WebhookFields from "./WebhookFields";
@@ -45,6 +46,8 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     const [chunks, setChunks] = useState<ChunkedDelay>();
     const [proxy, setProxy] = useState(() => readProxyDraft());
     const isProxy = newRestStubType === "proxy";
+    const isCopy = newRestStubType === "mountebank";
+    const [copy, setCopy] = useState(() => readCopyDraft());
 
     const [extensions, setExtensions] = useState(extensionsJson)
 
@@ -95,7 +98,8 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         setUrlMode(url.mode);
         setNewRestStubMethod(stub.method);
         setProxy(readProxyDraft(stub.type === "proxy" ? stub.response_body : undefined));
-        setNewRestStubResponseBody(stub.type === "proxy" ? "" : stub.response_body);
+        setCopy(readCopyDraft(stub.type === "mountebank" ? stub.response_body : undefined));
+        setNewRestStubResponseBody(stub.type === "proxy" || stub.type === "mountebank" ? "" : stub.response_body);
         setResponseStatus(stub.response_status || 200);
         setResponseHeaders(stub.response_headers || "{}");
         setResponseSequence(stub.response_sequence || "[]");
@@ -121,7 +125,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     headers: {
                         "Content-Type": "application/json",
                     },
-                    data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method: newRestStubMethod, type: newRestStubType, response_body: isProxy ? serializeProxy(proxy) : newRestStubResponseBody, response_status: isProxy ? 200 : responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: distribution ? 0 : responseDelayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
+                    data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method: newRestStubMethod, type: newRestStubType, response_body: isProxy ? serializeProxy(proxy) : isCopy ? serializeCopy(copy) : newRestStubResponseBody, response_status: isProxy ? 200 : responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: distribution ? 0 : responseDelayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
 				});
 
                 queryClient.setQueryData(["getStubById", ProjectId, StubId], res.data);
@@ -187,7 +191,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 <Textarea value={queryParams} onChange={(e) => setQueryParams(e.target.value)} placeholder='{"page":"1"}' />
                 <ExpressionMatcherField conditions={conditions} onChange={setConditions} />
                 <StubSectionHeading section="Response" />
-                {!isProxy && <>
+                {!isProxy && !(isCopy && copy.statusCode) && <>
                     <Text color={color}>Status code</Text>
                     <Input aria-label="Status code" type="number" min={100} max={599} value={responseStatus} onChange={(e) => setResponseStatus(Number(e.target.value))} />
                 </>}
@@ -196,6 +200,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 <Text color={color}>Response headers (JSON object)</Text>
                 <Textarea value={responseHeaders} onChange={(e) => setResponseHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
                 <Text color={color}>Response sequence (JSON array; cycles in order)</Text>
+                {isCopy && responseSequence.trim() !== "[]" && <Text fontSize="sm">Steps with their own response body override the copy rules below. Edit these steps in the sequence.</Text>}
                 <Textarea value={responseSequence} onChange={(e) => setResponseSequence(e.target.value)} placeholder='[{"response_status":200,"response_body":"{\\"step\\":1}"},{"response_status":500,"response_body":"{\\"step\\":2}"}]' />
                 <Text color={color}>Response type</Text>
                 <RadioGroup onChange={onTypeChange} value={newRestStubType}>
@@ -213,11 +218,13 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                         <Radio textColor={color} value='base64' colorScheme='purple'><Text color={color}>base64</Text></Radio>
                         <Radio textColor={color} value='template' colorScheme='purple'><Text color={color}>template</Text></Radio>
                         <Radio textColor={color} value="proxy" colorScheme="blue">Proxy</Radio>
+                        <Radio textColor={color} value="mountebank" colorScheme="blue">Mountebank copy</Radio>
                     </Stack>
                 </RadioGroup>
                 {newRestStubType === "template" && <Text fontSize="sm">Use {'{{request.method}}'}, {'{{request.path.[0]}}'} or {'{{request.query.name}}'}. Triple braces insert the raw value.</Text>}
                 {isProxy && <ProxyResponseFields draft={proxy} onChange={setProxy} />}
-                <div ref={editor} hidden={isProxy} />
+                {isCopy && <MountebankCopyFields draft={copy} onChange={setCopy} />}
+                <div ref={editor} hidden={isProxy || isCopy} />
                 <WebhookFields conditions={conditions} onChange={setConditions} />
                 <Button
                     mx={2}

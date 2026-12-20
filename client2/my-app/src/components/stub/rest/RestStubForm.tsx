@@ -1,6 +1,7 @@
 import type { operationDraft } from "./openapiOperations";
 import { stubMethods } from "@/utils/httpMethods";
 import StubSectionHeading from "./StubSectionHeading";
+import MountebankCopyFields, { readCopyDraft, serializeCopy } from "./MountebankCopyFields";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ExpressionMatcherField from "./ExpressionMatcherField";
 import WebhookFields from "./WebhookFields";
@@ -34,6 +35,8 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 	const [chunks, setChunks] = useState<ChunkedDelay>();
 	const [proxy, setProxy] = useState(() => readProxyDraft());
 	const isProxy = responseType === "proxy";
+	const isCopy = responseType === "mountebank";
+	const [copy, setCopy] = useState(() => readCopyDraft());
 
 	const navigate = useNavigate();
 
@@ -46,12 +49,13 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: isProxy ? serializeProxy(proxy) : newRestStubResponseBody, response_status: isProxy ? 200 : status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
+					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: isProxy ? serializeProxy(proxy) : isCopy ? serializeCopy(copy) : newRestStubResponseBody, response_status: isProxy ? 200 : status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
 				});
 
 				setNewRestStubName("");
 				setNewRestStubPath("");
 				setNewRestStubResponseBody("");
+				setCopy(readCopyDraft());
 				setProxy(readProxyDraft());
 				setHeaders("{}");
 				navigate({
@@ -111,7 +115,7 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 				</label>
 				<ExpressionMatcherField conditions={conditions} onChange={setConditions} />
 				<StubSectionHeading section="Response" />
-				{!isProxy && <>
+				{!isProxy && !(isCopy && copy.statusCode) && <>
 					<Text>Status code</Text>
 					<Input aria-label="Status code" type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
 				</>}
@@ -124,8 +128,10 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					<option value="json">JSON</option>
 					<option value="template">Template</option>
 					<option value="proxy">Proxy</option>
+					<option value="mountebank">Mountebank copy</option>
 				</Select>
-				{isProxy ? <ProxyResponseFields draft={proxy} onChange={setProxy} /> : <Textarea
+				{isProxy ? <ProxyResponseFields draft={proxy} onChange={setProxy} /> :
+					isCopy ? <MountebankCopyFields draft={copy} onChange={setCopy} /> : <Textarea
 					aria-label="Response body"
 					placeholder='{"id":"cust_1042","active":true}'
 					value={newRestStubResponseBody}
