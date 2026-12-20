@@ -128,7 +128,7 @@ func TestPlaybackFileTemplateReloadSafety(t *testing.T) {
 	}
 	for _, bad := range []string{
 		strings.Replace(fileTemplateBundle, "pages/{{request.pathSegments.[1]}}.txt", "../{{request.method}}.txt", 1),
-		strings.Replace(fileTemplateBundle, "pages/{{request.pathSegments.[1]}}.txt", "{{request.method}}/fr.txt", 1),
+		strings.Replace(fileTemplateBundle, "pages/{{request.pathSegments.[1]}}.txt", "pages/../{{request.method}}/fr.txt", 1),
 		strings.Replace(fileTemplateBundle, "disableBodyFileTemplating: true", "disableBodyFileTemplating: null", 1),
 		strings.Replace(fileTemplateBundle, "transformers: [response-template]", "transformers: []", 1),
 		strings.Replace(fileTemplateBundle, "pages/{{request.pathSegments.[1]}}.txt", "pages/{{bad}}.txt", 1),

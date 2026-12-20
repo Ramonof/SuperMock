@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -16,9 +17,7 @@ import (
 	"SuperStub/internal/services/rest"
 )
 
-// The variable part is restricted to one filename. The directory is chosen by
-// the mapping, never by the request. Keep only matching files in the snapshot.
-type filePattern struct{ directory, prefix, suffix string }
+type filePattern string
 type fileWatches map[filePattern][]string
 type playbackFileCatalog struct {
 	java      bool
@@ -38,60 +37,117 @@ func (w fileWatches) unchanged(dir string) bool {
 	return true
 }
 
-func (p filePattern) list(dir string) ([]string, error) {
-	folder := "__files"
-	if p.directory != "" {
-		if !fs.ValidPath(p.directory) || p.directory == "." || strings.ContainsAny(p.directory, "\\:\x00") || strings.Contains(p.directory, "{{") {
-			return nil, errors.New("file template requires a fixed directory beneath __files")
+// Replace substitutions with a marker that cannot occur in a filename.
+// Literal parts (including regexp metacharacters) must match exactly.
+var fileSlot = regexp.MustCompile(`\{\{\{?[^{}]+\}\}\}?`)
+
+func responsePattern(name string) (filePattern, error) {
+	if len(name) > 4096 || strings.ContainsRune(name, 0) {
+		return "", errors.New("invalid response file template")
+	}
+	pattern := fileSlot.ReplaceAllString(name, "\x00")
+	if !strings.ContainsRune(pattern, 0) || !fs.ValidPath(pattern) || strings.ContainsAny(pattern, "\\:") || strings.Contains(pattern, "{{") || strings.Count(pattern, "/") >= 32 {
+		return "", errors.New("invalid response file template path")
+	}
+	return filePattern(pattern), nil
+}
+
+func segmentMatcher(part string) (*regexp.Regexp, error) {
+	if strings.ContainsRune(part, 0) {
+		literals := strings.Split(part, "\x00")
+		for k := range literals {
+			literals[k] = regexp.QuoteMeta(literals[k])
 		}
-		folder += "/" + p.directory
+		return regexp.Compile("(?s)^" + strings.Join(literals, ".*") + "$")
 	}
-	local, err := filepath.Localize(folder)
-	if err != nil {
-		return nil, err
+	return nil, nil
+}
+
+func segmentNames(root *os.Root, parent, part string, match *regexp.Regexp, remaining *int) ([]string, error) {
+	candidates := []string{part}
+	if match != nil {
+		f, err := root.Open(filepath.FromSlash(parent))
+		if err != nil {
+			return nil, err
+		}
+		entries, err := f.ReadDir(*remaining + 1)
+		f.Close()
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		*remaining -= len(entries)
+		if *remaining < 0 {
+			return nil, errors.New("too many entries in response directories")
+		}
+		candidates = nil
+		for _, entry := range entries {
+			name := entry.Name()
+			if strings.HasPrefix(name, ".") && !strings.HasPrefix(part, ".") {
+				continue
+			}
+			if match.MatchString(name) {
+				candidates = append(candidates, name)
+			}
+		}
 	}
+	return candidates, nil
+}
+
+// Scan only one level per path component. An interpolated segment cannot
+// introduce a separator, and no client-controlled string reaches os.Open.
+func (p filePattern) list(dir string) ([]string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	for path := local; path != "."; path = filepath.Dir(path) {
-		info, err := root.Lstat(path)
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return nil, errors.New("missing or unsafe response directory")
-		}
+	info, err := root.Lstat("__files")
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("missing or unsafe response directory")
 	}
-	f, err := root.Open(local)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	entries, err := f.ReadDir(16385)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	if len(entries) > 16384 {
-		return nil, errors.New("too many entries in response directory")
-	}
-	var names []string
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasPrefix(name, ".") && !strings.HasPrefix(p.prefix, ".") {
-			continue
+	parents := []string{"__files"}
+	remaining := 16384
+	parts := strings.Split(string(p), "/")
+	for i, part := range parts {
+		last := i == len(parts)-1
+		match, err := segmentMatcher(part)
+		if err != nil {
+			return nil, err
 		}
-		if entry.IsDir() || !strings.HasPrefix(name, p.prefix) || !strings.HasSuffix(name, p.suffix) || len(name) < len(p.prefix)+len(p.suffix) {
-			continue
+		var next []string
+		for _, parent := range parents {
+			candidates, err := segmentNames(root, parent, part, match, &remaining)
+			if err != nil {
+				return nil, err
+			}
+			for _, name := range candidates {
+				path := parent + "/" + name
+				local, err := filepath.Localize(path)
+				if err != nil || !utf8.ValidString(name) {
+					return nil, errors.New("invalid response file path")
+				}
+				info, err := root.Lstat(local)
+				if errors.Is(err, fs.ErrNotExist) {
+					continue
+				}
+				if err != nil || info.Mode()&os.ModeSymlink != 0 {
+					return nil, errors.New("missing or unsafe response file")
+				}
+				if last && info.Mode().IsRegular() {
+					next = append(next, strings.TrimPrefix(path, "__files/"))
+				}
+				if !last && info.IsDir() {
+					next = append(next, path)
+				}
+				if len(next) > 4096 {
+					return nil, errors.New("too many response file candidates")
+				}
+			}
 		}
-		if !utf8.ValidString(name) || entry.Type()&os.ModeSymlink != 0 {
-			return nil, errors.New("unsafe response file")
-		}
-		if p.directory != "" {
-			name = p.directory + "/" + name
-		}
-		names = append(names, name)
+		parents = next
 	}
-	slices.Sort(names)
-	return names, nil
+	slices.Sort(parents)
+	return parents, nil
 }
 
 // Remove just the file-specific option before passing the inline mapping
@@ -142,18 +198,9 @@ func (c *playbackFileCatalog) collect(dir, name string, index int, res rawObject
 	}
 	names := []string{name}
 	if dynamic {
-		slash := strings.LastIndexByte(name, '/')
-		if slash == 0 {
-			return false, errors.New("absolute response file path")
-		}
-		leaf := name[slash+1:]
-		start, end := strings.Index(leaf, "{{"), strings.LastIndex(leaf, "}}")
-		if start < 0 || end < start || strings.ContainsAny(leaf, "\\:\x00") {
-			return false, errors.New("invalid response filename template")
-		}
-		p := filePattern{prefix: leaf[:start], suffix: leaf[end+2:]}
-		if slash > 0 {
-			p.directory = name[:slash]
+		p, err := responsePattern(name)
+		if err != nil {
+			return false, err
 		}
 		var known bool
 		names, known = c.watches[p]

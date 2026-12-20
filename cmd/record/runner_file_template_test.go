@@ -53,3 +53,22 @@ func TestRunnerExtensionsFilteredFileTemplate(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRunnerExtensionsNestedFileTemplates(t *testing.T) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  shop: {port: -1}\n  other: {port: -1}\n")
+	writePlayback(t, dir, "other/stub-mappings.yaml", "mappings: []")
+	writePlayback(t, dir, "shop/stub-mappings.yaml", nestedResponseFiles)
+	writePlayback(t, dir, "shop/__files/locales/fr/page-start-v2.txt", "Démarrer {{request.method}}")
+	writePlayback(t, dir, "shop/__files/locales/fr/index.txt", "Accueil")
+	_, urls := startExtensionFixture(t, dir)
+	base := urls["Serving shop"]
+	if got := playbackRequest(t, "GET", base+"/docs/fr/start?version=2", "", 200); got != "Démarrer GET" {
+		t.Fatal(got)
+	}
+	writePlayback(t, dir, "shop/__files/locales/de/index.txt", "Inhalt")
+	playbackRequest(t, "POST", urls["Serving Runner admin"]+"/v1/serve/reload", "", 200)
+	if got := playbackRequest(t, "GET", base+"/index?language=de", "", 200); got != "Inhalt" {
+		t.Fatal(got)
+	}
+}
