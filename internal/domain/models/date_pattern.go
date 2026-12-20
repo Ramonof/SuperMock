@@ -18,7 +18,7 @@ import (
 type datePattern struct {
 	locale           *datelocale.Locale
 	template         bool
-	resolveLocalZone bool // parseDate resolves VV using ZonedDateTime rules
+	resolveLocalZone bool // parseDate resolves region IDs using ZonedDateTime rules
 	hasEra           bool
 	timestampUnit    string
 	match            *regexp.Regexp
@@ -140,6 +140,11 @@ func compileLocalePattern(pattern string, template bool, locale *datelocale.Loca
 				field = locale.ZonePattern() + "|" + dateZoneExpression
 			} else if labels := p.symbols(token); len(labels) > 0 {
 				field = symbolExpression(labels, template)
+			}
+			if c == 'z' {
+				// A textual zone can also be a region ID. Keep the numeric Z
+				// field separate, even when it accepts legacy zone labels.
+				field = `[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)+|` + field
 			}
 			if expr.Len()+len(field) > 128<<10 {
 				return nil, errors.New("date expression too large")
@@ -353,6 +358,14 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 	if match == nil {
 		return time.Time{}, false, errors.New("date does not match pattern")
 	}
+	return p.parseFields(match)
+}
+
+func (p *datePattern) textRegion(token, value string) bool {
+	return token[0] == 'z' && strings.Contains(value, "/") && (p.locale == nil || !p.locale.HasZoneLabel(value))
+}
+
+func (p *datePattern) parseFields(match []string) (time.Time, bool, error) {
 	if p.locale != nil {
 		if err := p.canonicalize(match[1:]); err != nil {
 			return time.Time{}, false, err
@@ -382,6 +395,9 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			}
 		}
 		field := ""
+		if p.textRegion(token, v) {
+			token = "VV"
+		}
 		switch token[0] {
 		case 'G':
 			continue
@@ -485,6 +501,9 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 			}
 			continue
 		case 'V':
+			if hasZone && v != loc.String() {
+				return time.Time{}, false, errors.New("conflicting time zone IDs")
+			}
 			if v == "Local" {
 				return time.Time{}, false, errors.New("expected an IANA zone ID")
 			}
@@ -550,6 +569,9 @@ func (p *datePattern) parse(input string) (time.Time, bool, error) {
 		}
 		layout.WriteString("2006|01|02|")
 		values.WriteString(inferred.Format("2006|01|02|"))
+	}
+	if p.resolveLocalZone && hasZone && clock.hour24 < 0 && clock.hour12 < 0 {
+		return time.Time{}, false, errors.New("a region in parseDate requires a time of day")
 	}
 	hour, err := clock.resolve(p.template)
 	if err != nil {

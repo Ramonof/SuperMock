@@ -215,7 +215,7 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 		if call.name != "parseDate" && call.input.calendar != nil && call.input.calendar.name != "dateFormat" {
 			var inner calendarConfig
 			t, inner, err = r.calendarTime(call.input.calendar, scope)
-			if err == nil && call.name == "date" && c.zone == nil && inner.parser.UsesDateTimeFormatter() {
+			if err == nil && call.name == "date" && c.zone == nil && inner.parser.PreservesZone(t) {
 				c.zone = t.Location()
 			}
 		} else {
@@ -225,7 +225,7 @@ func (r *templateRenderer) calendarTime(call *calendarTemplate, scope []loopItem
 			return time.Time{}, c, err
 		}
 	}
-	if call.name != "truncateDate" && !c.parser.UsesDateTimeFormatter() {
+	if call.name != "truncateDate" && !c.parser.PreservesZone(t) {
 		if c.zone == nil {
 			c.zone = time.UTC
 		}
@@ -247,7 +247,7 @@ func (r *templateRenderer) calendarValue(call *calendarTemplate, scope []loopIte
 	}
 	switch c.format {
 	case "":
-		if c.parser.UsesDateTimeFormatter() {
+		if c.parser.PreservesZone(t) {
 			// WireMock prints whole seconds here. Nested helpers retain precision.
 			if _, offset := t.Zone(); offset%60 != 0 {
 				t = t.UTC()

@@ -168,6 +168,7 @@ func dateTextField(t time.Time, field byte, width int, locale *datelocale.Locale
 // TemplateDateParser's zero value reads an ISO date or timestamp.
 type TemplateDateParser struct {
 	pattern *datePattern
+	region  *datePattern
 }
 
 func NewTemplateDateParser(format string) (TemplateDateParser, error) {
@@ -179,10 +180,25 @@ func NewLocalizedDateParser(format string, locale *datelocale.Locale) (TemplateD
 		return TemplateDateParser{}, nil
 	}
 	pattern, err := compileLocalePattern(format, !useDateTimeFormatter(format), locale)
-	if err == nil && !pattern.template {
-		pattern.resolveLocalZone = true
+	if err != nil {
+		return TemplateDateParser{}, err
 	}
-	return TemplateDateParser{pattern: pattern}, err
+	pattern.resolveLocalZone = true
+	parser := TemplateDateParser{pattern: pattern}
+	// A region in z selects DateTimeFormatter semantics, including the
+	// precision of S. Preserve the legacy parser for short zone labels.
+	if pattern.template {
+		for _, token := range pattern.fields {
+			if token[0] == 'z' {
+				if modern, err := compileLocalePattern(format, false, locale); err == nil {
+					modern.resolveLocalZone = true
+					parser.region = modern
+				}
+				break
+			}
+		}
+	}
+	return parser, nil
 }
 
 // Distinguish a proleptic year in parseDate from the padded weekday
@@ -225,16 +241,26 @@ func useDateTimeFormatter(format string) bool {
 	return proleptic && !year || extendedOffset && clock || datedField && year
 }
 
-// UsesDateTimeFormatter distinguishes explicit modern input patterns from
-// the legacy template syntax and from the default ISO parser.
-func (p TemplateDateParser) UsesDateTimeFormatter() bool {
-	return p.pattern != nil && !p.pattern.template
+// PreservesZone also accounts for a region read through z. In legacy
+// patterns the same field can instead supply a fixed offset or abbreviation.
+func (p TemplateDateParser) PreservesZone(t time.Time) bool {
+	return p.pattern != nil && (!p.pattern.template || strings.Contains(t.Location().String(), "/"))
 }
 
 func (p TemplateDateParser) Parse(input string) (time.Time, error) {
 	if p.pattern == nil {
 		t, _, err := parseDate(input)
 		return t, err
+	}
+	if p.region != nil && strings.Contains(input, "/") {
+		if match := p.region.match.FindStringSubmatch(input); match != nil {
+			for i, token := range p.region.fields {
+				if p.region.textRegion(token, match[i+1]) {
+					t, _, err := p.region.parseFields(match)
+					return t, err
+				}
+			}
+		}
 	}
 	t, _, err := p.pattern.parse(input)
 	return t, err

@@ -84,3 +84,34 @@ func TestDateZoneParsing(t *testing.T) {
 		t.Fatal("accepted inconsistent offsets")
 	}
 }
+
+func TestTextZoneRegionMatchingAndCSV(t *testing.T) {
+	for _, compile := range []func(string) (*datePattern, error){compileDatePattern, func(s string) (*datePattern, error) { return compileCSVDatePattern(s, nil) }} {
+		for _, field := range []string{"z", "zz", "zzz", "zzzz"} {
+			p, err := compile("yyyy-MM-dd HH:mm " + field)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct{ input, want string }{
+				{"2024-07-15 10:15 America/New_York", "2024-07-15T14:15:00Z"},
+				{"2024-01-15 10:15 America/New_York", "2024-01-15T15:15:00Z"},
+				{"2024-07-15 10:15 Asia/Kathmandu", "2024-07-15T04:30:00Z"},
+				{"2024-07-15 10:15 America/Argentina/Buenos_Aires", "2024-07-15T13:15:00Z"},
+			} {
+				got, zoned, err := p.parse(tc.input)
+				if err != nil || !zoned || got.UTC().Format(time.RFC3339) != tc.want {
+					t.Error(field, tc, got, err)
+				}
+			}
+		}
+		p, err := compile("yyyy-MM-dd HH:mm z XXX")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []string{"Europe/Paris +01:00", "Europe/Unknown +02:00", "Europe/../Paris +02:00", "Europe//Paris +02:00"} {
+			if _, _, err := p.parse("2024-07-15 10:15 " + bad); err == nil {
+				t.Error("accepted", bad)
+			}
+		}
+	}
+}
