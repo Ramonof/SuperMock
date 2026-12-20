@@ -35,6 +35,12 @@ type playbackService struct {
 	current                 atomic.Pointer[playbackSnapshot]
 }
 
+func (s *playbackService) missingSource(stub, ref string) {
+	if s.logger != nil {
+		s.logger.Printf("Warning: service %q: stub %q has no local CSV source %q", s.name, stub, ref)
+	}
+}
+
 func (s *playbackService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// A single request always observes one complete version, even while a new
 	// file is being validated or an earlier response is delayed.
@@ -87,11 +93,7 @@ func (s *playbackService) reload() (bool, error) {
 	if s.catalog != nil {
 		sources = s.catalog.byID
 	}
-	handler, err := rest.NewPlaybackWithSources(data, sources, func(stub, ref string) {
-		if s.logger != nil {
-			s.logger.Printf("Warning: service %q: stub %q has no local CSV source %q", s.name, stub, ref)
-		}
-	})
+	handler, err := rest.NewPlaybackWithSources(data, sources, s.missingSource)
 	if err != nil {
 		return false, err
 	}

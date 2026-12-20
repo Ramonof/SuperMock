@@ -49,13 +49,13 @@ func TestRunnerExtensionsOptIn(t *testing.T) {
 	}
 }
 
-func TestRunnerExtensionsWithWireMock(t *testing.T) {
+func startExtensionFixture(t *testing.T, dir string, extra ...string) (context.Context, map[string]string) {
+	t.Helper()
 	jar := os.Getenv("SUPERMOCK_TEST_WIREMOCK_JAR")
 	if jar == "" {
 		t.Skip("set SUPERMOCK_TEST_WIREMOCK_JAR and JAVA_HOME for the JVM integration test")
 	}
 	t.Setenv("WMC_API_TOKEN", "private-environment-value")
-	dir := t.TempDir()
 	classes := filepath.Join(dir, "classes")
 	const service = "META-INF/services/com.github.tomakehurst.wiremock.extension."
 	writePlayback(t, classes, service+"Extension", "fixture.Fixture$Filter\n")
@@ -72,6 +72,44 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
 		t.Fatal(err)
 	}
 	build("jar", "cf", filepath.Join(dir, "extensions", "trusted.jar"), "-C", classes, ".")
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	reader, writer := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := runPlaybackMode(ctx, append([]string{"--wiremock-jar", jar, "--wiremock-dir", dir}, extra...), writer, os.Stderr, true)
+		writer.CloseWithError(err)
+		done <- err
+	}()
+	t.Cleanup(func() {
+		cancel()
+		reader.Close()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("extension process did not stop")
+		}
+	})
+	lines := bufio.NewReader(reader)
+	routes := map[string]string{}
+	for range 3 {
+		line, err := lines.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, addr, ok := strings.Cut(strings.TrimSpace(line), " at ")
+		if !ok {
+			t.Fatal(line)
+		}
+		routes[name] = addr
+	}
+	return ctx, routes
+}
+
+func TestRunnerExtensionsWithWireMock(t *testing.T) {
+	dir := t.TempDir()
 	writePlayback(t, dir, "wiremock.yaml", "services:\n  orders: {port: -1}\n  billing: {port: -1}\n")
 	const bundle = `mappings:
   - request:
@@ -111,39 +149,7 @@ func TestRunnerExtensionsWithWireMock(t *testing.T) {
 	writePlayback(t, dir, "billing/stub-mappings.yaml", bundle)
 	writePlayback(t, dir, "orders/__files/pages/item.txt", "order")
 	writePlayback(t, dir, "billing/__files/pages/item.txt", "bill")
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	reader, writer := io.Pipe()
-	done := make(chan error, 1)
-	go func() {
-		err := runPlaybackMode(ctx, []string{"--wiremock-jar", jar, "--wiremock-dir", dir}, writer, os.Stderr, true)
-		writer.CloseWithError(err)
-		done <- err
-	}()
-	t.Cleanup(func() {
-		cancel()
-		reader.Close()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-time.After(10 * time.Second):
-			t.Error("extension process did not stop")
-		}
-	})
-	lines := bufio.NewReader(reader)
-	routes := map[string]string{}
-	for range 3 {
-		line, err := lines.ReadString('\n')
-		if err != nil {
-			t.Fatal(err)
-		}
-		name, addr, ok := strings.Cut(strings.TrimSpace(line), " at ")
-		if !ok {
-			t.Fatal(line)
-		}
-		routes[name] = addr
-	}
+	ctx, routes := startExtensionFixture(t, dir)
 	base, admin := routes["Serving orders"], routes["Serving Runner admin"]
 	for range 3 {
 		if got := playbackRequest(t, "GET", base+"/plain", "", 200); got != "first" {
@@ -282,4 +288,81 @@ func testExtensionFaults(t *testing.T, addr string) {
 			}
 		}
 	}
+}
+
+func TestRunnerExtensionsCSV(t *testing.T) {
+	dir := setupLocalCSV(t)
+	bundle := csvPlaybackBundle("stock") + `  - request:
+      method: POST
+      urlPathTemplate: /select/{code}
+      customMatcher:
+        name: data-exists
+        parameters:
+          id: stock
+          query: >-
+            sku = '{{request.path.code}}' AND qty = '{{jsonPath request.body "$.count"}}'
+    response:
+      body: '{{#each data.items}}{{sku}}-{{qty}}{{/each}}'
+      transformers: [response-template, fixture-transform]
+  - request:
+      method: GET
+      url: /filtered
+      customMatcher:
+        name: data-exists
+        parameters: {id: stock, query: "sku = '{{request.headers.X-Product}}' AND qty = '{{request.cookies.quantity}}'"}
+    response: {body: '{{data.items.[0].sku}}', transformers: [response-template]}
+  - request: {method: GET, url: /fallback, customMatcher: {name: data-exists, parameters: {id: stock, query: "qty > 500"}}}
+    priority: 1
+    response: {body: wrong}
+  - request: {method: GET, url: /fallback}
+    priority: 2
+    response: {body: 'empty{{#each data.items}}{{sku}}{{/each}}', transformers: [response-template]}
+`
+	writePlayback(t, dir, "shop/stub-mappings.yaml", bundle)
+	_, routes := startExtensionFixture(t, dir, "--watch")
+	base, admin := routes["Serving shop"], routes["Serving Runner admin"]
+	const first = `[{"note":"","price":7.25,"qty":12,"sku":"box"}]`
+	for _, name := range []string{"Serving shop", "Serving other"} {
+		if got := playbackRequest(t, "GET", routes[name]+"/stock?sku=box", "", 200); got != first {
+			t.Fatal(name, got)
+		}
+		for _, path := range []string{"/stock?sku=small", "/unknown", "/missing", "/remote"} {
+			playbackRequest(t, "GET", routes[name]+path, "", 404)
+		}
+	}
+	if got := playbackRequest(t, "POST", base+"/select/box", `{"count":12}`, 200); got != "changed:box-12" {
+		t.Fatal(got)
+	}
+	playbackRequest(t, "POST", base+"/select/box", `{"count":2}`, 404)
+	if got := playbackRequest(t, "GET", base+"/filtered", "", 200); got != "box" {
+		t.Fatal(got)
+	}
+	if got := playbackRequest(t, "GET", base+"/fallback", "", 200); got != "empty" {
+		t.Fatal(got)
+	}
+	writePlayback(t, dir, "data-sources/stock.csv", "sku,qty,price,note\nbox,35,2,new\n")
+	const updated = `[{"note":"new","price":2,"qty":35,"sku":"box"}]`
+	for until := time.Now().Add(5 * time.Second); ; {
+		got := playbackRequest(t, "GET", base+"/stock?sku=box", "", 200)
+		if got == updated {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal(got)
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	if got := playbackRequest(t, "GET", routes["Serving other"]+"/stock?sku=box", "", 200); got != updated {
+		t.Fatal(got)
+	}
+	for _, bad := range []string{strings.Replace(bundle, "qty > 2", "qty >", 1), strings.Replace(bundle, "qty > 2", "qty > 50", 1) + "  - request: {url: /bad}\n    response: {status: invalid}\n"} {
+		writePlayback(t, dir, "shop/stub-mappings.yaml", bad)
+		playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 500)
+		if got := playbackRequest(t, "GET", base+"/stock?sku=box", "", 200); got != updated {
+			t.Fatal("lost previous query", got)
+		}
+	}
+	writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(bundle, "qty > 2", "qty > 50", 1))
+	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 200)
+	playbackRequest(t, "GET", base+"/stock?sku=box", "", 404)
 }

@@ -5,6 +5,9 @@ import com.github.tomakehurst.wiremock.core.*;
 import com.github.tomakehurst.wiremock.extension.*;
 import com.github.tomakehurst.wiremock.extension.requestfilter.*;
 import com.github.tomakehurst.wiremock.http.*;
+import com.github.tomakehurst.wiremock.matching.MatchResult;
+import com.github.tomakehurst.wiremock.matching.RequestMatcherExtension;
+import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import com.github.tomakehurst.wiremock.stubbing.StubMapping;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import java.io.*;
@@ -35,6 +38,78 @@ class ExtensionHost implements Container {
         }
     }
 
+    // One worker handles one request at a time. Keep matches by rule, since
+    // scenario selection can discard an otherwise matching candidate.
+    private static class CSV extends RequestMatcherExtension implements TemplateModelDataProviderExtension {
+        private final BufferedReader in;
+        private final PrintStream out;
+        private final Map<Parameters,Integer> indices = new IdentityHashMap<>();
+        private final Map<Parameters,String> matches = new IdentityHashMap<>();
+        private int remaining;
+        private Thread owner;
+
+        CSV(BufferedReader in, PrintStream out) { this.in = in; this.out = out; }
+        public String getName() { return "data-exists"; }
+
+        void register(StubMapping[] mappings) {
+            indices.clear();
+            for (int i = 0; i < mappings.length; i++) {
+                var matcher = mappings[i].getRequest().getCustomMatcher();
+                if (matcher != null && getName().equals(matcher.getName()))
+                    indices.put(matcher.getParameters(), i);
+            }
+        }
+
+        void begin() { owner = Thread.currentThread(); remaining = 16 << 20; }
+        void end() { owner = null; matches.clear(); }
+
+        public MatchResult match(Request req, Parameters params) {
+            if (owner != Thread.currentThread()) return MatchResult.noMatch();
+            Integer index = indices.get(params);
+            if (index == null) return MatchResult.noMatch();
+            if (!matches.containsKey(params)) {
+                var headers = new LinkedHashMap<String,List<String>>();
+                for (var h : req.getHeaders().all()) headers.put(h.key(), h.values());
+                var lookup = new HashMap<String,Object>();
+                lookup.put("index", index);
+                lookup.put("method", req.getMethod().getName());
+                lookup.put("url", req.getUrl());
+                lookup.put("scheme", req.getScheme());
+                lookup.put("headers", headers);
+                lookup.put("params", req.getPathParameters());
+                var cookies = new LinkedHashMap<String,List<String>>();
+                req.getCookies().forEach((name, cookie) -> cookies.put(name, cookie.values()));
+                lookup.put("cookies", cookies);
+                // One byte past the native JSONPath limit lets Go detect truncation.
+                byte[] body = req.getBody();
+                if (body != null && body.length > 0)
+                    lookup.put("body", body.length > (1 << 20) ? Arrays.copyOf(body, (1 << 20) + 1) : body);
+                out.println("?" + Json.write(lookup).replace("\n", "").replace("\r", ""));
+                try {
+                    String rows = in.readLine();
+                    if (rows == null || !rows.startsWith("[") || (remaining -= rows.length()) < 0)
+                        throw new IllegalStateException();
+                    matches.put(params, rows);
+                } catch (IOException ex) { throw new UncheckedIOException(ex); }
+            }
+            return MatchResult.of(!matches.get(params).equals("[]"));
+        }
+
+        private static class Rows extends ArrayList<Object> {
+            private final String json;
+            Rows(String json) { super((List<?>) Json.read(json, List.class)); this.json = json; }
+            @Override public String toString() { return json; }
+        }
+
+        public Map<String,Object> provideTemplateModelData(ServeEvent event) {
+            if (owner != Thread.currentThread() || event.getStubMapping() == null) return Map.of();
+            var matcher = event.getStubMapping().getRequest().getCustomMatcher();
+            String rows = matcher == null ? null : matches.get(matcher.getParameters());
+            return rows == null ? Map.of() : Map.of("data", Map.of("items", new Rows(rows)));
+        }
+    }
+
+    private final CSV csv;
     private final WireMockApp app;
     private final RequestHandler stubs;
     private final RequestHandler admin;
@@ -43,7 +118,8 @@ class ExtensionHost implements Container {
     public int port() { return port; }
     public void shutdown() { throw new UnsupportedOperationException(); }
 
-    private ExtensionHost(ClassLoader loader) {
+    private ExtensionHost(ClassLoader loader, BufferedReader in, PrintStream out) {
+        csv = new CSV(in, out);
         var config = WireMockConfiguration.options().usingFilesUnderDirectory("files")
             .extensionScanningEnabled(false).stubRequestLoggingDisabled(true)
             .disableRequestJournal().withPermittedSystemKeys("(?!)");
@@ -58,7 +134,10 @@ class ExtensionHost implements Container {
             count++;
         }
         if (count == 0) throw new IllegalArgumentException("no extensions");
+        config.extensions(csv);
         app = new WireMockApp(config, this);
+        if (app.getExtensions().ofType(RequestMatcherExtension.class).get(csv.getName()) != csv)
+            throw new IllegalArgumentException("reserved matcher name");
         stubs = app.buildStubRequestHandler();
         var extensions = app.getExtensions();
         var defaults = AdminRoutes.forClient();
@@ -82,6 +161,7 @@ class ExtensionHost implements Container {
         app.resetMappings();
         for (var mapping : mappings) app.addStubMapping(mapping);
         app.resetScenarios();
+        csv.register(mappings);
     }
 
     private void reload(String json) {
@@ -130,6 +210,7 @@ class ExtensionHost implements Container {
             for (String line; (line = in.readLine()) != null;) {
                 try {
                     String message = line.substring(1);
+                    if (line.charAt(0) == 'R') csv.begin();
                     switch (line.charAt(0)) {
                         case 'L' -> { reload(message); out.println("{\"status\":200}"); }
                         case 'A', 'R' -> out.println(Json.write(handle(message, line.charAt(0) == 'A'))
@@ -139,6 +220,8 @@ class ExtensionHost implements Container {
                 } catch (Exception ex) {
                     // Exception messages can include credentials or request data.
                     out.println("{\"error\":\"" + ex.getClass().getSimpleName() + "\"}");
+                } finally {
+                    csv.end();
                 }
             }
         } finally {
@@ -164,7 +247,7 @@ class ExtensionHost implements Container {
         }
         try (var loader = new PluginLoader(jars)) {
             Thread.currentThread().setContextClassLoader(loader);
-            new ExtensionHost(loader).run(in, out);
+            new ExtensionHost(loader, in, out).run(in, out);
         }
     }
 }

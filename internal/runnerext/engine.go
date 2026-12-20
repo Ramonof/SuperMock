@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/services/rest"
 )
 
 //go:embed ExtensionHost.java
@@ -82,6 +83,9 @@ func regularJar(path string) bool {
 }
 
 type Engine struct {
+	sources   rest.PlaybackSources
+	missing   func(stub, ref string)
+	queries   map[int]*rest.PlaybackDataQuery
 	dir       string
 	cmd       *exec.Cmd
 	input     io.WriteCloser
@@ -100,7 +104,7 @@ type response struct {
 	Fault   models.ResponseFault
 }
 
-func (cfg *Config) Start(ctx context.Context, bundle []byte) (*Engine, error) {
+func (cfg *Config) Start(ctx context.Context, bundle []byte, sources rest.PlaybackSources, missing func(stub, ref string)) (*Engine, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -108,7 +112,7 @@ func (cfg *Config) Start(ctx context.Context, bundle []byte) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{dir: dir, gate: make(chan struct{}, 1)}
+	e := &Engine{dir: dir, sources: sources, missing: missing, gate: make(chan struct{}, 1)}
 	started := false
 	defer func() {
 		if !started {
@@ -172,22 +176,40 @@ func (e *Engine) Load(ctx context.Context, bundle []byte) error {
 	}
 	// WireMock supplies defaults for missing objects. Preserve Runner's
 	// validation contract so a partially written file cannot replace live stubs.
-	var rules []struct{ Request, Response *struct{} }
+	var rules []struct {
+		Name     string
+		Request  *struct{ CustomMatcher json.RawMessage }
+		Response *struct{}
+	}
 	if json.Unmarshal(data.Mappings, &rules) != nil {
 		return errors.New("invalid WireMock mapping objects")
 	}
-	for _, rule := range rules {
+	queries := make(map[int]*rest.PlaybackDataQuery)
+	for i, rule := range rules {
 		if rule.Request == nil || rule.Response == nil {
 			return errors.New("expected request and response objects")
 		}
+		var matcher struct{ Name string }
+		raw := rule.Request.CustomMatcher
+		if len(raw) == 0 || json.Unmarshal(raw, &matcher) != nil || matcher.Name != "data-exists" {
+			continue
+		}
+		query, err := rest.CompilePlaybackDataQuery(raw)
+		if err != nil {
+			return fmt.Errorf("mapping %d: %w", i+1, err)
+		}
+		if e.sources[query.Source()] == nil && e.missing != nil {
+			e.missing(rule.Name, query.Source())
+		}
+		queries[i] = query
 	}
-	_, err := e.send(ctx, 'L', data.Mappings)
+	_, err := e.send(ctx, 'L', data.Mappings, queries)
 	return err
 }
 
 // Serialize updates with requests so no call can see half-loaded mappings.
 // Delays are applied in Go after the worker has returned its result.
-func (e *Engine) send(ctx context.Context, op byte, payload []byte) (response, error) {
+func (e *Engine) send(ctx context.Context, op byte, payload []byte, queries map[int]*rest.PlaybackDataQuery) (response, error) {
 	select {
 	case <-ctx.Done():
 		return response{}, ctx.Err()
@@ -202,12 +224,32 @@ func (e *Engine) send(ctx context.Context, op byte, payload []byte) (response, e
 	request.WriteByte('\n')
 	timer := time.AfterFunc(45*time.Second, func() { _ = e.cmd.Process.Kill() })
 	defer timer.Stop()
-	if _, err := request.WriteTo(e.input); err != nil || !e.output.Scan() {
-		_ = e.cmd.Process.Kill()
-		return response{}, errors.New("extension host stopped or exceeded the response limit")
+	_, err := request.WriteTo(e.input)
+	for err == nil && e.output.Scan() {
+		line := e.output.Bytes()
+		if op == 'R' && bytes.HasPrefix(line, []byte("?")) {
+			rows, lookupErr := e.lookup(line[1:])
+			if lookupErr != nil {
+				rows = "null"
+			}
+			_, err = io.WriteString(e.input, rows+"\n")
+			continue
+		}
+		reply, err := decodeReply(line)
+		if err == nil && op == 'L' {
+			// Replace predicates only after the JVM accepted this exact bundle.
+			e.queries = queries
+		}
+		return reply, err
 	}
+
+	_ = e.cmd.Process.Kill()
+	return response{}, errors.New("extension host stopped or exceeded the response limit")
+}
+
+func decodeReply(line []byte) (response, error) {
 	var reply response
-	if err := json.Unmarshal(e.output.Bytes(), &reply); err != nil {
+	if err := json.Unmarshal(line, &reply); err != nil {
 		return response{}, errors.New("invalid extension host reply")
 	}
 	if reply.Error != "" {

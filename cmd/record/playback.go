@@ -106,9 +106,6 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 	}
 	var extensions *runnerext.Config
 	if cfg.coreJar != "" {
-		if len(manifest.DataSources) > 0 {
-			return nil, errors.New("WireMock extensions do not support Runner CSV sources")
-		}
 		extensions, err = runnerext.Discover(cfg.coreJar, filepath.Join(filepath.Dir(cfg.manifest), "extensions"))
 		if err != nil {
 			return nil, err

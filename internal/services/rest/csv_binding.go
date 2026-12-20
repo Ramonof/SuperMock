@@ -95,6 +95,21 @@ func parseCSVFilter(binding *models.CSVBinding) (csvFilter, error) {
 	return f, nil
 }
 
+func (f csvFilter) prepareRequest(meta *requestMetadata, r *http.Request) error {
+	if !f.predicate.needsJSONBody() || meta.dataJSON != nil {
+		return nil
+	}
+	meta.dataJSON = new(templateJSONDocument)
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil
+	}
+	data, err := peekRequestBody(r, 1<<20)
+	if err != nil {
+		return err
+	}
+	return meta.dataJSON.parse(string(data))
+}
+
 func (f csvFilter) selectRows(table models.CSVTable, meta requestMetadata) models.CSVTable {
 	result := table
 	result.Rows = nil
@@ -193,17 +208,8 @@ func (s *Rest) filterDataStubs(w http.ResponseWriter, r *http.Request, project i
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			if filter.predicate.needsJSONBody() && meta.dataJSON == nil {
-				meta.dataJSON = new(templateJSONDocument)
-				if r.Body != nil && r.Body != http.NoBody {
-					data, err := peekRequestBody(r, 1<<20)
-					if err != nil {
-						return nil, nil, nil, err
-					}
-					if err := meta.dataJSON.parse(string(data)); err != nil {
-						return nil, nil, nil, err
-					}
-				}
+			if err := filter.prepareRequest(&meta, r); err != nil {
+				return nil, nil, nil, err
 			}
 			boundMeta := meta.withStubPath(stub, escapedPath)
 			var rows models.CSVTable
