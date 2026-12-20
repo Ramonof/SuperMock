@@ -3083,11 +3083,32 @@ class RestWorkflow(unittest.TestCase):
                 log = page.get_by_role("region", name="Request log")
                 stub_id = created.json()["id"]
                 expect(log.get_by_text("Echo", exact=True)).to_be_visible()
+                self.check_filtered_log_refresh(page, log, project)
                 log.get_by_role("link", name=f"Open stub #{stub_id}", exact=True).click()
                 page.wait_for_url(f"{ui}/project/{project}/rest/stubs/{stub_id}")
                 expect(page.get_by_text("Edit response", exact=False).first).to_be_visible()
             finally:
                 browser.close()
+
+    def check_filtered_log_refresh(self, page, log, project):
+        api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        refresh = log.get_by_role("button", name="Refresh request log")
+        path = log.get_by_label("Log path", exact=True)
+        path.fill("invalid")
+        expect(refresh).to_be_disabled()
+        path.fill("/external")
+        expect(log.get_by_text("No requests match this filter.")).to_be_visible()
+        response = page.request.get(f"{api}/projects/{project}/external")
+        self.assertEqual(response.status, 404)
+        refresh.click()
+        expect(log).to_contain_text("GET /external")
+        # A near miss may mention /echo even when its request is excluded.
+        entries = log.get_by_role("button", name=re.compile(r"^Delete request [0-9]+$"))
+        expect(entries).to_have_count(1)
+        expect(log.get_by_role("link", name=re.compile("^Open stub #"))).to_have_count(0)
+        expect(path).to_have_value("/external")
+        path.fill("")
+        expect(entries).to_have_count(2)
 
     def test_workspace_shortcuts(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")

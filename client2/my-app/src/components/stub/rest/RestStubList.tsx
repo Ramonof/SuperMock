@@ -155,7 +155,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget}: { in
 		})).data as {deleted: number},
 		onSuccess: (_, {project}) => queryClient.invalidateQueries({queryKey: ["restRequestLogs", project]}),
 	});
-	const { data: requestLogs, error: logError, isLoading: loadingLog } = useQuery<RequestLog[]>({
+	const { data: requestLogs, error: logError, isLoading: loadingLog, isFetching: fetchingLog, refetch: refreshLog } = useQuery<RequestLog[]>({
 		queryKey: ["restRequestLogs", ProjectId, filters.toString()],
 		enabled: showLogs && validFilters,
 		refetchInterval: query => query.state.data?.some(entry => Date.now() - Date.parse(entry.created_at) < 120000 &&
@@ -266,6 +266,9 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget}: { in
 			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} />}
 			{showGraphQL && <GraphQLSchemaPanel key={ProjectId} project={ProjectId} />}
 			{showLogs && <Box id="request-log" role="region" aria-label="Request log" tabIndex={-1} ref={log} className="request-log">
+					<Button type="button" disabled={!validFilters || fetchingLog} onClick={() => void refreshLog()}>
+						Refresh request log
+					</Button>
 					<JournalCaptureSettings key={ProjectId} project={ProjectId} />
 					<label>Show requests <select value={matchFilter} onChange={(event) => setMatchFilter(event.target.value)}>
 						<option value="">All</option>
