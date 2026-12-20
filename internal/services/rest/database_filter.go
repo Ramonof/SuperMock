@@ -107,7 +107,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			operand(param)
 			sql.WriteString(" AS DECIMAL(" + strconv.Itoa(precision) + "," + strconv.Itoa(scale) + "))")
 		case term.op == "":
-			sql.WriteString("t." + dbsource.QuoteIdentifier(driver, term.column))
+			sql.WriteString("t." + dbsource.QuoteIdentifier(driver, term.column.name()))
 		case term.op == "NULL":
 			// A typed NULL also works as the first operand of SQL Server NULLIF.
 			sql.WriteString("CAST(NULL AS DECIMAL(1,0))")
@@ -218,7 +218,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			if p.arithmetic != nil {
 				writeNumber(p.arithmetic)
 			} else {
-				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column))
+				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, p.column.name()))
 			}
 		}
 		rawRight := func() {
@@ -296,7 +296,7 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 				writeNumber(key.expr)
 				return
 			}
-			key.ops.write(&sql, driver, func() { sql.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column)) })
+			key.ops.write(&sql, driver, func() { sql.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column.name())) })
 		}
 		emulate := driver == "mysql" || driver == "sqlserver"
 		if key.nulls != "" && emulate {

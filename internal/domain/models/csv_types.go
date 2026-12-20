@@ -148,11 +148,16 @@ func (s CSVSourceData) Table() (CSVTable, error) {
 	if err != nil {
 		return t, err
 	}
+	declared := make([]bool, len(t.Columns))
 	for name, spec := range s.ColumnTypes {
-		col := slices.Index(t.Columns, name)
+		col := t.ColumnIndex(name, true)
 		if col < 0 {
 			return t, fmt.Errorf("unknown CSV column %q", name)
 		}
+		if declared[col] {
+			return t, fmt.Errorf("duplicate type for CSV column %q", name)
+		}
+		declared[col] = true
 		c := &csvTypedColumn{CSVColumnType: spec}
 		var loc *datelocale.Locale
 		if spec.Locale != "" {

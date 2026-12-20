@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -34,10 +35,37 @@ type CSVSourceInfo struct {
 }
 
 type CSVTable struct {
-	jsonRows bool
-	Columns  []string
-	Rows     [][]string
-	typed    map[int]*csvTypedColumn
+	sourceColumns []string
+	jsonRows      bool
+	Columns       []string
+	Rows          [][]string
+	typed         map[int]*csvTypedColumn
+}
+
+// WithSourceHeaders exposes a WireMock manifest's exact names to templates
+// and quoted identifiers. Server tables keep their historical lower-case keys.
+func (t CSVTable) WithSourceHeaders() CSVTable {
+	if t.sourceColumns != nil {
+		t.Columns = t.sourceColumns
+	}
+	return t
+}
+
+// ColumnIndex receives an already folded name for unquoted SQL identifiers.
+// Only parsed CSVs have source headers. Preserve database snapshot keys as-is.
+func (t CSVTable) ColumnIndex(name string, exact bool) int {
+	if i := slices.Index(t.Columns, name); i >= 0 || t.sourceColumns == nil {
+		return i
+	}
+	if exact {
+		return slices.Index(t.sourceColumns, name)
+	}
+	for i, key := range t.Columns {
+		if strings.ToLower(strings.TrimSpace(key)) == name {
+			return i
+		}
+	}
+	return -1
 }
 
 type CSVBinding struct {
@@ -65,6 +93,7 @@ func ParseCSVTable(data string) (CSVTable, error) {
 	if err != nil || len(columns) > 128 {
 		return table, errors.New("CSV requires a header with 1 to 128 columns")
 	}
+	table.sourceColumns = slices.Clone(columns)
 	seen := map[string]bool{}
 	for i, name := range columns {
 		key := strings.ToLower(strings.TrimSpace(name))

@@ -24,3 +24,25 @@ func TestParseCSVRejectsInvalidTables(t *testing.T) {
 		}
 	}
 }
+
+func TestCSVHeaderViews(t *testing.T) {
+	server, err := ParseCSVTable("\uFEFF Code ,SKU,Last Name\na,b,c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := server.WithSourceHeaders()
+	if runner.Columns[1] != "SKU" || server.Columns[1] != "sku" {
+		t.Fatal(server.Columns, runner.Columns)
+	}
+	for _, tc := range []struct {
+		key            string
+		exact          bool
+		server, runner int
+	}{
+		{"code", false, 0, 0}, {" Code ", true, 0, 0}, {"SKU", true, 1, 1}, {"sku", true, 1, -1}, {"sku", false, 1, 1}, {"Sku", true, -1, -1}, {"Last Name", true, 2, 2}, {"Unknown", true, -1, -1},
+	} {
+		if server.ColumnIndex(tc.key, tc.exact) != tc.server || runner.ColumnIndex(tc.key, tc.exact) != tc.runner {
+			t.Error(tc)
+		}
+	}
+}

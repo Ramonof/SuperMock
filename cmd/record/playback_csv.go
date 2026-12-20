@@ -206,7 +206,8 @@ func (s *localCSV) parse(raw string) (models.CSVTable, error) {
 		}
 	}
 	w.Flush()
-	return (models.CSVSourceData{Contents: normalized.String(), ColumnTypes: s.types}).Table()
+	table, err := (models.CSVSourceData{Contents: normalized.String(), ColumnTypes: s.types}).Table()
+	return table.WithSourceHeaders(), err
 }
 
 // The watch loop is the only writer. Each alias points to the same snapshot.

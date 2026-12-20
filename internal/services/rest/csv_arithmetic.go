@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"math/big"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -12,13 +11,14 @@ import (
 )
 
 type csvArithmetic struct {
-	op, column, literal string
-	ref                 *templatePart
-	left, right         *csvArithmetic
-	args                []*csvArithmetic
-	textArgs            []*csvPredicate
-	extract             *csvExtract
-	scale               int // ROUND decimal places
+	op, literal string
+	column      csvColumn
+	ref         *templatePart
+	left, right *csvArithmetic
+	args        []*csvArithmetic
+	textArgs    []*csvPredicate
+	extract     *csvExtract
+	scale       int // ROUND decimal places
 }
 
 var csvNumberCall = regexp.MustCompile(`(?i)^(ABS|CEILING|CEIL|FLOOR|ROUND|MOD|COALESCE|NULLIF|CHAR_LENGTH|CHARACTER_LENGTH|OCTET_LENGTH|POSITION|EXTRACT)\s*\(`)
@@ -235,7 +235,7 @@ func (term *csvArithmetic) numericColumns(table models.CSVTable) bool {
 		return term.extract.valid(table)
 	}
 	if term.column != "" {
-		col := slices.Index(table.Columns, term.column)
+		col := term.column.index(table)
 		if col < 0 {
 			return false
 		}
@@ -243,7 +243,7 @@ func (term *csvArithmetic) numericColumns(table models.CSVTable) bool {
 		return err == nil && arithmeticCell(v) != nil
 	}
 	for _, arg := range term.textArgs {
-		if arg.column != "" && !table.TextColumn(slices.Index(table.Columns, arg.column)) {
+		if arg.column != "" && !table.TextColumn(arg.column.index(table)) {
 			return false
 		}
 	}
@@ -317,7 +317,7 @@ func (term *csvArithmetic) bind(table models.CSVTable, meta requestMetadata) fun
 		return func([]string) *big.Rat { return value }
 	}
 	if term.op == "" {
-		column := slices.Index(table.Columns, term.column)
+		column := term.column.index(table)
 		if column < 0 {
 			return func([]string) *big.Rat { return nil }
 		}

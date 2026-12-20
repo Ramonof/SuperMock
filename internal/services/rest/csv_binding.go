@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 
 	"SuperStub/internal/dbsource"
@@ -28,7 +27,15 @@ type csvFilter struct {
 	limitRef, offsetRef *templatePart
 }
 
-func csvColumn(s string) string {
+// Keep the SQL token until binding so "sku" and sku remain distinguishable.
+type csvColumn string
+
+func (c csvColumn) index(table models.CSVTable) int {
+	return table.ColumnIndex(c.name(), strings.HasPrefix(string(c), "\""))
+}
+
+func (c csvColumn) name() string {
+	s := string(c)
 	if strings.HasPrefix(s, "\"") {
 		return strings.ReplaceAll(s[1:len(s)-1], `""`, `"`)
 	}
@@ -252,7 +259,7 @@ func (s *Rest) readBoundCSV(ctx context.Context, project, owner int, name string
 
 func csvTemplateValue(table models.CSVTable, part templatePart, limit int) (string, error) {
 	if part.field == "csvCell" {
-		i := slices.Index(table.Columns, part.key)
+		i := table.ColumnIndex(part.key, true)
 		if i < 0 || part.index >= len(table.Rows) {
 			return "", nil
 		}

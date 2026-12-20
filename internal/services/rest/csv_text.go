@@ -53,7 +53,7 @@ func (p *csvPredicateParser) closeCalls(ops csvTextOps) error {
 	return nil
 }
 
-func (p *csvPredicateParser) textValue(column, op string, depth int) (*csvPredicate, error) {
+func (p *csvPredicateParser) textValue(column csvColumn, op string, depth int) (*csvPredicate, error) {
 	ops, err := p.textCalls(depth)
 	if err != nil {
 		return nil, err

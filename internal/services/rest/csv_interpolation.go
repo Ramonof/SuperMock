@@ -49,7 +49,7 @@ func csvReference(expression string) (*templatePart, error) {
 
 // Templates are compiled inside a single SQL literal. No substituted
 // request value can introduce a quote, operator or new template.
-func (p *csvPredicateParser) scalarOperand(column, op, quoted, literal string) (*csvPredicate, error) {
+func (p *csvPredicateParser) scalarOperand(column csvColumn, op, quoted, literal string) (*csvPredicate, error) {
 	node := &csvPredicate{column: column, op: op, operand: literal}
 	if literal != "" {
 		return node, nil
@@ -138,7 +138,7 @@ func (p *csvPredicateParser) takeReference() (*templatePart, error) {
 	return ref, nil
 }
 
-func (p *csvPredicateParser) simpleOperand(column, op string) (*csvPredicate, error) {
+func (p *csvPredicateParser) simpleOperand(column csvColumn, op string) (*csvPredicate, error) {
 	if strings.HasPrefix(p.rest, "{{") {
 		ref, err := p.takeReference()
 		if err != nil {

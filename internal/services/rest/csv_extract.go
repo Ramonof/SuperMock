@@ -3,14 +3,16 @@ package rest
 import (
 	"math/big"
 	"regexp"
-	"slices"
 	"strings"
 
 	"SuperStub/internal/dbsource"
 	"SuperStub/internal/domain/models"
 )
 
-type csvExtract struct{ field, column string }
+type csvExtract struct {
+	field  string
+	column csvColumn
+}
 
 var csvExtractArg = regexp.MustCompile(`(?i)^(YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\s+FROM\s+(` + csvIdentifier + `)\s*\)`)
 
@@ -24,7 +26,7 @@ func (p *csvPredicateParser) extractTime() *csvArithmetic {
 }
 
 func (e *csvExtract) valid(table models.CSVTable) bool {
-	day, clock := table.TemporalColumn(slices.Index(table.Columns, e.column))
+	day, clock := table.TemporalColumn(e.column.index(table))
 	switch e.field {
 	case "YEAR", "MONTH", "DAY":
 		return day
@@ -34,7 +36,7 @@ func (e *csvExtract) valid(table models.CSVTable) bool {
 }
 
 func (e *csvExtract) bind(table models.CSVTable) func([]string) *big.Rat {
-	col := slices.Index(table.Columns, e.column)
+	col := e.column.index(table)
 	return func(row []string) *big.Rat {
 		cell := table.Cell(col, row[col])
 		if cell.Null() {
@@ -62,7 +64,7 @@ func (e *csvExtract) bind(table models.CSVTable) func([]string) *big.Rat {
 }
 
 func (e *csvExtract) write(sql *strings.Builder, driver string) {
-	value := "t." + dbsource.QuoteIdentifier(driver, e.column)
+	value := "t." + dbsource.QuoteIdentifier(driver, e.column.name())
 	// DATEPART and MySQL EXTRACT(SECOND) report integral seconds.
 	// Add the fractional part with exact decimal arithmetic.
 	if driver == "sqlserver" {

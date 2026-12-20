@@ -22,7 +22,8 @@ var csvNullLiteral = regexp.MustCompile(`(?i)^NULL\b`)
 const csvSame = "IS NOT DISTINCT FROM"
 
 type csvPredicate struct {
-	op, column, operand string
+	op, operand         string
+	column              csvColumn
 	columnOps, valueOps csvTextOps
 	source              bool // EXISTS scans the bound source instead of testing just the current row
 	arithmetic, rhs     *csvArithmetic
@@ -356,7 +357,7 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 		}
 		return p.bindArithmetic(table, meta)
 	}
-	column := slices.Index(table.Columns, p.column)
+	column := p.column.index(table)
 	if column < 0 || p.usesText() && !table.TextColumn(column) {
 		return func([]string) csvTruth { return csvUnknown }
 	}
@@ -376,7 +377,7 @@ func (p csvPredicate) bind(table models.CSVTable, meta requestMetadata) func([]s
 		return p.bindList(table, column, meta)
 	}
 	if p.rhs != nil {
-		other := slices.Index(table.Columns, p.rhs.column)
+		other := p.rhs.column.index(table)
 		if other < 0 || p.usesText() && !table.TextColumn(other) {
 			return func([]string) csvTruth { return csvUnknown }
 		}
@@ -435,7 +436,7 @@ func (p csvPredicate) bindList(table models.CSVTable, column int, meta requestMe
 	miss := csvFalse
 	for _, item := range p.list {
 		if item.rhs != nil {
-			idx := slices.Index(table.Columns, item.rhs.column)
+			idx := item.rhs.column.index(table)
 			if idx < 0 || len(item.valueOps) > 0 && !table.TextColumn(idx) {
 				miss = csvUnknown
 			} else {

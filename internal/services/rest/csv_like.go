@@ -12,7 +12,7 @@ import (
 var csvLikeStart = regexp.MustCompile(`(?i)^(NOT\s+)?LIKE\s+`)
 var csvLikeEscape = regexp.MustCompile(`(?i)^ESCAPE\s+'((?:''|[^'])+)'`)
 
-func (p *csvPredicateParser) like(column string, m []string) (*csvPredicate, error) {
+func (p *csvPredicateParser) like(column csvColumn, m []string) (*csvPredicate, error) {
 	p.advance(len(m[0]))
 	if !strings.HasPrefix(p.rest, "'") && !strings.HasPrefix(p.rest, "{{") {
 		return nil, errors.New("LIKE requires a quoted pattern or request field")

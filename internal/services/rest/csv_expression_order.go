@@ -11,7 +11,7 @@ import (
 
 type csvSortKey struct {
 	nulls  string
-	column string
+	column csvColumn
 	ops    csvTextOps
 	expr   *csvArithmetic
 	desc   bool
@@ -54,7 +54,7 @@ func (key csvSortKey) valid(table models.CSVTable) bool {
 	if key.expr != nil {
 		return key.expr.numericColumns(table)
 	}
-	col := slices.Index(table.Columns, key.column)
+	col := key.column.index(table)
 	return col >= 0 && (len(key.ops) == 0 || table.TextColumn(col))
 }
 
@@ -104,7 +104,7 @@ func (f csvFilter) sortRows(table models.CSVTable, meta requestMetadata, rows []
 	}
 	groups := [][2]int{{0, len(rows)}}
 	for k, key := range f.order {
-		col := slices.Index(table.Columns, key.column)
+		col := key.column.index(table)
 		var number func([]string) *big.Rat
 		if key.expr != nil {
 			number = key.expr.bind(table, meta)

@@ -2,7 +2,6 @@ package rest
 
 import (
 	"math/big"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -79,7 +78,7 @@ func (arg *csvPredicate) bindString(table models.CSVTable, meta requestMetadata)
 		value = arg.valueOps.apply(value)
 		return func([]string) (string, bool) { return value, ok && arg.op != "NULL" }
 	}
-	col := slices.Index(table.Columns, arg.column)
+	col := arg.column.index(table)
 	return func(row []string) (string, bool) {
 		v := table.Cell(col, row[col])
 		if v.Null() {
@@ -128,7 +127,7 @@ func (term *csvArithmetic) writeStringNumber(sql *strings.Builder, driver string
 		arg := term.textArgs[index]
 		arg.valueOps.write(sql, driver, func() {
 			if arg.column != "" {
-				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, arg.column))
+				sql.WriteString("t." + dbsource.QuoteIdentifier(driver, arg.column.name()))
 			} else {
 				operand(*arg)
 			}

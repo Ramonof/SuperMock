@@ -3,7 +3,6 @@ package rest
 import (
 	"errors"
 	"regexp"
-	"slices"
 	"strings"
 
 	"SuperStub/internal/dbsource"
@@ -55,7 +54,7 @@ func (p csvPredicate) bindTruth(table models.CSVTable, meta requestMetadata) fun
 		want = csvFalse
 	}
 	if p.left.op == "BOOLEAN" {
-		col := slices.Index(table.Columns, p.left.column)
+		col := p.left.column.index(table)
 		if col < 0 {
 			return func([]string) csvTruth { return csvUnknown }
 		}
@@ -91,7 +90,7 @@ func writeSQLTruth(sql *strings.Builder, p *csvPredicate, driver string, write f
 	// BIT and numeric flags are not predicates on SQL Server and Oracle.
 	native := driver == "postgresql" || driver == "mysql"
 	if p.left.op == "BOOLEAN" {
-		column := "t." + dbsource.QuoteIdentifier(driver, p.left.column)
+		column := "t." + dbsource.QuoteIdentifier(driver, p.left.column.name())
 		if native {
 			sql.WriteString("(" + column + " " + p.op + ")")
 			return
