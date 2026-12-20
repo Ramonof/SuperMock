@@ -33,6 +33,7 @@ type singleSignOn struct {
 	store          loginStore
 	settings       models.OIDCLogin
 	secret, origin string
+	cliCallback    string
 	client         *http.Client
 	mu             sync.Mutex
 	provider       *oidc.Provider
@@ -41,7 +42,7 @@ type singleSignOn struct {
 
 func RegisterSSO(router *mux.Router, store loginStore) {
 	settings := models.OIDCLogin{Issuer: os.Getenv("SUPERMOCK_OIDC_ISSUER"), ClientID: os.Getenv("SUPERMOCK_OIDC_CLIENT_ID"), RedirectURI: os.Getenv("SUPERMOCK_OIDC_REDIRECT_URI")}
-	s := &singleSignOn{store: store, settings: settings, secret: os.Getenv("SUPERMOCK_OIDC_CLIENT_SECRET"),
+	s := &singleSignOn{store: store, settings: settings, cliCallback: os.Getenv("SUPERMOCK_OIDC_CLI_REDIRECT_URI"), secret: os.Getenv("SUPERMOCK_OIDC_CLIENT_SECRET"),
 		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	s.register(router)
 }
@@ -58,6 +59,9 @@ func (s *singleSignOn) register(router *mux.Router) {
 	}
 	router.HandleFunc("/api/v1/sso", s.handle).Methods("GET", "OPTIONS")
 	router.HandleFunc("/api/v1/sso/{action:start|complete}", s.handle).Methods("POST", "OPTIONS")
+	if _, valid := models.CLICallbackAddress(s.cliCallback); valid && s.origin != "" {
+		router.HandleFunc("/api/v1/sso/{channel:cli}/{action:start|complete}", s.handle).Methods("POST")
+	}
 }
 
 func (s *singleSignOn) handle(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +79,16 @@ func (s *singleSignOn) handle(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if origin := r.Header.Get("Origin"); origin != "" && origin != s.origin {
+	login := s.settings
+	if mux.Vars(r)["channel"] == "cli" {
+		// Only the CLI talks to these endpoints. The browser visits the provider
+		// and the loopback listener, never the server's CLI exchange endpoint.
+		if len(r.Header.Values("Origin")) != 0 {
+			http.Error(w, "unexpected login origin", 403)
+			return
+		}
+		login.RedirectURI = s.cliCallback
+	} else if origin := r.Header.Get("Origin"); origin != "" && origin != s.origin {
 		http.Error(w, "unexpected login origin", 403)
 		return
 	}
@@ -83,10 +96,10 @@ func (s *singleSignOn) handle(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	ctx = oidc.ClientContext(ctx, s.client)
 	if mux.Vars(r)["action"] == "start" {
-		s.start(ctx, w)
+		s.start(ctx, w, login)
 		return
 	}
-	s.complete(ctx, w, r)
+	s.complete(ctx, w, r, login)
 }
 
 // Discovery is lazy so a provider outage cannot disable password login.
@@ -123,18 +136,17 @@ func (s *singleSignOn) discover(ctx context.Context) (*oidc.Provider, error) {
 	return p, nil
 }
 
-func (s *singleSignOn) oauth(provider *oidc.Provider) *oauth2.Config {
-	return &oauth2.Config{Endpoint: provider.Endpoint(), ClientID: s.settings.ClientID, ClientSecret: s.secret,
-		RedirectURL: s.settings.RedirectURI, Scopes: []string{oidc.ScopeOpenID}}
+func (s *singleSignOn) oauth(provider *oidc.Provider, login models.OIDCLogin) *oauth2.Config {
+	return &oauth2.Config{Endpoint: provider.Endpoint(), ClientID: login.ClientID, ClientSecret: s.secret,
+		RedirectURL: login.RedirectURI, Scopes: []string{oidc.ScopeOpenID}}
 }
 
-func (s *singleSignOn) start(ctx context.Context, w http.ResponseWriter) {
+func (s *singleSignOn) start(ctx context.Context, w http.ResponseWriter, login models.OIDCLogin) {
 	provider, err := s.discover(ctx)
 	if err != nil {
 		http.Error(w, "identity provider unavailable", 503)
 		return
 	}
-	login := s.settings
 	verifier := oauth2.GenerateVerifier()
 	login.Challenge = oauth2.S256ChallengeFromVerifier(verifier)
 	login.State, login.Nonce = oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
@@ -146,13 +158,13 @@ func (s *singleSignOn) start(ctx context.Context, w http.ResponseWriter) {
 		http.Error(w, "could not start sign-in", 503)
 		return
 	}
-	location := s.oauth(provider).AuthCodeURL(login.State, oidc.Nonce(login.Nonce), oauth2.S256ChallengeOption(verifier))
+	location := s.oauth(provider, login).AuthCodeURL(login.State, oidc.Nonce(login.Nonce), oauth2.S256ChallengeOption(verifier))
 	_ = json.NewEncoder(w).Encode(map[string]string{"authorizationUrl": location, "state": login.State, "verifier": verifier})
 }
 
 var loginToken = regexp.MustCompile(`^[a-zA-Z0-9_-]{43}$`)
 
-func (s *singleSignOn) complete(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+func (s *singleSignOn) complete(ctx context.Context, w http.ResponseWriter, r *http.Request, login models.OIDCLogin) {
 	var input struct{ Code, State, Verifier string }
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 	d.DisallowUnknownFields()
@@ -160,7 +172,6 @@ func (s *singleSignOn) complete(ctx context.Context, w http.ResponseWriter, r *h
 		http.Error(w, "invalid sign-in response", 400)
 		return
 	}
-	login := s.settings
 	login.State, login.Challenge = input.State, oauth2.S256ChallengeFromVerifier(input.Verifier)
 	nonce, err := s.store.ConsumeOIDCLogin(ctx, login)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -176,7 +187,7 @@ func (s *singleSignOn) complete(ctx context.Context, w http.ResponseWriter, r *h
 		http.Error(w, "identity provider unavailable", 503)
 		return
 	}
-	tokens, err := s.oauth(provider).Exchange(ctx, input.Code, oauth2.VerifierOption(input.Verifier))
+	tokens, err := s.oauth(provider, login).Exchange(ctx, input.Code, oauth2.VerifierOption(input.Verifier))
 	if err != nil {
 		http.Error(w, "sign-in rejected", 401)
 		return

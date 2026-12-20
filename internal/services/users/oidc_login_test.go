@@ -63,6 +63,17 @@ func (s *loginMemory) UserByOIDCLink(ctx context.Context, id int, link int64) (m
 }
 
 func TestOIDCCodeExchangeWithHTTPSProvider(t *testing.T) {
+	t.Run("web", func(t *testing.T) { testOIDCCodeExchange(t, false) })
+	t.Run("cli", func(t *testing.T) { testOIDCCodeExchange(t, true) })
+}
+
+func testOIDCCodeExchange(t *testing.T, cli bool) {
+	const webOrigin = "https://app.example"
+	const cliCallback = "http://127.0.0.1:38719/cli/callback"
+	origin, prefix, other, redirect := webOrigin, "", "cli/", webOrigin+"/login"
+	if cli {
+		origin, prefix, other, redirect = "", "cli/", "", cliCallback
+	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +94,7 @@ func TestOIDCCodeExchangeWithHTTPSProvider(t *testing.T) {
 		case "/token":
 			req := <-details
 			name, password, ok := r.BasicAuth()
-			if !ok || name != "client" || password != "client-secret" || r.FormValue("redirect_uri") != "https://app.example/login" ||
+			if !ok || name != "client" || password != "client-secret" || r.FormValue("redirect_uri") != redirect ||
 				r.FormValue("grant_type") != "authorization_code" || oauth2.S256ChallengeFromVerifier(r.FormValue("code_verifier")) != req.challenge {
 				t.Error("invalid token exchange request")
 				w.WriteHeader(400)
@@ -135,14 +146,16 @@ func TestOIDCCodeExchangeWithHTTPSProvider(t *testing.T) {
 	utils.ConfigureIdentityAuth("test-local-secret", store)
 	t.Cleanup(func() { utils.ConfigureAuth("", "", "") })
 	router := mux.NewRouter()
-	s := singleSignOn{store: store, client: provider.Client(), secret: "client-secret",
+	s := singleSignOn{store: store, client: provider.Client(), secret: "client-secret", cliCallback: cliCallback,
 		settings: models.OIDCLogin{Issuer: issuer, ClientID: "client", RedirectURI: "https://app.example/login"}}
 	s.register(router)
 	request := func(path string, body any, origin string, status int) string {
 		t.Helper()
 		raw, _ := json.Marshal(body)
 		r := httptest.NewRequest("POST", "/api/v1/sso/"+path, strings.NewReader(string(raw)))
-		r.Header.Set("Origin", origin)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
 		out := w.Body.String()
@@ -151,12 +164,12 @@ func TestOIDCCodeExchangeWithHTTPSProvider(t *testing.T) {
 		}
 		return out
 	}
-	const origin = "https://app.example"
+	request("cli/start", nil, webOrigin, 403)
 	request("start", nil, "https://other.example", 403)
 	request("complete", map[string]string{"code": "bad"}, origin, 400)
 	for _, code := range []string{"bad-nonce", "wrong-client", "wrong-issuer", "expired", "future", "wrong-party", "multiple", "bad-signature", "missing", "unlinked", "ok"} {
 		var start struct{ AuthorizationURL, State, Verifier string }
-		if err := json.Unmarshal([]byte(request("start", nil, origin, 200)), &start); err != nil {
+		if err := json.Unmarshal([]byte(request(prefix+"start", nil, origin, 200)), &start); err != nil {
 			t.Fatal(err)
 		}
 		location, err := url.Parse(start.AuthorizationURL)
@@ -164,15 +177,16 @@ func TestOIDCCodeExchangeWithHTTPSProvider(t *testing.T) {
 			t.Fatal(err)
 		}
 		q := location.Query()
-		if location.Path != "/authorize" || q.Get("scope") != "openid" || q.Get("state") != start.State || q.Get("nonce") == "" ||
+		if q.Get("redirect_uri") != redirect || location.Path != "/authorize" || q.Get("scope") != "openid" || q.Get("state") != start.State || q.Get("nonce") == "" ||
 			q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") != oauth2.S256ChallengeFromVerifier(start.Verifier) ||
 			strings.Contains(start.AuthorizationURL, start.Verifier) {
 			t.Fatal("invalid authorization request")
 		}
 		payload := map[string]string{"state": start.State, "verifier": oauth2.GenerateVerifier(), "code": code}
-		request("complete", payload, origin, 401)
+		request(prefix+"complete", payload, origin, 401)
 		payload["verifier"] = start.Verifier
 		details <- requestDetails{q.Get("nonce"), q.Get("code_challenge")}
+		request(other+"complete", payload, "", 401)
 		want := 401
 		if code == "unlinked" {
 			want = 403
@@ -180,8 +194,8 @@ func TestOIDCCodeExchangeWithHTTPSProvider(t *testing.T) {
 		if code == "ok" {
 			want = 200
 		}
-		out := request("complete", payload, origin, want)
-		request("complete", payload, origin, 401)
+		out := request(prefix+"complete", payload, origin, want)
+		request(prefix+"complete", payload, origin, 401)
 		if want != 200 && len(store.logins) != 0 {
 			t.Fatal("rejected login was recorded")
 		}
@@ -237,6 +251,31 @@ func TestSSOConfigurationRequiresSecureEndpointsAndAnExplicitCallback(t *testing
 			router.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/sso/start", nil))
 			if w.Code != 404 {
 				t.Fatal(w.Code)
+			}
+		}
+	}
+}
+
+func TestSSOCLIRequiresExplicitLoopbackCallback(t *testing.T) {
+	t.Setenv("SUPERMOCK_OIDC_ISSUER", "https://id.example")
+	t.Setenv("SUPERMOCK_OIDC_CLIENT_ID", "test-client")
+	t.Setenv("SUPERMOCK_OIDC_CLIENT_SECRET", "secret")
+	t.Setenv("SUPERMOCK_OIDC_REDIRECT_URI", "https://app.example/login")
+	for _, address := range []string{"", "http://127.0.0.1:8765/cli/callback", "http://localhost:8765/cli/callback", "http://127.0.0.1:1/cli/callback", "http://127.0.0.1:08765/cli/callback", "http://127.0.0.1:65536/cli/callback", "http://127.0.0.1:8765/cli/callback?return=elsewhere", "http://127.0.0.1:8765/cli/callback#secret", "http://127.0.0.1:8765/login", "http://user@127.0.0.1:8765/cli/callback", "http://127.0.0.1.evil:8765/cli/callback", "https://app.example/cli/callback"} {
+		t.Setenv("SUPERMOCK_OIDC_CLI_REDIRECT_URI", address)
+		router := mux.NewRouter()
+		RegisterSSO(router, nil)
+		for _, path := range []string{"start", "complete"} {
+			req := httptest.NewRequest("POST", "/api/v1/sso/cli/"+path, nil)
+			req.Header.Set("Origin", "https://app.example")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			want := 404
+			if address == "http://127.0.0.1:8765/cli/callback" {
+				want = 403
+			}
+			if w.Code != want {
+				t.Fatalf("%s: %d", address, w.Code)
 			}
 		}
 	}
