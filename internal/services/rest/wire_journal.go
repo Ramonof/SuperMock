@@ -22,6 +22,7 @@ const requestsPath = "/{scope:projects|mock-apis}/{project_id}/requests"
 
 func (s *Rest) registerWireJournal(api *mux.Router, auth utils.ProjectAuthorizer) {
 	api.Handle(requestsPath+"/remove-by-metadata", utils.ProjectAccess(auth, http.HandlerFunc(s.RemoveRequestsByMetadata))).Methods("POST", "OPTIONS")
+	api.Handle(requestsPath+"/reset", utils.ProjectAccess(auth, http.HandlerFunc(s.clearWireRequests))).Methods("POST", "OPTIONS")
 	api.Handle(requestsPath+"/unmatched", utils.ProjectAccess(auth, http.HandlerFunc(s.unmatchedWireRequests))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath, utils.ProjectAccess(auth, http.HandlerFunc(s.listWireRequests))).Methods("GET", "OPTIONS")
 	api.Handle(requestsPath+"/{request_id}", utils.ProjectAccess(auth, http.HandlerFunc(s.getWireRequest))).Methods("GET", "OPTIONS")
@@ -279,6 +280,10 @@ func (s *Rest) removeWireRequests(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Rest) clearWireRequests(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "OPTIONS" {
+		w.WriteHeader(204)
+		return
+	}
 	if !emptyWireRequest(w, r) {
 		return
 	}

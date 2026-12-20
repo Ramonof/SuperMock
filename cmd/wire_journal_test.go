@@ -75,6 +75,18 @@ func checkWireJournal(t *testing.T, call mappingCall, owner, reader, id string) 
 	if left := call("POST", root+"/count", reader, "{}", 200); strings.TrimSpace(left) != `{"count":0}` {
 		t.Fatal(left)
 	}
+	call("GET", public+"/before-reset", "", "", 404)
+	call("POST", root+"/reset", reader, "", 403)
+	call("OPTIONS", root+"/reset", reader, "", 204)
+	call("POST", alias+"/reset?method=GET", owner, "", 400)
+	call("POST", alias+"/reset", owner, "{}", 400)
+	if before := call("GET", root, reader, "", 200); !strings.Contains(before, "/before-reset") {
+		t.Fatal(before)
+	}
+	call("POST", root+"/reset", owner, "", 200)
+	if after := call("POST", alias+"/find", reader, "{}", 200); strings.TrimSpace(after) != `{"requests":[]}` {
+		t.Fatal(after)
+	}
 }
 
 type journalPage struct {
