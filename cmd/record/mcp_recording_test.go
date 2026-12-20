@@ -96,7 +96,7 @@ func checkMCPRecording(t *testing.T, api string) {
 	}
 	event := map[string]any{
 		"request":  map[string]any{"method": "POST", "url": "/manual?id=4", "body": "hello", "headers": map[string]string{"Authorization": "private-token"}},
-		"response": map[string]any{"status": 201, "bodyAsBase64": "AP8=", "headers": map[string]string{"set-cookie": "private-token", "X-Sample": "1"}},
+		"response": map[string]any{"status": 201, "bodyAsBase64": "AP8=", "headers": map[string]any{"set-cookie": []string{"session=private-token", "theme=private-token"}, "X-Sample": []string{"1, 2", "3", "3"}}},
 	}
 	if got := session.call("capture_record_event", event, false); !strings.Contains(got, "created") {
 		t.Fatal(got)
@@ -108,7 +108,7 @@ func checkMCPRecording(t *testing.T, api string) {
 		t.Fatal(got)
 	}
 	replayed := session.call("make_http_request", map[string]any{"method": "POST", "absoluteUrl": api + "/projects/" + project.ID + "/manual?id=4", "body": "hello"}, false)
-	if !strings.Contains(replayed, `"status":201`) || !strings.Contains(replayed, `"bodyAsBase64":"AP8="`) || !strings.Contains(replayed, "X-Sample") || strings.Contains(replayed, "Set-Cookie") {
+	if !strings.Contains(replayed, `"status":201`) || !strings.Contains(replayed, `"bodyAsBase64":"AP8="`) || !strings.Contains(replayed, `"X-Sample":["1, 2","3","3"]`) || strings.Contains(replayed, "Set-Cookie") || strings.Contains(replayed, "private-token") {
 		t.Fatal(replayed)
 	}
 	res, err := http.Get(api + "/projects/" + project.ID + "/recorded")
