@@ -65,3 +65,49 @@ func TestMCPContractSettingsGuard(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestMCPPortalSecurity(t *testing.T) {
+	for _, security := range []string{"", "NONE", "OIDC"} {
+		t.Run("server-"+security, func(t *testing.T) {
+			var writes int
+			s := connectMCP(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "GET" {
+					response := map[string]any{"enabled": true, "revision": "5", "document": "hidden document", "mode": "soft"}
+					if security != "" {
+						response["portalSecurity"] = security
+					}
+					_ = json.NewEncoder(w).Encode(response)
+					return
+				}
+				writes++
+				q := r.URL.Query()
+				if r.Method != "PUT" || q.Get("portalSecurity") != "OIDC" || q.Get("publicDocumentation") != "true" || q.Get("revision") != "5" {
+					t.Error(r.URL)
+				}
+				w.WriteHeader(204)
+			})
+			call := func(values map[string]any, fail bool) {
+				values["type"] = "openapi"
+				values["revision"] = "5"
+				values["publicDocumentation"] = true
+				got := s.call("update_mock_api_settings", map[string]any{"mockApiId": "5", "settings": values}, fail)
+				if strings.Contains(got, "hidden document") {
+					t.Fatal(got)
+				}
+			}
+			call(map[string]any{"portalSecurity": "invalid"}, true)
+			call(map[string]any{"portalSecurity": "OIDC"}, security == "")
+			want := 0
+			if security != "" {
+				want++
+			}
+			if security == "OIDC" {
+				call(map[string]any{}, false)
+				want++
+			}
+			if writes != want {
+				t.Fatalf("expected %d writes, got %d", want, writes)
+			}
+		})
+	}
+}

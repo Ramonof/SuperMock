@@ -383,7 +383,9 @@ func checkMCPSettings(t *testing.T, id string, admin, member *mcpTestSession, ma
 		t.Fatal(err)
 	}
 	settings["mode"] = "none"
-	if got := admin.call("update_mock_api_settings", change, false); !strings.Contains(got, `"mode":"none"`) {
+	settings["portalSecurity"] = "OIDC"
+	settings["publicDocumentation"] = true
+	if got := admin.call("update_mock_api_settings", change, false); !strings.Contains(got, `"mode":"none"`) || !strings.Contains(got, `"portalSecurity":"OIDC"`) || !strings.Contains(got, `"publicDocumentation":true`) {
 		t.Fatal(got)
 	}
 	raw, err := management.admin.download(context.Background(), path, 2<<20, false)

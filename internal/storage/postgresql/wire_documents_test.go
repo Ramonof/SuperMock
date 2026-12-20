@@ -24,7 +24,7 @@ func TestWireDocumentsAtomicPublication(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatal(rows, err)
 	}
-	if _, err = s.db.Exec("UPDATE project_openapi_contracts SET mode='soft',validate_responses=true,public_documentation=true WHERE project_id=$1", id); err != nil {
+	if _, err = s.db.Exec("UPDATE project_openapi_contracts SET mode='soft',validate_responses=true,public_documentation=true,portal_oidc=true WHERE project_id=$1", id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.db.Exec("UPDATE project_graphql_schemas SET federated=true,record_calls=true WHERE project_id=$1", id); err != nil {
@@ -33,7 +33,7 @@ func TestWireDocumentsAtomicPublication(t *testing.T) {
 	read := func(wantAPI, wantGraph, wantStub string) {
 		t.Helper()
 		a, err := s.OpenAPIContract(ctx, id, 0)
-		if err != nil || a.Document != wantAPI || a.Mode != "soft" || !a.ValidateResponses || !a.PublicDocumentation {
+		if err != nil || a.Document != wantAPI || a.Mode != "soft" || !a.ValidateResponses || !a.PublicDocumentation || !a.PortalOIDC {
 			t.Fatal(a, err)
 		}
 		g, err := s.GraphQLRuntime(ctx, id, 0)

@@ -16,7 +16,7 @@ type settingsQuery struct {
 
 type settingsUpdate struct {
 	apiTarget
-	Settings map[string]any `json:"settings" jsonschema:"Read with get_mock_api_settings first. Return the settings object including type and changed fields. OpenAPI requires the returned revision."`
+	Settings map[string]any `json:"settings" jsonschema:"Read with get_mock_api_settings first. Return the settings object including type and changed fields. OpenAPI requires the returned revision. portalSecurity can be NONE or OIDC."`
 }
 
 func (t *mcpTools) settings() {
@@ -105,19 +105,24 @@ func (t *mcpTools) updateSettings(ctx context.Context, in settingsUpdate) (any, 
 // Only the settings are returned to the client. The server accepts settings
 // changes together with the document, guarded by its revision.
 type contractEditor struct {
-	Enabled      bool   `json:"enabled"`
-	Revision     string `json:"revision"`
-	Mode         string `json:"mode"`
-	Validate     bool   `json:"validateResponses"`
-	Public       bool   `json:"publicDocumentation"`
-	Defaults     bool   `json:"generateDefaults"`
-	DocumentSync bool   `json:"generateDocument"`
-	StubSync     bool   `json:"generateStubs"`
-	Document     string `json:"document"`
+	Enabled        bool   `json:"enabled"`
+	Revision       string `json:"revision"`
+	Mode           string `json:"mode"`
+	Validate       bool   `json:"validateResponses"`
+	Public         bool   `json:"publicDocumentation"`
+	PortalSecurity string `json:"portalSecurity"`
+	Defaults       bool   `json:"generateDefaults"`
+	DocumentSync   bool   `json:"generateDocument"`
+	StubSync       bool   `json:"generateStubs"`
+	Document       string `json:"document"`
 }
 
 func (s contractEditor) public() map[string]any {
-	return map[string]any{"type": "openapi", "enabled": s.Enabled, "revision": s.Revision, "mode": s.Mode, "validateResponses": s.Validate, "publicDocumentation": s.Public, "generateDefaults": s.Defaults, "generateDocument": s.DocumentSync, "generateStubs": s.StubSync}
+	settings := map[string]any{"type": "openapi", "enabled": s.Enabled, "revision": s.Revision, "mode": s.Mode, "validateResponses": s.Validate, "publicDocumentation": s.Public, "generateDefaults": s.Defaults, "generateDocument": s.DocumentSync, "generateStubs": s.StubSync}
+	if s.PortalSecurity != "" {
+		settings["portalSecurity"] = s.PortalSecurity
+	}
+	return settings
 }
 
 func (t *mcpTools) contractSettings(ctx context.Context, path string) (contractEditor, error) {
@@ -146,6 +151,16 @@ func (t *mcpTools) updateContractSettings(ctx context.Context, path string, chan
 			if value != true {
 				return nil, errors.New("cannot delete a contract through settings")
 			}
+		case "portalSecurity":
+			// Older servers ignore unknown query parameters. Never publish a portal
+			// under the assumption that the server will enforce a new security mode.
+			if current.PortalSecurity == "" {
+				return nil, errors.New("server does not expose portal security")
+			}
+			if value != "NONE" && value != "OIDC" {
+				return nil, errors.New("portalSecurity must be NONE or OIDC")
+			}
+			options[key] = value
 		case "mode":
 			if value != "none" && value != "soft" && value != "hard" && value != "hard-spec" {
 				return nil, errors.New("invalid validation mode")
@@ -161,6 +176,12 @@ func (t *mcpTools) updateContractSettings(ctx context.Context, path string, chan
 		}
 	}
 	q := url.Values{"revision": {current.Revision}, "mode": {options["mode"].(string)}, "scope": {"requests"}}
+	if security, ok := options["portalSecurity"].(string); ok {
+		if security != "NONE" && security != "OIDC" {
+			return nil, errors.New("unsupported server portal security")
+		}
+		q.Set("portalSecurity", security)
+	}
 	if options["validateResponses"].(bool) {
 		q.Set("scope", "requests-and-responses")
 	}
