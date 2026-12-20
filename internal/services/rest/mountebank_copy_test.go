@@ -229,3 +229,24 @@ func TestMountebankCopyHeaderNames(t *testing.T) {
 		}
 	}
 }
+
+func TestMountebankCopyBinaryLength(t *testing.T) {
+	const doc = `{"protocol":"http","stubs":[{"responses":[{"is":{"headers":{"Content-Length":"100","Content-Type":"application/octet-stream"},"_mode":"binary","body":"${data}"},"behaviors":[{"copy":{"from":"body","into":"${data}","using":{"method":"regex","selector":".+"}}}]}]}]}`
+	for encoded, want := range map[string]string{"AP8=": "\x00\xff", "YWJjZA==": "abcd"} {
+		out := serveMBCopy(t, doc, "/bytes", encoded, nil)
+		if out.Code != 200 || out.Body.String() != want || out.Header().Get("Content-Length") != fmt.Sprint(len(want)) {
+			t.Fatalf("%s: %d %q %v", encoded, out.Code, out.Body.Bytes(), out.Header())
+		}
+	}
+	if out := serveMBCopy(t, doc, "/bytes", "invalid!", nil); out.Code != 500 || out.Header().Get("Content-Length") == "100" {
+		t.Fatal(out.Code, out.Header())
+	}
+	// A rule that can only affect headers cannot make a malformed static body valid.
+	for _, src := range []string{doc, strings.Replace(doc, `"Content-Length":"100",`, "", 1)} {
+		src = strings.Replace(src, `"body":"${data}"`, `"body":"invalid!"`, 1)
+		store := &testStore{}
+		if out := importMB(store, src, ""); out.Code != 400 || store.batchCalls != 0 {
+			t.Error(out.Code, out.Body.String())
+		}
+	}
+}

@@ -71,16 +71,24 @@ func parseMBCopy(source string) (mbCopyResponse, mountebank.CopyPlan, error) {
 	if err != nil {
 		return cfg, plan, err
 	}
-	if cfg.Status != "" {
-		found := false
-		for _, rule := range cfg.Copies {
-			found = found || strings.Contains(cfg.Status, rule.Into)
-		}
-		if !found {
-			return cfg, plan, errors.New("statusCode requires a matching copy token")
+	if cfg.Status != "" && !cfg.containsToken(cfg.Status) {
+		return cfg, plan, errors.New("statusCode requires a matching copy token")
+	}
+	if cfg.Type == "base64" && !cfg.containsToken(cfg.Body) {
+		if _, err := base64.StdEncoding.DecodeString(cfg.Body); err != nil {
+			return cfg, plan, errors.New("invalid binary response body")
 		}
 	}
 	return cfg, plan, nil
+}
+
+func (cfg mbCopyResponse) containsToken(value string) bool {
+	for _, rule := range cfg.Copies {
+		if strings.Contains(value, rule.Into) {
+			return true
+		}
+	}
+	return false
 }
 
 func renderMBCopy(stub *models.RestStub, req *http.Request, path string) error {

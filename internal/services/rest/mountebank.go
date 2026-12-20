@@ -279,7 +279,8 @@ func (response mbResponse) step(defaults mbResponse, copying bool) (models.Respo
 	default:
 		return models.ResponseStep{}, errors.New("unsupported response _mode")
 	}
-	if _, hasLength := headers["Content-Length"]; hasLength {
+	// Dynamic bodies only have a byte length after the copy rules run.
+	if _, hasLength := headers["Content-Length"]; hasLength && !copying {
 		n := len(body)
 		if kind == "base64" {
 			decoded, err := base64.StdEncoding.DecodeString(body)
