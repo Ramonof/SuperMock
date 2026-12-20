@@ -24,6 +24,7 @@ import GraphQLSchemaPanel from "./GraphQLSchemaPanel";
 import MountebankImport from "./MountebankImport";
 import WireMockImport from "./WireMockImport";
 import StatefulSet from "./StatefulSet";
+import MockAssistant from "./MockAssistant";
 import apiClient from "@/utils/request";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { focusSection, useShortcut } from "@/components/generic/Shortcuts";
@@ -245,7 +246,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					<MountebankImport key={"mb-" + ProjectId} project={ProjectId} />
 					<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
 					{standalone && <ClearHttpStubs key={"clear-" + ProjectId} project={ProjectId} count={stubNames.size} />}
-					<StatefulSet key={"set-" + ProjectId} project={ProjectId} refresh={refreshImported} />
+					<MockAssistant key={"ai-" + ProjectId} project={ProjectId} stubs={restStubs} refresh={refreshImported} />
+                    <StatefulSet key={"set-" + ProjectId} project={ProjectId} refresh={refreshImported} />
                     <Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
 					<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
