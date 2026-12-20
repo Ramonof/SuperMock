@@ -212,54 +212,71 @@ class ExtensionHost implements Container {
             config.getDataTruncationSettings());
     }
 
-    private StubMapping[] current = new StubMapping[0];
+    private StubMapping[] current;
 
-    private void install(StubMapping[] mappings) {
-        app.resetMappings();
-        for (var mapping : mappings) app.addStubMapping(mapping);
-        app.resetScenarios();
-        csv.register(mappings);
+    private void prepare(StubMapping mapping) {
+        var response = mapping.getResponse();
+        if (response != null && response.getChunkedDribbleDelay() != null) {
+            var chunks = response.getChunkedDribbleDelay();
+            if (chunks.getNumberOfChunks() < 1 || chunks.getNumberOfChunks() > 10000
+                    || chunks.getTotalDuration() < 1 || chunks.getTotalDuration() > 60000)
+                throw new IllegalArgumentException();
+        }
+        if (mapping.getRequest() == null || response == null || response.specifiesBodyFile())
+            throw new IllegalArgumentException();
+        if (response.isProxyResponse()) {
+            var meta = mapping.getMetadata();
+            if (meta != null && meta.containsKey("supermockRewriteOriginHostname")
+                    && !(meta.get("supermockRewriteOriginHostname") instanceof Boolean))
+                throw new IllegalArgumentException();
+            if (!proxyEnabled || response.specifiesBodyContent() || response.getFault() != null)
+                throw new IllegalArgumentException();
+            // Standalone appends added headers. Cloud replaces existing
+            // values, so remove the original fields before adding them.
+            var builder = new ResponseDefinitionBuilder.ProxyResponseDefinitionBuilder(
+                ResponseDefinitionBuilder.like(response));
+            if (response.getRemoveProxyRequestHeaders() != null)
+                response.getRemoveProxyRequestHeaders().forEach(builder::withRemoveRequestHeader);
+            if (response.getAdditionalProxyRequestHeaders() != null) {
+                for (var h : response.getAdditionalProxyRequestHeaders().all()) {
+                    builder.withRemoveRequestHeader(h.key());
+                    builder.withAdditionalRequestHeader(h.key(), h.firstValue());
+                }
+            }
+            mapping.setResponse(builder.build());
+        }
     }
 
     private void reload(String json) {
         var mappings = Json.read(json, StubMapping[].class);
-        for (var mapping : mappings) {
-            var response = mapping.getResponse();
-            if (response != null && response.getChunkedDribbleDelay() != null) {
-                var chunks = response.getChunkedDribbleDelay();
-                if (chunks.getNumberOfChunks() < 1 || chunks.getNumberOfChunks() > 10000
-                        || chunks.getTotalDuration() < 1 || chunks.getTotalDuration() > 60000)
-                    throw new IllegalArgumentException();
-            }
-            if (mapping.getRequest() == null || response == null || response.specifiesBodyFile())
-                throw new IllegalArgumentException();
-            if (response.isProxyResponse()) {
-                var meta = mapping.getMetadata();
-                if (meta != null && meta.containsKey("supermockRewriteOriginHostname")
-                        && !(meta.get("supermockRewriteOriginHostname") instanceof Boolean))
-                    throw new IllegalArgumentException();
-                if (!proxyEnabled || response.specifiesBodyContent() || response.getFault() != null)
-                    throw new IllegalArgumentException();
-                // Standalone appends added headers. Cloud replaces existing
-                // values, so remove the original fields before adding them.
-                var builder = new ResponseDefinitionBuilder.ProxyResponseDefinitionBuilder(
-                    ResponseDefinitionBuilder.like(response));
-                if (response.getRemoveProxyRequestHeaders() != null)
-                    response.getRemoveProxyRequestHeaders().forEach(builder::withRemoveRequestHeader);
-                if (response.getAdditionalProxyRequestHeaders() != null) {
-                    for (var h : response.getAdditionalProxyRequestHeaders().all()) {
-                        builder.withRemoveRequestHeader(h.key());
-                        builder.withAdditionalRequestHeader(h.key(), h.firstValue());
-                    }
-                }
-                mapping.setResponse(builder.build());
-            }
-        }
+        for (var mapping : mappings) prepare(mapping);
+
+        // WireMockApp already ran MappingsLoaderExtension on startup. On a
+        // changed bundle refresh these defaults before installing local rules.
+        // Keep Java objects (including custom matchers) in insertion order for
+        // rollback, without calling a potentially stateful loader a second time.
+        var previous = app.listAllStubMappings().getMappings().stream()
+            .sorted(Comparator.comparingLong(StubMapping::getInsertionIndex)).toList();
         try {
-            install(mappings);
+            if (current != null) app.resetToDefaultMappings();
+            for (var mapping : app.listAllStubMappings().getMappings()) prepare(mapping);
+            // Avoid persisting YAML mappings to the worker's default file
+            // source, which would load stale copies during the next reset.
+            app.loadMappingsUsing(store -> {
+                for (var mapping : mappings) {
+                    if (mapping.getId() == null) mapping.setId(UUID.randomUUID());
+                    store.addMapping(mapping);
+                }
+            });
+            app.resetScenarios();
+            csv.register(mappings);
             current = mappings;
         } catch (RuntimeException failure) {
-            install(current);
+            if (current != null) {
+                app.resetMappings();
+                app.loadMappingsUsing(store -> previous.forEach(store::addMapping));
+                csv.register(current);
+            }
             throw failure;
         }
     }

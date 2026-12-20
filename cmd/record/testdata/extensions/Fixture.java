@@ -6,6 +6,8 @@ import com.github.tomakehurst.wiremock.extension.requestfilter.*;
 import com.github.tomakehurst.wiremock.http.*;
 import com.github.tomakehurst.wiremock.matching.*;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
+import com.github.tomakehurst.wiremock.stubbing.StubMapping;
+import com.github.tomakehurst.wiremock.stubbing.StubMappings;
 import wiremock.com.github.jknack.handlebars.Helper;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,22 @@ public class Fixture implements ExtensionFactory {
         System.out.println("fixture log outside the protocol");
         AtomicInteger served = new AtomicInteger();
         return List.of(
+            new MappingsLoaderExtension() {
+                private int loads;
+                public String getName() { return "fixture-loader"; }
+                public void loadMappingsInto(StubMappings store) {
+                    loads++;
+                    store.addMapping(StubMapping.buildFrom("""
+                        {"id":"00000000-0000-4000-8000-000000000052",
+                         "request":{"method":"GET","url":"/from-loader"},
+                         "response":{"body":"loaded-%d"}}
+                        """.formatted(loads)));
+                    store.addMapping(StubMapping.buildFrom("""
+                        {"request":{"method":"GET","url":"/overlap"},
+                         "response":{"body":"default"}}
+                        """));
+                }
+            },
             new TemplateHelperProviderExtension() {
                 public String getName() { return "fixture-helpers"; }
                 public Map<String, Helper<?>> provideTemplateHelpers() {

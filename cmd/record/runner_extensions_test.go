@@ -399,3 +399,45 @@ func TestRunnerExtensionsCSV(t *testing.T) {
 	playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 200)
 	playbackRequest(t, "GET", base+"/stock?sku=box", "", 404)
 }
+
+func TestRunnerExtensionsMappingsLoader(t *testing.T) {
+	dir := t.TempDir()
+	writePlayback(t, dir, "wiremock.yaml", "services:\n  orders: {port: -1}\n  billing: {port: -1}\n")
+	const file = "orders/stub-mappings.yaml"
+	const bundle = `mappings:
+  - request: {method: GET, url: /overlap}
+    persistent: true
+    response: {body: local}
+`
+	writePlayback(t, dir, file, bundle)
+	writePlayback(t, dir, "billing/stub-mappings.yaml", "mappings: []\n")
+	_, routes := startExtensionFixture(t, dir)
+	orders, billing := routes["Serving orders"], routes["Serving billing"]
+	reload := routes["Serving Runner admin"] + "/v1/serve/reload"
+	check := func(base, loaded, overlap string) {
+		t.Helper()
+		for path, want := range map[string]string{"/from-loader": loaded, "/overlap": overlap} {
+			if got := playbackRequest(t, "GET", base+path, "", 200); got != want {
+				t.Fatalf("%s got %q want %q", path, got, want)
+			}
+		}
+	}
+	check(orders, "loaded-1", "local")
+	check(billing, "loaded-1", "default")
+	writePlayback(t, dir, file, strings.Replace(bundle, "body: local", "body: updated", 1))
+	playbackRequest(t, "POST", reload, "", 200)
+	check(orders, "loaded-2", "updated")
+	check(billing, "loaded-1", "default")
+	// This fails inside WireMock after the loader has run. Restore the
+	// exact previously loaded defaults without invoking the loader again.
+	writePlayback(t, dir, file, bundle+`  - id: 00000000-0000-4000-8000-000000000052
+    request: {method: GET, url: /duplicate}
+    response: {body: invalid}
+`)
+	playbackRequest(t, "POST", reload, "", 500)
+	check(orders, "loaded-2", "updated")
+	playbackRequest(t, "GET", orders+"/duplicate", "", 404)
+	writePlayback(t, dir, file, "mappings: []\n")
+	playbackRequest(t, "POST", reload, "", 200)
+	check(orders, "loaded-4", "default")
+}
