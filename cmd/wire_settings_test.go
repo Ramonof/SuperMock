@@ -67,6 +67,7 @@ func checkWireSettings(t *testing.T, call mappingCall, owner, reader, id string)
 	}
 	checkWireStateReset(t, call, owner, reader, base, public, check)
 	checkWireStateSettings(t, call, owner, reader, base, id)
+	checkWireDelay(t, call, owner, reader, base, id)
 	for _, key := range keys {
 		call("DELETE", base+"/mappings/"+key, owner, "", 200)
 	}
@@ -128,4 +129,29 @@ func checkWireStateSettings(t *testing.T, call mappingCall, owner, reader, base,
 	read(path, configured)
 	call("PUT", local, owner, initial, 200)
 	read(path, initial)
+}
+
+func checkWireDelay(t *testing.T, call mappingCall, owner, reader, base, id string) {
+	t.Helper()
+	path := base + "/settings/delayDistribution"
+	local := "/api/v1/projects/" + id + "/delay-distribution"
+	const none = `{"delayDistribution":{"type":"none"}}`
+	call("PUT", path, reader, none, 403)
+	for _, body := range []string{`{"delayDistribution":{"milliseconds":5,"type":"fixed"}}`, `{"delayDistribution":{"type":"uniform","lower":2,"upper":7}}`, `{"delayDistribution":{"type":"lognormal","median":5,"sigma":0.4,"maxValue":20}}`} {
+		if got := call("PUT", path, owner, body, 200); strings.TrimSpace(got) != body {
+			t.Fatal(got)
+		}
+		for _, bad := range []string{`{"delayDistribution":null}`, `{"delayDistribution":{"type":"uniform","lower":8,"upper":2}}`, `{"delayDistribution":{"type":"none","type":"fixed","milliseconds":0}}`} {
+			call("PUT", path, owner, bad, 400)
+		}
+		for _, url := range []string{path, local} {
+			if got := call("GET", url, reader, "", 200); strings.TrimSpace(got) != body {
+				t.Fatal(url, got)
+			}
+		}
+	}
+	call("PUT", local, owner, none, 200)
+	if got := call("GET", path, reader, "", 200); strings.TrimSpace(got) != none {
+		t.Fatal(got)
+	}
 }

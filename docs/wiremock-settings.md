@@ -13,3 +13,7 @@
 ## Контекст по умолчанию
 
 `GET` и [PUT /settings/state](https://docs.wiremock.io/api-reference/settings/update-state-settings) читают и сохраняют выражение для [динамического состояния](wiremock-state.md). Например, `{"state":{"defaultContextExpression":"{{request.headers.X-Session-Id}}"}}` разделяет значения по заголовку сессии. Пустая строка возвращает общий контекст проекта. Настройка доступна и через `/projects/{project_id}/scenarios?view=settings`.
+
+## Задержка ответов
+
+`GET` и [PUT /settings/delayDistribution](https://docs.wiremock.io/api-reference/settings/update-delay-distribution) используют общую настройку с `/projects/{project_id}/delay-distribution`. Например, `{"delayDistribution":{"type":"uniform","lower":2,"upper":7}}` задаёт случайную задержку от 2 до 7 мс. Доступны также `fixed`, `lognormal` и `none`. Максимальная задержка распределения составляет 60 секунд. Явное распределение в правиле имеет приоритет.
