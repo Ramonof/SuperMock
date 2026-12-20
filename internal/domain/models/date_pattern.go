@@ -84,13 +84,8 @@ func compileLocalePattern(pattern string, template bool, locale *datelocale.Loca
 			}
 			token := pattern[i:end]
 			field := dateFieldExpression(token)
-			if !template {
-				switch token {
-				case "k", "K":
-					field = "[0-9]{1,2}"
-				case "kk", "KK":
-					field = "[0-9]{2}"
-				}
+			if field == "" && !template {
+				field = matcherDateField(token)
 			}
 			if c == 'L' {
 				field = dateFieldExpression(strings.Repeat("M", len(token)))
@@ -187,6 +182,26 @@ func templateNumberDigits(field byte) int {
 	return 0
 }
 
+// Additional DateTimeFormatter syntax must not change the response
+// template parser, which uses SimpleDateFormat.
+func matcherDateField(token string) string {
+	switch token {
+	case "k", "K":
+		return "[0-9]{1,2}"
+	case "kk", "KK":
+		return "[0-9]{2}"
+	case "XXXX":
+		return "Z|[+-][0-9]{4}(?:[0-9]{2})?"
+	case "xxxx":
+		return "[+-][0-9]{4}(?:[0-9]{2})?"
+	case "XXXXX", "ZZZZZ":
+		return "Z|[+-][0-9]{2}:[0-9]{2}(?::[0-9]{2})?"
+	case "xxxxx":
+		return "[+-][0-9]{2}:[0-9]{2}(?::[0-9]{2})?"
+	}
+	return ""
+}
+
 func dateFieldExpression(token string) string {
 	switch token {
 	case "G", "GG", "GGG":
@@ -248,14 +263,17 @@ func dateZoneOffset(value string) (int, error) {
 	}
 	digits := strings.ReplaceAll(value[1:], ":", "")
 	h, _ := strconv.Atoi(digits[:2])
-	m := 0
-	if len(digits) > 2 {
-		m, _ = strconv.Atoi(digits[2:])
+	m, s := 0, 0
+	if len(digits) >= 4 {
+		m, _ = strconv.Atoi(digits[2:4])
 	}
-	if h > 18 || m >= 60 || h == 18 && m != 0 {
+	if len(digits) == 6 {
+		s, _ = strconv.Atoi(digits[4:])
+	}
+	if h > 18 || m >= 60 || s >= 60 || h == 18 && (m != 0 || s != 0) {
 		return 0, errors.New("invalid UTC offset")
 	}
-	n := h*3600 + m*60
+	n := h*3600 + m*60 + s
 	if value[0] == '-' {
 		n = -n
 	}

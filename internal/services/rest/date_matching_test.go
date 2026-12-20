@@ -193,3 +193,24 @@ func TestClockHoursAndOptionalSecondsInMapping(t *testing.T) {
 		}
 	}
 }
+
+func TestDateMappingSecondPrecisionOffset(t *testing.T) {
+	var m wireMapping
+	if err := json.Unmarshal([]byte(`{"request":{"method":"GET","urlPath":"/due","headers":{"X-Due":{"equalToDateTime":"2024-02-29T23:59:59Z","actualFormat":"uuuu-MM-dd HH:mm:ss XXXXX"}}},"response":{"status":202}}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	stub, err := m.stub(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newTestService(&testStore{stubs: []models.RestStub{stub}})
+	for value, status := range map[string]int{"2024-03-01 00:00:14 +00:00:15": 202, "2024-03-01 00:00:14 +00:00:14": 404, "2024-02-29 23:59:59 Z": 202, "2024-03-01 00:00:14 +000015": 404} {
+		req := httptest.NewRequest("GET", "/projects/1/due", nil)
+		req.Header.Set("X-Due", value)
+		w := httptest.NewRecorder()
+		service.ServeStub(w, req)
+		if w.Code != status {
+			t.Errorf("%s got %d", value, w.Code)
+		}
+	}
+}

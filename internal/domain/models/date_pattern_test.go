@@ -115,3 +115,53 @@ func TestActualFormatClockHours(t *testing.T) {
 		}
 	}
 }
+
+func TestActualFormatSecondOffsets(t *testing.T) {
+	for _, tc := range []struct{ pattern, value, utc string }{
+		{"XXXX", "Z", "12:00:00"}, {"XXXX", "+023015", "09:29:45"}, {"xxxx", "-023015", "14:30:15"},
+		{"XXXXX", "+02:30:15", "09:29:45"}, {"xxxxx", "+02:30", "09:30:00"}, {"ZZZZZ", "Z", "12:00:00"}, {"ZZZZZ", "-00:00:45", "12:00:45"},
+		{"XXXXX", "+18:00:00", "18:00:00"}, {"XXXXX", "-18:00:01", ""}, {"XXXX", "+180001", ""}, {"xxxx", "Z", ""}, {"xxxxx", "Z", ""},
+		{"XXXX", "+02:30:15", ""}, {"XXXXX", "+023015", ""}, {"XXXXX", "+02:60:00", ""}, {"XXXXX", "+00:00:60", ""}, {"XXXXX", "+00:00:1", ""},
+		{"XXXXX XXX", "+02:30:01 +02:30", ""}, {"XXXXX VV", "+01:00:01 Europe/Berlin", ""}, {"XXXXX VV", "+01:00:00 Europe/Berlin", "11:00:00"},
+	} {
+		p, err := compileDatePattern("uuuu-MM-dd HH:mm " + tc.pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, z, err := p.parse("2024-02-29 12:00 " + tc.value)
+		if tc.utc == "" {
+			if err == nil {
+				t.Errorf("accepted %v", tc)
+			}
+			continue
+		}
+		if err != nil || !z || got.UTC().Format("15:04:05") != tc.utc {
+			t.Errorf("%v got %v %v", tc, got, err)
+		}
+	}
+	for _, token := range []string{"XXXXXX", "xxxxxx", "ZZZZZZ"} {
+		if _, err := compileDatePattern("uuuu-MM-dd " + token); err == nil {
+			t.Error(token)
+		}
+	}
+	if _, err := NewTemplateDateParser("yyyy-MM-dd XXXX"); err == nil {
+		t.Error("accepted four X in a response template")
+	}
+}
+
+func TestCSVSecondOffsetsAndLegacyZones(t *testing.T) {
+	for _, tc := range []struct{ pattern, raw, other string }{
+		{"uuuu-MM-dd HH:mm:ss XXXXX", "2024-02-29 12:00:45 +02:00:45", "2024-02-29 10:00:00 Z"},
+		{"yyyy-MM-dd HH:mm:ss ZZZZZ", "2024-02-29 12:00:00 +0200", "2024-02-29 10:00:00 UTC"},
+	} {
+		src := CSVSourceData{Contents: "stamp\n" + tc.raw, ColumnTypes: CSVColumnTypes{"stamp": {Type: "DATETIME_TZ", Format: tc.pattern}}}
+		table, err := src.Table()
+		if err != nil {
+			t.Fatal(err)
+		}
+		operand, err := table.Operand(0, tc.other)
+		if err != nil || table.Cell(0, tc.raw).Compare(operand) != 0 {
+			t.Fatal(tc, err)
+		}
+	}
+}
