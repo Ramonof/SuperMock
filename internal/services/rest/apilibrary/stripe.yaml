@@ -95,6 +95,22 @@ paths:
       responses:
         '200': {description: Charge}
         '404': {$ref: '#/components/responses/Missing'}
+  /v1/payment_intents/{intent}/capture:
+    parameters:
+      - {name: intent, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Capture all or part of a manually authorized test payment
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                amount_to_capture: {type: integer, minimum: 1}
+      responses:
+        '200': {description: Captured payment}
+        '400': {description: Invalid amount or payment state}
+        '404': {$ref: '#/components/responses/Missing'}
 components:
   requestBodies:
     CustomerFields:
@@ -393,3 +409,50 @@ x-supermock-mappings:
       status: 404
       headers: *json
       jsonBody: {error: {type: invalid_request_error, code: resource_missing, param: id, message: No such charge}}
+
+  - name: Capture a manual payment
+    priority: 1
+    request:
+      method: POST
+      urlPathTemplate: /v1/payment_intents/{intent}/capture
+      formParameters:
+        amount_to_capture: {or: [{absent: true}, {matches: '[1-9][0-9]{0,7}'}]}
+    metadata:
+      supermockStateMatchers:
+        - key: "{{request.path.intent}}"
+          context: stripe.intents
+          matcher: {matchesJsonPath: {expression: '$.status', equalTo: requires_capture}}
+      supermockExpression: >-
+        {{formData request.body 'capture' nested=true urlDecode=true}}{{#if capture.amount_to_capture}}{{and (eq capture.amount_to_capture capture.amount_to_capture.first) (matches capture.amount_to_capture.first '[1-9][0-9]{0,7}') (lte (math capture.amount_to_capture.first '+' 0) (jsonPath (state request.path.intent context='stripe.intents') '$.amount_capturable'))}}{{else}}true{{/if}}
+    serveEventListeners:
+      - name: change-state
+        parameters:
+          operations:
+            - *existingId
+            - operation: SET
+              context: stripe.intents
+              key: "{{intentId}}"
+              value: >-
+                {{formData request.body 'capture' nested=true urlDecode=true}}
+                {{parseJson previousValue 'intent'}}
+                {{#jsonMerge previousValue}}
+                {"amount_received":{{#if capture.amount_to_capture}}{{math capture.amount_to_capture.first '+' 0}}{{else}}{{intent.amount_capturable}}{{/if}},
+                "amount_capturable":0,"status":"succeeded"}
+                {{/jsonMerge}}
+            - operation: SET
+              context: stripe.charges
+              key: "{{jsonPath (state intentId context='stripe.intents') '$.latest_charge'}}"
+              value: >-
+                {{#jsonMerge previousValue}}
+                {"captured":true,"amount_captured":{{jsonPath (state intentId context='stripe.intents') '$.amount_received'}}}
+                {{/jsonMerge}}
+    response: *intentResult
+  - name: Invalid capture amount or state
+    priority: 5
+    request: &capture {method: POST, urlPathTemplate: '/v1/payment_intents/{intent}/capture'}
+    metadata: *existingIntent
+    response: *invalidTransition
+  - name: Cannot capture unknown intent
+    priority: 10
+    request: *capture
+    response: *missingIntent

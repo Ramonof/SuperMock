@@ -136,3 +136,33 @@ func TestBuiltinStripePaymentIntents(t *testing.T) {
 		}
 	}
 }
+
+func TestBuiltinStripeManualCapture(t *testing.T) {
+	c := newStripeClient(t)
+	c.call("POST", "payment_intents/pi_unknown/capture", "", 404)
+	for _, tc := range []struct {
+		body   string
+		amount float64
+	}{{"", 1500}, {"amount_to_capture=400", 400}} {
+		created := c.call("POST", "payment_intents", "amount=1500&currency=usd&capture_method=manual&confirm=true&payment_method=pm_card_visa", 200)
+		if created["status"] != "requires_capture" || created["amount_received"] != 0.0 || created["amount_capturable"] != 1500.0 {
+			t.Fatal(created)
+		}
+		path := "payment_intents/" + created["id"].(string)
+		charge := "charges/" + created["latest_charge"].(string)
+		for _, bad := range []string{"0", "-1", "4000", "1.5", "x", "-1&amount_to_capture=10", "25&amount_to_capture=30"} {
+			c.call("POST", path+"/capture", "amount_to_capture="+bad, 400)
+		}
+		if got := c.call("GET", charge, "", 200); got["captured"] != false || got["amount_captured"] != 0.0 {
+			t.Fatal(got)
+		}
+		captured := c.call("POST", path+"/capture", tc.body, 200)
+		if captured["status"] != "succeeded" || captured["amount_received"] != tc.amount || captured["amount_capturable"] != 0.0 {
+			t.Fatal(captured)
+		}
+		c.call("POST", path+"/capture", "", 400)
+		if got := c.call("GET", charge, "", 200); got["captured"] != true || got["amount_captured"] != tc.amount || got["amount"] != 1500.0 {
+			t.Fatal(got)
+		}
+	}
+}

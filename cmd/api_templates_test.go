@@ -265,6 +265,15 @@ func checkStripePayments(t *testing.T, router http.Handler, base string) {
 		}
 		return result
 	}
+	manual := call("POST", "payment_intents", "amount=1099&currency=usd&capture_method=manual&payment_method=pm_card_visa&confirm=true", 200)
+	capture := "payment_intents/" + manual["id"].(string) + "/capture"
+	call("POST", capture, "amount_to_capture=1100", 400)
+	if got := call("POST", capture, "amount_to_capture=600", 200); got["amount_received"] != 600.0 {
+		t.Fatal(got)
+	}
+	if got := call("GET", "charges/"+manual["latest_charge"].(string), "", 200); got["amount_captured"] != 600.0 {
+		t.Fatal(got)
+	}
 	created := call("POST", "payment_intents", "amount=1099&currency=usd", 200)
 	id := created["id"].(string)
 	intent := call("POST", "payment_intents/"+id+"/confirm", "payment_method=pm_card_visa", 200)
