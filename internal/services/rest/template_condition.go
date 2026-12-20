@@ -132,7 +132,7 @@ func (r *templateRenderer) conditionValue(test *templatePart, scope []loopItem) 
 }
 
 func (r *templateRenderer) truth(p templatePart, scope []loopItem) (bool, error) {
-	if p.helper != nil || p.calendar != nil || p.field == "variable" || p.field == "multipart" || p.field == "parts" {
+	if p.helper != nil || p.calendar != nil || p.field == "variable" || p.field == "requestMap" || p.field == "multipart" || p.field == "parts" {
 		value, err := r.operandValue(p, scope)
 		return jsonTruthy(value), err
 	}
@@ -204,6 +204,8 @@ func jsonTruthy(v any) bool {
 		return v != ""
 	case json.Number:
 		return nonzeroJSONNumber(v.String())
+	case *templateJSONObject:
+		return v != nil && (!v.requestValues || len(v.keys) > 0)
 	case []any:
 		return len(v) > 0
 	default:

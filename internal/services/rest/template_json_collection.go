@@ -65,7 +65,19 @@ func scopedJSONValue(p templatePart, scope []loopItem) any {
 	return jsonPropertyValue(item.jsonValue, p.properties)
 }
 
+func isRequestMap(value any) bool {
+	obj, ok := value.(*templateJSONObject)
+	return ok && obj != nil && obj.requestValues
+}
+
 func jsonPropertyValue(value any, path []string) any {
+	if len(path) == 2 && isRequestMap(value) {
+		v, ok := value.(*templateJSONObject).ValueForKey(path[0])
+		if !ok {
+			return nil
+		}
+		return formElement(v, path[1])
+	}
 	for _, key := range path {
 		switch v := value.(type) {
 		case *templateJSONObject:
@@ -86,9 +98,10 @@ func jsonPropertyValue(value any, path []string) any {
 // JSONPath uses jp.Keyed to traverse these objects. Keep the member order from
 // the wire so {{@first}}, {{@last}} and key aliases agree across requests.
 type templateJSONObject struct {
-	mimeHeaders bool
-	keys        []string
-	fields      map[string]any
+	mimeHeaders   bool
+	requestValues bool
+	keys          []string
+	fields        map[string]any
 }
 
 func (o *templateJSONObject) Keys() []string { return slices.Clone(o.keys) }
@@ -198,7 +211,11 @@ func jsonLoopItems(value any, limit int) ([]loopItem, error) {
 		}
 		items := make([]loopItem, len(v.keys))
 		for i, k := range v.keys {
-			items[i] = loopItem{jsonValue: v.fields[k], key: &v.keys[i]}
+			child := v.fields[k]
+			if s, ok := child.(string); ok && v.requestValues {
+				child = []any{s}
+			}
+			items[i] = loopItem{jsonValue: child, key: &v.keys[i], requestList: v.requestValues}
 		}
 		return items, nil
 	default:

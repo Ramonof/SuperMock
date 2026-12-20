@@ -228,7 +228,8 @@ func (r *templateRenderer) each(out *strings.Builder, p templatePart, scope []lo
 	return writeLiteral(suffix)
 }
 
-func (m requestMetadata) collectionItems(key string, remaining int) ([]loopItem, error) {
+func (r *templateRenderer) collectionItems(key string, remaining int) ([]loopItem, error) {
+	m := r.request
 	if key == "path" {
 		if m.path == "/" || m.path == "" {
 			return nil, nil
@@ -242,37 +243,52 @@ func (m requestMetadata) collectionItems(key string, remaining int) ([]loopItem,
 		}
 		return items, nil
 	}
+	obj, err := r.requestMap(key, remaining)
+	if err != nil {
+		return nil, err
+	}
+	return jsonLoopItems(obj, remaining)
+}
+
+// Keep the ListOrSingle JSON shape without changing request metadata.
+func (r *templateRenderer) requestMap(key string, remaining int) (*templateJSONObject, error) {
 	var groups map[string][]string
 	switch key {
 	case "query":
-		groups = m.query
+		groups = r.request.query
 	case "headers":
-		if m.request != nil {
-			groups = m.request.Header
+		if r.request.request != nil {
+			groups = r.request.request.Header
 		}
 	case "cookies":
-		groups = m.cookies
+		groups = r.request.cookies
 	}
 	if len(groups) > remaining {
-		return nil, errors.New("too many template loop iterations")
+		return nil, errors.New("too many template request keys")
 	}
-	keys := slices.Sorted(maps.Keys(groups))
-	items := make([]loopItem, len(keys))
-	// Bound allocations even if only the outer loop visits the value lists.
+	obj := &templateJSONObject{fields: make(map[string]any, len(groups)), mimeHeaders: key == "headers", requestValues: true}
 	total := 0
-	for i, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(groups)) {
 		values := groups[k]
 		total += len(values)
-		if total > 4096 {
+		r.steps += 1 + len(values)
+		if total > 4096 || r.steps > 65536 {
 			return nil, errors.New("too many template request values")
 		}
-		list := make([]any, len(values))
-		for j, v := range values {
-			list[j] = v
+		switch len(values) {
+		case 0:
+			continue
+		case 1:
+			obj.SetValueForKey(k, values[0])
+		default:
+			list := make([]any, len(values))
+			for j, v := range values {
+				list[j] = v
+			}
+			obj.SetValueForKey(k, list)
 		}
-		items[i] = loopItem{key: &keys[i], jsonValue: list, requestList: true}
 	}
-	return items, nil
+	return obj, nil
 }
 
 func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopItem, error) {
@@ -340,7 +356,7 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 		return jsonLoopItems(v, remaining)
 	case "variable":
 		v := r.variableValue(p)
-		if s, ok := v.(string); ok && r.variables[p.key].form && len(p.properties) == 1 {
+		if s, ok := v.(string); ok && (r.variables[p.key].form || isRequestMap(r.variables[p.key].value)) && len(p.properties) == 1 {
 			v = []any{s}
 		}
 		return jsonLoopItems(v, remaining)
@@ -353,7 +369,7 @@ func (r *templateRenderer) iterable(p templatePart, scope []loopItem) ([]loopIte
 	var items []loopItem
 	if p.field == "requestCollection" {
 		var err error
-		items, err = r.request.collectionItems(p.key, remaining)
+		items, err = r.collectionItems(p.key, remaining)
 		if err != nil {
 			return nil, err
 		}
@@ -443,14 +459,15 @@ func (r *templateRenderer) value(p templatePart, scope []loopItem, limit int) (s
 		return *r.previousValue, nil
 	case "variable":
 		v := r.variableValue(p)
-		if values, ok := v.([]any); ok && r.variables[p.key].form && len(values) > 0 {
+		if values, ok := v.([]any); ok && (r.variables[p.key].form || len(p.properties) == 1 && isRequestMap(r.variables[p.key].value)) && len(values) > 0 {
 			v = values[0]
 		}
 		return jsonTemplateText(v)
 	case "jsonItem":
 		value := scopedJSONValue(p, scope)
-		if scope[len(scope)-1-p.depth].requestList && len(p.properties) == 0 {
-			value, _ = indexedValue(value.([]any), 0)
+		item := scope[len(scope)-1-p.depth]
+		if values, ok := value.([]any); ok && (item.requestList && len(p.properties) == 0 || isRequestMap(item.jsonValue) && len(p.properties) == 1) {
+			value, _ = indexedValue(values, 0)
 		}
 		return jsonTemplateText(value)
 	case "@key", "loopKey":

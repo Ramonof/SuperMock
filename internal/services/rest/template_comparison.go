@@ -124,6 +124,9 @@ func (p *templateParser) parseOperand(args string, depth int, optionalVariable b
 		}
 	}
 	expr := args[:end]
+	if root, key, ok := strings.Cut(expr, "."); ok && (root == "request" || root == "originalRequest") && (key == "query" || key == "headers" || key == "cookies") {
+		return templatePart{field: "requestMap", key: key}, args[end:], nil
+	}
 	part.field = "constant"
 	switch expr {
 	case "true":
@@ -264,6 +267,8 @@ func (r *templateRenderer) operandValue(p templatePart, scope []loopItem) (any, 
 	case "port":
 		value, _ := r.request.lookup(p)
 		return json.Number(value), nil
+	case "requestMap":
+		return r.requestMap(p.key, 4096)
 	case "pathSegments":
 		segments := r.request.segments
 		if len(segments) > 4096 || len(segments) > 65536-r.steps {
