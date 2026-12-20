@@ -205,7 +205,7 @@ it("offers authorized downloads for external response files and retries without 
     expect(request).toHaveBeenCalledTimes(3);
 });
 
-it.each(["stop", "file"])("does not start a late %s download after the panel closes", async action => {
+it.each(["stop", "file", "snapshot"])("does not start a late %s download after the panel closes", async action => {
     const create = vi.fn(() => "blob:recording");
     vi.stubGlobal("URL", class extends URL {
         static createObjectURL = create;
@@ -217,7 +217,7 @@ it.each(["stop", "file"])("does not start a late %s download after the panel clo
     const pending = new Promise(resolve => { finish = resolve; });
     panel({id, target, deferred: {persist: true, repeatsAsScenarios: true}});
     request.mockResolvedValueOnce(action === "file" ? result : pending);
-    fireEvent.click(screen.getByText("Stop and save"));
+    fireEvent.click(screen.getByText(action === "snapshot" ? "Download snapshot" : "Stop and save"));
     if (action === "file") {
         fireEvent.click(await screen.findByText("Response files (1)"));
         request.mockReturnValueOnce(pending);
@@ -282,4 +282,50 @@ it("keeps immediate recordings independent of deferred transformation settings",
     fireEvent.click(screen.getByText("Start recording"));
     await screen.findByText("Stop recording");
     expect(request).toHaveBeenCalledWith({url, method: "POST", data: {target}});
+});
+
+it("downloads only the active session without saving or stopping it", async () => {
+    const create = vi.fn((_blob: Blob) => "blob:preview");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL {
+        static createObjectURL = create;
+        static revokeObjectURL = revoke;
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    panel({id, target, deferred: {persist: true, repeatsAsScenarios: true}});
+    let finish!: (value: unknown) => void;
+    request.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    fireEvent.click(screen.getByText("Download snapshot"));
+    await screen.findByText("Preparing snapshot…");
+    for (const label of ["Preparing snapshot…", "Stop and save", "Discard recording"]) {
+        expect((screen.getByText(label) as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(request).toHaveBeenCalledWith({url: "/api/v1/mock-apis/7/recordings/snapshot", method: "POST",
+        data: {persist: false, filters: {sessionId: id}}});
+    const data = {mappings: [{request: {url: "/test"}}, {request: {url: "/second"}}]};
+    finish({data, headers: {"x-supermock-recording-transformers": "disabled"}});
+    await screen.findByText(/Snapshot downloaded \(2 mappings\)/);
+    expect(screen.getByRole("alert").textContent).toContain("disabled");
+    expect((screen.getByText("Stop and save") as HTMLButtonElement).disabled).toBe(false);
+    expect(request).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0][0].size).toBe(JSON.stringify(data).length);
+    expect((click.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe(`recording-${id}-snapshot.json`);
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:preview"));
+});
+
+it("retries empty or failed snapshots and refreshes a replaced session", async () => {
+    panel({id, target, deferred: {persist: false, repeatsAsScenarios: true}});
+    request.mockResolvedValueOnce({data: {mappings: []}}).mockRejectedValueOnce(new Error("failed"))
+        .mockRejectedValueOnce({isAxiosError: true, response: {status: 409}})
+        .mockResolvedValueOnce({data: {id: "12", target}});
+    fireEvent.click(screen.getByText("Download snapshot"));
+    await screen.findByText(/No mappings yet/);
+    fireEvent.click(screen.getByText("Download snapshot"));
+    await screen.findByText(/Could not download the snapshot/);
+    expect(screen.queryByText(/No mappings yet/)).toBeNull();
+    fireEvent.click(screen.getByText("Download snapshot"));
+    await screen.findByText("Stop recording");
+    expect(request).toHaveBeenLastCalledWith({url});
+    expect(screen.queryByText("Download snapshot")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
 });

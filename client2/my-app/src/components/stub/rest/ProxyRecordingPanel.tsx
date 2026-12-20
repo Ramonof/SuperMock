@@ -3,6 +3,7 @@ import { isAxiosError } from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
+import { downloadRecordingFile, downloadSnapshot } from "./recordingDownload";
 import RecordingTransformers, { recordingTransformers } from "./RecordingTransformers";
 
 const policies = {
@@ -56,11 +57,7 @@ function RecordingFiles({project, names}: {project: string; names: string[]}) {
         mutationFn: async (name: string) => {
             const {data} = await apiClient({url: BASE_URL + `/mock-apis/${project}/files/${encodeURIComponent(name)}`, responseType: "blob"});
             if (!active.current) return;
-            const link = document.createElement("a");
-            link.href = URL.createObjectURL(data);
-            link.download = name;
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 0);
+            downloadRecordingFile(name, data);
         }
     });
     return <details className="recording-options">
@@ -126,6 +123,18 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const [rawRules, setRules] = useState("");
     const rules = useMemo(() => parseRules(rawRules), [rawRules]);
     const current = useQuery<Session>({ queryKey: key, queryFn: async () => (await apiClient({ url })).data });
+    const snapshot = useMutation({
+        mutationFn: async (sessionId: string) => {
+            const {data, headers} = await apiClient({url: recordingURL + "/snapshot", method: "POST",
+                data: {persist: false, filters: {sessionId}}});
+            if (!active.current || client.getQueryData<Session>(key)?.id !== sessionId) return;
+            setDisabledSession(headers?.["x-supermock-recording-transformers"] === "disabled" ? sessionId : undefined);
+            return downloadSnapshot(`recording-${sessionId}-snapshot.json`, data);
+        },
+        onError: error => {
+            if (isAxiosError(error) && error.response?.status === 409) client.invalidateQueries({queryKey: key});
+        },
+    });
     const change = useMutation({
         mutationFn: async (session: Session & { discard?: boolean }): Promise<Session> => {
             if (session.id && session.deferred) {
@@ -182,7 +191,17 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
             {current.data.deferred ? <>
                 <p>{current.data.deferred.persist ? "Mappings will be saved when recording stops." : "Download only. Mappings will not be added to this project."}</p>
                 <p>{current.data.deferred.repeatsAsScenarios ? "Replay responses in order" : "Keep the first response"}</p>
-                <button type="button" disabled={change.isPending} onClick={() => {
+                <button type="button" disabled={change.isPending || snapshot.isPending}
+                    onClick={() => current.data?.id && snapshot.mutate(current.data.id)}>
+                    {snapshot.isPending ? "Preparing snapshot…" : "Download snapshot"}
+                </button>
+                {snapshot.variables === current.data.id && <>
+                    {snapshot.isSuccess && <p role="status">{snapshot.data
+                        ? `Snapshot downloaded (${snapshot.data} mappings). Recording continues.`
+                        : "No mappings yet. Send a request through the recorder and try again."}</p>}
+                    {snapshot.isError && <p role="alert">Could not download the snapshot. Check the recording session and try again.</p>}
+                </>}
+                <button type="button" disabled={change.isPending || snapshot.isPending} onClick={() => {
                     if (current.data && window.confirm("Discard all pending mappings and stop recording?"))
                         change.mutate({...current.data, discard: true});
                 }}>Discard recording</button>
@@ -266,7 +285,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
             {policy === "overwrite" && <p>Matching static responses will be replaced, including manually created ones.</p>}
             {policy === "create_scenarios" && <p>Each request pattern gets its own sequence. The last response repeats.</p>}</>}
         </>}
-        <button type="button" disabled={!current.data || change.isPending || (!current.data.id && (!target.trim() || (deferred ? !!headers.error || invalidSize || !!transformers.error : !!rules.error)))}
+        <button type="button" disabled={!current.data || change.isPending || snapshot.isPending || (!current.data.id && (!target.trim() || (deferred ? !!headers.error || invalidSize || !!transformers.error : !!rules.error)))}
             onClick={() => current.data && change.mutate(current.data)}>{current.data?.deferred ? (current.data.deferred.persist ? "Stop and save" : "Stop and prepare download") :
                 current.data?.id ? "Stop recording" : "Start recording"}</button>
         {current.isError && <p role="alert">Could not load recording session.</p>}
