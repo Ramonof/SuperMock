@@ -67,3 +67,43 @@ func TestConcatValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestConcatLike(t *testing.T) {
+	checkStringNumbers(t, []stringNumberCase{
+		{`LOWER(name) LIKE '%' || LOWER({{request.query.q}}) || '%'`, "ab"},
+		{`LOWER(name) NOT LIKE '%' || LOWER({{jsonPath request.body '$.item'}}) || '%'`, "cd"},
+		{`name NOT LIKE '%' || {{request.query.absent}} || '%'`, ""},
+		{`name NOT LIKE NULL || '%'`, ""},
+		{`TRIM(name) LIKE 'Co' || 'co_'`, "c"},
+		{`TRIM(name) || '%' LIKE 'Co' || '%!' || '%' ESCAPE '!'`, "c"},
+		{`id LIKE LOWER('B')`, "b"},
+	})
+}
+
+func TestConcatLikeBindings(t *testing.T) {
+	f, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Kind: "database", Where: `name LIKE '%' || {{request.query.q}} || '%' ESCAPE '#'`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		query string
+		want  any
+	}{
+		{"%27%3B--%23%25%23_", "%';--!%!_%"},
+		{strings.Repeat("a", maxLikeBytes-2), "%" + strings.Repeat("a", maxLikeBytes-2) + "%"},
+		{strings.Repeat("a", maxLikeBytes-1), nil},
+	} {
+		meta := newRequestMetadata(httptest.NewRequest("GET", "/?q="+tc.query, nil), "/")
+		for _, driver := range []string{"postgresql", "mysql", "sqlserver", "oracle"} {
+			s := f.databaseSelection(meta, driver, "stock")
+			if len(s.Args) != 1 || s.Args[0] != tc.want || strings.Contains(s.Clause, ";--") {
+				t.Errorf("%s query length %d: %.80s", driver, len(tc.query), s.Clause)
+			}
+		}
+	}
+	for _, bad := range []string{`name LIKE id || '%'`, `name LIKE LOWER(id)`, `name LIKE '%' || '!' ESCAPE '!'`, `name LIKE '%' ||`, `name LIKE '%' || '` + strings.Repeat("x", maxLikeBytes) + "'"} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: bad}); err == nil {
+			t.Errorf("accepted %.80s", bad)
+		}
+	}
+}

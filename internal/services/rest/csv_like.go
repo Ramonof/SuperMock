@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"SuperStub/internal/domain/models"
 )
 
 var csvLikeStart = regexp.MustCompile(`(?i)^(NOT\s+)?LIKE\s+`)
@@ -12,15 +14,24 @@ var csvLikeEscape = regexp.MustCompile(`(?i)^ESCAPE\s+'((?:''|[^'])+)'`)
 
 func (p *csvPredicateParser) like(column csvColumn, m []string) (*csvPredicate, error) {
 	p.advance(len(m[0]))
-	if !strings.HasPrefix(p.rest, "'") && !strings.HasPrefix(p.rest, "{{") {
-		return nil, errors.New("LIKE requires a quoted pattern or request field")
-	}
-	node, err := p.simpleOperand(column, "LIKE")
-	if err != nil {
-		return nil, err
-	}
-	if node == nil {
-		return nil, errors.New("invalid LIKE pattern")
+	var node *csvPredicate
+	if pattern := p.textExpression(0); pattern != nil {
+		if pattern.column != "" {
+			return nil, errors.New("LIKE pattern cannot depend on source columns")
+		}
+		node = &csvPredicate{op: "LIKE", column: column, patternText: pattern}
+	} else {
+		if !strings.HasPrefix(p.rest, "'") && !strings.HasPrefix(p.rest, "{{") {
+			return nil, errors.New("LIKE requires a quoted pattern or request field")
+		}
+		var err error
+		node, err = p.simpleOperand(column, "LIKE")
+		if err != nil {
+			return nil, err
+		}
+		if node == nil {
+			return nil, errors.New("invalid LIKE pattern")
+		}
 	}
 	if suffix := csvLikeEscape.FindStringSubmatch(p.rest); suffix != nil {
 		p.advance(len(suffix[0]))
@@ -30,7 +41,7 @@ func (p *csvPredicateParser) like(column csvColumn, m []string) (*csvPredicate, 
 		}
 		node.escape, _ = utf8.DecodeRuneInString(escape)
 	}
-	if !node.dynamicOperand() {
+	if !node.dynamicOperand() && !node.patternText.variablePattern() {
 		if _, ok := node.likePattern(requestMetadata{}, ""); !ok {
 			return nil, errors.New("invalid or oversized LIKE pattern")
 		}
@@ -41,13 +52,34 @@ func (p *csvPredicateParser) like(column csvColumn, m []string) (*csvPredicate, 
 	return node, nil
 }
 
+// A constant pattern can be validated at parse time. NULL propagates
+// UNKNOWN at execution, just like a missing request field.
+func (s *csvString) variablePattern() bool {
+	if s == nil {
+		return false
+	}
+	if s.value != nil {
+		return s.value.op == "NULL" || s.value.dynamicOperand()
+	}
+	for _, term := range s.terms {
+		if term.variablePattern() {
+			return true
+		}
+	}
+	return false
+}
+
 const maxLikeBytes = 4096
 
 // Translate only SQL wildcards. For external engines the pattern remains a
 // parameter, using a fixed escape character independent of session settings.
 func (p csvPredicate) likePattern(meta requestMetadata, driver string) (string, bool) {
 	value, ok := p.operandValue(meta)
-	if !ok || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+	if p.patternText != nil {
+		v := p.patternText.bind(models.CSVTable{}, meta)(nil)
+		value, ok = v.Text(), !v.Null()
+	}
+	if !ok || len(value) > maxLikeBytes || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
 		return "", false
 	}
 	var out strings.Builder

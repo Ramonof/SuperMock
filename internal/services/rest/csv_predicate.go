@@ -25,6 +25,7 @@ type csvPredicate struct {
 	op, operand           string
 	column                csvColumn
 	columnText, valueText *csvString
+	patternText           *csvString
 	source                bool // EXISTS scans the bound source instead of testing just the current row
 	arithmetic, rhs       *csvArithmetic
 	escape                rune
