@@ -119,6 +119,15 @@ func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "expected a recording session id", 400)
 			return
 		}
+		active, lookupErr := store.ProxyRecording(r.Context(), project)
+		if lookupErr != nil {
+			http.Error(w, "could not read recording session", 500)
+			return
+		}
+		if active.ID != id || (active.WireOptions != "" && r.URL.Query().Get("discard") != "true") {
+			http.Error(w, "recording changed or requires explicit discard", 409)
+			return
+		}
 		err = store.StopProxyRecording(r.Context(), project, id)
 	default:
 		http.Error(w, "unsupported recording operation", 405)
@@ -138,10 +147,24 @@ func (s *Rest) ManageProxyRecording(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid stored recording rules", 500)
 		return
 	}
+	type deferredRecording struct {
+		Persist bool `json:"persist"`
+		Repeats bool `json:"repeatsAsScenarios"`
+	}
+	var deferred *deferredRecording
+	if session.WireOptions != "" {
+		var opts wireRecordingOptions
+		if json.Unmarshal([]byte(session.WireOptions), &opts) != nil {
+			http.Error(w, "invalid recording settings", 500)
+			return
+		}
+		deferred = &deferredRecording{opts.Persist == nil || *opts.Persist, opts.Repeats == nil || *opts.Repeats}
+	}
 	writeJSON(w, struct {
 		models.ProxyRecording
-		RuleCount int `json:"ruleCount,omitempty"`
-	}{session, len(rules)})
+		Deferred  *deferredRecording `json:"deferred,omitempty"`
+		RuleCount int                `json:"ruleCount,omitempty"`
+	}{session, deferred, len(rules)})
 }
 
 // An origin is chosen at session start. The incoming request only supplies

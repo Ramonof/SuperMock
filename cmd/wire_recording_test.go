@@ -106,6 +106,19 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	call("POST", start, peer, body+`,"persist":false,"repeatsAsScenarios":false}`, 200)
 	call("POST", start, owner, body+"}", 409)
 	call("POST", stop, owner, "{}", 400)
+	native := "/api/v1/projects/" + strconv.Itoa(p.ID) + "/recording"
+	var active struct {
+		ID       string
+		Deferred struct{ Persist, RepeatsAsScenarios bool }
+	}
+	raw := call("GET", native, peer, "", 200)
+	if json.Unmarshal([]byte(raw), &active) != nil || active.ID == "" || !strings.Contains(raw, `"deferred"`) || active.Deferred.Persist || active.Deferred.RepeatsAsScenarios {
+		t.Fatal(raw)
+	}
+	call("DELETE", native+"?id="+active.ID, peer, "", 409)
+	call("POST", stop+"?sessionId=2147483647", peer, "", 409)
+	call("POST", stop+"?sessionId=0", peer, "", 400)
+	call("POST", stop+"?sessionId=1&sessionId=2", peer, "", 400)
 	const target = "http://recording.mock.localhost/stock?a=1"
 	hit := func(want string) {
 		t.Helper()
@@ -118,7 +131,7 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	if got := call("GET", path+"/mappings", owner, "", 200); !strings.Contains(got, `"total":0`) {
 		t.Fatal(got)
 	}
-	preview := call("POST", stop, peer, "", 200)
+	preview := call("POST", stop+"?sessionId="+active.ID, peer, "", 200)
 	if !strings.Contains(preview, `"persistent":false`) || !strings.Contains(preview, "reply-1") || strings.Contains(preview, "reply-2") || strings.Contains(preview, "do-not-record") {
 		t.Fatal(preview)
 	}
@@ -149,6 +162,12 @@ func checkWireRecording(t *testing.T, store *postgresql.Storage, owner, peer str
 	if calls.Load() != 4 {
 		t.Fatal(calls.Load())
 	}
+	call("POST", stop, owner, "", 409)
+	call("POST", start, owner, body+"}", 200)
+	if err := json.Unmarshal([]byte(call("GET", native, owner, "", 200)), &active); err != nil || !active.Deferred.Persist || !active.Deferred.RepeatsAsScenarios {
+		t.Fatal(active, err)
+	}
+	call("DELETE", native+"?id="+active.ID+"&discard=true", owner, "", 200)
 	call("POST", stop, owner, "", 409)
 	call("DELETE", path, owner, "", 204)
 }

@@ -26,6 +26,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026. Отложенная запись в браузере.** Панель позволяет сохранить заглушки или скачать JSON без добавления в проект. Отмена требует подтверждения и проверяет номер сеанса. [Инструкция](wire-recordings.md#запись-в-браузере).
+
 **20 декабря 2026. Сеансы записи через API.** [Запуск](https://docs.wiremock.io/api-reference/recordings/start-recording) и [остановка](https://docs.wiremock.io/api-reference/recordings/stop-recording) поддерживают отложенное сохранение, возврат заглушек без записи в проект и сценарии для повторений. [Порядок работы и ограничения](wire-recordings.md#запуск-и-остановка).
 
 **20 декабря 2026. Статус записи HTTP.** [GET /recordings/status](https://docs.wiremock.io/api-reference/recordings/get-recording-status) показывает состояние записи проекта, включая сеансы прежнего API. [Состояния и права](wire-recordings.md).

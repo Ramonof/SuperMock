@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { isAxiosError } from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
@@ -12,7 +12,7 @@ const policies = {
     create_scenarios: "Replay responses in order",
 };
 type Policy = keyof typeof policies;
-type Session = { id?: string; target?: string; duplicatePolicy?: Policy; ruleCount?: number };
+type Session = { deferred?: {persist: boolean; repeatsAsScenarios: boolean}; id?: string; target?: string; duplicatePolicy?: Policy; ruleCount?: number };
 
 const example = '[{"template":{"request":{"headers":{"X-Plan":{"equalTo":"{{ recordedValue }}"}}}}}]';
 
@@ -35,20 +35,43 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const client = useQueryClient();
     const key = ["proxyRecording", project];
     const url = BASE_URL + `/projects/${project}/recording`;
+    const recordingURL = BASE_URL + `/mock-apis/${project}/recordings`;
+    const [deferred, setDeferred] = useState(false);
+    const [persist, setPersist] = useState(true);
+    const [repeats, setRepeats] = useState(true);
+    const [result, setResult] = useState<{id: string; count: number; href: string}>();
+    useEffect(() => () => { if (result) URL.revokeObjectURL(result.href); }, [result]);
     const [target, setTarget] = useState("");
     const [policy, setPolicy] = useState<Policy>("");
     const [rawRules, setRules] = useState("");
     const rules = useMemo(() => parseRules(rawRules), [rawRules]);
     const current = useQuery<Session>({ queryKey: key, queryFn: async () => (await apiClient({ url })).data });
     const change = useMutation({
-        mutationFn: async (session: Session): Promise<Session> => (await apiClient(session.id
+        mutationFn: async (session: Session & { discard?: boolean }): Promise<Session> => {
+            if (session.id && session.deferred) {
+                if (session.discard) {
+                    await apiClient({ url, method: "DELETE", params: {id: session.id, discard: true} });
+                } else {
+                    const {data} = await apiClient({url: recordingURL + "/stop", method: "POST", params: {sessionId: session.id}});
+                    const blob = new Blob([JSON.stringify(data)], {type: "application/json"});
+                    setResult({id: session.id, count: data.mappings.length, href: URL.createObjectURL(blob)});
+                }
+                return {};
+            }
+            if (!session.id && deferred) {
+                await apiClient({url: recordingURL + "/start", method: "POST",
+                    data: {targetBaseUrl: target.trim(), persist, repeatsAsScenarios: repeats}});
+                return (await apiClient({url})).data;
+            }
+            return (await apiClient(session.id
             ? { url, method: "DELETE", params: { id: session.id } }
             : { url, method: "POST", data: {
                 target: target.trim(), ...(policy && { duplicatePolicy: policy }),
                 ...(rules.value && { stubTemplateTransformationRules: rules.value }),
-            } })).data,
+            } })).data;
+        },
         onSuccess: session => {
-            if (session.id) setRules("");
+            if (session.id) { setRules(""); setResult(undefined); }
             client.setQueryData(key, session);
             client.invalidateQueries({ queryKey: ["getRestStubs", project] });
         },
@@ -57,23 +80,39 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const detail = isAxiosError(change.error) && typeof change.error.response?.data === "string"
         ? change.error.response.data.trim() : "Could not change recording session.";
     return <section aria-label="Traffic recording" className="request-log">
+        {result && <p role="status"><a download={`recording-${result.id}.json`} href={result.href}>
+            Download recording ({result.count} mappings)</a> · Save this file before leaving or starting another recording.</p>}
         {current.data?.id ? <>
             <p>Recording to {current.data.target}</p>
             {!!current.data.ruleCount && <p>Active recording rules · {current.data.ruleCount}</p>}
-            <p>Duplicate requests · {policies[current.data.duplicatePolicy ?? ""]}</p>
+            {current.data.deferred ? <>
+                <p>{current.data.deferred.persist ? "Mappings will be saved when recording stops." : "Download only. Mappings will not be added to this project."}</p>
+                <p>{current.data.deferred.repeatsAsScenarios ? "Replay responses in order" : "Keep the first response"}</p>
+                <button type="button" disabled={change.isPending} onClick={() => {
+                    if (current.data && window.confirm("Discard all pending mappings and stop recording?"))
+                        change.mutate({...current.data, discard: true});
+                }}>Discard recording</button>
+            </> : <p>Duplicate requests · {policies[current.data.duplicatePolicy ?? ""]}</p>}
         </> : <>
             <div className="recording-options">
                 <label>Target API base URL
                     <input type="url" value={target} onChange={e => setTarget(e.target.value)}
                         disabled={change.isPending} placeholder="https://api.example.com" />
                 </label>
-                <label>Duplicate requests
+                <label><input type="checkbox" checked={deferred} disabled={change.isPending}
+                    onChange={e => { setDeferred(e.target.checked); change.reset(); }} /> Collect mappings until stopped</label>
+                {deferred ? <>
+                    <label><input type="checkbox" checked={persist} disabled={change.isPending}
+                        onChange={e => setPersist(e.target.checked)} /> Save mappings to project</label>
+                    <label><input type="checkbox" checked={repeats} disabled={change.isPending}
+                        onChange={e => setRepeats(e.target.checked)} /> Replay repeated requests in order</label>
+                </> : <label>Duplicate requests
                     <select value={policy} onChange={e => setPolicy(e.target.value as Policy)} disabled={change.isPending}>
                         {Object.entries(policies).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
-                </label>
+                </label>}
             </div>
-            <details className="recording-options">
+            {!deferred && <><details className="recording-options">
                 <summary>Request matching rules</summary>
                 <p>Optional JSON array. Use {"{{ recordedValue }}"} to match a recorded value. Only capture non-sensitive fields.</p>
                 <label>Recording rules (JSON)
@@ -86,10 +125,11 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
                 {rules.error && <p role="alert">{rules.error}</p>}
             </details>
             {policy === "overwrite" && <p>Matching static responses will be replaced, including manually created ones.</p>}
-            {policy === "create_scenarios" && <p>Each request pattern gets its own sequence. The last response repeats.</p>}
+            {policy === "create_scenarios" && <p>Each request pattern gets its own sequence. The last response repeats.</p>}</>}
         </>}
-        <button type="button" disabled={!current.data || change.isPending || (!current.data.id && (!target.trim() || !!rules.error))}
-            onClick={() => current.data && change.mutate(current.data)}>{current.data?.id ? "Stop recording" : "Start recording"}</button>
+        <button type="button" disabled={!current.data || change.isPending || (!current.data.id && (!target.trim() || (!deferred && !!rules.error)))}
+            onClick={() => current.data && change.mutate(current.data)}>{current.data?.deferred ? (current.data.deferred.persist ? "Stop and save" : "Stop and prepare download") :
+                current.data?.id ? "Stop recording" : "Start recording"}</button>
         {current.isError && <p role="alert">Could not load recording session.</p>}
         {change.isError && <p role="alert">{detail}</p>}
     </section>;

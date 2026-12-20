@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
@@ -56,7 +57,7 @@ type wireRecordingOptions struct {
 
 func recordingInput(w http.ResponseWriter, r *http.Request, input any) bool {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
-	if err != nil || r.URL.RawQuery != "" {
+	if err != nil || input != nil && r.URL.RawQuery != "" {
 		return false
 	}
 	if input == nil {
@@ -140,8 +141,21 @@ func (s *Rest) stopWireRecording(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var expected int64
+	if r.URL.RawQuery != "" {
+		params, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil || len(params) != 1 || len(params["sessionId"]) != 1 {
+			http.Error(w, "invalid sessionId", 400)
+			return
+		}
+		expected, err = strconv.ParseInt(params.Get("sessionId"), 10, 64)
+		if err != nil || expected < 1 {
+			http.Error(w, "invalid sessionId", 400)
+			return
+		}
+	}
 	if !recordingInput(w, r, nil) {
-		http.Error(w, "stop takes no parameters", 400)
+		http.Error(w, "stop takes no body", 400)
 		return
 	}
 	store, ok := s.stubProvider.(wireRecorder)
@@ -154,7 +168,7 @@ func (s *Rest) stopWireRecording(w http.ResponseWriter, r *http.Request) {
 		recordingFailure(w, err)
 		return
 	}
-	if session.WireOptions == "" {
+	if session.WireOptions == "" || expected != 0 && expected != session.ID {
 		recordingFailure(w, storage.ErrConflict)
 		return
 	}

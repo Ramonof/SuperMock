@@ -6,7 +6,7 @@ import ProxyRecordingPanel from "./ProxyRecordingPanel";
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@/utils/request", () => ({ default: request }));
 vi.mock("@/main", () => ({ BASE_URL: "/api/v1" }));
-afterEach(() => { cleanup(); request.mockReset(); });
+afterEach(() => { cleanup(); request.mockReset(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const url = "/api/v1/projects/7/recording";
 const target = "https://upstream.test";
@@ -69,4 +69,42 @@ it("posts the example as an array and displays only the active rule count", asyn
     request.mockResolvedValueOnce({data: {}});
     fireEvent.click(screen.getByText("Stop recording"));
     expect((await screen.findByLabelText("Recording rules (JSON)") as HTMLTextAreaElement).value).toBe("");
+});
+
+it("starts a download-only session and retrieves only that session's mappings", async () => {
+    const create = vi.fn(() => "blob:recording");
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL {
+        static createObjectURL = create;
+        static revokeObjectURL = revoke;
+    });
+    panel();
+    const deferred = {persist: false, repeatsAsScenarios: true};
+    request.mockResolvedValueOnce({data: ""}).mockResolvedValueOnce({data: {id, target, deferred}});
+    fireEvent.change(screen.getByLabelText("Target API base URL"), {target: {value: target}});
+    fireEvent.click(screen.getByLabelText("Collect mappings until stopped"));
+    fireEvent.click(screen.getByLabelText("Save mappings to project"));
+    fireEvent.click(screen.getByText("Start recording"));
+    await screen.findByText(/Download only/);
+    expect(request).toHaveBeenCalledWith({url: "/api/v1/mock-apis/7/recordings/start", method: "POST", data: {targetBaseUrl: target, ...deferred}});
+    request.mockResolvedValueOnce({data: {mappings: [{id: "1"}]}});
+    fireEvent.click(screen.getByText("Stop and prepare download"));
+    const link = await screen.findByRole("link");
+    expect(link.getAttribute("download")).toBe("recording-" + id + ".json");
+    expect(request).toHaveBeenLastCalledWith({url: "/api/v1/mock-apis/7/recordings/stop", method: "POST", params: {sessionId: id}});
+    expect(create).toHaveBeenCalledOnce();
+    cleanup();
+    expect(revoke).toHaveBeenCalledWith("blob:recording");
+});
+
+it("requires explicit confirmation to discard a staged recording", async () => {
+    panel({id, target, deferred: {persist: true, repeatsAsScenarios: false}});
+    expect(screen.getByText("Stop and save")).toBeTruthy();
+    vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByText("Discard recording"));
+    expect(request).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce({data: {}});
+    fireEvent.click(screen.getByText("Discard recording"));
+    await screen.findByText("Start recording");
+    expect(request).toHaveBeenCalledWith({url, method: "DELETE", params: {id, discard: true}});
 });
