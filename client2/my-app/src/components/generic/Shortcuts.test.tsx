@@ -68,3 +68,28 @@ it('prefers mounted screen commands, updates the callback and restores navigatio
   expect(sources).toHaveBeenCalledOnce()
   expect(action).toHaveBeenCalledTimes(2)
 })
+
+it('restores the HTTP command after closing the gRPC screen', () => {
+  const http = vi.fn(), grpc = vi.fn()
+  function Tester({ run }: { run: () => void }) {
+    useShortcut('T', 'Toggle requester', run)
+    return null
+  }
+  function Project({ editing }: { editing: boolean }) {
+    return <ShortcutProvider>
+      <ShortcutButton projects={vi.fn()} sources={vi.fn()} />
+      <Tester run={http} />
+      {editing && <Tester run={grpc} />}
+    </ShortcutProvider>
+  }
+  const view = render(<Project editing={false} />)
+  shift('T')
+  view.rerender(<Project editing />)
+  shift('T')
+  expect(grpc).toHaveBeenCalledOnce()
+  expect(http).toHaveBeenCalledOnce()
+  view.rerender(<Project editing={false} />)
+  shift('T')
+  expect(http).toHaveBeenCalledTimes(2)
+  expect(grpc).toHaveBeenCalledOnce()
+})

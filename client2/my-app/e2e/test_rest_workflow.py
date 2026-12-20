@@ -1989,6 +1989,15 @@ class RestWorkflow(unittest.TestCase):
         url = f"{api}/api/v1/projects/{project}/grpc"
         self.check_grpc_source_restore(page, f"{api}/api/v1/projects/{project}", auth)
         page.get_by_role("button", name="gRPC stubs").click()
+        rpc_body = page.get_by_label("Request JSON", exact=True)
+        rpc_body.fill('{"text":"keep"}')
+        page.get_by_role("heading", name="gRPC stubs").click()
+        page.keyboard.press("Shift+T")
+        expect(rpc_body).not_to_be_visible()
+        expect(page.get_by_role("button", name="Show gRPC tester")).to_be_focused()
+        page.keyboard.press("Shift+T")
+        expect(rpc_body).to_have_value('{"text":"keep"}')
+        rpc_body.fill("{}")
         # items.proto imports items-types.proto, which defines demo.Msg.
         descriptor = base64.b64decode("CjYKEWl0ZW1zLXR5cGVzLnByb3RvEgRkZW1vIhMKA01zZxIMCgR0ZXh0GAEgASgJYgZwcm90bzMKVAoLaXRlbXMucHJvdG8SBGRlbW8aEWl0ZW1zLXR5cGVzLnByb3RvMiQKBUl0ZW1zEhsKA0dldBIJLmRlbW8uTXNnGgkuZGVtby5Nc2diBnByb3RvMw==")
         field = page.get_by_label("Protobuf descriptor set")

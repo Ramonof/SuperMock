@@ -6,18 +6,15 @@ type Command = { label: string; run: () => void }
 type Key = 'M' | 'D' | '?' | 'O' | 'P' | 'R' | 'S' | 'T'
 type Register = (key: Key, command: Command) => () => void
 const Registry = createContext<Register | null>(null)
-const CurrentCommands = createContext<ReadonlyMap<Key, Command>>(new Map())
+const CurrentCommands = createContext<readonly [Key, Command][]>([])
 
 export function ShortcutProvider({ children }: { children: ReactNode }) {
-  const [commands, setCommands] = useState(new Map<Key, Command>())
+  // The most recently opened panel wins. Closing it exposes the previous
+  // command again, e.g. HTTP after leaving the gRPC editor.
+  const [commands, setCommands] = useState<[Key, Command][]>([])
   const register = useCallback<Register>((key, command) => {
-    setCommands(old => new Map(old).set(key, command))
-    return () => setCommands(old => {
-      if (old.get(key) !== command) return old
-      const next = new Map(old)
-      next.delete(key)
-      return next
-    })
+    setCommands(old => [...old, [key, command]])
+    return () => setCommands(old => old.filter(([, item]) => item !== command))
   }, [])
   return <Registry.Provider value={register}>
     <CurrentCommands.Provider value={commands}>{children}</CurrentCommands.Provider>

@@ -18,6 +18,12 @@ export default function GrpcStubs({ project }: { project: string }) {
     const url = BASE_URL + `/projects/${project}/grpc/stub`
     const key = ['grpcStubs', project]
     const stubList = useRef<HTMLUListElement>(null)
+    const [showRequester, setShowRequester] = useState(true)
+    const requesterToggle = useRef<HTMLButtonElement>(null)
+    useShortcut('T', 'Toggle gRPC test requester', () => {
+        setShowRequester(shown => !shown)
+        focusSection(requesterToggle.current)
+    })
     useShortcut('S', 'Go to gRPC stubs', () => focusSection(stubList.current))
     const cache = useQueryClient()
     const list = useQuery<Stub[]>({ queryKey: key, queryFn: async () => (await apiClient({ url })).data ?? [] })
@@ -79,7 +85,14 @@ export default function GrpcStubs({ project }: { project: string }) {
             {upload.isError && <p role="alert">{isAxiosError(upload.error) && typeof upload.error.response?.data === 'string'
                 ? upload.error.response.data : 'Could not upload descriptor set.'}</p>}
         </form>
-        <GrpcRequester key={project} project={project} />
+        <button type="button" ref={requesterToggle} aria-expanded={showRequester}
+            aria-controls="grpc-test-panel" aria-keyshortcuts="Shift+T"
+            onClick={() => setShowRequester(shown => !shown)}>
+            {showRequester ? 'Hide gRPC tester' : 'Show gRPC tester'}
+        </button>
+        <div id="grpc-test-panel" hidden={!showRequester}>
+            <GrpcRequester key={project} project={project} />
+        </div>
         <GrpcJournal key={'journal-' + project} project={project} />
         {list.isError && <p role="alert">Could not load gRPC stubs.</p>}
         <ul ref={stubList} tabIndex={-1} aria-label="Configured gRPC stubs">{list.data?.map(s => <li key={s.id}>
