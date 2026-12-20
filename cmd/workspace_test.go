@@ -104,6 +104,7 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	checkTemporaryTransfer(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingReset(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMappingSave(t, call, admin, old, strconv.Itoa(original.ID))
+	checkTemporaryContract(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMetadataRead(t, call, admin, old, strconv.Itoa(original.ID))
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "write"))
 	checkCatalogue(t, call, admin, old, "shared-template")

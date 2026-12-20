@@ -176,3 +176,46 @@ func checkTemporaryTransfer(t *testing.T, call mappingCall, owner, reader, proje
 	}
 	call("DELETE", base+"/mappings", owner, "", 200)
 }
+
+func checkTemporaryContract(t *testing.T, call mappingCall, owner, reader, project string) {
+	t.Helper()
+	base := "/api/v1/projects/" + project
+	mappings := base + "/mappings"
+	contract := base + "/openapi-contract"
+	spec := `{"openapi":"3.0.3","info":{"title":"Test","version":"1"},"paths":{"/blocked":{"get":{"responses":{"200":{"$ref":"#/components/responses/Shared"}}}}},"components":{"responses":{"Shared":{"description":"shared"}}}}`
+	call("PUT", contract+"?generateDocument=true&mode=soft", owner, spec, 204)
+	read := func() string { return call("GET", contract, owner, "", 200) }
+	original := read()
+	create := func(path, body string) string {
+		t.Helper()
+		id := uuid.NewString()
+		call("POST", mappings, owner, `{"persistent":false,"uuid":"`+id+`","request":{"method":"GET","urlPath":"`+path+`"},"response":{"body":"`+body+`"}}`, 201)
+		return id
+	}
+	create("/preview", "unpublished")
+	if got := read(); got != original {
+		t.Fatal("published temporary example", got)
+	}
+	call("POST", mappings+"/reset", owner, "", 200)
+	if got := read(); got != original {
+		t.Fatal(got)
+	}
+	create("/first", "saved-one")
+	create("/second", "saved-two")
+	blocked := create("/blocked", "never published")
+	call("POST", mappings+"/save", owner, "", 409)
+	if got := read(); got != original {
+		t.Fatal("partial contract update", got)
+	}
+	if got := call("GET", mappings, reader, "", 200); strings.Count(got, `"persistent":false`) != 3 {
+		t.Fatal(got)
+	}
+	call("DELETE", mappings+"/"+blocked, owner, "", 200)
+	call("POST", mappings+"/save", owner, "", 200)
+	got := read()
+	if !strings.Contains(got, "saved-one") || !strings.Contains(got, "saved-two") || strings.Contains(got, "never published") {
+		t.Fatal(got)
+	}
+	call("DELETE", contract, owner, "", 204)
+	call("DELETE", mappings, owner, "", 200)
+}

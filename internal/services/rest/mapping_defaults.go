@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
 )
 
@@ -16,6 +17,8 @@ func mappingSetResult(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, storage.ErrAppNotFound):
 		http.NotFound(w, r)
+	case errors.Is(err, errPrototype):
+		http.Error(w, err.Error(), 409)
 	case errors.Is(err, storage.ErrConflict):
 		http.Error(w, "mapping changes conflict with current project settings or routes", 409)
 	case err != nil:
@@ -39,7 +42,7 @@ func (s *Rest) ResetMappings(w http.ResponseWriter, r *http.Request) {
 }
 
 type mappingPersister interface {
-	SaveMappings(context.Context, int) error
+	SaveMappings(context.Context, int, models.OpenAPIProjector) error
 }
 
 func (s *Rest) SaveMappings(w http.ResponseWriter, r *http.Request) {
@@ -52,5 +55,8 @@ func (s *Rest) SaveMappings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "mapping persistence unavailable", 500)
 		return
 	}
-	mappingSetResult(w, r, store.SaveMappings(r.Context(), project))
+	ctx := r.Context()
+	mappingSetResult(w, r, store.SaveMappings(ctx, project, func(c models.OpenAPIContract, saved models.RestStub) (string, error) {
+		return prototypeDocument(ctx, c, saved)
+	}))
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"SuperStub/internal/domain/models"
 	"SuperStub/internal/storage"
 	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
@@ -11,10 +12,7 @@ import (
 
 // Serialize changes to the active rows and their displaced defaults. The
 // project lock also blocks new mappings via their foreign key.
-func lockMappingSet(ctx context.Context, tx *sqlx.Tx, project int) error {
-	if err := lockProjectForWireChange(ctx, tx, project); err != nil {
-		return err
-	}
+func lockMappingRows(ctx context.Context, tx *sqlx.Tx, project int) error {
 	_, err := tx.ExecContext(ctx, "SELECT id FROM reststubs WHERE project_id=$1 ORDER BY id FOR UPDATE", project)
 	return err
 }
@@ -36,7 +34,10 @@ func (s *Storage) ResetMappings(ctx context.Context, project int) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = lockMappingSet(ctx, tx, project); err != nil {
+	if err = lockProjectForWireChange(ctx, tx, project); err != nil {
+		return err
+	}
+	if err = lockMappingRows(ctx, tx, project); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "SET CONSTRAINTS reststubs_project_name_unique,reststubs_project_route_unique DEFERRED"); err != nil {
@@ -73,14 +74,30 @@ func (s *Storage) ResetMappings(ctx context.Context, project int) error {
 	return mappingSetError(tx.Commit())
 }
 
-func (s *Storage) SaveMappings(ctx context.Context, project int) error {
+func (s *Storage) SaveMappings(ctx context.Context, project int, projectDocument models.OpenAPIProjector) error {
 	tx, err := s.beginAuditedChange(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err = lockMappingSet(ctx, tx, project); err != nil {
+	if err = lockProjectForWireChange(ctx, tx, project); err != nil {
 		return err
+	}
+	// Lock the contract before the rows, as in the single-stub write path.
+	contract, err := lockPrototypeContract(ctx, tx, project)
+	if err != nil {
+		return err
+	}
+	if err = lockMappingRows(ctx, tx, project); err != nil {
+		return err
+	}
+	if contract.GenerateDocument {
+		if projectDocument == nil {
+			return storage.ErrConflict
+		}
+		if err = projectTemporaryMappings(ctx, tx, project, contract, projectDocument); err != nil {
+			return err
+		}
 	}
 	// Include name in the SET list to fire the existing UPDATE OF triggers
 	// for audit and version history. Only the persistence flag changes.
@@ -96,4 +113,33 @@ func (s *Storage) SaveMappings(ctx context.Context, project int) error {
 		return storage.ErrConflict
 	}
 	return mappingSetError(tx.Commit())
+}
+
+// Project in local ID order just like individual writes, but publish only
+// one revision. Stream the active examples rather than retaining all bodies.
+func projectTemporaryMappings(ctx context.Context, tx *sqlx.Tx, project int, contract models.OpenAPIContract, projectDocument models.OpenAPIProjector) error {
+	rows, err := tx.QueryxContext(ctx, "SELECT * FROM reststubs WHERE project_id=$1 AND mapping_temporary ORDER BY id", project)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	original := contract.Document
+	for rows.Next() {
+		var row models.RestStub
+		if err = rows.StructScan(&row); err != nil {
+			return err
+		}
+		row.MappingTemporary = false
+		contract.Document, err = projectDocument(contract, row)
+		if err != nil {
+			return err
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if contract.Document != original {
+		_, err = tx.ExecContext(ctx, "UPDATE project_openapi_contracts SET document=$2,revision=DEFAULT WHERE project_id=$1", project, contract.Document)
+	}
+	return err
 }

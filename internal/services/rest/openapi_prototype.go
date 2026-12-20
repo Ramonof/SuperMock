@@ -54,6 +54,11 @@ func specChild(parent specObject, name string) specObject {
 }
 
 func prototypeDocument(ctx context.Context, c models.OpenAPIContract, stub models.RestStub) (string, error) {
+	// Temporary examples must not leak into the durable contract on
+	// creation or edit. SaveMappings projects them when promoted.
+	if stub.MappingTemporary {
+		return c.Document, nil
+	}
 	// Wildcards and scripts have no concrete OpenAPI operation or example.
 	if stub.Path == anyURL || stub.Method == "ANY" || (stub.Type != "text" && stub.Type != "json" && stub.Type != "base64") {
 		return c.Document, nil

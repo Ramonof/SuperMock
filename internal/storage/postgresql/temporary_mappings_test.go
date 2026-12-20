@@ -164,7 +164,7 @@ func TestTemporaryMappingSaveProjectAndAudit(t *testing.T) {
  CREATE TRIGGER skip_save BEFORE UPDATE ON reststubs FOR EACH ROW EXECUTE FUNCTION skip_save()`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveMappings(ctx, 1); !errors.Is(err, storage.ErrConflict) {
+	if err := s.SaveMappings(ctx, 1, nil); !errors.Is(err, storage.ErrConflict) {
 		t.Fatal(err)
 	}
 	var count int
@@ -175,7 +175,7 @@ func TestTemporaryMappingSaveProjectAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := s.SaveMappings(ctx, 1); err != nil {
+		if err := s.SaveMappings(ctx, 1, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
