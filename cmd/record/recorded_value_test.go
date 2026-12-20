@@ -270,3 +270,60 @@ func TestRecordingPathValuesReplay(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingXPathReplay(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(201) }))
+	defer up.Close()
+	manifest := writeManifest(t, "services: {orders: {}}\n")
+	config := writeManifest(t, `import:
+  stubTemplateTransformationRules:
+    - template:
+        request:
+          bodyPatterns:
+            - matchesXPath: {expression: "/p:order/p:id/text()", equalTo: "{{recordedValue}}"}
+              xPathNamespaces: {p: "urn:orders"}
+          headers:
+            X-Context:
+              matchesXPath: {expression: "/team/@name", equalTo: "{{recordedValue}}", caseInsensitive: true}
+`)
+	opts, err := parseOptions([]string{up.URL, "--to=local:orders", "--config", manifest, "--import-config-file", config}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, _, err := opts.handler(io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeReq := func(prefix, team, body string) *http.Request {
+		r := httptest.NewRequest("POST", prefix+"/orders", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/xml")
+		r.Header.Set("X-Context", "<team name='"+team+"'/>")
+		return r
+	}
+	for _, tc := range []struct{ body, out string }{
+		{`<order xmlns="urn:orders"><id>A&amp;B</id><note>private</note></order>`, "created"},
+		{`<order xmlns="urn:orders"><id>A</id><id>B</id></order>`, "discarded"},
+		{`<order><id>wrong namespace</id></order>`, "discarded"},
+	} {
+		w := httptest.NewRecorder()
+		proxy.ServeHTTP(w, makeReq("", "Alpha", tc.body))
+		if w.Code != 201 || w.Header().Get("X-SuperMock-Recording") != tc.out {
+			t.Fatal(tc, w.Code, w.Header())
+		}
+	}
+	data, err := readMappingBundle(opts.directory, false)
+	if err != nil || bytes.Contains(data, []byte("private")) || bytes.Contains(data, []byte("recordedValue")) {
+		t.Fatal(string(data), err)
+	}
+	service, _ := importRecordedBundle(t, opts.directory)
+	for _, tc := range []struct {
+		team, id string
+		want     int
+	}{{"alpha", "A&amp;B", 201}, {"beta", "A&amp;B", 404}, {"Alpha", "other", 404}} {
+		w := httptest.NewRecorder()
+		service.ServeStub(w, makeReq("/projects/7", tc.team, `<x:order xmlns:x="urn:orders"><x:id>`+tc.id+`</x:id></x:order>`))
+		if w.Code != tc.want {
+			t.Error(tc, w.Code, w.Body.String())
+		}
+	}
+}

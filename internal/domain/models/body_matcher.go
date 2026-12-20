@@ -201,6 +201,18 @@ func (input *bodyMatchInput) matchesAll(patterns []BodyMatcher) bool {
 	return true
 }
 
+func (input *bodyMatchInput) xmlDocument(relaxed bool) *xmlquery.Node {
+	if input.xmlDocs == nil {
+		input.xmlDocs = make(map[bool]*xmlquery.Node)
+	}
+	doc, parsed := input.xmlDocs[relaxed]
+	if !parsed {
+		doc, _ = readXMLWithPrefixes(input.body, 0, relaxed)
+		input.xmlDocs[relaxed] = doc
+	}
+	return doc
+}
+
 func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
 	switch m.operator {
 	case "not":
@@ -220,14 +232,7 @@ func (m *BodyMatcher) matches(input *bodyMatchInput) bool {
 	switch {
 	case m.xmlBody != nil || m.xmlPath != nil:
 		relaxed := m.xmlBody != nil && m.xmlBody.allowUnbound()
-		if input.xmlDocs == nil {
-			input.xmlDocs = make(map[bool]*xmlquery.Node)
-		}
-		doc, parsed := input.xmlDocs[relaxed]
-		if !parsed {
-			doc, _ = readXMLWithPrefixes(input.body, 0, relaxed)
-			input.xmlDocs[relaxed] = doc
-		}
+		doc := input.xmlDocument(relaxed)
 		if doc == nil {
 			return false
 		}

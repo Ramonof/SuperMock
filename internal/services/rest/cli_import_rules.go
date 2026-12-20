@@ -43,8 +43,8 @@ func importRequest(req *wireRequest) (*http.Request, requestTarget, *models.Requ
 	var data []byte
 	if len(req.BodyPatterns) == 1 {
 		var literal struct {
-			EqualTo, EqualToJSON *string
-			BinaryEqualTo        []byte
+			EqualTo, EqualToJSON, EqualToXML *string
+			BinaryEqualTo                    []byte
 		}
 		raw, err := json.Marshal(req.BodyPatterns[0])
 		if err != nil {
@@ -58,6 +58,8 @@ func importRequest(req *wireRequest) (*http.Request, requestTarget, *models.Requ
 			data = []byte(*literal.EqualTo)
 		case literal.EqualToJSON != nil:
 			data = []byte(*literal.EqualToJSON)
+		case literal.EqualToXML != nil:
+			data = []byte(*literal.EqualToXML)
 		default:
 			data = literal.BinaryEqualTo
 		}

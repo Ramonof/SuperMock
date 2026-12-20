@@ -96,18 +96,40 @@ func (p *xmlPathPattern) matches(doc *xmlquery.Node) (matched bool) {
 			}
 			continue
 		}
-		var value string
-		switch cursor.NodeType() {
-		case xpath.ElementNode:
-			value = selectedXML(node)
-		default:
-			value = cursor.Value()
-		}
-		if p.text.accepts([]string{value}) {
+		if p.text.accepts([]string{xpathText(cursor)}) {
 			return true
 		}
 	}
 	return false
+}
+
+func xpathText(cursor *xmlquery.NodeNavigator) string {
+	if cursor.NodeType() == xpath.ElementNode {
+		return selectedXML(cursor.Current())
+	}
+	return cursor.Value()
+}
+
+// Recording needs one unambiguous value. Do not silently take the first
+// match when a selector returns several nodes.
+func (p *xmlPathPattern) recordingValue(doc *xmlquery.Node) (value string, ok bool) {
+	if doc == nil {
+		return "", false
+	}
+	defer func() {
+		if recover() != nil {
+			value, ok = "", false
+		}
+	}()
+	it := p.expr.Select(xmlquery.CreateXPathNavigator(doc))
+	if !it.MoveNext() {
+		return "", false
+	}
+	value = xpathText(it.Current().(*xmlquery.NodeNavigator))
+	if it.MoveNext() {
+		return "", false
+	}
+	return value, true
 }
 
 // XPath selects a subtree. Preserve namespace declarations that were in

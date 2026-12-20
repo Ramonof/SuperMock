@@ -118,3 +118,24 @@ func TestRecordingPathImport(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingXPathImport(t *testing.T) {
+	rules := mustRecordingRules(t, `{"bodyPatterns":[{"matchesXPath":{"expression":"/order/id/text()","equalTo":"{{recordedValue}}"}}],"headers":{"X-Context":{"matchesXPath":{"expression":"/p:o/@team","equalTo":"{{recordedValue}}"},"xPathNamespaces":{"p":"urn:team"}}}}`)
+	data := `{"mappings":[{"request":{"method":"POST","url":"/a","bodyPatterns":[{"equalToXml":"<order><id>7</id><secret>private</secret></order>"}],"headers":{"x-context":{"equalTo":"<o xmlns='urn:team' team='A' other='private'/>"}}},"response":{"status":200}}]}`
+	mappings, err := ReadImportFile([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = mappings.Transform(rules); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(mappings)
+	for _, want := range []string{`"equalTo":"7"`, `"equalTo":"A"`, `"xPathNamespaces":{"p":"urn:team"}`} {
+		if !strings.Contains(string(got), want) || strings.Contains(string(got), "private") {
+			t.Fatal(string(got))
+		}
+	}
+	if _, err = mappings[0].stub(1); err != nil {
+		t.Fatal(err)
+	}
+}

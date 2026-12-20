@@ -3,6 +3,7 @@ package models
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -11,6 +12,9 @@ import (
 func (m BodyMatcher) RecordingOperand() (operand *string, singular bool) {
 	if p := m.jsonPath; p != nil && p.value != nil {
 		return p.value.text.EqualTo, p.expr.Normal()
+	}
+	if p := m.xmlPath; p != nil && p.text != nil {
+		return p.text.EqualTo, true
 	}
 	return m.text.EqualTo, true
 }
@@ -21,6 +25,18 @@ func (b *RequestBody) CaptureOperand(m BodyMatcher) (BodyMatcher, bool) {
 	operand, singular := m.RecordingOperand()
 	if operand == nil || !singular {
 		return BodyMatcher{}, false
+	}
+	if p := m.xmlPath; p != nil {
+		value, ok := p.recordingValue(b.input.xmlDocument(false))
+		if !ok {
+			return BodyMatcher{}, false
+		}
+		path := *p
+		text := *p.text
+		text.EqualTo = &value
+		path.text = &text
+		path.source, ok = recordedSelectorSource(p.source, value)
+		return BodyMatcher{xmlPath: &path}, ok
 	}
 	if m.jsonPath == nil {
 		raw := b.input.body
@@ -52,18 +68,55 @@ func (b *RequestBody) CaptureOperand(m BodyMatcher) (BodyMatcher, bool) {
 	if !ok {
 		return BodyMatcher{}, false
 	}
-	var spec map[string]json.RawMessage
-	if json.Unmarshal(m.jsonPath.source, &spec) != nil {
-		return BodyMatcher{}, false
+	path := *m.jsonPath
+	predicate := *path.value
+	predicate.text.EqualTo = &value
+	path.value = &predicate
+	path.source, ok = recordedSelectorSource(path.source, value)
+	return BodyMatcher{jsonPath: &path}, ok
+}
+
+func recordedSelectorSource(source json.RawMessage, value string) (json.RawMessage, bool) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(source, &fields) != nil || fields == nil || strings.ContainsRune(value, 0) {
+		return nil, false
 	}
-	spec["equalTo"], _ = json.Marshal(value)
-	raw, err := json.Marshal(spec)
-	if err != nil {
-		return BodyMatcher{}, false
+	fields["equalTo"], _ = json.Marshal(value)
+	raw, err := json.Marshal(fields)
+	return raw, err == nil
+}
+
+func (m StringMatcher) RecordingOperand() (*string, bool) {
+	if m.valueMatcher != nil {
+		return m.valueMatcher.RecordingOperand()
 	}
-	path, err := newJSONPathPattern(raw)
-	if err != nil {
-		return BodyMatcher{}, false
+	return m.EqualTo, true
+}
+
+// CaptureFieldOperand treats a missing value differently from an empty field.
+// For structured fields use the same selectors as for request bodies.
+func (m StringMatcher) CaptureFieldOperand(values []string) (StringMatcher, bool) {
+	if m.valueMatcher == nil {
+		if m.EqualTo == nil || len(values) == 0 || !utf8.ValidString(values[0]) || strings.ContainsRune(values[0], 0) {
+			return StringMatcher{}, false
+		}
+		value := values[0]
+		m.EqualTo = &value
+		return m, true
 	}
-	return BodyMatcher{jsonPath: path}, true
+	for _, raw := range values {
+		resolved, ok := NewRequestBody([]byte(raw), "").CaptureOperand(*m.valueMatcher)
+		if !ok {
+			continue
+		}
+		m.valueMatcher = &resolved
+		if resolved.jsonPath != nil {
+			m.MatchesJSONPath = resolved.jsonPath.source
+		}
+		if resolved.xmlPath != nil {
+			m.MatchesXPath = resolved.xmlPath.source
+		}
+		return m, true
+	}
+	return StringMatcher{}, false
 }

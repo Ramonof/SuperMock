@@ -1,17 +1,13 @@
 package rest
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
-	"strings"
-	"unicode/utf8"
 
 	"SuperStub/internal/domain/models"
-	"github.com/ohler55/ojg/jp"
 )
 
 var errMissingRecordedValue = errors.New("no scalar value to record")
@@ -21,7 +17,6 @@ var recordedValueToken = regexp.MustCompile(`^\{\{\s*recordedValue\s*\}\}$`)
 type recordingCapture struct {
 	field, name string
 	index       int
-	path        jp.Expr
 }
 
 func recordingCaptures(req *wireRequest) ([]recordingCapture, error) {
@@ -30,23 +25,14 @@ func recordingCaptures(req *wireRequest) ([]recordingCapture, error) {
 		"header": req.Headers, "cookie": req.Cookies, "query": req.Query, "form": req.FormParameters, "path": req.PathParameters,
 	} {
 		for name, matcher := range matchers {
-			capture := recordingCapture{field: field, name: name}
-			switch {
-			case matcher.EqualTo != nil && recordedValueToken.MatchString(*matcher.EqualTo):
-			case matcher.MatchesJSONPath != nil:
-				var spec struct{ Expression, EqualTo string }
-				if json.Unmarshal(matcher.MatchesJSONPath, &spec) != nil || !recordedValueToken.MatchString(spec.EqualTo) {
-					continue
-				}
-				path, err := jp.ParseString(spec.Expression)
-				if err != nil || !path.Normal() {
-					return nil, errors.New("recordedValue requires a single JSONPath location")
-				}
-				capture.path = path
-			default:
+			operand, singular := matcher.RecordingOperand()
+			if operand == nil || !recordedValueToken.MatchString(*operand) {
 				continue
 			}
-			captures = append(captures, capture)
+			if !singular {
+				return nil, errors.New("recordedValue requires a single JSONPath location")
+			}
+			captures = append(captures, recordingCapture{field: field, name: name})
 		}
 	}
 	for i, matcher := range req.BodyPatterns {
@@ -119,62 +105,9 @@ func (capture recordingCapture) apply(dst *wireRequest, r *http.Request, body *m
 			values = []string{cookie.Value}
 		}
 	}
-	matcher := fields[name]
-	if capture.path == nil {
-		if len(values) == 0 || !utf8.ValidString(values[0]) || strings.ContainsRune(values[0], 0) {
-			return errMissingRecordedValue
-		}
-		value := values[0]
-		matcher.EqualTo = &value
-	} else {
-		var value string
-		captured := false
-		for _, raw := range values {
-			if !utf8.ValidString(raw) || !json.Valid([]byte(raw)) {
-				continue
-			}
-			dec := json.NewDecoder(strings.NewReader(raw))
-			dec.UseNumber()
-			var doc any
-			if dec.Decode(&doc) != nil {
-				continue
-			}
-			selected, found := capture.path.FirstFound(doc)
-			if !found || selected == nil {
-				continue
-			}
-			switch v := selected.(type) {
-			case string:
-				value = v
-			case json.Number:
-				value = v.String()
-			case bool:
-				if v {
-					value = "true"
-				} else {
-					value = "false"
-				}
-			default:
-				continue
-			}
-			captured = true
-			break
-		}
-		if !captured {
-			return errMissingRecordedValue
-		}
-		var spec map[string]json.RawMessage
-		if err := json.Unmarshal(matcher.MatchesJSONPath, &spec); err != nil {
-			return err
-		}
-		spec["equalTo"], _ = json.Marshal(value)
-		raw, err := json.Marshal(map[string]any{"matchesJsonPath": spec})
-		if err != nil {
-			return err
-		}
-		if err = json.Unmarshal(raw, &matcher); err != nil {
-			return err
-		}
+	matcher, ok := fields[name].CaptureFieldOperand(values)
+	if !ok {
+		return errMissingRecordedValue
 	}
 	fields[name] = matcher
 	return nil

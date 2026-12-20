@@ -195,3 +195,19 @@ import:
 ```
 
 Для импорта нужен конкретный путь. По регулярному выражению или шаблону без исходного адреса значение не восстанавливается.
+
+### Значения XML по XPath
+
+Подстановка `recordedValue` внутри `matchesXPath.equalTo` работает для тела и полей запроса, включая заголовки. Выражение должно выбрать ровно один узел. Для элемента сохраняется его XML, для атрибута или текстового узла сохраняется только значение. При импорте источником может быть и `equalToXml`.
+
+```yaml
+import:
+  stubTemplateTransformationRules:
+    - template:
+        request:
+          bodyPatterns:
+            - matchesXPath:
+                expression: "/p:order/p:id/text()"
+                equalTo: "{{ recordedValue }}"
+              xPathNamespaces: {p: "urn:orders"}
+```
