@@ -26,6 +26,8 @@
 
 ### Журнал изменений проекта
 
+**20 декабря 2026.** REST и Runner принимают [многозначные заголовки WireMock](https://wiremock.org/docs/stubbing/#sending-response-headers). В `response_headers` можно указать массив строк. Значения `Set-Cookie` отправляются отдельными полями в исходном порядке. Шаблоны обрабатываются поэлементно, а OpenAPI и WireMock сохраняют повторения при экспорте.
+
 **20 декабря 2026.** [Runner](runner.md#запросы-gzip) распаковывает HTTP-запросы gzip для сопоставления и шаблонов в Go и Java. Проксирование сохраняет исходный gzip, если тело не менялось.
 
 **20 декабря 2026.** В [шаблонах дат](rest-templates.md) `parseDate` читает числовые поля с дополнительными ведущими нулями, включая миллисекунды, календарный год и неделю. Проверен обратный разбор результатов `dateFormat`. [Справочник WireMock Cloud](https://docs.wiremock.io/response-templating/dates-and-times) · [Числовые поля SimpleDateFormat](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/text/SimpleDateFormat.html)

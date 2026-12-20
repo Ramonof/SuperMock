@@ -315,26 +315,28 @@ func (m requestMetadata) values(part templatePart) []string {
 var errInvalidRenderedHeader = errors.New("template produced an invalid HTTP header")
 
 func renderTemplateResponse(stub *models.RestStub, renderer *templateRenderer) error {
-	var headers map[string]string
+	var headers responseHeaders
 	if stub.ResponseHeaders != "" {
 		if err := json.Unmarshal([]byte(stub.ResponseHeaders), &headers); err != nil {
 			return errors.New("invalid configured headers")
 		}
 	}
 	remaining := 64 << 10
-	for name, source := range headers {
-		value, err := renderer.render(source, remaining-len(name))
-		if err != nil {
-			return err
+	for name, values := range headers {
+		for i, source := range values {
+			value, err := renderer.render(source, remaining-len(name))
+			if err != nil {
+				return err
+			}
+			if !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
+				return errInvalidRenderedHeader
+			}
+			remaining -= len(name) + len(value)
+			if remaining < 0 {
+				return errors.New("rendered headers exceed size limit")
+			}
+			values[i] = value
 		}
-		if !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
-			return errInvalidRenderedHeader
-		}
-		remaining -= len(name) + len(value)
-		if remaining < 0 {
-			return errors.New("rendered headers exceed size limit")
-		}
-		headers[name] = value
 	}
 	rendered, err := renderer.render(stub.ResponseBody, maxTemplateOutput)
 	if err != nil {
@@ -365,16 +367,18 @@ func validateHeaderTemplates(source string, variables map[string]boundVariable) 
 	if source == "" {
 		return nil
 	}
-	var headers map[string]string
+	var headers responseHeaders
 	if err := json.Unmarshal([]byte(source), &headers); err != nil {
 		return err
 	}
-	for key, value := range headers {
+	for key, values := range headers {
 		if strings.Contains(key, "{{") || !httpguts.ValidHeaderFieldName(key) {
 			return errors.New("template header names must be literal HTTP field names")
 		}
-		if _, err := compileTemplate(value, false, variables); err != nil {
-			return fmt.Errorf("header %s: %w", key, err)
+		for _, value := range values {
+			if _, err := compileTemplate(value, false, variables); err != nil {
+				return fmt.Errorf("header %s: %w", key, err)
+			}
 		}
 	}
 	return nil

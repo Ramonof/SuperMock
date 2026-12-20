@@ -131,7 +131,7 @@ func TestResponseFaultMappingsAndSteps(t *testing.T) {
 		t.Fatal(string(data), err)
 	}
 	out, err := mappingFromStub(variant.stub(1, "/broken", "GET"))
-	if err != nil || out.Response.Fault != stub.Fault || out.Response.Status != 201 || *out.Response.Body != "original" || out.Response.Headers["X-Saved"] != "yes" {
+	if err != nil || out.Response.Fault != stub.Fault || out.Response.Status != 201 || *out.Response.Body != "original" || out.Response.Headers.first("X-Saved") != "yes" {
 		t.Fatal(out, err)
 	}
 	steps, err := models.ParseResponseSteps(`[{},{ "fault":""},{"fault":"EMPTY_RESPONSE"}]`)

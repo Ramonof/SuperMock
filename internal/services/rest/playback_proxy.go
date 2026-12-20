@@ -24,7 +24,7 @@ func validateProxyResponse(stub models.RestStub, variables map[string]boundVaria
 	if err := runnerproxy.ValidateBaseSyntax(*p.Base, p.Templated); err != nil {
 		return err
 	}
-	var headers map[string]string
+	var headers responseHeaders
 	if stub.ResponseHeaders != "" && json.Unmarshal([]byte(stub.ResponseHeaders), &headers) != nil {
 		return errors.New("invalid response headers")
 	}
@@ -44,10 +44,7 @@ func validateProxyResponse(stub models.RestStub, variables map[string]boundVaria
 			return errors.New("invalid proxy header name")
 		}
 	}
-	for name, value := range headers {
-		if !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
-			return errors.New("invalid proxy response header")
-		}
+	for name := range headers {
 		switch http.CanonicalHeaderKey(name) {
 		case "Content-Length", "Connection", "Transfer-Encoding", "Upgrade", "Trailer", "Keep-Alive", "Proxy-Connection":
 			return errors.New("proxy response framing is managed by SuperMock")

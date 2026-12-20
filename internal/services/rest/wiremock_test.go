@@ -24,7 +24,7 @@ func TestWireMockRoundTrip(t *testing.T) {
 		t.Fatal(err, out.Body.String())
 	}
 	m := bundle.Mappings[0]
-	if m.Request.Template != "/users/{id}" || *m.Request.Query["view"].EqualTo != "short" || m.Response.Headers["Content-Type"] != "application/json" {
+	if m.Request.Template != "/users/{id}" || *m.Request.Query["view"].EqualTo != "short" || m.Response.Headers.first("Content-Type") != "application/json" {
 		t.Fatal(m)
 	}
 	store := &testStore{}

@@ -320,14 +320,9 @@ func validateRestStub(stub models.RestStub) error {
 	if stub.ResponseHeaders == "" {
 		stub.ResponseHeaders = "{}"
 	}
-	var headers map[string]string
-	if err := json.Unmarshal([]byte(stub.ResponseHeaders), &headers); err != nil || headers == nil {
-		return errors.New("response_headers must be a JSON object of string values")
-	}
-	for name, value := range headers {
-		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n:") || strings.ContainsAny(value, "\r\n") {
-			return errors.New("response_headers contains an invalid header")
-		}
+	var headers responseHeaders
+	if err := json.Unmarshal([]byte(stub.ResponseHeaders), &headers); err != nil {
+		return fmt.Errorf("response_headers: %w", err)
 	}
 	return validateResponseSteps(stub)
 }
@@ -609,19 +604,16 @@ func (service *Rest) ExportOpenAPI(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal([]byte(stub.ResponseBody), &body) != nil {
 			body = stub.ResponseBody
 		}
-		var headers map[string]string
+		var headers responseHeaders
 		_ = json.Unmarshal([]byte(stub.ResponseHeaders), &headers)
-		responseHeaders := map[string]interface{}{}
-		for name, value := range headers {
-			responseHeaders[name] = map[string]interface{}{"schema": map[string]string{"type": "string"}, "example": value}
-		}
+		responseHeaders := headers.openAPI()
 		status := stub.ResponseStatus
 		if status == 0 {
 			status = 200
 		}
 		contentType := "application/json"
-		if headers["Content-Type"] != "" {
-			contentType = headers["Content-Type"]
+		if media := headers.first("Content-Type"); media != "" {
+			contentType = media
 		} else if stub.Type == "text" {
 			contentType = "text/plain"
 		} else if stub.Type == "base64" {
@@ -695,7 +687,7 @@ func (service *Rest) writeStubResponse(w http.ResponseWriter, r *http.Request, s
 }
 
 func (service *Rest) writeHTTPResponse(w http.ResponseWriter, r *http.Request, stub models.RestStub, body []byte, defaultContentType string, upstream http.Header) {
-	var headers map[string]string
+	var headers responseHeaders
 	if stub.ResponseHeaders != "" {
 		if err := json.Unmarshal([]byte(stub.ResponseHeaders), &headers); err != nil {
 			http.Error(w, "Invalid response headers configured for stub", http.StatusInternalServerError)
@@ -721,8 +713,8 @@ func (service *Rest) writeHTTPResponse(w http.ResponseWriter, r *http.Request, s
 	for name, values := range upstream {
 		targetHeaders[name] = values
 	}
-	for name, value := range headers {
-		targetHeaders.Set(name, value)
+	for name, values := range headers {
+		targetHeaders[http.CanonicalHeaderKey(name)] = values
 	}
 	if stub.OpenAPISourceKey != nil && stub.Type == "text" && len(body) == 0 {
 		defaultContentType = ""

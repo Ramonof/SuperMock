@@ -99,16 +99,14 @@ func addPrototype(doc specObject, stub models.RestStub) error {
 		status = http.StatusOK
 	}
 	media := map[string]string{"json": "application/json", "text": "text/plain", "base64": "application/octet-stream"}[stub.Type]
-	var headers map[string]string
+	var headers responseHeaders
 	_ = json.Unmarshal([]byte(stub.ResponseHeaders), &headers)
-	for name, value := range headers {
-		if strings.EqualFold(name, "Content-Type") {
-			parsed, _, err := mime.ParseMediaType(value)
-			if err != nil {
-				return err
-			}
-			media = parsed
+	if value := headers.first("Content-Type"); value != "" {
+		parsed, _, err := mime.ParseMediaType(value)
+		if err != nil {
+			return err
 		}
+		media = parsed
 	}
 	paths := specChild(doc, "paths")
 	path, code, exampleName, generated := prototypeSource(paths, stub, strconv.Itoa(status), media)

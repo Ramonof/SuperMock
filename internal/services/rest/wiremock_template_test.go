@@ -38,7 +38,7 @@ func TestWireMockResponseTemplateRoundTrip(t *testing.T) {
 	}
 }
 func TestImportWireMockRejectsUnsupportedTransformerBehavior(t *testing.T) {
-	for _, response := range []string{`{"transformers":["other"]}`, `{"transformers":["response-template"],"headers":{"{{request.path}}":"invalid dynamic name"}}`, `{"transformers":["response-template"],"body":"{{unknownHelper}}"}`} {
+	for _, response := range []string{`{"transformers":["other"]}`, `{"transformers":["response-template"],"body":"{{unknownHelper}}"}`} {
 		var m wireMapping
 		if err := json.Unmarshal([]byte(`{"request":{"urlPath":"/hello"},"response":`+response+`}`), &m); err != nil {
 			t.Fatal(err)
@@ -46,5 +46,13 @@ func TestImportWireMockRejectsUnsupportedTransformerBehavior(t *testing.T) {
 		if _, err := m.stub(2); err == nil {
 			t.Fatal("accepted", response)
 		}
+	}
+}
+
+func TestWireMockRejectsDynamicHeaderNamesAtDecode(t *testing.T) {
+	var m wireMapping
+	err := json.Unmarshal([]byte(`{"request":{"urlPath":"/hello"},"response":{"transformers":["response-template"],"headers":{"{{request.path}}":"invalid dynamic name"}}}`), &m)
+	if err == nil || err.Error() != "invalid response header name" {
+		t.Fatal("expected invalid header name", err)
 	}
 }

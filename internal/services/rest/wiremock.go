@@ -174,7 +174,7 @@ type wireResponse struct {
 	Distribution *models.DelayDistribution  `json:"delayDistribution,omitempty"`
 	Transformers []string                   `json:"transformers,omitempty"`
 	Status       int                        `json:"status"`
-	Headers      map[string]string          `json:"headers,omitempty"`
+	Headers      responseHeaders            `json:"headers,omitempty"`
 	Delay        int                        `json:"fixedDelayMilliseconds,omitempty"`
 	Body         *string                    `json:"body,omitempty"`
 	JSON         json.RawMessage            `json:"jsonBody,omitempty"`
@@ -287,7 +287,7 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 	if err != nil {
 		return wireMapping{}, err
 	}
-	res := wireResponse{Fault: s.Fault, ChunkedDelay: s.ChunkedDelay, Status: s.ResponseStatus, Delay: s.ResponseDelayMs, Distribution: s.DelayDistribution, Headers: map[string]string{}}
+	res := wireResponse{Fault: s.Fault, ChunkedDelay: s.ChunkedDelay, Status: s.ResponseStatus, Delay: s.ResponseDelayMs, Distribution: s.DelayDistribution, Headers: responseHeaders{}}
 	if res.Status == 0 {
 		res.Status = 200
 	}
@@ -342,7 +342,7 @@ func mappingFromStub(s models.RestStub) (wireMapping, error) {
 		}
 	}
 	if !hasType && defaultType != "" {
-		res.Headers["Content-Type"] = defaultType
+		res.Headers["Content-Type"] = []string{defaultType}
 	}
 	m := wireMapping{Name: s.Name, Priority: s.Priority, Request: &req, Response: &res}
 	// Keep durable snapshots byte-compatible with previous exports.
@@ -562,7 +562,7 @@ func (m wireMapping) stub(project int) (models.RestStub, error) {
 		}
 	}
 	if res.Headers == nil {
-		res.Headers = map[string]string{}
+		res.Headers = responseHeaders{}
 	}
 	headers, _ := json.Marshal(res.Headers)
 	params, _ := json.Marshal(query)
