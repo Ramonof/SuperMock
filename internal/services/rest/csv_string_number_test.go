@@ -11,9 +11,16 @@ import (
 
 type stringNumberCase struct{ where, ids string }
 
+func (tc stringNumberCase) query() string {
+	if strings.Contains(tc.where, "ORDER BY ") {
+		return tc.where
+	}
+	return tc.where + " ORDER BY id"
+}
+
 func checkStringNumbers(t *testing.T, cases []stringNumberCase) {
 	t.Helper()
-	req := httptest.NewRequest("POST", "/?q=Tea&suffix=ea", strings.NewReader(`{"item":"Tea"}`))
+	req := httptest.NewRequest("POST", "/?q=Tea&suffix=ea&target=2.5", strings.NewReader(`{"item":"Tea"}`))
 	meta := newRequestMetadata(req, "/")
 	table, err := (models.CSVSourceData{Contents: "id,name,qty\na, Tea,1\nb,TEA ,2\nc,Cocoa,3\nd,猫😀,4", ColumnTypes: models.CSVColumnTypes{"qty": {Type: "INTEGER"}}}).Table()
 	if err != nil {
@@ -21,7 +28,7 @@ func checkStringNumbers(t *testing.T, cases []stringNumberCase) {
 	}
 	t.Run("csv", func(t *testing.T) {
 		for _, tc := range cases {
-			f, err := parseCSVFilter(&models.CSVBinding{Name: "catalog", Where: tc.where + " ORDER BY id"})
+			f, err := parseCSVFilter(&models.CSVBinding{Name: "catalog", Where: tc.query()})
 			if err != nil {
 				t.Fatalf("%s: %v", tc.where, err)
 			}
@@ -54,14 +61,14 @@ func checkStringNumbers(t *testing.T, cases []stringNumberCase) {
 			}
 			data += ") t"
 			for _, tc := range cases {
-				f, err := parseCSVFilter(&models.CSVBinding{Name: "catalog", Where: tc.where})
+				f, err := parseCSVFilter(&models.CSVBinding{Name: "catalog", Where: tc.query()})
 				if err != nil {
 					t.Fatal(err)
 				}
 				if err = f.prepareRequest(&meta, req); err != nil {
 					t.Fatal(err)
 				}
-				checkFilterRows(t, db, driver, data, meta, tc.where+" ORDER BY id", tc.ids)
+				checkFilterRows(t, db, driver, data, meta, tc.query(), tc.ids)
 			}
 		})
 	}

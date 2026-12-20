@@ -282,21 +282,26 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 		} else {
 			sql.WriteByte(',')
 		}
-		var expr strings.Builder
-		key.ops.write(&expr, func() {
-			expr.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column))
-		})
-		column := expr.String()
+		writeKey := func() {
+			if key.expr != nil {
+				writeNumber(key.expr)
+				return
+			}
+			key.ops.write(&sql, func() { sql.WriteString("t." + dbsource.QuoteIdentifier(driver, key.column)) })
+		}
 		emulate := driver == "mysql" || driver == "sqlserver"
 		if key.nulls != "" && emulate {
 			// Sort null and non-null groups independently of the value direction.
-			sql.WriteString("CASE WHEN " + column + " IS NULL THEN 0 ELSE 1 END")
+			// Render twice so every positional placeholder gets a matching argument.
+			sql.WriteString("CASE WHEN ")
+			writeKey()
+			sql.WriteString(" IS NULL THEN 0 ELSE 1 END")
 			if key.nulls == "LAST" {
 				sql.WriteString(" DESC")
 			}
 			sql.WriteByte(',')
 		}
-		sql.WriteString(column)
+		writeKey()
 		if key.desc {
 			sql.WriteString(" DESC")
 		}

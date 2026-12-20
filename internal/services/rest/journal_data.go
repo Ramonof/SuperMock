@@ -68,7 +68,7 @@ func (s *Rest) journalDataExists(r *http.Request, binding *models.CSVBinding, ru
 		}
 	}
 	for _, key := range filter.order {
-		if len(table.Columns) != 0 && key.index(table) < 0 {
+		if len(table.Columns) != 0 && !key.valid(table) {
 			return nil, errors.New("unknown or incompatible order column in data-exists")
 		}
 	}

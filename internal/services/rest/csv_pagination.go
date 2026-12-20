@@ -28,7 +28,11 @@ func (p *csvPredicateParser) pageBound(keyword string, fallback int) (int, *temp
 }
 
 func (f csvFilter) bodyFields() csvBodyFields {
-	return f.predicate.bodyFields() | csvFieldBody(f.limitRef) | csvFieldBody(f.offsetRef)
+	fields := f.predicate.bodyFields() | csvFieldBody(f.limitRef) | csvFieldBody(f.offsetRef)
+	for _, key := range f.order {
+		fields |= key.expr.bodyFields()
+	}
+	return fields
 }
 
 // Do not allow missing or malformed input to silently drop a bound. Filters
