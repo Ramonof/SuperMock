@@ -11,14 +11,19 @@ import (
 type PlaybackOpenAPI struct{ contract cachedContract }
 
 func NewPlaybackOpenAPI(data []byte, mode string, warn func(string)) (*PlaybackOpenAPI, error) {
-	if mode != "soft" && mode != "hard" {
-		return nil, errors.New("expected soft or hard OpenAPI validation")
+	if mode != "soft" && mode != "hard" && mode != "hard-spec" {
+		return nil, errors.New("expected soft, hard or hard-spec OpenAPI validation")
 	}
-	router, err := compileContract(context.Background(), string(data), true)
+	document := string(data)
+	router, err := compileContract(context.Background(), document, true)
 	if err != nil {
 		return nil, err
 	}
-	return &PlaybackOpenAPI{contract: cachedContract{router: router, soft: mode == "soft", validateResponses: true, warn: warn}}, nil
+	contract := cachedContract{router: router, soft: mode == "soft", validateResponses: true, warn: warn}
+	if mode == "hard-spec" {
+		contract.errorMedia = indexContractMedia(document)
+	}
+	return &PlaybackOpenAPI{contract: contract}, nil
 }
 
 // PlaybackResponseCheck validates a rendered JVM reply before headers are
@@ -34,7 +39,7 @@ func (p *PlaybackOpenAPI) CheckRequest(w http.ResponseWriter, r *http.Request) (
 		if err := validateRenderedResponse(r.Context(), check.response, status, header, body); err != nil {
 			check.addIssues("response", err)
 			if !check.soft {
-				writeContractError(w, http.StatusInternalServerError, err)
+				check.writeError(w, http.StatusInternalServerError, err)
 				return false
 			}
 		}

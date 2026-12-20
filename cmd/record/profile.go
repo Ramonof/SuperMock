@@ -220,12 +220,12 @@ func parseRecorderManifest(config, profile string, raw []byte) (recorderManifest
 		if s.OpenAPI != nil && s.OpenAPI.ValidationMode != nil {
 			switch *s.OpenAPI.ValidationMode {
 			case "none":
-			case "soft", "hard":
+			case "soft", "hard", "hard-spec":
 				if strings.EqualFold(s.Type, "grpc") {
 					return m, fmt.Errorf("service %s: open_api validation requires HTTP", name)
 				}
 			default:
-				return m, fmt.Errorf("service %s: expected open_api.validation_mode none, soft or hard", name)
+				return m, fmt.Errorf("service %s: expected open_api.validation_mode none, soft, hard or hard-spec", name)
 			}
 		}
 		if s.HTTPS != nil {
