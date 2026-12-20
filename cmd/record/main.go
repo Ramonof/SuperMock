@@ -191,8 +191,11 @@ func newAdminClient(api string) (*adminClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &adminClient{base: endpoint + "/api/v1", token: token, client: client}, nil
+	return &adminClient{base: endpoint + "/api/v1", token: token, client: managementHTTPClient()}, nil
+}
+
+func managementHTTPClient() *http.Client {
+	return &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 func (c *adminClient) post(ctx context.Context, path string, data []byte) (*http.Response, error) {
@@ -398,6 +401,8 @@ func runCommand(args []string, stdout, stderr io.Writer) error {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "login":
+			return loginCommand(ctx, args[1:], os.Stdin, stdout, stderr)
 		case "whoami":
 			return whoamiCommand(ctx, args[1:], stdout, stderr)
 		case "logout":
