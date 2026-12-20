@@ -524,11 +524,10 @@ class ExtensionHost implements Container {
             throw new IllegalArgumentException();
     }
 
-    private void prepare(StubMapping mapping, String namespace) {
+    private void prepare(StubMapping mapping, boolean allowFile) {
         var response = mapping.getResponse();
         if (response != null) checkChunks(response.getChunkedDribbleDelay());
-        if (mapping.getRequest() == null || response == null || (response.specifiesBodyFile()
-                && (namespace == null || !response.getBodyFileName().startsWith(namespace))))
+        if (mapping.getRequest() == null || response == null || (response.specifiesBodyFile() && !allowFile))
             throw new IllegalArgumentException();
         if (response.isProxyResponse()) {
             var meta = mapping.getMetadata();
@@ -557,18 +556,32 @@ class ExtensionHost implements Container {
         var bundle = json.startsWith("{") ? Json.read(json, Bundle.class)
                 : new Bundle(Json.read(json, StubMapping[].class), new int[0], Map.of());
         var mappings = bundle.mappings();
-        var nextFiles = Map.copyOf(bundle.files());
+        var nextFiles = new HashMap<String,byte[]>();
         var templates = app.getExtensions().getTemplateEngine();
         for (int i = 0; i < mappings.length; i++) {
-            prepare(mappings[i], i + "/");
             var response = mappings[i].getResponse();
-            if (response.specifiesBodyFile()) templates.getUncachedTemplate(response.getBodyFileName());
+            // A leading colon is reserved for mapping-specific file sets.
+            // A static name must have its own validated entry from the host.
+            String name = response == null ? null : response.getBodyFileName();
+            boolean scoped = name != null && name.startsWith(":" + i + "/");
+            prepare(mappings[i], scoped || (name != null && bundle.files().containsKey(i + "/" + name)));
+            if (scoped) templates.getUncachedTemplate(name);
         }
-        for (var entry : nextFiles.entrySet()) {
+        for (var entry : bundle.files().entrySet()) {
             String path = entry.getKey();
-            int index = Integer.parseInt(path.substring(0, path.indexOf('/')));
-            var params = mappings[index].getResponse().getTransformerParameters();
-            if (params == null || !Boolean.TRUE.equals(params.get("disableBodyFileTemplating")))
+            int slash = path.indexOf('/');
+            int index = Integer.parseInt(path.substring(0, slash));
+            var response = mappings[index].getResponse();
+            String key = response.getBodyFileName().startsWith(":")
+                ? ":" + path : path.substring(slash + 1);
+            // Static references may repeat, but a single snapshot cannot
+            // contain two different versions of the same file.
+            byte[] previous = nextFiles.putIfAbsent(key, entry.getValue());
+            if (previous != null && !Arrays.equals(previous, entry.getValue()))
+                throw new IllegalArgumentException("inconsistent response file");
+            var params = response.getTransformerParameters();
+            if (response.getTransformers() != null && response.getTransformers().contains("response-template")
+                    && (params == null || !Boolean.TRUE.equals(params.get("disableBodyFileTemplating"))))
                 templates.getUncachedTemplate(new String(entry.getValue(), StandardCharsets.UTF_8));
         }
 
@@ -582,7 +595,7 @@ class ExtensionHost implements Container {
         try {
             if (loaded) app.resetToDefaultMappings();
             var defaults = app.listAllStubMappings().getMappings();
-            for (var mapping : defaults) prepare(mapping, null);
+            for (var mapping : defaults) prepare(mapping, false);
             // Avoid persisting YAML mappings to the worker's default file
             // source, which would load stale copies during the next reset.
             app.loadMappingsUsing(store -> {
@@ -598,7 +611,7 @@ class ExtensionHost implements Container {
             if (bundle.bodyFiles() != null)
                 for (int index : bundle.bodyFiles()) files.add(mappings[index].getId());
             csv.register(mappings, defaults);
-            responseFiles.data = nextFiles;
+            responseFiles.data = Map.copyOf(nextFiles);
             fileMappings = files;
             callbacks.ids = webhookIDs;
             limits.active = active;

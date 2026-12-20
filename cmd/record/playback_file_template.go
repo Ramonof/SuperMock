@@ -188,15 +188,19 @@ func (c *playbackFileCatalog) collect(dir, name string, index int, res rawObject
 		}
 	}()
 	dynamic := strings.Contains(name, "{{")
-	if !dynamic && !disable && listed == nil && embedded == nil {
+	static := !dynamic && listed == nil && embedded == nil
+	if static && !disable && !c.java {
 		return false, nil
 	}
 	var transformers []string
-	if json.Unmarshal(res["transformers"], &transformers) != nil || !slices.Contains(transformers, "response-template") {
-		if !dynamic && listed == nil && embedded == nil {
+	templated := json.Unmarshal(res["transformers"], &transformers) == nil && slices.Contains(transformers, "response-template")
+	if !templated {
+		if !static {
+			return false, errors.New("templated bodyFileName requires response-template")
+		}
+		if !c.java {
 			return false, nil
 		}
-		return false, errors.New("templated bodyFileName requires response-template")
 	}
 	set := rest.PlaybackFileTemplate{Literal: disable}
 	if embedded != nil {
@@ -256,7 +260,7 @@ func (c *playbackFileCatalog) collect(dir, name string, index int, res rawObject
 		return false, errors.New("too many response file candidates")
 	}
 	for path, body := range set.Files {
-		if (c.java || c.publish) && !disable && (!utf8.Valid(body) || slices.Contains(body, byte(0))) {
+		if (c.java || c.publish) && templated && !disable && (!utf8.Valid(body) || slices.Contains(body, byte(0))) {
 			return false, fmt.Errorf("binary response file %q requires disableBodyFileTemplating", path)
 		}
 		if !c.publish {
@@ -275,9 +279,12 @@ func (c *playbackFileCatalog) collect(dir, name string, index int, res rawObject
 	}
 	c.templates[index] = set
 	if c.java {
-		// WireMock resolves the filename after its request filters. Isolate each
-		// mapping so a name cannot select another rule's files.
-		res["bodyFileName"], _ = json.Marshal(fmt.Sprintf("%d/%s", index, name))
+		// Preserve ordinary names for Java transformers. A colon is never
+		// legal in a static path, so even a file named "0/page" cannot be
+		// selected by mapping zero's dynamic filename.
+		if !static {
+			res["bodyFileName"], _ = json.Marshal(fmt.Sprintf(":%d/%s", index, name))
+		}
 		return true, nil
 	}
 	// Compile the path as a normal response template, then render the chosen

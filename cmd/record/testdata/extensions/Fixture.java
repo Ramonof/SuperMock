@@ -105,6 +105,20 @@ public class Fixture implements ExtensionFactory {
         );
     }
 
+    public static class FileIdentity implements ResponseDefinitionTransformerV2 {
+        public String getName() { return "fixture-file"; }
+        public boolean applyGlobally() { return false; }
+        public ResponseDefinition transform(ServeEvent event) {
+            var response = event.getResponseDefinition();
+            if (!response.specifiesBodyFile()) {
+                return new com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder()
+                    .withStatus(409).withBody("missing file reference").build();
+            }
+            return com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder.like(response)
+                .withHeader("X-File-Name", response.getBodyFileName()).build();
+        }
+    }
+
     public static class TransformProxy implements ResponseDefinitionTransformerV2 {
         public String getName() { return "fixture-forward"; }
         public boolean applyGlobally() { return false; }
