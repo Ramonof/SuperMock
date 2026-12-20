@@ -56,7 +56,7 @@ func (p *runnerPlan) run(ctx context.Context, out, log io.Writer, control *recor
 			// A failed mode switch can start this same plan again.
 			services = append([]options(nil), p.services...)
 			for i := range services {
-				if _, ok := services[i].playback.(*playbackService); ok {
+				if _, ok := services[i].playback.(*playbackService); ok || services[i].grpcPlayback != nil {
 					services[i].telemetry = telemetry
 				}
 			}

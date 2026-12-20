@@ -11,6 +11,9 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/genproto/googleapis/rpc/code"
+	grpcCodes "google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 )
 
 type Provider struct {
@@ -18,12 +21,20 @@ type Provider struct {
 	tracer       trace.Tracer
 	logger       log.Logger
 	httpDuration metric.Float64Histogram
+	rpcDuration  metric.Float64Histogram
 }
 
 func (p *Provider) instruments(m metric.Meter) error {
-	h, err := m.Float64Histogram("http.server.request.duration", metric.WithUnit("s"),
-		metric.WithExplicitBucketBoundaries(0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10))
-	p.httpDuration = h
+	histogram := func(name string) (metric.Float64Histogram, error) {
+		return m.Float64Histogram(name, metric.WithUnit("s"),
+			metric.WithExplicitBucketBoundaries(0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10))
+	}
+	var err error
+	p.httpDuration, err = histogram("http.server.request.duration")
+	if err != nil {
+		return err
+	}
+	p.rpcDuration, err = histogram("rpc.server.call.duration")
 	return err
 }
 
@@ -66,6 +77,38 @@ func (p *Provider) HTTP(r *http.Request, service string) (*http.Request, *Reques
 
 func (q *Request) EndHTTP(status int, bytes int64) {
 	q.end(attribute.Int("http.response.status_code", status), status == 0 || status >= 500, attribute.Int64("http.response.body.size", bytes))
+}
+
+// RPC accepts only a descriptor-backed method name or the _OTHER fallback.
+func (p *Provider) RPC(ctx context.Context, service, method string) (context.Context, *Request) {
+	carrier := propagation.MapCarrier{}
+	for _, key := range []string{"traceparent", "tracestate"} {
+		if values := metadata.ValueFromIncomingContext(ctx, key); len(values) == 1 {
+			carrier.Set(key, values[0])
+		}
+	}
+	ctx = propagation.TraceContext{}.Extract(ctx, carrier)
+	q := p.start(ctx, service, method, "gRPC request completed", p.rpcDuration, attribute.String("rpc.system.name", "grpc"), attribute.String("rpc.method", method))
+	return q.ctx, q
+}
+
+func (q *Request) EndRPC(status grpcCodes.Code, bytes int) {
+	name, ok := code.Code_name[int32(status)]
+	if !ok {
+		status = grpcCodes.Unknown
+		name = "UNKNOWN"
+	}
+	failed := false
+	switch status {
+	case grpcCodes.Unknown, grpcCodes.DeadlineExceeded, grpcCodes.Unimplemented, grpcCodes.Internal, grpcCodes.Unavailable, grpcCodes.DataLoss:
+		failed = true
+		typ := attribute.String("error.type", name)
+		q.attrs = append(q.attrs, typ)
+		if q.span != nil {
+			q.span.SetAttributes(typ)
+		}
+	}
+	q.end(attribute.String("rpc.status_code", name), failed, attribute.Int("supermock.rpc.response.bytes", bytes))
 }
 
 func (q *Request) end(status attribute.KeyValue, failed bool, size attribute.KeyValue) {
