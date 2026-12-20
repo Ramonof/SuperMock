@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SuperMock CLI · {{.Title}}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f7;color:#162931;font:16px/1.5 system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:clamp(28px,12vh,116px) 18px 36px}
+header{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:720;letter-spacing:-.5px;margin-bottom:22px}
+.mark{display:grid;place-items:center;height:36px;width:36px;border-radius:10px;background:#154638;color:#bcf8d7;font:700 18px monospace}
+section{background:white;box-shadow:0 8px 32px #1029300a;border:1px solid #dbe2e6;border-radius:18px;padding:clamp(21px,5vw,34px)}
+h1{font-size:26px;line-height:1.23;letter-spacing:-.8px;margin:0 0 10px}
+p{font-size:14px;color:#49616c;margin:0 0 16px}
+code{display:block;padding:12px 14px;border-radius:8px;font-size:14px;color:#154638;background:#eff7f2;overflow-wrap:anywhere}
+label{display:block;font-size:14px;font-weight:620;margin:18px 0 6px}
+input,button{width:100%;font:inherit;border-radius:9px;padding:11px 13px}
+input{background:white;color:inherit;border:1px solid #acbcc3}
+input:focus-visible,button:focus-visible{outline:3px solid #96dab8;outline-offset:2px}
+button{background:#165843;color:white;font-weight:650;border:0;cursor:pointer;margin-top:24px}
+button:hover{background:#0e4835}
+button.secondary{background:none;color:#425a64;margin-top:3px}
+button.secondary:hover{background:#f4f6f7}
+footer{margin:18px 4px;color:#526873;font-size:13px}
+[role=alert]{background:#fff2ec;border-radius:8px;color:#962e13;padding:10px 12px;margin:16px 0 0}
+</style>
+</head>
+<body>
+<main>
+<header><span class="mark" aria-hidden="true">&gt;_</span> SuperMock CLI</header>
+<section>
+<h1>{{.Title}}</h1>
+<p>{{.Message}}</p>
+<code>{{.Endpoint}}</code>
+{{if .Form}}
+{{if .Failed}}<p role="alert">Sign-in failed. Check your credentials and server connection, then try again.</p>{{end}}
+<form method="post" autocomplete="off">
+<label for="user">Username</label>
+<input id="user" name="user" required maxlength="80" autocapitalize="none" spellcheck="false" autofocus>
+<label for="password">Password</label>
+<input id="password" name="password" type="password" required maxlength="72">
+<button type="submit" name="action" value="login">Sign in to CLI</button>
+</form>
+<form method="post">
+<button class="secondary" name="action" value="cancel">Cancel</button>
+</form>
+{{end}}
+</section>
+<footer>{{if .Form}}Continue only if you started this login in your terminal. The CLI saves the session on this computer. Your password is not stored.{{else}}You can close this tab and return to the terminal.{{end}}</footer>
+</main>
+</body>
+</html>

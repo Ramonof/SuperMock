@@ -14,6 +14,8 @@ import (
 	"strings"
 )
 
+var errSaveSession = errors.New("could not save CLI session")
+
 func loginEndpoint(cfg cliConfig, api string) (string, error) {
 	endpoint, err := cfg.endpoint(api)
 	if err != nil {
@@ -69,12 +71,19 @@ func loginCommand(ctx context.Context, args []string, in io.Reader, out, diag io
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	fs.SetOutput(diag)
 	api := fs.String("api", "", "SuperMock server URL to remember after successful login")
-	user := fs.String("user", "", "SuperMock username (read password from terminal or stdin)")
+	user := fs.String("user", "", "use terminal login with this username instead of browser login")
+	manual := fs.Bool("no-browser", false, "print the local login URL without opening it")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || strings.TrimSpace(*user) == "" {
-		return errors.New("usage: login --user NAME [--api URL]")
+	hasUser := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "user" {
+			hasUser = true
+		}
+	})
+	if fs.NArg() != 0 || hasUser && (*manual || strings.TrimSpace(*user) == "") {
+		return errors.New("usage: login [--user NAME | --no-browser] [--api URL]")
 	}
 	cfg, err := readCLIConfig()
 	if err != nil {
@@ -84,18 +93,38 @@ func loginCommand(ctx context.Context, args []string, in io.Reader, out, diag io
 	if err != nil {
 		return err
 	}
-	password, err := promptCLIValue(in, diag, "Password for "+sourceLabel(*user)+" at "+endpoint+": ", true)
+	login := func(ctx context.Context, name, password string) (cliIdentity, error) {
+		account, token, err := loginWithPassword(ctx, endpoint, name, password)
+		if err != nil {
+			return cliIdentity{}, err
+		}
+		if err = ctx.Err(); err != nil {
+			return cliIdentity{}, err
+		}
+		next := cfg
+		if *api != "" {
+			next.Endpoint = endpoint
+		}
+		if err = next.setToken(endpoint, token); err != nil {
+			return cliIdentity{}, fmt.Errorf("%w: %w", errSaveSession, err)
+		}
+		return account, nil
+	}
+	var account cliIdentity
+	if *user == "" {
+		open := openLoginBrowser
+		if *manual {
+			open = nil
+		}
+		account, err = runBrowserLogin(ctx, endpoint, diag, open, login)
+	} else {
+		password, readErr := promptCLIValue(in, diag, "Password for "+sourceLabel(*user)+" at "+endpoint+": ", true)
+		if readErr != nil {
+			return readErr
+		}
+		account, err = login(ctx, *user, password)
+	}
 	if err != nil {
-		return err
-	}
-	account, token, err := loginWithPassword(ctx, endpoint, *user, password)
-	if err != nil {
-		return err
-	}
-	if *api != "" {
-		cfg.Endpoint = endpoint
-	}
-	if err = cfg.setToken(endpoint, token); err != nil {
 		return err
 	}
 	if _, source := environmentToken(); source != "" {
