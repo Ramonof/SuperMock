@@ -595,3 +595,13 @@ func TestImportMountebankLookupSources(t *testing.T) {
 		t.Fatal(store.saved)
 	}
 }
+
+func TestImportWireMockExportPage(t *testing.T) {
+	store, api := importServer(t)
+	root := t.TempDir()
+	const id = "9352b0db-652b-470b-9067-783b9dfda783"
+	writePlayback(t, root, "export.json", `{"mappings":[{"id":"`+id+`","uuid":"`+id+`","persistent":true,`+singleImport[1:]+`],"meta":{"total":2}}`)
+	if got := runImport(t, api, filepath.Join(root, "export.json")); got != "imported 1\n" || len(store.saved) != 1 || store.saved[0].Path != "/test" {
+		t.Fatal(got, store.saved)
+	}
+}

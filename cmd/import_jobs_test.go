@@ -90,6 +90,14 @@ func checkImportJobs(t *testing.T, router http.Handler, call mappingCall, owner,
 		t.Fatal(done)
 	}
 	newID := done.Job.Outcome.Mappings[0].ID
+	exported := call("GET", base+"/mappings", reader, "", 200)
+	reloaded := run(exported)
+	if reloaded.Job.Status != "COMPLETE" || len(reloaded.Job.Outcome.Mappings) != 2 {
+		t.Fatal(reloaded)
+	}
+	if got := call("GET", base+"/mappings", reader, "", 200); got != exported {
+		t.Fatal("mapping identities or contents changed during reimport", got)
+	}
 	call("GET", base+"/mappings/"+newID, reader, "", 200)
 	if raw := call("GET", "/projects/"+project+"/jobs-next", "", "", 200); raw != "second" {
 		t.Fatal(raw)

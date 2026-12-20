@@ -32,12 +32,22 @@ func decodeWireMappings(data []byte) ([]wireMapping, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if _, bulk := fields["mappings"]; bulk {
-		var bundle wireBundle
+		// A GET /mappings export includes the total number of matches, even
+		// when the response contains just one page. Import only supplied rows.
+		var bundle struct {
+			wireBundle
+			Meta *struct {
+				Total *int `json:"total"`
+			} `json:"meta"`
+		}
 		if err := dec.Decode(&bundle); err != nil {
 			return nil, err
 		}
 		if bundle.Mappings == nil {
 			return nil, errors.New("mappings must be an array")
+		}
+		if _, hasMeta := fields["meta"]; hasMeta && (bundle.Meta == nil || bundle.Meta.Total == nil || *bundle.Meta.Total < len(bundle.Mappings)) {
+			return nil, errors.New("meta.total must cover all supplied mappings")
 		}
 		return bundle.Mappings, nil
 	}

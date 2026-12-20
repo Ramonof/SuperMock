@@ -280,3 +280,17 @@ func TestImportJobDuplicatePolicies(t *testing.T) {
 		t.Fatal(a, b)
 	}
 }
+
+func TestImportJobMappingPage(t *testing.T) {
+	for _, meta := range []string{`{"total":1}`, `{"total":12}`} {
+		rows, err := (importInput{file: []byte(`{"mappings":[` + jobMappingExample + `],"meta":` + meta + `}`)}).rows(7)
+		if err != nil || len(rows) != 1 {
+			t.Fatal(meta, err, rows)
+		}
+	}
+	for _, meta := range []string{`null`, `{}`, `{"total":0}`, `{"total":1,"other":0}`, `{"total":-1}`, `{"total":"2"}`} {
+		if _, err := (importInput{file: []byte(`{"mappings":[` + jobMappingExample + `],"meta":` + meta + `}`)}).rows(7); err == nil {
+			t.Fatal(meta)
+		}
+	}
+}
