@@ -121,9 +121,9 @@ func (m modeRequest) prepare(stderr io.Writer) (*runnerPlan, error) {
 			if value == "" || err != nil || e != nil || want != got || *config != "" || *dir == "" {
 				return nil, errors.New("unconfigured runner directory")
 			}
-		case "watch":
+		case "watch", "disable-http2-plain", "disable-http2-tls":
 			if recording {
-				return nil, errors.New("watch requires serve")
+				return nil, errors.New(key + " requires serve")
 			}
 		case "include-services", "max-batch-requests", "max-batch-bytes", "local":
 			if !recording {

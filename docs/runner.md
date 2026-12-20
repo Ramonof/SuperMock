@@ -73,6 +73,12 @@ services:
 
 Входной поток gzip и результат распаковки по отдельности ограничены 20 МиБ. При превышении лимита возвращается HTTP 413, при повреждении потока — HTTP 400. Проверки выполняются до выбора заглушки. Для сопоставления тела действуют и обычные лимиты выбранного режима. Прокси сохраняет исходные байты неизменённого запроса. При замене тела фильтром и сохранении `Content-Encoding: gzip` новое тело сжимается перед отправкой.
 
+## HTTP/2
+
+В режимах `run` и `serve` HTTP-сервисы принимают HTTP/1.1 и HTTP/2. На HTTPS выбор протокола идёт через ALPN. На порту без TLS клиент HTTP/2 должен сразу начать соединение в этом протоколе, например `curl --http2-prior-knowledge http://127.0.0.1:8080/items`. Переключение через `Upgrade: h2c` не поддерживается.
+
+[Флаги WireMock](https://wiremock.org/docs/standalone/java-jar/) `--disable-http2-plain` и `--disable-http2-tls` независимо отключают HTTP/2 для обычного HTTP и HTTPS. У SuperMock есть переменные `WMC_RUN_DISABLE_HTTP2_PLAIN` и `WMC_RUN_DISABLE_HTTP2_TLS`. В конфигурации переключения режима `serve` используйте ключи `disable-http2-plain` и `disable-http2-tls`. Параметры не меняют gRPC и отдельный порт управления.
+
 ## Передача ответов HTTP/1.1
 
 Команды `run` и `serve` поддерживают [параметр WireMock Standalone](https://wiremock.org/docs/configuration/#transfer-encoding) `--use-chunked-encoding`. Правило применяется и при работе с Java-расширениями.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -19,19 +20,20 @@ import (
 )
 
 type playbackConfig struct {
-	loggedResponseLimit *int
-	chunked             string
-	disableGzip         bool
-	journalEntries      int
-	proxyOrigins        runnerproxy.Origins
-	webhookOrigins      runnerproxy.Origins
-	coreJar             string
-	requestLogLevel     string
-	manifest            string
-	tlsCertOut          string
-	profile             string
-	adminPort           int
-	watch               bool
+	disableHTTP2Plain, disableHTTP2TLS bool
+	loggedResponseLimit                *int
+	chunked                            string
+	disableGzip                        bool
+	journalEntries                     int
+	proxyOrigins                       runnerproxy.Origins
+	webhookOrigins                     runnerproxy.Origins
+	coreJar                            string
+	requestLogLevel                    string
+	manifest                           string
+	tlsCertOut                         string
+	profile                            string
+	adminPort                          int
+	watch                              bool
 }
 
 func parsePlayback(args []string, stderr io.Writer) (playbackConfig, error) {
@@ -44,6 +46,8 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	fs.SetOutput(stderr)
 	requestLogFlags(fs, &cfg.requestLogLevel)
 	fs.StringVar(&cfg.chunked, "use-chunked-encoding", "always", "HTTP/1.1 transfer policy: always, never, or body_file")
+	fs.BoolVar(&cfg.disableHTTP2Plain, "disable-http2-plain", false, "disable cleartext HTTP/2 for playback services")
+	fs.BoolVar(&cfg.disableHTTP2TLS, "disable-http2-tls", false, "disable HTTP/2 over TLS for playback services")
 	fs.BoolVar(&cfg.disableGzip, "disable-gzip", false, "disable gzip compression of HTTP responses")
 	fs.StringVar(&cfg.tlsCertOut, "tls-cert-out", "", "write the generated public localhost certificate to a new PEM file")
 	fs.BoolVar(&cfg.watch, "watch", false, "reload changed mapping files while serving")
@@ -83,7 +87,7 @@ func playbackFlags(args []string, stderr io.Writer, serve bool) (playbackConfig,
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
-	if err := runnerDefaults(fs, "WMC_RUN_", "request-log-level", "wiremock-dir", "config", "profile", "watch", "disable-gzip", "use-chunked-encoding"); err != nil {
+	if err := runnerDefaults(fs, "WMC_RUN_", "request-log-level", "wiremock-dir", "config", "profile", "watch", "disable-gzip", "use-chunked-encoding", "disable-http2-plain", "disable-http2-tls"); err != nil {
 		return cfg, err
 	}
 	if serve {
@@ -184,6 +188,10 @@ func preparePlayback(cfg playbackConfig, stderr io.Writer) (*runnerPlan, error) 
 		group.services = append(group.services, instance)
 		if opt.grpcPlayback == nil {
 			opt.playback = instance
+			opt.playbackProtocols = new(http.Protocols)
+			opt.playbackProtocols.SetHTTP1(true)
+			opt.playbackProtocols.SetHTTP2(!cfg.disableHTTP2TLS)
+			opt.playbackProtocols.SetUnencryptedHTTP2(!cfg.disableHTTP2Plain)
 		}
 		opt.tlsCertOut = cfg.tlsCertOut
 		opt.requestLog.level = cfg.requestLogLevel

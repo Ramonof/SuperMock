@@ -29,20 +29,21 @@ import (
 )
 
 type options struct {
-	telemetry    *runnerotel.Provider
-	requestLog   requestLog
-	grpcPlayback *localGRPC
-	adminPort    int
-	control      *recordingAdmin
-	playback     http.Handler
-	interactive  *interactiveRecording
-	backfill     *localServiceRef
-	httpsPort    int
-	serverPEM    string
-	serverStore  *listenerCertificate
-	autoTLS      bool
-	tlsCertOut   string
-	policy       duplicatePolicy
+	playbackProtocols *http.Protocols
+	telemetry         *runnerotel.Provider
+	requestLog        requestLog
+	grpcPlayback      *localGRPC
+	adminPort         int
+	control           *recordingAdmin
+	playback          http.Handler
+	interactive       *interactiveRecording
+	backfill          *localServiceRef
+	httpsPort         int
+	serverPEM         string
+	serverStore       *listenerCertificate
+	autoTLS           bool
+	tlsCertOut        string
+	policy            duplicatePolicy
 	batchLimits
 	forwardOnly    bool
 	bundle         bool
@@ -378,7 +379,11 @@ func (o options) handler(stderr io.Writer) (http.Handler, func(context.Context) 
 }
 
 func serveRecorder(ctx context.Context, listener net.Listener, handler http.Handler) error {
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	return serveWithProtocols(ctx, listener, handler, nil)
+}
+
+func serveWithProtocols(ctx context.Context, listener net.Listener, handler http.Handler, protocols *http.Protocols) error {
+	server := &http.Server{Handler: handler, Protocols: protocols, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	select {

@@ -232,7 +232,7 @@ func (o options) prepare(stderr io.Writer) (recorderServer, error) {
 		return recorderServer{serve: grpcListener(o.loggedRPC(o.grpcPlayback.handle))}, nil
 	}
 	if o.playback != nil {
-		return serviceHandler(o.loggedHTTP(o.playback), nil), nil
+		return serviceHandler(o.loggedHTTP(o.playback), nil, o.playbackProtocols), nil
 	}
 	if o.descriptor != "" {
 		return o.grpcRecorder(stderr)
@@ -241,12 +241,12 @@ func (o options) prepare(stderr io.Writer) (recorderServer, error) {
 	if err != nil {
 		return recorderServer{}, err
 	}
-	return serviceHandler(o.loggedHTTP(handler), flush), nil
+	return serviceHandler(o.loggedHTTP(handler), flush, nil), nil
 }
 
-func serviceHandler(handler http.Handler, flush func(context.Context) error) recorderServer {
+func serviceHandler(handler http.Handler, flush func(context.Context) error, protocols *http.Protocols) recorderServer {
 	return recorderServer{serve: func(ctx context.Context, l net.Listener) error {
-		return serveRecorder(ctx, l, handler)
+		return serveWithProtocols(ctx, l, handler, protocols)
 	}, flush: flush}
 }
 
@@ -326,6 +326,13 @@ func runBound(ctx context.Context, services []options, stdout, stderr io.Writer,
 			if o.grpcPlayback != nil {
 				secureScheme = "grpcs"
 				cfg.NextProtos = []string{"h2"}
+			} else if protocols := o.playbackProtocols; protocols != nil {
+				// The listener wraps TLS before http.Server.Serve, so ALPN must be
+				// configured here instead of relying on ServeTLS to set it up.
+				cfg.NextProtos = []string{"http/1.1"}
+				if protocols.HTTP2() {
+					cfg.NextProtos = []string{"h2", "http/1.1"}
+				}
 			}
 			endpoints = append(endpoints, endpoint{label: label, scheme: secureScheme, port: o.httpsPort, tlsConfig: cfg, recorderServer: server})
 			// No plaintext fallback unless a separate fixed port was requested.
