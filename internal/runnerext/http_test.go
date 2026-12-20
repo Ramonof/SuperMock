@@ -45,7 +45,7 @@ func TestRunnerExtensionsPacing(t *testing.T) {
 	if !reflect.DeepEqual(w.sizes, []int{0, 2}) {
 		t.Fatal(w.sizes)
 	}
-	for _, status := range []int{204, 304} {
+	for _, status := range []int{204, 205, 304} {
 		reply.Status = status
 		w = &chunksRecorder{ResponseRecorder: httptest.NewRecorder()}
 		reply.writeTo(w, req)

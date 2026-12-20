@@ -52,3 +52,18 @@ func TestJournalStatusMatchesFinalHTTPResponse(t *testing.T) {
 		})
 	}
 }
+
+func TestResetContentSkipsBodyAndPacing(t *testing.T) {
+	for _, paced := range []bool{false, true} {
+		stub := models.RestStub{ID: 1, Path: "/reset", Method: "GET", Type: "text", ResponseBody: "ignored", ResponseStatus: 205, ResponseHeaders: `{"X-State":"reset"}`}
+		if paced {
+			stub.ChunkedDelay = &models.ChunkedDelay{NumberOfChunks: 2, TotalDuration: 10}
+		}
+		store := &testStore{stubs: []models.RestStub{stub}}
+		w := httptest.NewRecorder()
+		newTestService(store).ServeStub(w, httptest.NewRequest("GET", "/projects/2/reset", nil))
+		if w.Code != 205 || w.Body.Len() != 0 || w.Flushed || w.Header().Get("X-State") != "reset" || len(store.logs) != 1 || store.logs[0].Status != 205 {
+			t.Errorf("paced %v: %+v, log %v", paced, w, store.logs)
+		}
+	}
+}

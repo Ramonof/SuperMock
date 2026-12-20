@@ -30,6 +30,8 @@ func checkTransfer(t *testing.T, java bool) {
     response: {status: 200, body: LARGE_VALUE}
   - request: {method: GET, urlPath: /empty}
     response: {status: 204}
+  - request: {method: ANY, urlPath: /reset}
+    response: {status: 205, body: ignored, chunkedDribbleDelay: {numberOfChunks: 2, totalDuration: 12}}
 `
 			large := strings.Repeat("x", 64<<10)
 			data := strings.Replace(bundle, "LARGE_VALUE", large, 1)
@@ -97,6 +99,22 @@ func checkTransfer(t *testing.T, java bool) {
 			check("/slow", "abcdef", false, false)
 			check("/slow", "abcdef", false, true)
 			check("/empty", "", false, false)
+			for _, method := range []string{"GET", "HEAD"} {
+				req, err := http.NewRequest(method, base+"/reset", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Accept-Encoding", "gzip")
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if err != nil || resp.StatusCode != 205 || len(body) != 0 || resp.ContentLength > 0 || len(resp.TransferEncoding) > 0 || resp.Header.Get("Content-Encoding") != "" {
+					t.Errorf("%s reset: %s, length %d, bytes %d, transfer %v, headers %v, err %v", method, resp.Status, resp.ContentLength, len(body), resp.TransferEncoding, resp.Header, err)
+				}
+			}
 			if policy == "body_file" {
 				writePlayback(t, dir, "shop/stub-mappings.yaml", strings.Replace(data, "value.txt", "missing.txt", 1))
 				playbackRequest(t, "POST", admin+"/v1/serve/reload", "", 500)

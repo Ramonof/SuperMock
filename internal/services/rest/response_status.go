@@ -31,6 +31,11 @@ func (w *responseStatusWriter) WriteHeader(code int) {
 	}
 	if code >= 200 || code == http.StatusSwitchingProtocols {
 		w.statusCode = code
+		// Go permits writes on 205, but RFC 9110 section 15.3.6 forbids content.
+		if code == http.StatusResetContent {
+			w.Header().Del("Transfer-Encoding")
+			w.Header().Set("Content-Length", "0")
+		}
 		if c := w.validation.graph.capture; c != nil {
 			c.ContentType = w.Header().Get("Content-Type")
 		}
@@ -41,6 +46,9 @@ func (w *responseStatusWriter) WriteHeader(code int) {
 func (w *responseStatusWriter) Write(body []byte) (int, error) {
 	if w.statusCode == 0 {
 		w.WriteHeader(http.StatusOK)
+	}
+	if w.statusCode == http.StatusResetContent {
+		return len(body), nil
 	}
 	n, err := w.ResponseWriter.Write(body)
 	if c := w.validation.graph.capture; c != nil {

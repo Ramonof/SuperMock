@@ -172,7 +172,10 @@ func (reply response) writeTo(w http.ResponseWriter, r *http.Request) {
 			w.Header().Add(k, v)
 		}
 	}
-	hasBody := reply.Status != http.StatusNoContent && reply.Status != http.StatusNotModified
+	hasBody := reply.Status != http.StatusNoContent && reply.Status != http.StatusResetContent && reply.Status != http.StatusNotModified
+	if reply.Status == http.StatusResetContent {
+		w.Header().Set("Content-Length", "0")
+	}
 	if r.Method == http.MethodHead && hasBody {
 		w.Header().Set("Content-Length", strconv.Itoa(len(reply.Body)))
 	}
