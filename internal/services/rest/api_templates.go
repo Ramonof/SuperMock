@@ -188,7 +188,7 @@ func compileAPITemplate(ctx context.Context, item *models.APITemplate) ([]models
 			return nil, errors.New("expected an OpenAPI document up to 2 MiB")
 		}
 		if _, err := compileContract(ctx, item.OpenAPI, false); err != nil {
-			return nil, errors.New("invalid OpenAPI 3.0 document")
+			return nil, errors.New("invalid OpenAPI 3.0 or 3.1 document")
 		}
 	case "Unstructured":
 		if item.OpenAPI != "" {

@@ -19,6 +19,15 @@ import (
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 )
 
+// SupportedVersion limits saved matchers and project contracts to the same OAS dialects.
+func SupportedVersion(version string) bool {
+	if !strings.HasPrefix(version, "3.") {
+		return false
+	}
+	series, patch, ok := strings.Cut(version[2:], ".")
+	return ok && (series == "0" || series == "1") && patch != "" && strings.Trim(patch, "0123456789") == ""
+}
+
 type Rule struct {
 	// PreviousExampleKeys is used during contract synchronization only.
 	PreviousExampleKeys []string        `json:"-"`
@@ -62,8 +71,8 @@ func (rule *Rule) compile() error {
 	if err != nil {
 		return err
 	}
-	if !strings.HasPrefix(doc.OpenAPI, "3.0.") || doc.Paths == nil || doc.Paths.Len() != 1 {
-		return errors.New("OpenAPI request matcher requires a single OpenAPI 3.0 operation")
+	if !SupportedVersion(doc.OpenAPI) || doc.Paths == nil || doc.Paths.Len() != 1 {
+		return errors.New("OpenAPI request matcher requires a single OpenAPI 3.0 or 3.1 operation")
 	}
 	if err := doc.Validate(context.Background()); err != nil {
 		return err

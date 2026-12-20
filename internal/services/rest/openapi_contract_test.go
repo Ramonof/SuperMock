@@ -135,7 +135,7 @@ func TestProjectRequestContract(t *testing.T) {
 }
 
 func TestProjectContractRejectsUnsupportedDocuments(t *testing.T) {
-	for _, document := range []string{"{}", strings.Replace(widgetContract, "3.0.3", "3.1.0", 1),
+	for _, document := range []string{"{}", strings.Replace(widgetContract, "3.0.3", "3.2.0", 1), strings.Replace(widgetContract, "3.0.3", "3.1.bad", 1),
 		strings.Replace(widgetContract, "#/components/schemas/Widget", "./widget.yaml", 1),
 		strings.Replace(widgetContract, "#/components/schemas/Widget", "#/components/schemas/Missing", 1)} {
 		if _, err := compileContract(context.Background(), document, false); err == nil {
@@ -162,6 +162,54 @@ func TestProjectContractPaused(t *testing.T) {
 			}
 		} else if w.Code != 400 || len(log.ValidationIssues) == 0 {
 			t.Fatal(w.Code, log)
+		}
+	}
+}
+
+func TestProjectContractOpenAPI31(t *testing.T) {
+	const doc = `openapi: 3.1.0
+info: {title: Orders, version: "1"}
+paths:
+  /orders:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, amount, memo]
+              properties:
+                kind: {const: order}
+                amount: {type: integer, exclusiveMinimum: 10}
+                memo: {type: [string, "null"]}
+      responses:
+        "200":
+          description: created
+          content:
+            application/json:
+              schema: {const: done}
+`
+	const valid = `{"kind":"order","amount":11,"memo":null}`
+	for _, tc := range []struct {
+		input, output string
+		want          int
+	}{
+		{valid, `"done"`, 200},
+		{strings.Replace(valid, "null", `"text"`, 1), `"done"`, 200},
+		{strings.Replace(valid, "null", "true", 1), `"done"`, 400},
+		{strings.Replace(valid, "order", "test", 1), `"done"`, 400},
+		{strings.Replace(valid, "11", "10", 1), `"done"`, 400},
+		{valid, `"pending"`, 500},
+	} {
+		store := &widgetStore{doc: doc, revision: 1, validateResponses: true}
+		store.stubs = []models.RestStub{{ID: 7, Method: "POST", Path: "/orders", Type: "text", ResponseStatus: 200, ResponseHeaders: `{"Content-Type":"application/json"}`, ResponseBody: tc.output}}
+		req := httptest.NewRequest("POST", "/projects/1/orders", strings.NewReader(tc.input))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		New(nil, store, store, store, store).ServeStub(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%s -> %s: expected %d, got %d %s", tc.input, tc.output, tc.want, w.Code, w.Body.String())
 		}
 	}
 }

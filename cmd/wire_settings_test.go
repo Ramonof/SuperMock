@@ -367,7 +367,7 @@ paths:
 	call("PUT", path, owner, encode(strings.Repeat("x", 2<<20+1)), 413)
 	read(doc)
 	call("PUT", local+"?mode=soft&publicDocumentation=true&portalSecurity=OIDC", owner, doc, 204)
-	next := strings.Replace(doc, "tea", "coffee", 1)
+	next := strings.NewReplacer("3.0.3", "3.1.1", "tea", "coffee").Replace(doc)
 	call("PUT", path, owner, encode(next), 204)
 	if got := call("GET", local, reader, "", 200); got != next {
 		t.Fatal(got)

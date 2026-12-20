@@ -70,7 +70,7 @@ func (c *importComponents) contractOperationStubs(project int, method, path stri
 			if err != nil {
 				return nil, err
 			}
-			requestError, err = openapimatch.New(path, method, item, outcome.key == "400")
+			requestError, err = openapimatch.New(c.schemaDocument.OpenAPI, path, method, item, outcome.key == "400")
 			if err != nil {
 				return nil, err
 			}

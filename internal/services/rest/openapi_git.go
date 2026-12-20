@@ -160,7 +160,7 @@ type gitSyncStore interface {
 	SyncOpenAPIGit(context.Context, int, string, string, models.OpenAPIContract, models.OpenAPIStubGeneration, func(context.Context) error) error
 }
 
-var errGitContract = errors.New("the repository file cannot be applied as an OpenAPI 3.0 contract with the current generation settings")
+var errGitContract = errors.New("the repository file cannot be applied as an OpenAPI 3.0 or 3.1 contract with the current generation settings")
 
 func (s *Rest) syncGit(r *http.Request, project int, settings openapigit.Settings, push bool) error {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	"SuperStub/internal/domain/models"
+	"SuperStub/internal/openapimatch"
 	"SuperStub/internal/storage"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
@@ -48,8 +49,8 @@ func compileContract(ctx context.Context, document string, validateResponses boo
 	if err != nil {
 		return nil, err
 	}
-	if !strings.HasPrefix(doc.OpenAPI, "3.0.") {
-		return nil, errors.New("expected an OpenAPI 3.0 document")
+	if !openapimatch.SupportedVersion(doc.OpenAPI) || doc.Paths == nil {
+		return nil, errors.New("expected an OpenAPI 3.0 or 3.1 document with paths")
 	}
 	if err := doc.Validate(ctx); err != nil {
 		return nil, err

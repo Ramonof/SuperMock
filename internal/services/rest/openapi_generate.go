@@ -17,6 +17,7 @@ import (
 
 	"SuperStub/internal/samplepattern"
 
+	"SuperStub/internal/openapimatch"
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
@@ -27,8 +28,8 @@ func (c *importComponents) schemaPath(path string) (*openapi3.PathItem, error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolve OpenAPI schemas: %w", err)
 		}
-		if !strings.HasPrefix(doc.OpenAPI, "3.0.") {
-			return nil, errors.New("schema generation requires OpenAPI 3.0 or an explicit media example")
+		if !openapimatch.SupportedVersion(doc.OpenAPI) || doc.Paths == nil {
+			return nil, errors.New("schema generation requires OpenAPI 3.0 or 3.1 with paths or an explicit media example")
 		}
 		c.schemaDocument = doc
 	}

@@ -39,7 +39,7 @@ func (c *importComponents) defaultStub(path, method string, stub models.RestStub
 			if media.Schema == nil {
 				continue
 			}
-			rule, err := openapimatch.New(path, method, item, false)
+			rule, err := openapimatch.New(c.schemaDocument.OpenAPI, path, method, item, false)
 			if err != nil {
 				return models.RestStub{}, err
 			}
