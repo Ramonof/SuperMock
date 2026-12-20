@@ -17,7 +17,7 @@ type csvArithmetic struct {
 	args                []*csvArithmetic
 }
 
-var csvNumberCall = regexp.MustCompile(`(?i)^(MOD|COALESCE)\s*\(`)
+var csvNumberCall = regexp.MustCompile(`(?i)^(MOD|COALESCE|NULLIF)\s*\(`)
 var csvNumericAtom = regexp.MustCompile(`(?i)^(?:` + csvIdentifier + `|[0-9]{1,18}(?:\.[0-9]{1,18})?)`)
 
 func (expr *csvArithmetic) hasColumn() bool {
@@ -112,9 +112,18 @@ func (p *csvPredicateParser) numberFunction(name string, depth int, rhs bool) *c
 	var args []*csvArithmetic
 	for {
 		p.nodes++
-		arg := p.numberExpression(1, depth+1, rhs)
-		if arg == nil {
-			return nil
+		var arg *csvArithmetic
+		if literal := csvNullLiteral.FindString(p.rest); literal != "" {
+			if p.nodes > 256 {
+				return nil
+			}
+			p.advance(len(literal))
+			arg = &csvArithmetic{op: "NULL"}
+		} else {
+			arg = p.numberExpression(1, depth+1, rhs)
+			if arg == nil {
+				return nil
+			}
 		}
 		args = append(args, arg)
 		if !strings.HasPrefix(p.rest, ",") {
@@ -130,6 +139,10 @@ func (p *csvPredicateParser) numberFunction(name string, depth int, rhs bool) *c
 	case "MOD":
 		if len(args) == 2 {
 			return &csvArithmetic{op: "%", left: args[0], right: args[1]}
+		}
+	case "NULLIF":
+		if len(args) == 2 {
+			return &csvArithmetic{op: name, args: args}
 		}
 	case "COALESCE":
 		if len(args) >= 2 {
@@ -245,6 +258,23 @@ func (term *csvArithmetic) bind(table models.CSVTable, meta requestMetadata) fun
 		}
 		return func(row []string) *big.Rat {
 			return arithmeticCell(table.Cell(column, row[column]))
+		}
+	}
+	if term.op == "NULL" {
+		return func([]string) *big.Rat { return nil }
+	}
+	if term.op == "NULLIF" {
+		first := term.args[0].bind(table, meta)
+		second := term.args[1].bind(table, meta)
+		return func(row []string) *big.Rat {
+			a := first(row)
+			if a == nil {
+				return nil
+			}
+			if b := second(row); b != nil && a.Cmp(b) == 0 {
+				return nil
+			}
+			return a
 		}
 	}
 	if term.op == "COALESCE" {

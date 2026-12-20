@@ -90,8 +90,12 @@ func (f csvFilter) databaseSelection(meta requestMetadata, driver, table string)
 			sql.WriteString(" AS DECIMAL(" + strconv.Itoa(precision) + "," + strconv.Itoa(scale) + "))")
 		case term.op == "":
 			sql.WriteString("t." + dbsource.QuoteIdentifier(driver, term.column))
-		case term.op == "COALESCE":
-			sql.WriteString("COALESCE(")
+		case term.op == "NULL":
+			// A typed NULL also works as the first operand of SQL Server NULLIF.
+			sql.WriteString("CAST(NULL AS DECIMAL(1,0))")
+		case term.op == "COALESCE" || term.op == "NULLIF":
+			sql.WriteString(term.op)
+			sql.WriteByte('(')
 			for i, arg := range term.args {
 				if i > 0 {
 					sql.WriteString(", ")

@@ -145,3 +145,25 @@ func TestNumericCoalesceJSONFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestNumericNullIf(t *testing.T) {
+	checkNumericFunctions(t, []numericFilterCase{
+		{"NULLIF(units,0) IS NULL", "ce"},
+		{"NULLIF(amount,5.750) IS NULL", "ad"},
+		{"NULLIF(amount,amount) IS NULL", "abcdef"},
+		{"NULLIF(amount,units) IS NOT NULL", "abcef"},
+		{"NULLIF(units, '{{request.query.divisor}}') IS NULL", "abe"},
+		{"amount / NULLIF(units,0) > 0", "af"},
+		{"NULLIF(amount, NULL) = 6", "c"},
+		{"NULLIF(NULL,amount) IS NULL", "abcdef"},
+		{"COALESCE(NULL, NULLIF(units,2), 0) = 0", "abce"},
+		{"amount > NULLIF(units,0)", "a"},
+		{"MOD(amount,NULL) IS NULL", "abcdef"},
+		{"NOT (NULLIF(amount,5.75) < 0)", "cef"},
+	})
+	for _, q := range []string{"NULLIF()=1", "NULLIF(amount)=1", "NULLIF(amount,units,1)=1", "NULLIF(amount,NULLx = 1", "NULLIF(NULL,NULL)=1", "amount = NULL", "COALESCE(amount," + strings.Repeat("NULL,", 257) + "0)=1"} {
+		if _, err := parseCSVFilter(&models.CSVBinding{Name: "stock", Where: q}); err == nil {
+			t.Errorf("accepted %.80s", q)
+		}
+	}
+}
