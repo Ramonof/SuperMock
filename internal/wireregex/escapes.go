@@ -8,9 +8,9 @@ import (
 	"unicode/utf8"
 )
 
-// A Java \u escape represents one UTF-16 code unit. Combine adjacent
-// surrogate escapes before applying quantifiers or building class ranges.
-func unicodeEscape(s string) (rune, int, error) {
+// UnicodeEscape decodes a four-digit UTF-16 escape shared by Java and
+// JavaScript patterns. A surrogate pair occupies two adjacent escapes.
+func UnicodeEscape(s string) (rune, int, error) {
 	unit := func(s string) (rune, bool) {
 		if len(s) < 6 || !strings.HasPrefix(s, `\u`) {
 			return 0, false
@@ -92,7 +92,7 @@ func expandEscapes(expr string) (string, error) {
 			set = unicodeClass(expr[i+1])
 		case 'u':
 			var err error
-			r, n, err = unicodeEscape(expr[i:])
+			r, n, err = UnicodeEscape(expr[i:])
 			if err != nil {
 				return "", err
 			}
