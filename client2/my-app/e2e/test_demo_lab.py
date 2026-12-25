@@ -261,8 +261,14 @@ class DemoLab(unittest.TestCase):
         for width in (1360, 590, 390):
             page.set_viewport_size({"width": width, "height": 686})
             self.assertTrue(page.locator(".endpoint-section:visible").evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
-        row.get_by_role("button", name="/lab/products").click()
-        detail = page.get_by_role("dialog", name="Request @")
+            detail = page.get_by_role("dialog", name="Request @")
+            for index in (0, 1, 3, 4, 5):
+                row.get_by_role("cell").nth(index).click()
+                expect(detail.get_by_text("GET /lab/products", exact=True)).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(detail).to_be_hidden()
+                expect(row.get_by_role("button")).to_be_focused()
+        row.get_by_role("button", name="/lab/products").press("Enter")
         expect(detail.get_by_text("Client IP", exact=False)).to_be_visible()
         expect(detail.get_by_role("link", name="Open stub")).to_be_visible()
         expect(detail.get_by_role("region", name="HTTP response")).to_contain_text("Tea")

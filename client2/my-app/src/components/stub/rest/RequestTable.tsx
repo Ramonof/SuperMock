@@ -47,10 +47,15 @@ export default function RequestTable({entries, names, details}: Props) {
         <tbody>{entries.map(entry => {
           const count = entry.validation_issues?.length ?? 0
           const stub = entry.grpc_code !== undefined ? entry.grpc_stub_id : entry.stub_id
-          return <tr key={entry.request_id} data-request-id={entry.request_id}>
+          return <tr key={entry.request_id} data-request-id={entry.request_id} onClick={event => {
+            // Keep one native keyboard target and return focus to it when the dialog closes.
+            event.currentTarget.querySelector('button')?.focus({preventScroll:true})
+            setId(entry.request_id)
+            dialog.current?.showModal()
+          }}>
             <td><time dateTime={entry.created_at} title={new Date(entry.created_at).toLocaleString()}>{new Date(entry.created_at).toLocaleTimeString()}</time></td>
             <td><span className="method-pill">{entry.method}</span></td>
-            <td><button type="button" onClick={() => {setId(entry.request_id); dialog.current?.showModal()}}>{entry.path}</button></td>
+            <td><button type="button" aria-haspopup="dialog">{entry.path}</button></td>
             <td data-error={entry.status >= 400}>{status(entry)}</td>
             <td>{!entry.matched ? 'Unmatched' : !stub ? 'Unavailable' :
               entry.grpc_code !== undefined ? 'gRPC #' + stub : names.get(stub) || '#' + stub}</td>
