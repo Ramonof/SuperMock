@@ -183,52 +183,49 @@ func TestServeStubCyclesSequenceAndRecordsMiss(t *testing.T) {
 	}
 }
 
-func TestGoroovyRequestID(t *testing.T) {
-	for _, tc := range []struct {
-		name, body string
-		status     int
-		want       string
-	}{
-		{"numeric", `{"id":9007199254740993}`, 200, "9007199254740993"},
-		{"string", `{"id":"ABC"}`, 200, "ABC"},
-		{"empty", "", 200, "a"},
-		{"missing", "{}", 200, "a"},
-		{"object", `{"id":{}}`, 400, ""},
-		{"invalid", "{", 400, ""},
-		{"trailing", "{}{}", 400, ""},
-		{"too large", strings.Repeat("x", 1<<20+1), 413, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+func TestRejectRemovedScriptResponses(t *testing.T) {
+	for _, kind := range []string{"goroovy", "javascript"} {
+		t.Run(kind, func(t *testing.T) {
 			service := newTestService(&testStore{})
-			res := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
-			service.handleGoroovyResponse(res, req, models.RestStub{Type: "goroovy", ResponseBody: "return request.body.id"})
-			if res.Code != tc.status || (tc.status == 200 && res.Body.String() != tc.want) {
-				t.Fatalf("status=%d body=%q", res.Code, res.Body.String())
+			for _, tc := range []struct {
+				name, method string
+				handler      http.HandlerFunc
+			}{
+				{"create", http.MethodPost, service.CreateRestStub},
+				{"update", http.MethodPut, service.UpdateRestStub},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					body := `{"name":"old","method":"GET","path":"/old","type":"` + kind + `","response_body":"return res1"}`
+					req := httptest.NewRequest(tc.method, "/", strings.NewReader(body))
+					req = mux.SetURLVars(req, map[string]string{"project_id": "7", "id": "3"})
+					res := httptest.NewRecorder()
+					tc.handler(res, req)
+					if res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "type") {
+						t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
+					}
+				})
+			}
+			stub := models.RestStub{Name: "old", Method: "GET", Path: "/old", Type: "text", ResponseSequence: `[{"type":"` + kind + `","response_body":"return res1"}]`}
+			if err := validateRestStub(stub); err == nil || !strings.Contains(err.Error(), "response_sequence") {
+				t.Fatalf("invalid sequence error: %v", err)
 			}
 		})
 	}
 }
 
-func TestGoroovyUnknownReturnVariableBecomesHTTPError(t *testing.T) {
-	service := newTestService(&testStore{})
-	res := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"id":"ok"}`))
-	service.handleGoroovyResponse(res, req, models.RestStub{Type: "goroovy", ResponseBody: "return missing"})
-	if res.Code != http.StatusInternalServerError {
-		t.Fatalf("status=%d, want 500; body=%s", res.Code, res.Body.String())
-	}
-}
-
-func TestRequestLogCapturesGeneratedGoroovyErrorStatus(t *testing.T) {
-	store := &testStore{stubs: []models.RestStub{{ID: 3, ProjectId: 7, Name: "broken", Path: "/broken", Method: http.MethodGet, Type: "goroovy", ResponseBody: "return missing", ResponseStatus: http.StatusCreated}}}
-	res := httptest.NewRecorder()
-	newTestService(store).ServeStub(res, httptest.NewRequest(http.MethodGet, "/projects/7/broken", nil))
-	if res.Code != http.StatusInternalServerError {
-		t.Fatalf("response status=%d, want 500", res.Code)
-	}
-	if len(store.logs) != 1 || store.logs[0].Status != http.StatusInternalServerError {
-		t.Fatalf("logged status should match generated response: %#v", store.logs)
+func TestUnsupportedStoredResponseIsNotExecuted(t *testing.T) {
+	for _, kind := range []string{"goroovy", "javascript", "unknown"} {
+		t.Run(kind, func(t *testing.T) {
+			store := &testStore{stubs: []models.RestStub{{ID: 3, ProjectId: 7, Name: "old", Path: "/old", Method: http.MethodGet, Type: kind, ResponseBody: "return res1", ResponseStatus: 201}}}
+			res := httptest.NewRecorder()
+			newTestService(store).ServeStub(res, httptest.NewRequest(http.MethodGet, "/projects/7/old", nil))
+			if res.Code != http.StatusInternalServerError || strings.TrimSpace(res.Body.String()) != "unsupported response type" {
+				t.Fatalf("status=%d body=%s", res.Code, res.Body.String())
+			}
+			if len(store.logs) != 1 || store.logs[0].Status != res.Code || !store.logs[0].Matched {
+				t.Fatalf("unexpected journal: %#v", store.logs)
+			}
+		})
 	}
 }
 

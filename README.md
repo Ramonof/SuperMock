@@ -81,7 +81,7 @@ curl -i 'http://localhost:8080/projects/1/users/42'
 
 Routes are matched within a project by path and method. `{segment}` matches one path segment. `query_params` is a JSON string map of required query values; `{}` matches any query string. When several stubs match, the most specific path, exact method, then most specific query condition wins. `ANY` is supported as a method fallback.
 
-Set `type` to `json`, `text`, `base64`, `goroovy`, or `javascript`. `response_body` is a string. For `base64`, provide standard Base64 data; the decoded bytes are sent as `application/octet-stream`. `response_headers` and `query_params` are JSON-encoded strings. `response_sequence` is a JSON array of response objects, for example:
+Set `type` to `json`, `text`, `base64`, `template`, `file-template`, `proxy`, `mountebank`, or `identity`. `response_body` is a string. For `base64`, provide standard Base64 data; the decoded bytes are sent as `application/octet-stream`. `response_headers` and `query_params` are JSON-encoded strings. `response_sequence` is a JSON array of response objects, for example:
 
 ```json
 [

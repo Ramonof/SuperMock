@@ -18,12 +18,11 @@ import { IoMdAdd } from "react-icons/io";
 import type { RestStub } from "./RestStubList";
 import apiClient from "@/utils/request";
 import {json} from "@codemirror/lang-json"
-import {javascript} from "@codemirror/lang-javascript"
 import { useCodeMirror } from '@uiw/react-codemirror';
 import React from "react";
 
-const extensionsJson = [json(), javascript()];
-const extensionsJs = [javascript()];
+const extensionsJson = [json()];
+const plainTextExtensions: [] = [];
 
 const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { ProjectId: string, StubId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
     const color = useColorModeValue("gray.800", "yellow.100")
@@ -53,17 +52,6 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     const [files, setFiles] = useState(() => readFileDraft());
     const [copy, setCopy] = useState(() => readCopyDraft());
 
-    const [extensions, setExtensions] = useState(extensionsJson)
-
-    const onTypeChange = React.useCallback((val: React.SetStateAction<string>) => {
-        setNewRestStubType(val)
-        if (val === "json") {
-            setExtensions(extensionsJson)
-        } else {
-            setExtensions(extensionsJs)
-        }
-    }, []);
-
     const onChange = React.useCallback((val: string) => {
         setNewRestStubResponseBody(val)
     }, []);
@@ -71,7 +59,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     const editor = useRef(null);
     const { setContainer } = useCodeMirror({
         container: editor.current,
-        extensions,
+        extensions: newRestStubType === "json" ? extensionsJson : plainTextExtensions,
         value: newRestStubResponseBody,
         onChange: onChange,
         height: "200px",
@@ -117,7 +105,6 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         setFault(stub.fault ?? "");
         setRateLimit(stub.rate_limit_name ?? "");
         setNewRestStubType(stub.type);
-        setExtensions(stub.type === "json" ? extensionsJson : extensionsJs);
     }, [ProjectId, StubId, stub]);
 
     const { mutate: updateRestStub, isPending: isCreating } = useMutation({
@@ -206,16 +193,10 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 {isCopy && responseSequence.trim() !== "[]" && <Text fontSize="sm">Steps with their own response body override the copy rules below. Edit these steps in the sequence.</Text>}
                 <Textarea value={responseSequence} onChange={(e) => setResponseSequence(e.target.value)} placeholder='[{"response_status":200,"response_body":"{\\"step\\":1}"},{"response_status":500,"response_body":"{\\"step\\":2}"}]' />
                 <Text color={color}>Response type</Text>
-                <RadioGroup isDisabled={files.busy} onChange={onTypeChange} value={newRestStubType}>
+                <RadioGroup isDisabled={files.busy} onChange={setNewRestStubType} value={newRestStubType}>
                     <Stack direction='row' wrap='wrap'>
                         <Radio value='json' textColor={color} colorScheme='green'>
                             <Text color={color}>json</Text>
-                        </Radio>
-                        <Radio textColor={color} value='javascript' colorScheme='red'>
-                            <Text color={color}>javascript</Text>
-                        </Radio>
-                        <Radio textColor={color} value='goroovy' colorScheme='green'>
-                            <Text color={color}>goroovy</Text>
                         </Radio>
                         <Radio textColor={color} value='text' colorScheme='blue'><Text color={color}>text</Text></Radio>
                         <Radio textColor={color} value='base64' colorScheme='purple'><Text color={color}>base64</Text></Radio>

@@ -1,3 +1,0 @@
-
-if (request.body.id == "1")
-    return res1

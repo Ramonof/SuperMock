@@ -81,6 +81,13 @@ function loadProxy() {
     return renderForm(true);
 }
 
+it("offers only supported response types when editing a stub", async () => {
+    loadProxy();
+    await screen.findByDisplayValue(config.proxyBaseUrl);
+    const types = screen.getAllByRole("radio").map(input => (input as HTMLInputElement).value);
+    expect(types.sort()).toEqual(["base64", "file-template", "json", "mountebank", "proxy", "template", "text"]);
+});
+
 it("edits a saved proxy and keeps its other options and cached detail", async () => {
     const client = loadProxy();
     await screen.findByDisplayValue(config.proxyBaseUrl);

@@ -146,7 +146,7 @@ func TestProjectContractRejectsUnsupportedDocuments(t *testing.T) {
 
 func TestProjectContractPaused(t *testing.T) {
 	store := &widgetStore{doc: widgetContract, revision: 1, mode: "hard", validateResponses: true}
-	store.stubs = []models.RestStub{{ID: 1, Path: "/widgets/{id}", Method: "POST", Type: "static", ResponseStatus: 201}}
+	store.stubs = []models.RestStub{{ID: 1, Path: "/widgets/{id}", Method: "POST", Type: "text", ResponseStatus: 201, ResponseBody: "created"}}
 	service := New(nil, store, store, store, store)
 	for _, mode := range []string{"hard", "none", "none", "hard"} {
 		if store.mode != mode {
@@ -157,7 +157,7 @@ func TestProjectContractPaused(t *testing.T) {
 		service.ServeStub(w, httptest.NewRequest("POST", "/projects/1/widgets/bad", nil))
 		log := store.logs[len(store.logs)-1]
 		if mode == "none" {
-			if w.Code != 201 || len(log.ValidationIssues) != 0 || store.fullReads != 2 {
+			if w.Code != 201 || w.Body.String() != "created" || len(log.ValidationIssues) != 0 || store.fullReads != 2 {
 				t.Fatal(w.Code, log)
 			}
 		} else if w.Code != 400 || len(log.ValidationIssues) == 0 {

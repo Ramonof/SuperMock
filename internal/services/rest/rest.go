@@ -2,9 +2,7 @@ package rest
 
 import (
 	"SuperStub/internal/domain/models"
-	"SuperStub/internal/goroovy"
 	storageerrors "SuperStub/internal/storage"
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -207,6 +205,8 @@ func writeStorageError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
+var supportedResponseTypes = []string{"json", "text", "base64", "template", fileTemplateType, "proxy", "mountebank", identityType}
+
 func validateRestStub(stub models.RestStub) error {
 	if c := stub.RequestConditions; c != nil && c.Expression != nil {
 		if err := validateMatchExpression(*c.Expression); err != nil {
@@ -265,6 +265,9 @@ func validateRestStub(stub models.RestStub) error {
 	if stub.Method != "ANY" && !mockRequestMethod(stub.Method) {
 		return errors.New("method must be a supported HTTP method or ANY")
 	}
+	if !slices.Contains(supportedResponseTypes, stub.Type) {
+		return fmt.Errorf("type must be one of %s", strings.Join(supportedResponseTypes, ", "))
+	}
 	if stub.Type == "json" && !json.Valid([]byte(stub.ResponseBody)) {
 		return errors.New("JSON response body must contain valid JSON")
 	}
@@ -291,10 +294,6 @@ func validateRestStub(stub models.RestStub) error {
 	} else if stub.Type == "proxy" {
 		if err := validateProxyResponse(stub, variables); err != nil {
 			return err
-		}
-	} else if stub.Type != "template" && stub.Type != "json" && stub.Type != "goroovy" && stub.Type != "javascript" {
-		if stub.Type != "text" && stub.Type != "base64" {
-			return errors.New("type must be json, text, base64, template, proxy, goroovy, or javascript")
 		}
 	}
 	if err := stub.Fault.Validate(); err != nil {
@@ -554,7 +553,10 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 		abortStream := false
 		var callbacks webhookBatch
 		proxy, err := service.resolveProxy(projectNumber, stub)
-		if err != nil {
+		if !slices.Contains(supportedResponseTypes, stub.Type) {
+			// An older installation may have persisted an unsupported response.
+			http.Error(response, "unsupported response type", http.StatusInternalServerError)
+		} else if err != nil {
 			http.Error(response, "proxy target unavailable for this project", http.StatusForbidden)
 		} else if err := service.prepareStubResponse(response, r, projectNumber, &stub, path, target.path, dataRows[stub.ID], &callbacks, proxy, guards[stub.ID]); err != nil {
 			callbacks = webhookBatch{}
@@ -576,7 +578,7 @@ func (service *Rest) ServeStub(w http.ResponseWriter, r *http.Request) {
 			}
 			service.writeStubResponse(response, r, stub, body, contentType)
 		} else {
-			service.handleGoroovyResponse(response, r, stub)
+			http.Error(response, "unsupported response type", http.StatusInternalServerError)
 		}
 		if logger, ok := service.journalLogger(r); ok {
 			logger = callbacks.journal(logger)
@@ -799,60 +801,6 @@ func (service *Rest) writeHTTPResponse(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	_, _ = w.Write(body)
-}
-
-func (service *Rest) handleGoroovyResponse(w http.ResponseWriter, r *http.Request, stub models.RestStub) {
-	tokens := make([]*goroovy.Tokenized, 0)
-	newLexer := goroovy.NewLexer(strings.NewReader(stub.ResponseBody))
-	for {
-		pos, tok, lit := newLexer.Lex()
-		if tok == goroovy.EOF {
-			break
-		}
-
-		tokens = append(tokens, &goroovy.Tokenized{Line: pos.Line, Col: pos.Column, Token: tok, Lit: lit})
-	}
-
-	newParser := goroovy.NewParser(tokens)
-	newParser.AddVariable("res1", "{\"test\":\"body\"}")
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			http.Error(w, "request body exceeds 1 MiB limit", http.StatusRequestEntityTooLarge)
-		} else {
-			http.Error(w, "failed to read request body", http.StatusBadRequest)
-		}
-		return
-	}
-	id := "a"
-	if len(data) > 0 {
-		var request map[string]any
-		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.UseNumber()
-		if dec.Decode(&request) != nil || request == nil || dec.Decode(new(any)) != io.EOF {
-			http.Error(w, "request body must be a single JSON object", http.StatusBadRequest)
-			return
-		}
-		if raw, ok := request["id"]; ok {
-			switch value := raw.(type) {
-			case string:
-				id = value
-			case json.Number:
-				id = value.String()
-			default:
-				http.Error(w, "request id must be a string or number", http.StatusBadRequest)
-				return
-			}
-		}
-	}
-	newParser.AddVariable("request.body.id", id)
-	res, err := newParser.ParseTokens()
-	if err != nil {
-		http.Error(w, "failed to render configured response", http.StatusInternalServerError)
-		return
-	}
-	service.writeStubResponse(w, r, stub, []byte(res), "application/json")
 }
 
 func writeJSON(w http.ResponseWriter, value any) {
