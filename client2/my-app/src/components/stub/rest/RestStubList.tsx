@@ -269,7 +269,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 						{!sidebar && <Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>}
 						<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
 						<Button aria-expanded={showDatabaseSources} onClick={() => setShowDatabaseSources(!showDatabaseSources)}>Database sources</Button>
-						<Button aria-expanded={showLimits} onClick={() => setShowLimits(!showLimits)}>Rate limits</Button>
+						<Button aria-expanded={showLimits} onClick={() => sidebar ? selectView("settings") : setShowLimits(!showLimits)}>Rate limits</Button>
 						<Button aria-expanded={showDelay} onClick={() => setShowDelay(!showDelay)}>Project delay</Button>
 						{!sidebar && <Button aria-expanded={showChaos} onClick={() => setShowChaos(!showChaos)}>Project chaos</Button>}
 					</section>

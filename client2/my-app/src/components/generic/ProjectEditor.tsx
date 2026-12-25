@@ -17,8 +17,10 @@ export type ProjectSummary = {
   role?: 'admin' | 'read' | 'write'
 }
 
-export default function ProjectEditor({ id, project }: { id: string; project: ProjectSummary }) {
+export default function ProjectEditor({ id, project, inline }: { inline?: boolean; id: string; project: ProjectSummary }) {
   const [draft, setDraft] = useState<ProjectSummary | null>(null)
+  const [revision, setRevision] = useState(0)
+  if (inline) return <EditForm key={revision} id={id} initial={project} close={() => setRevision(v => v + 1)} />
   if (!draft) return <button type="button" className="project-edit" onClick={() => setDraft(project)}>Edit project</button>
   return <EditForm id={id} initial={draft} close={() => setDraft(null)} />
 }

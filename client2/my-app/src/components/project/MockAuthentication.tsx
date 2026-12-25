@@ -5,7 +5,7 @@ import apiClient from "@/utils/request";
 type Policy = {type: "none"} | {type: "basic"; username: string} | {type: "header"; header: string}
     | {type: "oidc"; header: string; issuer: string; audiences?: string[]};
 
-function Editor({project}: {project: string}) {
+export function MockSecurity({project}: {project: string}) {
     const url = BASE_URL + "/projects/" + project + "/settings/mock-auth";
     const [current, setCurrent] = useState<Policy>();
     const [choice, setChoice] = useState("");
@@ -130,6 +130,6 @@ export default function MockAuthentication({project}: {project: string}) {
     const [open, setOpen] = useState(false);
     return <div>
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>HTTP mock authentication</button>
-        {open && <Editor key={project} project={project}/>}
+        {open && <MockSecurity key={project} project={project}/>}
     </div>;
 }

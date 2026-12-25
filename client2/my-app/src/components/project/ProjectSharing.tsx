@@ -9,7 +9,7 @@ type Recipient = {kind: "workspace" | "user" | "team"; id: number; name: string;
 type Access = {role: Role; subjects: Recipient[]};
 const labels = {read: "Read", write: "Write", admin: "Admin"};
 
-function AccessList({project}: {project: string}) {
+function AccessList({project, hideAuth}: {project: string; hideAuth?: boolean}) {
     const url = BASE_URL + "/projects/" + project + "/roles";
     const client = useQueryClient();
     const [filter, setFilter] = useState("");
@@ -44,7 +44,7 @@ function AccessList({project}: {project: string}) {
         <legend>Your access · {labels[query.data.role]}</legend>
         <p>The highest role applies across personal, team and workspace grants. Workspace admins always have access.</p>
         {editable && <p>Read lets people view this project. Write also lets them edit stubs and settings. Admin lets them share the project.</p>}
-        {editable && <MockAuthentication project={project}/>}
+        {editable && !hideAuth && <MockAuthentication project={project}/>}
         <label>Find recipient <input type="search" value={filter} onChange={e => setFilter(e.target.value)}/></label>
         {message && <p role="alert">{message}</p>}
         {!recipients.length && <p>{filter ? "No matching recipients." : "No explicit grants."}</p>}
@@ -60,12 +60,12 @@ function AccessList({project}: {project: string}) {
     </fieldset>;
 }
 
-export default function ProjectSharing({project}: {project: string}) {
+export default function ProjectSharing({project, hideAuth}: {project: string; hideAuth?: boolean}) {
     const [open, setOpen] = useState(false);
     return <>
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>Project access</button>
         {open && <section className="request-log" aria-label="Project access">
-            <AccessList key={project} project={project}/>
+            <AccessList hideAuth={hideAuth} key={project} project={project}/>
         </section>}
     </>;
 }

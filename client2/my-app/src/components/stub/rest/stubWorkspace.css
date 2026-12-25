@@ -193,3 +193,17 @@
   .endpoint-head .project-title-row { gap:4px }
   .endpoint-head .http-tester .http-toggle.chakra-button { font-size:11px; padding:4px 5px }
 }
+
+.workspace-settings { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); max-width:1060px }
+.workspace-settings > section { padding:0 0 18px; border-bottom:1px solid var(--line); min-width:0 }
+.workspace-settings > section > h3 { margin:0 0 10px }
+.workspace-settings .project-tools { margin:6px 0 }
+.workspace-settings .project-editor { padding:0; border:0; margin-top:12px }
+.workspace-settings .request-log { border:0; padding:0; box-shadow:none; background:none }
+.workspace-settings p { color:var(--muted); font-size:14px; margin-bottom:8px }
+.workspace-settings input,.workspace-settings select { min-width:0 }
+.workspace-settings fieldset { min-width:0; display:grid; gap:8px; grid-template-columns:minmax(0,1fr) }
+.workspace-settings fieldset > button { justify-self:start; width:fit-content }
+.workspace-settings .request-log fieldset fieldset { display:flex; align-items:end; flex-wrap:wrap; gap:8px }
+.workspace-settings .request-log fieldset fieldset label { display:grid; flex:1 1 130px; min-width:0; margin:0 }
+.workspace-settings fieldset fieldset :is(input,select) { width:100% }

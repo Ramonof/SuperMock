@@ -173,6 +173,27 @@ class DemoLab(unittest.TestCase):
         expect(opened.value.locator("#contract")).to_be_visible()
         self.assertTrue(opened.value.url.endswith("/about/stubs#contract"))
 
+    def test_workspace_settings(self):
+        self.open_editor()
+        page = self.page
+        page.get_by_role("button", name="Settings", exact=True).click()
+        panel = page.locator(".workspace-settings")
+        expect(panel.get_by_label("Project name")).to_have_value("SuperMock Lab")
+        expect(panel.get_by_label("Subdomain")).to_be_visible()
+        expect(panel.get_by_label("Authentication method")).to_be_visible()
+        expect(panel.get_by_label("Limit name")).to_have_value("lab-limit")
+        context = panel.get_by_label("Default state context")
+        expect(context).to_be_enabled()
+        context.fill("{{request.headers.X-Session}}")
+        panel.get_by_text("Save state context").click()
+        expect(panel.get_by_text("Default state context saved.")).to_be_visible()
+        page.reload()
+        page.get_by_role("button", name="Settings", exact=True).click()
+        expect(context).to_have_value("{{request.headers.X-Session}}")
+        panel.get_by_role("button", name="Project access").click()
+        expect(panel.get_by_label("Find recipient")).to_be_visible()
+        expect(panel.get_by_label("Authentication method")).to_have_count(1)
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):
