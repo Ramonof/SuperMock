@@ -1,4 +1,7 @@
+import type { Comparison } from './comparison'
+
 export type Section = {
+  comparison?: Comparison
   id: string
   title: string
   paragraphs: string[]

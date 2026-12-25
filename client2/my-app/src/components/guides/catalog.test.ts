@@ -24,6 +24,24 @@ describe('documentation catalog', () => {
     }
   })
 
+  it('compares three products and links each feature to an existing guide section', () => {
+    const categories = guides.comparison.sections.filter(s => s.comparison)
+    expect(categories.map(s => s.id)).toEqual(['workflow', 'requests', 'state', 'traffic', 'contracts', 'team'])
+    for (const {comparison} of categories) {
+      const {rows, sources} = comparison!
+      expect(rows.length).toBeGreaterThanOrEqual(3)
+      expect(new Set(rows.map(r => r.label)).size).toBe(rows.length)
+      for (const {label, topic, anchor, oss, cloud, supermock} of rows) {
+        expect([oss, cloud, supermock].every(s => s.trim().length > 0), label).toBe(true)
+        expect(isTopic(topic), label).toBe(true)
+        if (anchor) expect(guides[topic].sections.map(s => s.id), label).toContain(anchor)
+      }
+      for (const url of Object.values(sources)) expect(new URL(url).protocol).toBe('https:')
+    }
+    expect(searchGuides('WireMock Cloud JUnit')).toContain('comparison')
+    expect(searchGuides('LRU PostgreSQL')).toContain('comparison')
+  })
+
   it('finds interface labels and examples across languages', () => {
     expect(searchGuides('  required   PAID ')).toContain('scenarios')
     expect(searchGuides('именованные сценарии')[0]).toBe('scenarios')

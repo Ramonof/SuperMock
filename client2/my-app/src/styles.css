@@ -270,7 +270,6 @@ details.recording-options textarea { font-family: monospace; resize: vertical; }
 .about-nav a { padding: 11px 12px; border-radius: 10px; color: var(--muted); font-size: 13px; font-weight: 700; }.about-nav a:hover, .about-nav a.active { color: var(--primary); background: var(--primary-soft); }
 .about-content { min-width: 0; padding: clamp(20px, 4vw, 36px); border: 1px solid var(--line); border-radius: 21px; background: var(--panel); }
 .about-content p { color: var(--muted); line-height: 1.7; }.about-points { display: grid; gap: 12px; margin: 18px 0; }.about-point { padding: 14px 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel-solid); }
-.comparison-table { width: 100%; border-collapse: collapse; font-size: 13px; }.comparison-table th, .comparison-table td { padding: 13px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }.comparison-table th { color: var(--ink); font-weight: 800; }.comparison-table td { color: var(--muted); }.comparison-table thead th:last-child { color: var(--primary); }
 
 @media (max-width: 850px) {
   .home-hero { grid-template-columns: 1fr; }.hero-art { min-height: 260px; }
@@ -292,7 +291,7 @@ details.recording-options textarea { font-family: monospace; resize: vertical; }
   .workspace-nav { position: static; display: flex; align-items: center; gap: 5px; padding: 7px; }.workspace-nav__label { display: none; }.workspace-nav a { flex: 1; justify-content: center; padding: 10px 6px; font-size: 12px; }
   .stub-toolbar { align-items: stretch; }.stub-toolbar__actions { width: 100%; }.stub-toolbar__actions .chakra-button { flex: 1; padding: 0 8px; font-size: 10px; }
   .stub-row { flex-wrap: wrap; }.stub-row__link { flex-basis: calc(100% - 44px); }.stub-row__request { max-width: 45vw; }
-  .about-layout { width: calc(100% - 28px); grid-template-columns: 1fr; padding: 32px 0 52px; gap: 12px; }.about-nav { display: flex; overflow-x: auto; }.about-nav a { flex: 0 0 auto; }.about-content { padding: 20px 16px; overflow-x: auto; }.comparison-table { min-width: 590px; }
+  .about-layout { width: calc(100% - 28px); grid-template-columns: 1fr; padding: 32px 0 52px; gap: 12px; }.about-nav { display: flex; overflow-x: auto; }.about-nav a { flex: 0 0 auto; }.about-content { padding: 20px 16px; overflow-x: auto; }
   .site-footer { width: calc(100% - 28px); }
 }
 

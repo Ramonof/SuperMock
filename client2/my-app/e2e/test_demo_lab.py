@@ -462,6 +462,40 @@ class DemoLab(unittest.TestCase):
         page.reload()
         expect(article.get_by_role("heading", level=1)).to_have_text("Динамическое состояние")
 
+    def test_comparison_guide(self):
+        page = self.page
+        url = self.ui + "/about/comparison"
+        page.goto(url)
+        article = page.get_by_role("article")
+        tables = article.get_by_role("table")
+        expect(tables).to_have_count(6)
+        for table in tables.all():
+            expect(table.get_by_role("columnheader")).to_have_text(
+                ["Возможность", "WireMock OSS", "WireMock Cloud", "SuperMock"])
+        links = article.locator("tbody th a")
+        expect(links).to_have_count(26)
+        self.assertTrue(links.evaluate_all("els => els.every(a => a.pathname.startsWith('/about/'))"))
+        for width in (1360, 1120, 900, 590, 390, 320):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 760})
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                self.assertEqual(article.locator("table, th, td").evaluate_all("""els => els
+                    .filter(e => !e.closest('thead') && e.scrollWidth > e.clientWidth + 1)
+                    .map(e => [e.innerText, e.clientWidth, e.scrollWidth])"""), [])
+                labels = article.locator("tbody tr").first.locator("td span")
+                if width <= 590:
+                    expect(labels.first).to_be_visible()
+                    expect(labels).to_have_text(["WireMock OSS", "WireMock Cloud", "SuperMock"])
+                elif width >= 1120:
+                    expect(labels.first).to_be_hidden()
+        page.set_viewport_size({"width": 390, "height": 740})
+        article.get_by_role("navigation", name="Категории сравнения").get_by_text("Состояние и данные").click()
+        expect(page).to_have_url(url + "#state")
+        expect(page.locator("#state")).to_be_in_viewport()
+        article.get_by_role("link", name="Состояние по ключу").click()
+        expect(page).to_have_url(self.ui + "/about/variables#sessions")
+        expect(page.locator("#sessions")).to_be_in_viewport()
+
     @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
     def test_scenario_guide_example(self):
         page = self.page

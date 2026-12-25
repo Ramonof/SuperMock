@@ -102,8 +102,6 @@ body :is(a,button,input,textarea,select,summary,[tabindex]):focus-visible {outli
 .about-nav>strong{font-size:13px;color:var(--muted);padding:10px}
 .about-content{min-width:0;padding:clamp(21px,4vw,50px)}
 .about-point{border-radius:10px;padding:20px;background:var(--panel-muted)}
-.table-scroll{overflow:auto}
-.comparison-table{min-width:520px}
 .dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .dashboard-grid>*{min-width:0}
 @media(max-width:950px){

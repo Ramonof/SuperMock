@@ -10,7 +10,10 @@ export const isTopic = (key: string): key is Topic => Object.hasOwn(guides, key)
 
 const searchIndex = topics.map(key => {
   const { title, group, intro, sections } = guides[key]
-  const body = sections.flatMap(s => [s.title, ...s.paragraphs, s.example?.code, s.example?.result])
+  const body = sections.flatMap(s => [
+    s.title, ...s.paragraphs, s.example?.code, s.example?.result,
+    ...(s.comparison?.rows.flatMap(r => [r.label, r.oss, r.cloud, r.supermock]) ?? []),
+  ])
   return { key, title: title.toLowerCase(), text: [title, group, key, intro, ...body].join(' ').toLowerCase() }
 })
 
