@@ -100,9 +100,9 @@ function LoginComponent() {
   return (
     <section className="auth-page">
       <div className="auth-card">
-        <span className="eyebrow">Welcome back</span>
+        <img src="/supermock.svg" alt="" width="46" height="46" />
         <h1>Sign in to SuperMock</h1>
-        <p>Open your workspace and continue building against your mock APIs.</p>
+        <p>Use your workspace account to manage mock APIs.</p>
         <form onSubmit={handleSubmit}>
           {error && <div className="auth-error" role="alert">{error}</div>}
           <label htmlFor="username">Username

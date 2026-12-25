@@ -66,7 +66,7 @@ function Portal({ project }: { project: string }) {
     }
   }
 
-  if (page) return <iframe title="API reference" sandbox="" referrerPolicy="no-referrer"
+  if (page) return <iframe className="portal-frame" title="API reference" sandbox="" referrerPolicy="no-referrer"
     style={{ width: '100%', height: '82vh', border: 0 }} srcDoc={page} />
   return <section className="auth-page"><div className="auth-card">
     <h1>API reference</h1>

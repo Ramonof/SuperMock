@@ -23,14 +23,15 @@ function RootLayout() {
 
   return (
     <ShortcutProvider><div className="app-shell">
+      <a className="skip-link" href="#content">Skip to content</a>
       <header className="site-header">
         <nav className="site-header__inner" aria-label="Main navigation">
           <Link to="/" className="brand" aria-label="SuperMock home">
-            <span className="brand-mark">SM</span>
+            <img src="/supermock.svg" width="36" height="36" alt="" />
             <span>SuperMock</span>
           </Link>
           <div className="site-nav">
-            <Link to="/about" activeProps={{ className: 'active' }}>About</Link>
+            <Link to="/about/overview" activeProps={{ className: 'active' }}>Guides</Link>
             <Link to="/projects" activeProps={{ className: 'active' }}>Projects</Link>
           </div>
           <div className="site-actions">
@@ -56,8 +57,8 @@ function RootLayout() {
           </div>
         </nav>
       </header>
-      <main className="app-main"><Outlet /></main>
-      <footer className="site-footer">SuperMock <span>·</span> API mocking workspace</footer>
+      <main id="content" tabIndex={-1} className="app-main"><Outlet /></main>
+      <footer className="site-footer"><strong>SuperMock</strong><Link to="/about/stubs">Stub guide</Link><Link to="/about/comparison">Comparison</Link></footer>
     </div></ShortcutProvider>
   )
 }

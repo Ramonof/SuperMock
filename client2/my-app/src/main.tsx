@@ -1,6 +1,7 @@
 import { RouterProvider } from '@tanstack/react-router'
 
 import './styles.css'
+import './workspace.css'
 
 import { useAuth, AuthProvider } from './context/auth.tsx'
 import { createRouter } from './router.tsx'

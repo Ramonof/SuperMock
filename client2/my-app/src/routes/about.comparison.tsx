@@ -14,10 +14,10 @@ function RouteComponent() {
       <span className="eyebrow">Compare approaches</span>
       <h1 className="page-title">SuperMock and <span className="gradient-text">WireMock OSS</span></h1>
       <p className="page-lede">A quick view of the workflows available in this project today.</p>
-      <table className="comparison-table">
+      <div className="table-scroll" role="region" aria-label="Comparison" tabIndex={0}><table className="comparison-table">
         <thead><tr><th>Workflow</th><th>WireMock OSS</th><th>SuperMock</th></tr></thead>
         <tbody>{comparison.map(([area, wiremock, supermock]) => <tr key={area}><th scope="row">{area}</th><td>{wiremock}</td><td>{supermock}</td></tr>)}</tbody>
-      </table>
+      </table></div>
     </article>
   )
 }

@@ -6,12 +6,12 @@ function RouteComponent() {
   return (
     <article>
       <span className="eyebrow">What is SuperMock?</span>
-      <h1 className="page-title">Build with APIs before they're <span className="gradient-text">ready.</span></h1>
-      <p className="page-lede">SuperMock gives product teams a shared place to define predictable API behavior, unblock client development, and iterate on integrations.</p>
+      <h1 className="page-title">Your first mock API</h1>
+      <p className="page-lede">Start with a project, then choose REST, GraphQL or gRPC. Each project keeps its own mocks, request history and access settings.</p>
       <div className="about-points">
-        <div className="about-point"><strong>Design</strong><p>Set up endpoints and response examples without waiting on a service implementation.</p></div>
-        <div className="about-point"><strong>Collaborate</strong><p>Keep mock behavior visible in a project workspace instead of hiding it in local scripts.</p></div>
-        <div className="about-point"><strong>Stay compatible</strong><p>Import or export OpenAPI definitions as your API contract evolves.</p></div>
+        <div className="about-point"><strong>01 · Create</strong><p>Choose a template or start with an empty project. Add a subdomain for a stable mock URL.</p></div>
+        <div className="about-point"><strong>02 · Test</strong><p>Use the HTTP or gRPC requester and inspect the request log to see which stub matched.</p></div>
+        <div className="about-point"><strong>03 · Share</strong><p>Invite a teammate, grant access and use project versions to review changes.</p></div>
       </div>
       <Link className="primary-link" to="/projects">Explore projects <span aria-hidden="true">→</span></Link>
     </article>

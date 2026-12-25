@@ -12,8 +12,8 @@ function DashboardComponent() {
     <section className="page-wrap page-wrap--narrow">
       <div className="page-intro">
         <span className="eyebrow">My profile</span>
-        <h1 className="page-title">Welcome back, <span className="gradient-text">{auth.user?.user}</span>.</h1>
-        <p className="page-lede">Your mock API workspace is ready when you are.</p>
+        <h1 className="page-title">{auth.user?.user}</h1>
+        <p className="page-lede">Manage contact preferences, workspace membership and API access.</p>
       </div>
       <div className="dashboard-grid">
         {auth.user && <ContactPreferences userId={auth.user.id} key={auth.user.id} />}
