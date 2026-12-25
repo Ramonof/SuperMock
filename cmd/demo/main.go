@@ -45,7 +45,7 @@ func run() error {
 		return err
 	}
 
-	fmt.Println("Adding demo project and REST stubs...")
+	fmt.Println("Preparing SuperMock Demo and SuperMock Lab...")
 	if err := runDocker(seed, demoPSQL(root, "-v", "ON_ERROR_STOP=1")...); err != nil {
 		return fmt.Errorf("apply demo seed: %w", err)
 	}
@@ -77,7 +77,8 @@ func run() error {
 	fmt.Println("Public API sandboxes: http://localhost:8080/sandboxes")
 	fmt.Println("API templates: Projects > Start from a template")
 	fmt.Printf("Order demo: POST, GET and DELETE http://localhost:8080/projects/%s/demo/orders/42\n", projectID)
-	fmt.Println("Demo guide: docs/demo.md")
+	fmt.Println("SuperMock Lab: Projects > SuperMock Lab (REST, CSV, OpenAPI, GraphQL, gRPC, scenarios and limits)")
+	fmt.Println("Demo guide: docs/demo.md | Wiki: docs/wiki/README.md")
 	fmt.Printf("REST example: http://localhost:8080/projects/%s/demo/users/42\n", projectID)
 	fmt.Printf("Query example: http://localhost:8080/projects/%s/demo/users/42?view=summary\n", projectID)
 	fmt.Printf("Sequence example: call http://localhost:8080/projects/%s/demo/scenario repeatedly\n", projectID)

@@ -43,3 +43,13 @@ python client2/my-app/e2e/test_container_shutdown.py
 Для проверки OIDC при вызове моков задайте `SUPERMOCK_E2E_MOCK_OIDC=1` вместе с тестовым провайдером для `test_oidc_login`. На тестовом API разрешите `SUPERMOCK_MOCK_OIDC_ISSUERS=https://127.0.0.1:58443`. Одноразовый провайдер выдаёт короткоживущий JWT для аудиторий `orders` и `stock` по `/mock-client-token` и предназначен только для изолированной проверки.
 
 Для `test_workspace_audit` нужен одноразовый экземпляр без настроенного назначения. Укажите `SUPERMOCK_E2E_AUDIT_CLI` (путь к собранному `./cmd/audit-delivery`) и `SUPERMOCK_E2E_AUDIT_DATABASE_URL` (та же временная PostgreSQL, что у тестового API). AWS CLI с поддержкой `AWS_ENDPOINT_URL` должен быть в PATH. Тест создаёт синтетические события и использует локальные HTTP-имитаторы STS и S3 с фиктивными ключами.
+
+## Seeded lab
+
+Use a fresh, disposable database and run `task demo` twice. Set `SUPERMOCK_E2E_UI`,
+`SUPERMOCK_E2E_API`, `SUPERMOCK_E2E_USER` and `SUPERMOCK_E2E_PASSWORD` for that instance.
+Set `SUPERMOCK_E2E_DEMO_ID` and `SUPERMOCK_E2E_LAB_ID` to the IDs shown for SuperMock Demo
+and SuperMock Lab. From this directory run `python -m unittest test_demo_sandboxes test_demo_lab`.
+
+Only on a disposable installation, set `SUPERMOCK_E2E_DEMO_WRITE=1` to exercise publishing,
+signing, importing and replacing project data. These checks create projects and a workspace template.

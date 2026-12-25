@@ -74,6 +74,26 @@ func TestDemoSeedTwice(t *testing.T) {
 		}
 	}
 
+	var lab int
+	if err := tx.QueryRow("SELECT id FROM projects WHERE name='SuperMock Lab'").Scan(&lab); err != nil {
+		t.Fatal(err)
+	}
+	for table, want := range map[string]int{"reststubs": 4, "project_csv_sources": 1, "rest_scenarios": 1, "project_openapi_contracts": 1,
+		"project_graphql_schemas": 1, "grpc_protos": 1, "grpc_stubs": 1, "rest_rate_limits": 1} {
+		var count int
+		if err := tx.QueryRow("SELECT count(*) FROM "+table+" WHERE project_id=$1", lab).Scan(&count); err != nil || count != want {
+			t.Fatalf("%s got %d want %d: %v", table, count, want, err)
+		}
+	}
+	if _, err := tx.Exec("UPDATE project_graphql_schemas SET document='type Query { kept: Int }' WHERE project_id=$1", lab); err != nil {
+		t.Fatal(err)
+	}
+	run("../../seeds/demo.sql")
+	var kept bool
+	if err := tx.QueryRow("SELECT document='type Query { kept: Int }' FROM project_graphql_schemas WHERE project_id=$1", lab).Scan(&kept); err != nil || !kept {
+		t.Fatal("Lab edits must survive restarts", err)
+	}
+
 	// A previous release could have seeded the project without a hostname.
 	if _, err := tx.Exec(`DELETE FROM mock_hostnames WHERE hostname='demo'`); err != nil {
 		t.Fatal(err)

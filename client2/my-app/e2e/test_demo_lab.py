@@ -1,0 +1,159 @@
+"""Run on a fresh disposable task demo. Mutation tests require a separate opt-in."""
+import json
+import os
+import unittest
+import uuid
+
+from playwright.sync_api import expect, sync_playwright
+
+
+@unittest.skipUnless(os.getenv("SUPERMOCK_E2E_LAB_ID"), "requires a seeded lab")
+class DemoLab(unittest.TestCase):
+    def setUp(self):
+        self.api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")
+        self.ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        self.lab = os.environ["SUPERMOCK_E2E_LAB_ID"]
+        self.base = self.api + "/api/v1"
+        self.mock = self.api + "/projects/" + self.lab
+        self.url = self.base + "/projects/" + self.lab
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        browser = pw.chromium.launch(channel=os.getenv("SUPERMOCK_E2E_BROWSER", "chrome"))
+        self.addCleanup(browser.close)
+        self.page = page = browser.new_page()
+        page.set_default_timeout(8000)
+        page.goto(self.ui + "/login?redirect=/projects")
+        page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+        page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        expect(page.get_by_label("Project name", exact=True)).to_be_visible()
+        self.auth = {"Authorization": "Bearer " + page.evaluate("localStorage.getItem('auth-token')")}
+
+    def tool(self, name):
+        self.page.get_by_role("button", name=name, exact=True).click()
+        dialog = self.page.get_by_role("dialog", name=name, exact=True)
+        expect(dialog).to_be_visible()
+        return dialog
+
+    def test_protocols(self):
+        client = self.page.request
+        self.assertEqual([r["sku"] for r in client.get(self.mock + "/lab/products").json()], ["A1", "B2"])
+        for result in (client.get(self.mock + "/graphql", params={"query": "{products{sku}}"}),
+                       client.post(self.mock + "/graphql", data={"query": "{products{sku}}" })):
+            self.assertEqual(result.status, 200, result.text())
+            self.assertTrue(result.json()["data"]["products"])
+        rpc = client.post(self.url + "/grpc/request", headers=self.auth,
+                          data={"method": "lab.Catalogue.Get", "body": {"sku": "A1"}})
+        self.assertEqual(rpc.json(), {"code": 0, "body": {"sku": "A1", "title": "Tea"}})
+        spec = client.get(self.base + "/public/openapi/" + self.lab)
+        self.assertEqual(spec.status, 200)
+        self.assertIn("/lab/products", spec.text())
+        self.assertIn("lab-limit", client.get(self.url + "/rate-limits", headers=self.auth).text())
+        self.assertIn("Checkout", client.get(self.url + "/scenarios", headers=self.auth).text())
+
+    def test_tool_navigation(self):
+        page = self.page
+        for width in (1360, 390):
+            page.set_viewport_size({"width": width, "height": 900})
+            for path, names in [
+                ("/projects", ["New environment", "Import project", "Template library", "My access"]),
+                ("/project/" + self.lab, ["Signing & JWT"]),
+                ("/project/" + self.lab + "/rest/stubs", ["WireMock mappings", "Import jobs", "Replace mappings", "HTTP history"]),
+            ]:
+                page.goto(self.ui + path)
+                for name in names:
+                    with self.subTest(width=width, tool=name):
+                        dialog = self.tool(name)
+                        expect(dialog.locator("input,select,button").last).to_be_attached()
+                        self.assertTrue(dialog.evaluate("d => d.scrollWidth <= d.clientWidth + 1"), name)
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                        page.keyboard.press("Escape")
+                        expect(dialog).to_be_hidden()
+            page.goto(self.ui + "/project/" + self.lab)
+            page.get_by_role("button", name="gRPC stubs").click()
+            files = self.tool("Protobuf files")
+            with page.expect_download() as saved:
+                files.get_by_text("Download project descriptor set").click()
+            self.assertGreater(saved.value.path().stat().st_size, 0)
+            page.keyboard.press("Escape")
+
+    @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
+    def test_mutations(self):
+        page = self.page
+        key = uuid.uuid4().hex[:8]
+        def close():
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("dialog")).to_have_count(0)
+
+        self.assertEqual(page.request.post(self.mock + "/lab/checkout").status, 201)
+        self.assertEqual(page.request.delete(self.mock + "/lab/checkout").status, 200)
+        project = self.tool("New environment")
+        project.get_by_label("Profile name").fill(key)
+        project.get_by_label("Service key").fill("shop")
+        project.get_by_label("Service name").fill("Shop")
+        project.get_by_text("Create environment").click()
+        expect(project.get_by_role("link")).to_be_visible()
+        close()
+        rule = {"name":"Test mapping","request":{"method":"GET","urlPath":"/sample"},"response":{"status":200,"body":"Ready"}}
+        def upload(locator, value):
+            locator.set_input_files({"name":"bundle.json","mimeType":"application/json","buffer":json.dumps(value).encode()})
+
+        library = self.tool("Template library")
+        upload(library.get_by_label("Template file"), {"name":"Shop","type":"Unstructured","slug":"shop-"+key,"mappings":[rule]})
+        library.get_by_text("Preview changes").click()
+        page.once("dialog", lambda d: d.accept())
+        library.get_by_text("Publish changes").click()
+        expect(library.get_by_text("Catalogue updated.")).to_be_visible()
+        close()
+
+        create = self.tool("Import project")
+        create.get_by_label("New project name").fill("Import "+key)
+        upload(create.get_by_label("WireMock export or ZIP"), {"mappings":[rule]})
+        create.get_by_text("Create from file").click()
+        create.get_by_role("link").click()
+        expect(page.get_by_role("heading",name="Import "+key)).to_be_visible()
+        pid = page.url.split("/")[-1]
+        signing = self.tool("Signing & JWT")
+        signing.get_by_label("New HMAC secret").fill(uuid.uuid4().hex)
+        signing.get_by_text("Save signing settings").click()
+        expect(signing.get_by_text("HMAC secret configured")).to_be_visible()
+        signing.get_by_text("Load public key").click()
+        expect(signing.get_by_text("RS256 key ID",exact=False)).to_be_visible()
+        close()
+        page.get_by_role("link", name="Endpoints").click()
+        endpoint = self.api + "/projects/" + pid + "/sample"
+        self.assertEqual(page.request.get(endpoint).text(), "Ready")
+        journal = self.tool("HTTP history")
+        journal.get_by_label("Exact URL path").fill("/sample")
+        journal.get_by_text("Count matches").click()
+        expect(journal.get_by_role("status")).to_contain_text("1 matches")
+        close()
+        manager = self.tool("WireMock mappings")
+        manager.get_by_text("List mappings").click()
+        manager.get_by_text("Edit Test mapping").click()
+        manager.get_by_label("Text response").fill("Edited")
+        page.once("dialog",lambda d:d.accept())
+        manager.get_by_text("Save mapping").click()
+        expect(manager.get_by_text("Mappings updated.")).to_be_visible()
+        self.assertEqual(page.request.get(endpoint).text(), "Edited")
+        close()
+        replace = self.tool("Replace mappings")
+        replace.get_by_text("Read current version").click()
+        expect(replace.get_by_text("Download current mappings")).to_be_visible()
+        upload(replace.get_by_label("WireMock export or ZIP"), {"mappings":[rule]})
+        page.once("dialog",lambda d:d.accept())
+        replace.get_by_text("Replace all mappings").click()
+        expect(replace.get_by_text("Project mappings replaced.")).to_be_visible()
+        self.assertEqual(page.request.get(endpoint).text(), "Ready")
+        close()
+        job = self.tool("Import jobs")
+        rule["name"]="Async"
+        rule["request"]["urlPath"]="/async"
+        upload(job.get_by_label("Source file"), {"mappings":[rule]})
+        job.get_by_text("Start import").click()
+        expect(job.get_by_text("1 mappings imported.")).to_be_visible(timeout=12000)
+        self.assertEqual(page.request.get(self.api + "/projects/" + pid + "/async").text(), "Ready")
+
+
+if __name__ == "__main__":
+    unittest.main()
