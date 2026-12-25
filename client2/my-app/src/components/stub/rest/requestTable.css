@@ -30,7 +30,7 @@
 @container (max-width:265px) {
   .journal-controls { grid-template-columns:minmax(0,1fr) }
 }
-.traffic-table { container-type:inline-size; margin-top:12px }
+.traffic-table { position:relative; container-type:inline-size; margin-top:12px }
 .traffic-table table { width:100%; text-align:left; font-size:14px; border-collapse:collapse }
 .traffic-table th,.traffic-table td { padding:12px 8px; border-bottom:1px solid var(--line); vertical-align:top }
 .traffic-table th { color:var(--muted); background:var(--panel-muted); font-size:12px }

@@ -487,8 +487,10 @@ class DemoLab(unittest.TestCase):
 
     def test_journal_options(self):
         page = self.page
+        self.assertEqual(page.request.get(self.mock + "/lab/products").status, 200)
         self.open_editor()
         page.get_by_role("button", name="Request log", exact=True).click()
+        expect(page.get_by_role("table", name="Recorded traffic")).to_be_visible()
         page.get_by_text("Advanced filters and recording", exact=True).click()
         page.get_by_text("Choose request fields to record", exact=True).click()
         page.get_by_role("combobox", name="Recorded client IP match").select_option("matches")
@@ -498,6 +500,8 @@ class DemoLab(unittest.TestCase):
         for width in (1360, 590, 390):
             page.set_viewport_size({"width": width, "height": 686})
             with self.subTest(width=width):
+                page.locator(".journal-filters").evaluate("el => el.scrollIntoView({block:'start'})")
+                self.assertTrue(page.evaluate("() => scrollY === 0 && document.documentElement.scrollHeight <= innerHeight"))
                 self.assertEqual(fields.evaluate_all("""rows => rows.filter((row, i) => {
                     const control = row.querySelector('input, select, textarea')
                     const hint = row.querySelector('small')
