@@ -1,3 +1,4 @@
+import HttpHistory from '@/components/tools/HttpHistory'
 import MappingManager from '@/components/tools/MappingManager'
 import ImportJobs from '@/components/tools/ImportJobs'
 import WireProject from '@/components/tools/WireProject'
@@ -243,6 +244,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 				<div className="tool-groups">
 					<section className="tool-group">
 						<h3>Traffic &amp; stubs</h3>
+						{standalone && <ToolDialog title="HTTP history"><HttpHistory key={ProjectId} project={ProjectId} /></ToolDialog>}
 						<Button aria-expanded={showLogs} onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
 						<Button onClick={() => setShowRecording(!showRecording)} aria-expanded={showRecording}>Record traffic</Button>
 						<MockAssistant key={"ai-" + ProjectId} project={ProjectId} stubs={restStubs} refresh={refreshImported} />
