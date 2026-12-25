@@ -1176,6 +1176,7 @@ class RestWorkflow(unittest.TestCase):
         page.get_by_label("Stub name").fill("Webhook editor workflow")
         page.get_by_label("Request path", exact=True).fill("/notify")
         page.get_by_label("Response body", exact=True).fill('{"accepted":true}')
+        page.locator("details.request-conditions > summary").click()
         page.get_by_label(re.compile("^Request conditions")).fill(json.dumps({"stateOperations": [
             {"operation": "SET_VARIABLE", "key": "label", "value": "booked"},
             {"operation": "SET", "key": "status", "context": key, "value": "{{request.query.item}}"}]}))
@@ -3867,6 +3868,7 @@ paths:
                 expect(page.get_by_label("URL match")).to_have_value("pathTemplate")
                 path_editor = page.get_by_label(re.compile(r"^Request conditions"))
                 expect(path_editor).to_have_value(re.compile("pathParameters"))
+                page.locator("details.request-conditions > summary").click()
                 path_editor.fill(json.dumps({"pathParameters":{"name":{"equalTo":"Zoe"}}}))
                 with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as saved_template:
                     page.get_by_role("button", name="Save", exact=True).click()
@@ -3894,6 +3896,7 @@ paths:
                 page.get_by_label("Request path", exact=True).fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("7")
                 conditions = {"headers": {"X-Mode": {"equalTo": "preview"}}, "cookies": {"tier": {"equalTo": "gold"}}}
+                page.locator("details.request-conditions > summary").click()
                 editor = page.get_by_label(re.compile(r"^Request conditions"))
                 editor.fill(json.dumps(conditions))
                 page.get_by_label("Response body", exact=True).fill('{"preview":true}')
@@ -3909,6 +3912,7 @@ paths:
                 ]:
                     result = page.request.get(target, headers={"X-Mode": mode, "Cookie": f"tier={tier}"})
                     self.assertEqual(result.json(), expected)
+                page.locator("details.request-conditions > summary").click()
                 conditions["cookies"]["tier"] = {"equalTo": "silver"}
                 editor.fill(json.dumps(conditions))
                 with page.expect_response(lambda r: r.request.method == "PUT" and "/stub/" in r.url) as changed:
@@ -3916,6 +3920,7 @@ paths:
                 self.assertEqual(changed.value.json()["request_conditions"], conditions)
                 self.assertEqual(page.request.get(target, headers={"X-Mode": "preview", "Cookie": "tier=silver"}).json(), {"preview": True})
 
+                page.get_by_role("button", name="Tools", exact=True).click()
                 echo = {"name": "Conditional echo", "request": {"method": "POST", "urlPath": "/echo",
                         "bodyPatterns": [{"contains": "marker"}, {"matches": "start.*end"}]},
                         "response": {"status": 201, "body": "{{{request.body}}}", "transformers": ["response-template"]}}
@@ -4622,6 +4627,7 @@ paths:
                 page.get_by_label("Request path", exact=True).fill("/graphql")
                 page.get_by_label("HTTP method").select_option("ANY")
                 page.get_by_label("Priority (1 is highest)").fill("1")
+                page.locator("details.request-conditions > summary").click()
                 editor.fill(json.dumps({"graphqlQuery": "query Book { book(id:42){ title isbn } }"}))
                 page.get_by_label("Response body", exact=True).fill('{"data":{"book":{"title":"SQL","isbn":"42"}}}')
                 page.locator('form.stub-form button[type="submit"]').click()

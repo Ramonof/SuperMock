@@ -9,7 +9,7 @@ const request = vi.hoisted(() => vi.fn());
 vi.mock("@/main", () => ({BASE_URL: "/api/v1"}));
 vi.mock("@/utils/request", () => ({default: request}));
 vi.mock("@tanstack/react-router", () => ({useNavigate: () => vi.fn()}));
-vi.mock("@uiw/react-codemirror", () => ({useCodeMirror: () => ({setContainer: vi.fn()})}));
+vi.mock("./ResponseCode", () => ({default: () => null}));
 vi.mock("./CSVBindingFields", () => ({default: () => null}));
 vi.mock("./RateLimitsPanel", () => ({RateLimitField: () => null}));
 vi.mock("./WebhookFields", () => ({default: () => null}));

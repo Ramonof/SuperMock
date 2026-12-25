@@ -98,6 +98,38 @@ class DemoLab(unittest.TestCase):
         page.keyboard.press("Shift+S")
         expect(sidebar.get_by_role("region", name="REST stubs")).to_be_focused()
 
+    def test_editor_beautify(self):
+        page = self.page
+        page.set_viewport_size({"width": 590, "height": 686})
+        self.open_editor()
+        conditions = page.get_by_label("Request conditions JSON")
+        expect(conditions).to_be_hidden()
+        page.locator("details.request-conditions > summary").click()
+        expect(conditions).to_be_visible()
+        self.assertGreaterEqual(conditions.evaluate("e => e.clientHeight"), 150)
+        raw = {"headers": {"X-Test": {"equalTo": "very-long-" * 40}}, "items": list(range(24))}
+        conditions.fill(json.dumps(raw))
+        page.get_by_title("Beautify Request conditions JSON").click()
+        self.assertEqual(json.loads(conditions.input_value()), raw)
+        self.assertTrue(conditions.evaluate("e => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1"))
+        for label in ("Query match", "Response headers", "Response sequence"):
+            field = page.get_by_label(label, exact=True)
+            field.fill('[{"code":200}]' if label == "Response sequence" else '{"name":"{{request.path}}"}')
+            page.get_by_title("Beautify " + label).click()
+            self.assertIn("\n", field.input_value())
+        page.get_by_role("radio", name="template", exact=True).check(force=True)
+        response = page.get_by_role("textbox", name="Response body", exact=True)
+        response.click()
+        page.keyboard.press("Control+a")
+        page.keyboard.insert_text('{"status":"{{#if (state request.path.id context=\'demo.orders\')}}confirmed{{else}}pending{{/if}}"}')
+        page.get_by_title("Beautify Response body").click()
+        expect(response.locator(".cm-line")).to_have_count(3)
+        expect(response.locator(".syntax-template").first).to_contain_text("{{#if")
+        for width in (390, 590, 1360):
+            page.set_viewport_size({"width":width, "height":686})
+            for selector in (".endpoint-editor", ".cm-scroller", ".endpoint-sidebar"):
+                self.assertTrue(page.locator(selector).evaluate("e => e.scrollWidth <= e.clientWidth + 1"), selector)
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):

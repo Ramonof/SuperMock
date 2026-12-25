@@ -1,3 +1,4 @@
+import { CodeField, RequestConditions } from "./CodeField";
 import type { operationDraft } from "./openapiOperations";
 import { stubMethods } from "@/utils/httpMethods";
 import FileResponseFields, { fileProblem, readFileDraft, serializeFiles } from "./FileResponseFields";
@@ -13,7 +14,7 @@ import { UrlMatchMode, writeUrlMatch, type UrlMode } from "./UrlMatchMode";
 import CSVBindingFields from "./CSVBindingFields";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
-import { Input, Button, Spinner, Stack, Text, Select, Textarea } from "@chakra-ui/react";
+import { Input, Button, Spinner, Stack, Text, Select } from "@chakra-ui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -111,9 +112,7 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					onChange={(e) => setNewRestStubPath(e.target.value)}
 					// ref={(input) => input && input.focus()}
 				/>
-				<label>Request conditions (pathParameters, queryParameters, formParameters, headers, cookies, clientIp, bodyPatterns, multipartPatterns, graphqlQuery, scenario, stateMatchers, stateOperations including SET_VARIABLE)
-				    <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
-				</label>
+				<RequestConditions value={conditions} onChange={setConditions} />
 				<ClientIPField conditions={conditions} onChange={setConditions} />
 				<CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
 				<label>Priority (1 is highest)
@@ -125,8 +124,7 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					<Text>Status code</Text>
 					<Input aria-label="Status code" type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
 				</>}
-				<Text>Response headers (JSON object)</Text>
-				<Textarea aria-label="Response headers" value={headers} onChange={(e) => setHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
+				<CodeField label="Response headers" hint="JSON object" value={headers} onChange={setHeaders} placeholder='{"X-Request-Id":"abc123"}' />
 				<RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
 				<ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
 				<label htmlFor="new-stub-response-type">Response type</label>
@@ -139,12 +137,8 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 				</Select>
 				{isFile ? <FileResponseFields draft={files} onChange={setFiles} /> :
 					isProxy ? <ProxyResponseFields draft={proxy} onChange={setProxy} /> :
-					isCopy ? <MountebankCopyFields project={ProjectId} draft={copy} onChange={setCopy} /> : <Textarea
-					aria-label="Response body"
-					placeholder='{"id":"cust_1042","active":true}'
-					value={newRestStubResponseBody}
-					onChange={(e) => setNewRestStubResponseBody(e.target.value)}
-				/>}
+					isCopy ? <MountebankCopyFields project={ProjectId} draft={copy} onChange={setCopy} /> : <CodeField label="Response body" large templates={responseType === "template"}
+                    placeholder='{"id":"cust_1042","active":true}' value={newRestStubResponseBody} onChange={setNewRestStubResponseBody} />}
 				<WebhookFields conditions={conditions} onChange={setConditions} />
 				<Button
 					mx={2}

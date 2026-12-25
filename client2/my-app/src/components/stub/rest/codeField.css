@@ -1,0 +1,84 @@
+/* Native controls and CodeMirror share one palette and formatter. */
+.stub-form, .stub-form .chakra-stack, .stub-form fieldset, .stub-form .chakra-stack > * {
+  min-width:0; max-width:100%; box-sizing:border-box;
+}
+.stub-form { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; font-size:14px; line-height:1.55 }
+.stub-form .chakra-stack { gap:12px !important }
+.stub-form h3 { font-size:18px; letter-spacing:-.025em; padding-block:6px; color:var(--ink) }
+.stub-form h3:not(:first-child) { margin-top:10px; padding-top:20px; border-top:1px solid var(--line) }
+.stub-form label:not(.chakra-radio,.chakra-checkbox), .stub-form .chakra-text, .code-field__bar {
+  font-size:13px; line-height:1.5; color:var(--muted); font-weight:600; letter-spacing:normal;
+}
+.stub-form label:not(.chakra-radio,.chakra-checkbox):has(> select, > input:not([type=checkbox])) {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:5px;
+}
+.stub-form fieldset { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) }
+.stub-form :is(input:not([type=radio],[type=checkbox],[type=file]),select) {
+  width:100%; min-width:0; padding:8px 12px; font-weight:450; font-size:14px;
+  min-height:40px; border:1px solid var(--line); text-overflow:ellipsis;
+}
+.stub-form select.chakra-select { padding-right:34px }
+.stub-form .stub-url-row .chakra-select__wrapper { flex:0 0 108px }
+.stub-form .stub-url-row input { flex:1; min-width:0 }
+.stub-form .stub-response-types { display:flex; flex-wrap:wrap; gap:10px 18px !important }
+.stub-form .stub-response-types label { margin:0; white-space:normal; font-size:14px }
+.stub-form .chakra-radio-group { min-width:0 }
+.stub-form .chakra-button[type=submit] { margin-inline:0; color:var(--panel-solid) }
+.request-conditions { border:1px solid var(--line); border-radius:12px; background:var(--panel-muted); padding:12px 14px }
+.request-conditions summary { cursor:pointer; font-size:14px; font-weight:650; color:var(--ink); line-height:1.6 }
+.request-conditions summary::marker { color:var(--primary) }
+.request-conditions summary span {
+  margin-left:8px; display:inline-block; padding:2px 8px; border-radius:6px; font-size:12px;
+  font-weight:550; background:var(--panel-solid); color:var(--muted);
+}
+.request-conditions dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:9px 16px; margin:15px 0; font-size:13px }
+.request-conditions dt { font-weight:650; color:var(--ink) }
+.request-conditions dd { margin:0; font:12px/1.65 ui-monospace,Consolas,monospace; color:var(--muted); overflow-wrap:anywhere }
+.code-field {
+  --code-key:#0058ac; --code-string:#08704e; --code-number:#af4906; --code-literal:#8840a4; --code-template:#a72769;
+  width:100%; min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:6px;
+}
+:is(html[data-theme=dark],body.chakra-ui-dark) .code-field {
+  --code-key:#8dcaff; --code-string:#85e4bd; --code-number:#ffbc79; --code-literal:#d3abff; --code-template:#ff9cc9;
+}
+.code-field__bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px }
+.code-field__bar button {
+  display:inline-flex; gap:6px; align-items:center; padding:4px 9px; font:inherit; font-size:12px;
+  color:var(--primary-strong); border-radius:7px; background:var(--primary-soft);
+}
+.code-field__bar button:hover:not(:disabled) { box-shadow:inset 0 0 0 1px var(--primary) }
+.code-field__bar button:disabled { opacity:.6; cursor:default }
+.code-field > p { margin:0; font-size:12px; font-weight:400; color:var(--muted) }
+.code-field > p[role=alert] { color:var(--danger) }
+.code-field__surface { position:relative; border-radius:10px; background:var(--panel-solid); border:1px solid var(--line); overflow:clip }
+.code-field__surface:focus-within { outline:2px solid var(--primary); outline-offset:1px }
+/* The mirror determines the height even when details is opened or the panel resizes. */
+.code-field .code-field__surface :is(pre,textarea) {
+  display:block; margin:0; box-sizing:border-box; width:100%; padding:12px; font:14px/1.6 ui-monospace,Consolas,monospace;
+  letter-spacing:normal; word-spacing:normal; white-space:pre-wrap; overflow-wrap:anywhere; word-break:normal; tab-size:2;
+  border:none; border-radius:0; text-transform:none; background:transparent !important;
+}
+.code-field .code-field__surface pre { min-height:4.5rem; pointer-events:none; color:var(--ink); user-select:none }
+.code-field--large .code-field__surface pre { min-height:11rem }
+.code-field .code-field__surface textarea {
+  position:absolute; inset:0; height:100%; resize:none; overflow:hidden; outline:none;
+  caret-color:var(--ink); color:transparent !important; -webkit-text-fill-color:transparent;
+}
+.code-field .code-field__surface textarea::placeholder { color:var(--muted); -webkit-text-fill-color:var(--muted) }
+.code-field .code-field__surface textarea::selection { background:color-mix(in srgb,var(--primary) 28%,transparent) }
+.code-field .cm-editor { font-size:14px; color:var(--ink); background:var(--panel-solid) }
+.code-field .cm-editor .cm-scroller { line-height:1.6; font-family:ui-monospace,Consolas,monospace }
+.code-field .cm-editor .cm-content { overflow-wrap:anywhere }
+.code-field .syntax-key { color:var(--code-key) !important }
+.code-field .syntax-string { color:var(--code-string) !important }
+.code-field .syntax-number { color:var(--code-number) !important }
+.code-field .syntax-literal { color:var(--code-literal) !important }
+.code-field .syntax-template { color:var(--code-template) !important }
+@container (max-width:430px) {
+  .request-conditions dl { grid-template-columns:minmax(0,1fr); gap:2px }
+  .request-conditions dt:not(:first-child) { margin-top:6px }
+}
+@media(forced-colors:active) {
+  .code-field__surface pre { visibility:hidden }
+  .code-field .code-field__surface textarea { color:CanvasText !important; -webkit-text-fill-color:CanvasText }
+}

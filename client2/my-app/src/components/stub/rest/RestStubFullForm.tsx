@@ -1,3 +1,5 @@
+import ResponseCode from "./ResponseCode";
+import { CodeField, RequestConditions } from "./CodeField";
 import { stubMethods } from "@/utils/httpMethods";
 import FileResponseFields, { fileProblem, readFileDraft, serializeFiles } from "./FileResponseFields";
 import StubSectionHeading from "./StubSectionHeading";
@@ -11,22 +13,16 @@ import ResponseDelayFields, { type DelayDistribution, type ChunkedDelay } from "
 import { UrlMatchMode, readUrlMatch, writeUrlMatch, type UrlMode } from "./UrlMatchMode";
 import CSVBindingFields from "./CSVBindingFields";
 import { BASE_URL } from "@/main";
-import { Input, Button, Spinner, Stack, Text, HStack, Select, Radio, RadioGroup, useColorModeValue, useColorMode, Textarea } from "@chakra-ui/react";
+import { Input, Button, Spinner, Stack, Text, HStack, Select, Radio, RadioGroup, useColorModeValue } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { IoMdAdd } from "react-icons/io";
 import type { RestStub } from "./RestStubList";
 import apiClient from "@/utils/request";
-import {json} from "@codemirror/lang-json"
-import { useCodeMirror } from '@uiw/react-codemirror';
-import React from "react";
 
-const extensionsJson = [json()];
-const plainTextExtensions: [] = [];
 
-const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { ProjectId: string, StubId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
+const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { ProjectId: string, StubId: string, restStubs: RestStub[], setRestStubs: Dispatch<SetStateAction<RestStub[]>> }) => {
     const color = useColorModeValue("gray.800", "yellow.100")
-    const { colorMode } = useColorMode();
     
     const [urlMode, setUrlMode] = useState<UrlMode>("path");
     const [conditions, setConditions] = useState("{}");
@@ -52,26 +48,6 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
     const [files, setFiles] = useState(() => readFileDraft());
     const [copy, setCopy] = useState(() => readCopyDraft());
 
-    const onChange = React.useCallback((val: string) => {
-        setNewRestStubResponseBody(val)
-    }, []);
-
-    const editor = useRef(null);
-    const { setContainer } = useCodeMirror({
-        container: editor.current,
-        extensions: newRestStubType === "json" ? extensionsJson : plainTextExtensions,
-        value: newRestStubResponseBody,
-        onChange: onChange,
-        height: "200px",
-        theme: colorMode === "light" ? "light" : "dark"
-    });
-
-    useEffect(() => {
-        if (editor.current) {
-            setContainer(editor.current);
-        }
-    }, [editor.current]);
-
     const queryClient = useQueryClient();
 
     const { data: stub, isLoading } = useQuery<RestStub>({
@@ -92,7 +68,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         setProxy(readProxyDraft(stub.type === "proxy" ? stub.response_body : undefined));
         setCopy(readCopyDraft(stub.type === "mountebank" ? stub.response_body : undefined));
         setFiles(readFileDraft(stub.type === "file-template" ? stub.response_body : undefined));
-        setNewRestStubResponseBody(stub.type === "file-template" || stub.type === "proxy" || stub.type === "mountebank" ? "" : stub.response_body);
+        setNewRestStubResponseBody(stub.type === "file-template" || stub.type === "proxy" || stub.type === "mountebank" ? "" : stub.response_body ?? "");
         setResponseStatus(stub.response_status || 200);
         setResponseHeaders(stub.response_headers || "{}");
         setResponseSequence(stub.response_sequence || "[]");
@@ -147,6 +123,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 </Text>
                 <Input
                     type='text'
+                    aria-label="Stub name"
                     value={newRestStubName}
                     onChange={(e) => setNewRestStubName(e.target.value)}
                     // ref={(input) => input && input.focus()}
@@ -156,7 +133,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                     Request path
                 </Text>
                 <UrlMatchMode mode={urlMode} onChange={setUrlMode} />
-                <HStack>
+                <HStack className="stub-url-row">
                     <Select aria-label="HTTP method" value={newRestStubMethod} onChange={(e) => setNewRestStubMethod(e.target.value)} color={color} width={'fit-content'}>
                         {stubMethods.map(method => <option key={method} value={method}>{method}</option>)}
                     </Select>
@@ -169,16 +146,14 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                         textFillColor={color}
                     />
                 </HStack>
-                <label>Request conditions (pathParameters, queryParameters, formParameters, headers, cookies, clientIp, bodyPatterns, multipartPatterns, graphqlQuery, scenario, stateMatchers, stateOperations including SET_VARIABLE)
-                    <Textarea value={conditions} onChange={(e) => setConditions(e.target.value)} placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />
-                </label>
+                <RequestConditions value={conditions} onChange={setConditions} />
                 <ClientIPField conditions={conditions} onChange={setConditions} />
                 <CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
                 <label>Priority (1 is highest)
                     <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
                 </label>
-                <Text color={color}>Query match (JSON key/value pairs; empty object matches any query)</Text>
-                <Textarea value={queryParams} onChange={(e) => setQueryParams(e.target.value)} placeholder='{"page":"1"}' />
+                <CodeField label="Query match" value={queryParams} onChange={setQueryParams}
+                    hint="Use JSON key/value pairs. An empty object matches any query." placeholder='{"page":"1"}' />
                 <ExpressionMatcherField conditions={conditions} onChange={setConditions} />
                 <StubSectionHeading section="Response" />
                 {!isProxy && !(isCopy && copy.statusCode) && <>
@@ -187,14 +162,13 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 </>}
                 <RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
                 <ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={responseDelayMs} setFixed={setResponseDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
-                <Text color={color}>Response headers (JSON object)</Text>
-                <Textarea value={responseHeaders} onChange={(e) => setResponseHeaders(e.target.value)} placeholder='{"X-Request-Id":"abc123"}' />
-                <Text color={color}>Response sequence (JSON array; cycles in order)</Text>
+                <CodeField label="Response headers" hint="JSON object" value={responseHeaders} onChange={setResponseHeaders} placeholder='{"X-Request-Id":"abc123"}' />
                 {isCopy && responseSequence.trim() !== "[]" && <Text fontSize="sm">Steps with their own response body override the copy rules below. Edit these steps in the sequence.</Text>}
-                <Textarea value={responseSequence} onChange={(e) => setResponseSequence(e.target.value)} placeholder='[{"response_status":200,"response_body":"{\\"step\\":1}"},{"response_status":500,"response_body":"{\\"step\\":2}"}]' />
+                <CodeField label="Response sequence" value={responseSequence} onChange={setResponseSequence}
+                    hint="Responses cycle in array order." placeholder='[{"response_status":200},{"response_status":500}]' />
                 <Text color={color}>Response type</Text>
                 <RadioGroup isDisabled={files.busy} onChange={setNewRestStubType} value={newRestStubType}>
-                    <Stack direction='row' wrap='wrap'>
+                    <Stack className="stub-response-types" direction="row" flexWrap="wrap">
                         <Radio value='json' textColor={color} colorScheme='green'>
                             <Text color={color}>json</Text>
                         </Radio>
@@ -210,7 +184,8 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
                 {isProxy && <ProxyResponseFields draft={proxy} onChange={setProxy} />}
                 {isCopy && <MountebankCopyFields project={ProjectId} draft={copy} onChange={setCopy} />}
                 {isFile && <FileResponseFields key={ProjectId + "/" + StubId} draft={files} onChange={setFiles} />}
-                <div ref={editor} hidden={isProxy || isCopy || isFile} />
+                {!isProxy && !isCopy && !isFile &&
+                    <ResponseCode type={newRestStubType} value={newRestStubResponseBody} onChange={setNewRestStubResponseBody} />}
                 <WebhookFields conditions={conditions} onChange={setConditions} />
                 <Button
                     mx={2}

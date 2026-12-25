@@ -1,4 +1,5 @@
-import { Button, Checkbox, HStack, Input, Select, Stack, Text, Textarea } from "@chakra-ui/react";
+import { CodeField } from "./CodeField";
+import { Button, Checkbox, HStack, Input, Select, Stack, Text } from "@chakra-ui/react";
 
 import { useId } from "react";
 import { useCSVSourceCatalog } from "./csvSourceCatalog";
@@ -107,9 +108,7 @@ export default function MountebankCopyFields({ draft, project, onChange }: { dra
                 <option value="base64">Base64</option>
             </Select>
         </label>
-        <label>Copy response body
-            <Textarea value={draft.body} onChange={e => update({ body: e.target.value })} placeholder="Item ID" />
-        </label>
+        <CodeField label="Copy response body" templates value={draft.body} onChange={body => update({body})} placeholder="Item ID" />
         <label>Status code token (optional)
             <Input value={draft.statusCode} onChange={e => update({ statusCode: e.target.value })} placeholder="Leave blank for a fixed status" />
         </label>
@@ -172,9 +171,8 @@ export default function MountebankCopyFields({ draft, project, onChange }: { dra
                     <Checkbox isChecked={rule.ignoreCase} onChange={e => edit({ ignoreCase: e.target.checked })}>Ignore case</Checkbox>
                     <Checkbox isChecked={rule.multiline} onChange={e => edit({ multiline: e.target.checked })}>Multiline</Checkbox>
                 </HStack>}
-                {rule.method === "xpath" && <label>Namespaces (JSON)
-                    <Textarea aria-label={`Namespaces ${n}`} value={rule.namespaces} onChange={e => edit({ namespaces: e.target.value })} placeholder='{"b":"urn:books"}' />
-                </label>}
+                {rule.method === "xpath" && <CodeField label={`Namespaces ${n}`} hint="JSON object" value={rule.namespaces}
+                    onChange={namespaces => edit({namespaces})} placeholder='{"b":"urn:books"}' />}
             </Stack>;
         })}
         <Button type="button" isDisabled={rules.length >= 32} onClick={() => update({ rules: [...rules, initialRule()] })}>Add copy rule</Button>

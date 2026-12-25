@@ -9,7 +9,7 @@ const {request, navigate} = vi.hoisted(() => ({request: vi.fn(), navigate: vi.fn
 vi.mock("@/main", () => ({BASE_URL: "/api/v1"}));
 vi.mock("@/utils/request", () => ({default: request}));
 vi.mock("@tanstack/react-router", () => ({useNavigate: () => navigate}));
-vi.mock("@uiw/react-codemirror", () => ({useCodeMirror: () => ({setContainer: vi.fn()})}));
+vi.mock("./ResponseCode", () => ({default: () => null}));
 vi.mock("./csvSourceCatalog", () => ({ useCSVSourceCatalog: () => ({ local: { data: [{name:"stock.csv"}] } }) }));
 vi.mock("./CSVBindingFields", () => ({default: () => null}));
 vi.mock("./RateLimitsPanel", () => ({RateLimitField: () => null}));

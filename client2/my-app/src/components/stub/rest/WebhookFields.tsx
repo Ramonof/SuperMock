@@ -1,3 +1,4 @@
+import { CodeField } from "./CodeField";
 import { Button } from "@chakra-ui/react";
 import { DistributionParameters, newDistribution, type DelayDistribution } from "./ResponseDelayFields";
 
@@ -74,7 +75,7 @@ export default function WebhookFields({conditions, onChange}: {
                     for (let i = 2; headers.some(([old]) => old.toLowerCase() === name.toLowerCase()); i++) name = "X-Header-" + i;
                     setHeaders([...headers, [name, ""]]);
                 }}>Add webhook header</Button>
-                <label>Webhook body <textarea value={hook.body ?? ""} placeholder="{{originalRequest.body}}" onChange={e => update(index, {body: e.target.value})}/></label>
+                <CodeField label="Webhook body" templates value={hook.body ?? ""} placeholder="{{originalRequest.body}}" onChange={body => update(index, {body})} />
                 <label>Webhook delay <select value={hook.delay?.type ?? "none"} onChange={e =>
                     update(index, {delay: e.target.value === "none" ? undefined : newDistribution(e.target.value)})}>
                     <option value="none">No delay</option><option value="fixed">Fixed</option>

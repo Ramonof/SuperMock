@@ -1,4 +1,5 @@
-import { Button, Checkbox, HStack, Input, Select, Stack, Text, Textarea } from "@chakra-ui/react";
+import { CodeField } from "./CodeField";
+import { Button, Checkbox, HStack, Input, Select, Stack, Text } from "@chakra-ui/react";
 import { useEffect, useRef } from "react";
 
 type Entry = { path: string; data: string; text: string | null };
@@ -140,8 +141,8 @@ export default function FileResponseFields({draft, onChange}: {draft: Draft; onC
             if (file) load(file);
         }} />
         {current.text === null ? <Text>Binary file. Load another file to replace it.</Text> :
-            <Textarea aria-label="File contents" placeholder="File contents" value={current.text} rows={5}
-                onChange={e => replace({...current, text: e.target.value, data: encode(e.target.value)})} />}
+            <CodeField label="File contents" large templates placeholder="File contents" value={current.text}
+                onChange={text => replace({...current, text, data: encode(text)})} />}
         <Checkbox isChecked={draft.literal} onChange={e => update({literal: e.target.checked})}>Send file contents unchanged</Checkbox>
         {problem && <Text role={busy ? "status" : "alert"} fontSize="sm">{problem}</Text>}
     </Stack>;
