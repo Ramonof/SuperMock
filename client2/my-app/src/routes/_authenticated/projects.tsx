@@ -1,3 +1,4 @@
+import TemplateLibrary from '@/components/tools/TemplateLibrary'
 import WireProject from '@/components/tools/WireProject'
 import { useState } from 'react'
 import { createFileRoute, useLocation } from '@tanstack/react-router'
@@ -26,6 +27,7 @@ function Projects() {
       <section className="directory-actions" aria-label="Workspace settings">
         <ToolDialog title="New environment"><EnvironmentForm /></ToolDialog>
         <ToolDialog title="Import project"><WireProject /></ToolDialog>
+        <ToolDialog title="Template library"><TemplateLibrary /></ToolDialog>
         <DatabaseConnections />
         <Users />
         <Teams />
