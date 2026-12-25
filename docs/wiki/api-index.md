@@ -41,31 +41,31 @@
 | GET, POST | `/database-connections` | [Projects → Database connections](data.md) |
 | POST | `/database-connections/test` | [Projects → Database connections](data.md) |
 | DELETE, GET, PATCH, PUT | `/database-connections/{connection_id}` | [Projects → Database connections](data.md) |
-| GET | `/projects/{project_id}/csv-sources` | [Endpoints → State & behavior](data.md) |
-| DELETE, GET, POST, PUT | `/projects/{project_id}/csv-sources/{name}` | [Endpoints → State & behavior](data.md) |
-| GET | `/projects/{project_id}/csv-sources/{name}/shares` | [Endpoints → State & behavior](data.md) |
-| DELETE, PUT | `/projects/{project_id}/csv-sources/{name}/shares/{recipient_id}` | [Endpoints → State & behavior](data.md) |
-| GET | `/projects/{project_id}/database-sources` | [Endpoints → State & behavior](data.md) |
-| DELETE, POST, PUT | `/projects/{project_id}/database-sources/{name}` | [Endpoints → State & behavior](data.md) |
-| GET | `/projects/{project_id}/database-sources/{name}/preview` | [Endpoints → State & behavior](data.md) |
-| GET | `/projects/{project_id}/database-sources/{name}/shares` | [Endpoints → State & behavior](data.md) |
-| DELETE, PUT | `/projects/{project_id}/database-sources/{name}/shares/{recipient_id}` | [Endpoints → State & behavior](data.md) |
-| GET | `/projects/{project_id}/shared-csv-sources` | [Endpoints → State & behavior](data.md) |
-| GET | `/projects/{project_id}/shared-database-sources` | [Endpoints → State & behavior](data.md) |
-| GET | `/projects/{project_id}/shared-database-sources/{owner_id}/{name}/preview` | [Endpoints → State & behavior](data.md) |
+| GET | `/projects/{project_id}/csv-sources` | [Endpoints → Tools → State & behavior](data.md) |
+| DELETE, GET, POST, PUT | `/projects/{project_id}/csv-sources/{name}` | [Endpoints → Tools → State & behavior](data.md) |
+| GET | `/projects/{project_id}/csv-sources/{name}/shares` | [Endpoints → Tools → State & behavior](data.md) |
+| DELETE, PUT | `/projects/{project_id}/csv-sources/{name}/shares/{recipient_id}` | [Endpoints → Tools → State & behavior](data.md) |
+| GET | `/projects/{project_id}/database-sources` | [Endpoints → Tools → State & behavior](data.md) |
+| DELETE, POST, PUT | `/projects/{project_id}/database-sources/{name}` | [Endpoints → Tools → State & behavior](data.md) |
+| GET | `/projects/{project_id}/database-sources/{name}/preview` | [Endpoints → Tools → State & behavior](data.md) |
+| GET | `/projects/{project_id}/database-sources/{name}/shares` | [Endpoints → Tools → State & behavior](data.md) |
+| DELETE, PUT | `/projects/{project_id}/database-sources/{name}/shares/{recipient_id}` | [Endpoints → Tools → State & behavior](data.md) |
+| GET | `/projects/{project_id}/shared-csv-sources` | [Endpoints → Tools → State & behavior](data.md) |
+| GET | `/projects/{project_id}/shared-database-sources` | [Endpoints → Tools → State & behavior](data.md) |
+| GET | `/projects/{project_id}/shared-database-sources/{owner_id}/{name}/preview` | [Endpoints → Tools → State & behavior](data.md) |
 
 ## Импорт и перенос проектов
 
 | Методы | Путь | Экран и руководство |
 | --- | --- | --- |
-| POST | `/mock-apis/{project_id}/imports` | [Endpoints → Import jobs](imports.md) |
-| GET | `/mock-apis/{project_id}/jobs/{job_id}` | [Endpoints → Import jobs](imports.md) |
+| POST | `/mock-apis/{project_id}/imports` | [Endpoints → Tools → Import jobs](imports.md) |
+| GET | `/mock-apis/{project_id}/jobs/{job_id}` | [Endpoints → Tools → Import jobs](imports.md) |
 | POST | `/projects/from-wiremock` | [Projects → Import project](imports.md) |
-| POST | `/projects/{project_id}/har` | [Endpoints → Import & export](imports.md) |
-| POST | `/projects/{project_id}/mountebank` | [Endpoints → Import & export](imports.md) |
-| POST | `/projects/{project_id}/postman` | [Endpoints → Import & export](imports.md) |
-| GET, POST, PUT | `/projects/{project_id}/wiremock` | [Endpoints → Import & export](imports.md) |
-| POST | `/projects/{project_id}/wiremock/recordings` | [Endpoints → Import jobs](imports.md) |
+| POST | `/projects/{project_id}/har` | [Endpoints → Tools → Import & export](imports.md) |
+| POST | `/projects/{project_id}/mountebank` | [Endpoints → Tools → Import & export](imports.md) |
+| POST | `/projects/{project_id}/postman` | [Endpoints → Tools → Import & export](imports.md) |
+| GET, POST, PUT | `/projects/{project_id}/wiremock` | [Endpoints → Tools → Import & export](imports.md) |
+| POST | `/projects/{project_id}/wiremock/recordings` | [Endpoints → Tools → Import jobs](imports.md) |
 
 ## Журнал HTTP и проверка вызовов
 
@@ -98,22 +98,22 @@
 
 | Методы | Путь | Экран и руководство |
 | --- | --- | --- |
-| DELETE, GET, POST | `/mock-apis/{project_id}/mappings` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/mock-apis/{project_id}/mappings/find-by-metadata` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/mock-apis/{project_id}/mappings/import` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/mock-apis/{project_id}/mappings/remove` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/mock-apis/{project_id}/mappings/remove-by-metadata` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/mock-apis/{project_id}/mappings/reset` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/mock-apis/{project_id}/mappings/save` | [Endpoints → WireMock mappings](mappings.md) |
-| DELETE, GET, PUT | `/mock-apis/{project_id}/mappings/{mapping_id}` | [Endpoints → WireMock mappings](mappings.md) |
-| DELETE, GET, POST | `/projects/{project_id}/mappings` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/projects/{project_id}/mappings/find-by-metadata` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/projects/{project_id}/mappings/import` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/projects/{project_id}/mappings/remove` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/projects/{project_id}/mappings/remove-by-metadata` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/projects/{project_id}/mappings/reset` | [Endpoints → WireMock mappings](mappings.md) |
-| POST | `/projects/{project_id}/mappings/save` | [Endpoints → WireMock mappings](mappings.md) |
-| DELETE, GET, PUT | `/projects/{project_id}/mappings/{mapping_id}` | [Endpoints → WireMock mappings](mappings.md) |
+| DELETE, GET, POST | `/mock-apis/{project_id}/mappings` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/mock-apis/{project_id}/mappings/find-by-metadata` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/mock-apis/{project_id}/mappings/import` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/mock-apis/{project_id}/mappings/remove` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/mock-apis/{project_id}/mappings/remove-by-metadata` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/mock-apis/{project_id}/mappings/reset` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/mock-apis/{project_id}/mappings/save` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| DELETE, GET, PUT | `/mock-apis/{project_id}/mappings/{mapping_id}` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| DELETE, GET, POST | `/projects/{project_id}/mappings` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/projects/{project_id}/mappings/find-by-metadata` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/projects/{project_id}/mappings/import` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/projects/{project_id}/mappings/remove` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/projects/{project_id}/mappings/remove-by-metadata` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/projects/{project_id}/mappings/reset` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| POST | `/projects/{project_id}/mappings/save` | [Endpoints → Tools → WireMock mappings](mappings.md) |
+| DELETE, GET, PUT | `/projects/{project_id}/mappings/{mapping_id}` | [Endpoints → Tools → WireMock mappings](mappings.md) |
 
 ## Сопоставление запросов и ответы
 
@@ -131,11 +131,11 @@
 | GET | `/git-keys/{key_id}/roles` | [Endpoints → OpenAPI → Git](openapi.md) |
 | DELETE, PUT | `/git-keys/{key_id}/roles/team/{subject_id}` | [Endpoints → OpenAPI → Git](openapi.md) |
 | DELETE, PUT | `/git-keys/{key_id}/roles/user/{subject_id}` | [Endpoints → OpenAPI → Git](openapi.md) |
-| GET, PUT | `/mock-apis/{project_id}/open-api` | [Endpoints → API contracts](openapi.md) |
-| GET, PUT | `/mock-apis/{project_id}/settings/openapi` | [Endpoints → API contracts](openapi.md) |
-| GET, POST | `/projects/{project_id}/openapi` | [Endpoints → API contracts](openapi.md) |
-| DELETE, GET, PUT | `/projects/{project_id}/openapi-contract` | [Endpoints → API contracts](openapi.md) |
-| DELETE, GET, POST, PUT | `/projects/{project_id}/openapi-git` | [Endpoints → API contracts](openapi.md) |
+| GET, PUT | `/mock-apis/{project_id}/open-api` | [Endpoints → Tools → API contracts](openapi.md) |
+| GET, PUT | `/mock-apis/{project_id}/settings/openapi` | [Endpoints → Tools → API contracts](openapi.md) |
+| GET, POST | `/projects/{project_id}/openapi` | [Endpoints → Tools → API contracts](openapi.md) |
+| DELETE, GET, PUT | `/projects/{project_id}/openapi-contract` | [Endpoints → Tools → API contracts](openapi.md) |
+| DELETE, GET, POST, PUT | `/projects/{project_id}/openapi-git` | [Endpoints → Tools → API contracts](openapi.md) |
 
 ## История, версии и показатели
 
@@ -154,14 +154,14 @@
 
 | Методы | Путь | Экран и руководство |
 | --- | --- | --- |
-| GET, PUT | `/mock-apis/{project_id}/settings/chaos` | [Endpoints → State & behavior](performance.md) |
-| GET, PUT | `/mock-apis/{project_id}/settings/delayDistribution` | [Endpoints → State & behavior](performance.md) |
-| GET, POST, PUT | `/mock-apis/{project_id}/settings/rateLimits` | [Endpoints → State & behavior](performance.md) |
-| DELETE, GET, PUT | `/mock-apis/{project_id}/settings/rateLimits/{name}` | [Endpoints → State & behavior](performance.md) |
-| GET, PUT | `/projects/{project_id}/chaos` | [Endpoints → State & behavior](performance.md) |
-| GET, PUT | `/projects/{project_id}/delay-distribution` | [Endpoints → State & behavior](performance.md) |
-| DELETE, GET, POST, PUT | `/projects/{project_id}/rate-limits` | [Endpoints → State & behavior](performance.md) |
-| DELETE, GET, PUT | `/projects/{project_id}/rate-limits/{name}` | [Endpoints → State & behavior](performance.md) |
+| GET, PUT | `/mock-apis/{project_id}/settings/chaos` | [Endpoints → Tools → State & behavior](performance.md) |
+| GET, PUT | `/mock-apis/{project_id}/settings/delayDistribution` | [Endpoints → Tools → State & behavior](performance.md) |
+| GET, POST, PUT | `/mock-apis/{project_id}/settings/rateLimits` | [Endpoints → Tools → State & behavior](performance.md) |
+| DELETE, GET, PUT | `/mock-apis/{project_id}/settings/rateLimits/{name}` | [Endpoints → Tools → State & behavior](performance.md) |
+| GET, PUT | `/projects/{project_id}/chaos` | [Endpoints → Tools → State & behavior](performance.md) |
+| GET, PUT | `/projects/{project_id}/delay-distribution` | [Endpoints → Tools → State & behavior](performance.md) |
+| DELETE, GET, POST, PUT | `/projects/{project_id}/rate-limits` | [Endpoints → Tools → State & behavior](performance.md) |
+| DELETE, GET, PUT | `/projects/{project_id}/rate-limits/{name}` | [Endpoints → Tools → State & behavior](performance.md) |
 
 ## GraphQL и gRPC
 

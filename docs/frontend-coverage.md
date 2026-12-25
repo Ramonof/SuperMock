@@ -1,6 +1,6 @@
 # Где искать функции SuperMock
 
-Веб-клиент находится в `client2/my-app`. После входа откройте **Projects**. Внутри проекта вкладки **Overview**, **Endpoints** и **State & scenarios** сохраняют выбранный проект при переходах.
+Веб-клиент находится в `client2/my-app`. После входа откройте **Projects**. Внутри проекта вкладки **Overview**, **Endpoints**, **Manage endpoints** и **State & scenarios** сохраняют выбранный проект при переходах.
 
 | Задача | Раздел интерфейса |
 | --- | --- |
@@ -11,12 +11,13 @@
 | Проверить запрос и получить команду запуска | **Test request** и **Run via CLI** под названием проекта |
 | Управлять доступом, версиями и историей изменений | **Overview → Access & history** |
 | Настроить методы и ответы gRPC | **Overview → gRPC** |
-| Создать или изменить HTTP-заглушку | **Endpoints → Add stub** или существующая запись в списке |
-| Посмотреть журнал, включить запись, проверить совпадения | **Overview → Request log** или **Endpoints → Traffic & stubs** |
+| Создать или изменить HTTP-заглушку | **Endpoints → + Stub** или существующая запись в списке |
+| Изменить весь набор правил или открыть журнал рядом со списком | **Manage endpoints** на странице проекта или в **Tools** |
+| Посмотреть журнал, включить запись, проверить совпадения | **Overview → Request log** или **Endpoints → Tools → Traffic & stubs** |
 | Настроить контекст и проверить состояние сценариев | **State & scenarios** |
-| Настроить CSV, источники БД, задержки, сбои и лимиты запросов | **Endpoints → State & behavior** |
-| Загрузить и проверить OpenAPI, открыть настройки GraphQL | **Endpoints → API contracts**. К GraphQL также ведёт карточка на **Overview** |
-| Перенести HAR, Postman, Mountebank и WireMock | **Endpoints → Import & export** |
+| Настроить CSV, источники БД, задержки, сбои и лимиты запросов | **Tools → State & behavior** для данных, **Chaos** для сбоев и задержек, **Settings** для лимитов |
+| Загрузить и проверить OpenAPI, открыть настройки GraphQL | **OpenAPI** в боковой панели или **Tools → API contracts**. К GraphQL также ведёт карточка на **Overview** |
+| Перенести HAR, Postman, Mountebank и WireMock | **Endpoints → Tools → Import & export** |
 | Открыть опубликованную справку API | `/portal/{project}`. Доступ зависит от настроек публикации и SSO |
 | Настроить профиль, токен, организацию, аудит и посмотреть использование | Имя пользователя в шапке → **My profile** |
 
@@ -28,10 +29,10 @@
 | --- | --- |
 | Одновременно создать несколько проектов и получить файл их ID | [Projects → New environment](wiki/templates.md) |
 | Скачать шаблон, проверить изменения и опубликовать каталог | [Projects → Template library](wiki/templates.md) |
-| Создать проект из файла WireMock или заменить правила после проверки версии | [Projects → Import project, Endpoints → Replace mappings](wiki/imports.md) |
-| Запустить фоновый импорт, узнать результат по ID или применить записанные правила | [Endpoints → Import jobs](wiki/imports.md) |
-| Изменить WireMock mapping по ID, найти метки, объединить наборы или сохранить временные правила | [Endpoints → WireMock mappings](wiki/mappings.md) |
-| Найти HTTP-событие по UUID, посчитать совпадения и удалить выбранные запросы | [Endpoints → HTTP history](wiki/journal.md) |
+| Создать проект из файла WireMock или заменить правила после проверки версии | [Projects → Import project, Endpoints → Tools → Replace mappings](wiki/imports.md) |
+| Запустить фоновый импорт, узнать результат по ID или применить записанные правила | [Endpoints → Tools → Import jobs](wiki/imports.md) |
+| Изменить WireMock mapping по ID, найти метки, объединить наборы или сохранить временные правила | [Endpoints → Tools → WireMock mappings](wiki/mappings.md) |
+| Найти HTTP-событие по UUID, посчитать совпадения и удалить выбранные запросы | [Endpoints → Tools → HTTP history](wiki/journal.md) |
 | Проверить размер и скачать записанный ответ по имени | [Record traffic → Retrieve a recorded response file](wiki/recording.md) |
 | Настроить ключи подписи и получить публичный ключ JWT | [Overview → Signing & JWT](wiki/security.md) |
 | Загрузить отдельный .proto или получить набор дескрипторов | [Overview → gRPC → Protobuf files](wiki/protocols.md) |

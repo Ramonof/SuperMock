@@ -5,10 +5,10 @@
 | Что есть на входе | Где начать |
 | --- | --- |
 | Экспорт WireMock или ZIP для нового проекта | **Projects → Import project** |
-| JSON, ZIP или папка для существующего проекта | **Endpoints → Import WireMock / Import WireMock folder** |
-| Большой файл, нужен статус обработки | **Endpoints → Import jobs** |
-| Полная замена правил | **Endpoints → Replace mappings** |
-| Набор правил для слияния по ID | **Endpoints → WireMock mappings → Merge a mappings export** |
+| JSON, ZIP или папка для существующего проекта | **Endpoints → Tools → Import WireMock / Import WireMock folder** |
+| Большой файл, нужен статус обработки | **Endpoints → Tools → Import jobs** |
+| Полная замена правил | **Endpoints → Tools → Replace mappings** |
+| Набор правил для слияния по ID | **Endpoints → Tools → WireMock mappings → Merge a mappings export** |
 | HAR, Postman, Mountebank | Соответствующая кнопка в **Import & export** |
 | Спецификация OpenAPI | **API contracts → Import OpenAPI** |
 
