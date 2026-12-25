@@ -1,9 +1,9 @@
 import { Help } from './WorkspaceHelp'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
 import {
-  LuArrowUpRight, LuArrowLeft, LuBlocks, LuBookOpen, LuChevronLeft, LuClipboardList, LuHistory,
-  LuPlay, LuPanelLeft, LuPlus, LuSettings, LuSlidersHorizontal, LuTriangleAlert, LuWorkflow, LuX,
+  LuArrowUpRight, LuArrowLeft, LuBlocks, LuCable, LuChevronLeft, LuFileText, LuHistory,
+  LuPlay, LuPanelLeft, LuPlus, LuSettings, LuSlidersHorizontal, LuChartPie, LuWorkflow, LuX,
 } from 'react-icons/lu'
 import ProjectName from '@/components/generic/ProjectName'
 import { useQuery } from '@tanstack/react-query'
@@ -15,10 +15,10 @@ import StatefulSet from './StatefulSet'
 
 const sections = {
   list: ['Stubs', LuPlay],
-  log: ['Request log', LuClipboardList],
-  chaos: ['Chaos', LuTriangleAlert],
+  log: ['Request log', LuFileText],
+  chaos: ['Chaos', LuChartPie],
   settings: ['Settings', LuSettings],
-  contract: ['OpenAPI', LuBookOpen],
+  contract: ['OpenAPI', LuCable],
   history: ['Version history', LuHistory],
   scenarios: ['Scenarios', LuWorkflow],
   tools: ['Tools', LuSlidersHorizontal],
@@ -58,6 +58,7 @@ export function ProjectStatus({project, select}: Pick<Props, 'project' | 'select
 
 export function EndpointSidebar({project, count, view, select, refresh, panels, children, showList, toggleList, folded, setFolded}: Props) {
   const editing = view === 'list'
+  const [dismissed, setDismissed] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   const path = useLocation({select: location => location.pathname})
   useEffect(() => {
@@ -66,11 +67,17 @@ export function EndpointSidebar({project, count, view, select, refresh, panels, 
   }, [path, count, showList])
   const params = {projectId: project}
   return <div className="endpoint-workspace">
-    <nav className="endpoint-rail" aria-label="Project sections">
+    <nav className="endpoint-rail" aria-label="Project sections" data-dismissed={dismissed}
+      onPointerLeave={() => setDismissed(false)} onFocus={() => setDismissed(false)}
+      onKeyDown={event => { if (event.key === 'Escape') setDismissed(true) }}>
       {(Object.keys(sections) as SidebarView[]).map(key => {
         const [label, Icon] = sections[key]
         return <button key={key} className={key === 'scenarios' ? 'rail-secondary' : undefined} type="button" aria-pressed={view === key} aria-label={label}
-          onClick={() => { select(key); if (key === 'list' && editing) { setFolded(false); toggleList(!showList) } }}>
+          onClick={() => {
+            setDismissed(true)
+            select(key)
+            if (key === 'list' && editing) { setFolded(false); toggleList(!showList) }
+          }}>
           <Icon aria-hidden /><span>{label}</span>
         </button>
       })}

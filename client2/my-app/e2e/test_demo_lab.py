@@ -509,6 +509,42 @@ class DemoLab(unittest.TestCase):
                 }).map(row => row.innerText)"""), [])
                 self.assertTrue(page.locator(".endpoint-section:visible").evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
 
+    def test_project_navigation(self):
+        page = self.page
+        self.open_editor()
+        rail = page.get_by_role("navigation", name="Project sections")
+        items = rail.get_by_role("button")
+        labels = rail.locator("span")
+        expect(items).to_have_count(8)
+        expect(labels.first).to_be_hidden()
+        expect(items.first).to_have_attribute("aria-pressed", "true")
+        layout = page.locator(".stub-editor-layout")
+        original = layout.bounding_box()
+        items.first.hover()
+        expect(labels).to_have_text(["Stubs", "Request log", "Chaos", "Settings", "OpenAPI",
+                                     "Version history", "Scenarios", "Tools"])
+        expect(labels.last).to_be_visible()
+        self.assertEqual(layout.bounding_box(), original)
+        self.assertTrue(items.evaluate_all("""buttons => buttons.every((button, i) =>
+            button.scrollWidth <= button.clientWidth + 1 &&
+            (!i || (button.offsetTop - buttons[i-1].offsetTop <= 64)))"""))
+        items.nth(1).click()
+        expect(labels.last).to_be_hidden()
+        expect(items.nth(1)).to_have_attribute("aria-pressed", "true")
+        page.mouse.move(380, 180)
+        page.keyboard.press("Tab")
+        expect(items.nth(2)).to_be_focused()
+        expect(labels.first).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(labels.first).to_be_hidden()
+        page.keyboard.press("Enter")
+        expect(items.nth(2)).to_have_attribute("aria-pressed", "true")
+        page.set_viewport_size({"width": 590, "height": 350})
+        items.last.click()
+        expect(page.get_by_text("Record traffic", exact=True)).to_be_visible()
+        items.first.click()
+        expect(page.get_by_role("region", name="Edit response")).to_be_visible()
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):
