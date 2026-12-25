@@ -1,4 +1,6 @@
 import { useGrpcExamples, useGrpcMethods } from './grpcMethods'
+import ProtoFiles from '../tools/ProtoFiles'
+import ToolDialog from '../tools/ToolDialog'
 import { useRef, useState } from 'react'
 import { focusSection, useShortcut } from '@/components/generic/Shortcuts'
 import GrpcRequester from './GrpcRequester'
@@ -76,6 +78,7 @@ export default function GrpcStubs({ project }: { project: string }) {
     }
     return <section className="surface-card grpc-editor" aria-label="gRPC stubs">
         <h2>gRPC stubs</h2>
+        <ToolDialog title="Protobuf files"><ProtoFiles project={project} /></ToolDialog>
         <form onSubmit={e => { e.preventDefault(); if (descriptor) upload.mutate(descriptor) }}>
             <label>Protobuf descriptor set <input type="file" required accept=".dsc,.pb,.protoset,.bin" disabled={upload.isPending}
                 onChange={e => { setDescriptor(e.target.files?.[0] ?? null); upload.reset() }} /></label>
