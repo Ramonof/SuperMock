@@ -31,6 +31,8 @@ it('switches between direct, fault and proxy without losing a template', () => {
   expect(read().type).toBe('template')
   fireEvent.click(screen.getByText('Fault'))
   expect(read().fault).toBe('EMPTY_RESPONSE')
+  fireEvent.change(screen.getByLabelText('Network fault'),{target:{value:'CONNECTION_RESET_BY_PEER'}})
+  expect(read().fault).toBe('CONNECTION_RESET_BY_PEER')
   fireEvent.click(screen.getByText('Proxy'))
   expect(read()).toMatchObject({type:'proxy',fault:''})
   fireEvent.click(screen.getByText('Direct'))

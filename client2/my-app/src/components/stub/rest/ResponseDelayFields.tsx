@@ -57,13 +57,7 @@ export function DistributionParameters({d, setDistribution}: {
 export default function ResponseDelayFields({allowFault = true, fault, setFault, fixed, setFixed, distribution: d, setDistribution, chunks, setChunks}: Props) {
     return <fieldset>
         <legend>Delay and faults <Help topic="delay" /></legend>
-        {allowFault && <label>Network fault <select value={fault} onChange={e => setFault(e.target.value)}>
-            <option value="">Normal response</option>
-            <option value="EMPTY_RESPONSE">Close before response</option>
-            <option value="RANDOM_DATA_THEN_CLOSE">Send random data and close</option>
-            <option value="MALFORMED_RESPONSE_CHUNK">Send a malformed response chunk</option>
-            <option value="CONNECTION_RESET_BY_PEER">Reset connection</option>
-        </select></label>}
+        {allowFault && <NetworkFault fault={fault} setFault={setFault} />}
         <label>Response delay mode <select aria-label="Response delay mode" value={d?.type === "fixed" ? "override-fixed" : d?.type ?? "fixed"} onChange={e => {
             const mode = e.target.value;
             setDistribution(mode === "fixed" ? undefined : newDistribution(mode === "override-fixed" ? "fixed" : mode));
@@ -81,4 +75,14 @@ export default function ResponseDelayFields({allowFault = true, fault, setFault,
             <NumberField label="Delivery duration (ms)" value={chunks.totalDuration} min={1} max={60000} onChange={totalDuration => setChunks({...chunks, totalDuration})} />
         </>}
     </fieldset>;
+}
+
+export function NetworkFault({fault,setFault}: Pick<Props, "fault" | "setFault">) {
+    return <label>Network fault <select value={fault} onChange={e => setFault(e.target.value)}>
+            <option value="">Normal response</option>
+            <option value="EMPTY_RESPONSE">Close before response</option>
+            <option value="RANDOM_DATA_THEN_CLOSE">Send random data and close</option>
+            <option value="MALFORMED_RESPONSE_CHUNK">Send a malformed response chunk</option>
+            <option value="CONNECTION_RESET_BY_PEER">Reset connection</option>
+        </select></label>;
 }

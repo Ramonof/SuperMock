@@ -55,7 +55,7 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 				const res = await apiClient({
 					url: BASE_URL + `/projects/` + ProjectId + `/stub`, 
 					method: 'POST',
-					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: isProxy ? serializeProxy(proxy) : isCopy ? serializeCopy(copy) : isFile ? serializeFiles(files) : newRestStubResponseBody, response_status: isProxy ? 200 : status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
+					data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method, type: responseType, response_body: isProxy ? serializeProxy(proxy) : isCopy ? serializeCopy(copy) : isFile ? serializeFiles(files) : fault && responseType === "json" && !newRestStubResponseBody.trim() ? "{}" : newRestStubResponseBody, response_status: isProxy ? 200 : status, response_headers: headers, response_sequence: "[]", query_params: "{}", response_delay_ms: distribution ? 0 : delayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
 				});
 
 				setNewRestStubName("");
@@ -151,7 +151,7 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					isCopy ? <MountebankCopyFields project={ProjectId} draft={copy} onChange={setCopy} /> : <CodeField label="Response body" large templates={responseType === "template"}
                     placeholder='{"id":"cust_1042","active":true}' value={newRestStubResponseBody} onChange={setNewRestStubResponseBody} />}
 				<RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
-				<ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
+				<ResponseDelayFields allowFault={!isProxy && !fault} fault={fault} setFault={setFault} fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
 				<WebhookFields conditions={conditions} onChange={setConditions} />
 			</Stack>
 			</section>

@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { LuPlus, LuX } from 'react-icons/lu'
 import { NameField, readObject, replaceKey } from './MatcherFields'
+import { NetworkFault } from './ResponseDelayFields'
 import { Help } from './WorkspaceHelp'
 
 type HeaderProps = {value: string; onChange: (value:string) => void}
@@ -90,6 +91,6 @@ export default function ResponseOptions({type,setType,fault,setFault,headers,set
           }} /> Enable dynamic response templating</label> <Help topic="response" />
         </div>}
       </div>}
-    {mode === 'Fault' && <p>Choose a network fault below. The normal response is kept for switching back to Direct.</p>}
+    {mode === 'Fault' && <NetworkFault fault={fault} setFault={setFault} />}
   </>
 }
