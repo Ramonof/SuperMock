@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	"SuperStub/internal/domain/models"
 )
@@ -25,6 +27,29 @@ func seedWireJournal(t *testing.T) (*Storage, string, string) {
 		t.Fatal(err)
 	}
 	return s, httpID, grpcID
+}
+
+func TestWireJournalClockRollbackAndTies(t *testing.T) {
+	s := Storage{db: journalTestDB(t)}
+	_, err := s.db.Exec(`INSERT INTO rest_request_logs(project_id,method,path,status,matched,created_at) VALUES
+ (1,'GET','/first',200,true,'2025-01-01 00:00:02+00'),
+ (1,'GET','/tie',200,true,'2025-01-01 00:00:02+00'),
+ (1,'GET','/clock-stepped-back',200,true,'2025-01-01 00:00:01+00')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var paths []string
+	visit := func(row models.WireJournalEntry) error { paths = append(paths, row.Path); return nil }
+	since := time.Date(2025, 1, 1, 0, 0, 1, 0, time.UTC)
+	total, err := s.ListWireRequests(ctx, "1", &since, 1, visit)
+	if err != nil || total != 2 || !slices.Equal(paths, []string{"/tie"}) {
+		t.Fatalf("page %v total %d err %v", paths, total, err)
+	}
+	paths = nil
+	if err := s.FindWireRequests(ctx, "1", models.RequestLogFilter{}, visit); err != nil || !slices.Equal(paths, []string{"/tie", "/first", "/clock-stepped-back"}) {
+		t.Fatalf("find %v err %v", paths, err)
+	}
 }
 
 func TestWireJournalLookup(t *testing.T) {

@@ -58,6 +58,13 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	must(err)
 	defer tx.Rollback()
 	must(migrations.InitializeWorkspace(ctx, tx))
+	// These route tests expect consecutive requests to arrive in order. PostgreSQL
+	// now() is wall time, which can step backwards between transactions in a VM.
+	// Advance only this schema's clock and stay in the current UTC usage period.
+	_, err = tx.Exec(`CREATE SEQUENCE journal_test_tick;
+ ALTER TABLE rest_request_logs ALTER COLUMN created_at SET DEFAULT
+   (date_trunc('month', now(), 'UTC') + nextval('journal_test_tick') * interval '1 millisecond')`)
+	must(err)
 	directory, err := os.ReadFile("../migrations/103_workspace_directory.up.sql")
 	must(err)
 	_, err = tx.Exec(string(directory))
