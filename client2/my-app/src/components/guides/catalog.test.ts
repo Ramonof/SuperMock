@@ -28,6 +28,8 @@ describe('documentation catalog', () => {
     expect(searchGuides('  required   PAID ')).toContain('scenarios')
     expect(searchGuides('именованные сценарии')[0]).toBe('scenarios')
     expect(searchGuides('demo.orders')).toContain('variables')
+    expect(searchGuides('динамическое состояние')[0]).toBe('variables')
+    expect(searchGuides('X-Session stateMatchers')).toContain('variables')
     expect(searchGuides('nonexistentXYZ')).toEqual([])
     expect(searchGuides('')).toEqual(topics)
   })

@@ -455,12 +455,12 @@ class DemoLab(unittest.TestCase):
         page.set_viewport_size({"width": 390, "height": 686})
         expect(index).to_be_hidden()
         page.get_by_role("button", name="Темы").click()
-        index.get_by_role("link", name="Состояние по ключу").click()
-        expect(article.get_by_role("heading", level=1)).to_have_text("Состояние по ключу")
+        index.get_by_role("link", name="Динамическое состояние").click()
+        expect(article.get_by_role("heading", level=1)).to_have_text("Динамическое состояние")
         expect(index).to_be_hidden()
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         page.reload()
-        expect(article.get_by_role("heading", level=1)).to_have_text("Состояние по ключу")
+        expect(article.get_by_role("heading", level=1)).to_have_text("Динамическое состояние")
 
     @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
     def test_scenario_guide_example(self):
@@ -548,6 +548,57 @@ class DemoLab(unittest.TestCase):
         expect(page.get_by_text("Record traffic", exact=True)).to_be_visible()
         items.first.click()
         expect(page.get_by_role("region", name="Edit response")).to_be_visible()
+
+    @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
+    def test_dynamic_state_guide(self):
+        page = self.page
+        self.open_editor()
+        page.locator("details.request-conditions > summary").click()
+        help_link = page.get_by_role("link", name="Documentation for Dynamic state")
+        expect(help_link).to_have_attribute("href", "/about/variables")
+        page.get_by_role("button", name="Settings", exact=True).click()
+        expect(help_link).to_have_attribute("href", "/about/variables")
+        page.goto(self.ui + "/about/variables#sessions")
+
+        def snippet(anchor):
+            return page.locator(f'article section[aria-labelledby="{anchor}"] pre code').inner_text()
+
+        client = page.request
+        project = client.post(self.base + "/projects", headers=self.auth,
+                              data={"name": "docs-" + uuid.uuid4().hex}).json()["id"]
+        path = "/orders/{id}"
+        for anchor, method, route, body in [
+            ("shared", "POST", "/shared/{id}", "confirmed"),
+            ("shared-read", "GET", "/shared/{id}", "{{state request.path.id context='demo.orders'}}"),
+            ("write", "POST", path, "{{newStatus}}"),
+            ("read", "GET", path, snippet("template")),
+            ("delete", "DELETE", path, "pending"),
+            ("match", "GET", path + "/receipt", "receipt"),
+        ]:
+            saved = client.post(f"{self.base}/projects/{project}/stub", headers=self.auth, data={
+                "method": method, "name": anchor, "path": route, "type": "text" if anchor == "match" else "template",
+                "response_body": body, "response_status": 200,
+                "request_conditions": {} if anchor == "shared-read" else json.loads(snippet(anchor)),
+                "response_headers": "{}", "query_params": "{}", "response_sequence": "[]"})
+            self.assertTrue(saved.ok, saved.text())
+
+        order = f"{self.api}/projects/{project}/orders/42"
+        alice, bob = {"X-Session": "alice"}, {"X-Session": "bob"}
+        shared = f"{self.api}/projects/{project}/shared/42"
+        self.assertEqual(client.post(shared, headers=alice).text(), "confirmed")
+        self.assertEqual(client.get(shared, headers=bob).text(), "confirmed")
+        self.assertEqual(client.get(f"{self.api}/projects/{project}/shared/43", headers=bob).text(), "")
+        self.assertEqual(client.post(order, data="confirmed").status, 404)
+        self.assertEqual(client.post(order, headers=alice, data="confirmed").text(), "confirmed")
+        self.assertEqual(client.get(order, headers=bob).text(), "pending")
+        self.assertEqual(client.post(order, headers=bob, data="shipped").text(), "shipped")
+        self.assertEqual(client.get(order, headers=alice).text(), "confirmed")
+        self.assertEqual(client.get(order + "/receipt", headers=alice).text(), "receipt")
+        self.assertEqual(client.get(order + "/receipt", headers=bob).status, 404)
+        self.assertEqual(client.delete(order, headers=alice).text(), "pending")
+        self.assertEqual(client.get(order, headers=alice).text(), "pending")
+        self.assertEqual(client.get(order + "/receipt", headers=alice).status, 404)
+        self.assertEqual(client.get(order, headers=bob).text(), "shipped")
 
     def test_tool_navigation(self):
         page = self.page

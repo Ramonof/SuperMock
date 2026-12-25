@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { LuWandSparkles } from 'react-icons/lu'
 import { beautify, highlights } from './stubCode'
+import { Help } from './WorkspaceHelp'
 import './codeField.css'
 
 export type CodeProps = {
@@ -71,7 +72,7 @@ export function RequestConditions({value, onChange}: Pick<CodeProps, 'value' | '
       <dt>URL &amp; fields</dt><dd>pathParameters, queryParameters, formParameters</dd>
       <dt>Client</dt><dd>headers, cookies, clientIp</dd>
       <dt>Body</dt><dd>bodyPatterns, multipartPatterns, graphqlQuery</dd>
-      <dt>State</dt><dd>scenario, stateMatchers, stateOperations (SET_VARIABLE)</dd>
+      <dt>State <Help topic="variables" /></dt><dd>scenario, stateMatchers, stateOperations (SET_VARIABLE)</dd>
     </dl>
     <CodeField label="Request conditions JSON" large value={value} onChange={onChange}
       placeholder='{"headers":{"X-Mode":{"equalTo":"preview"}}}' />

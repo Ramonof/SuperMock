@@ -35,7 +35,7 @@ export default function EndpointSettings({project}: {project: string}) {
       <div className="request-log"><MockSecurity project={project} /></div>
     </section>}
     <section>
-      <h3>State <Help topic="scenarios" /></h3>
+      <h3>State <Help topic="variables" /></h3>
       <div className="request-log"><StateSettings project={project} /></div>
     </section>
     <section>

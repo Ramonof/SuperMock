@@ -2,6 +2,8 @@
 
 SuperMock читает и выдаёт правила в формате [OpenAPI WireMock Cloud](https://docs.wiremock.io/api-reference/openapi.yaml). Модель контекстов описана в [Dynamic State Basics](https://docs.wiremock.io/dynamic-state/overview).
 
+Для настройки через редактор откройте [Динамическое состояние](http://localhost:5173/about/variables) или [вики проекта](wiki/state.md). В поле `Request conditions` используются `stateMatchers` и `stateOperations`. Внутри проекта переменную запроса создаёт `SET_VARIABLE`, в формате обмена WireMock Cloud ей соответствует `REQUEST_VAR`.
+
 ## Условия выбора заглушки
 
 `request.customMatcher` с именем `require-state` проверяет все условия до изменения состояния. Например, следующая заглушка отвечает только для открытой корзины текущей сессии.
