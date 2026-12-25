@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useAuth } from '@/context/auth'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
 import { problem } from './ToolDialog'
@@ -16,6 +17,8 @@ function Members({id}:{id:string|number}) {
 }
 
 export default function AccessDirectory({account='self'}:{account?:string}) {
+  const {user}=useAuth()
+  const [direct,setDirect]=useState(false)
   const [kind,setKind]=useState('apis')
   const [page,setPage]=useState(1)
   const [query,setQuery]=useState('')
@@ -23,16 +26,18 @@ export default function AccessDirectory({account='self'}:{account?:string}) {
   const [team,setTeam]=useState<Row>()
   const [selected,setSelected]=useState<Row>()
   const organisation=kind==='directory' || kind==='hosts'
+  const userID=account==='self'?user?.id:Number(account)
+  const grant=team?{subjectType:'team',subjectId:team.id}:direct && userID?{subjectType:'user',subjectId:userID}:undefined
   const path=organisation?'/organisations/self/'+(kind==='hosts'?'mock-hosts':'teams'):'/users/'+account+'/'+kind
   const result=useQuery<Data>({
-    queryKey:['accountResources',path,q,page,team?.id],retry:false,gcTime:0,
+    queryKey:['accountResources',path,q,page,grant,user?.id],retry:false,gcTime:0,
     queryFn:async({signal})=>(await apiClient({url:BASE_URL+path,signal,
-      params:kind==='hosts'?undefined:kind==='teams'?{q}:{page,limit:20,q,...(team?{subjectType:'team',subjectId:team.id}:{})}})).data,
+      params:kind==='hosts'?undefined:kind==='teams'?{q}:{page,limit:20,q,...grant}})).data,
   })
   const {teams,mockApis,dataSources,mockHosts,meta}=result.data ?? {}
   const rows=teams ?? mockApis ?? dataSources ?? mockHosts ?? []
   function show(value:string,subject?:Row){
-    setKind(value);setSelected(undefined);setTeam(subject);setPage(1);setQ('');setQuery('')
+    setKind(value);setDirect(false);setSelected(undefined);setTeam(subject);setPage(1);setQ('');setQuery('')
   }
   return <>
     <label>Resources<select value={kind} onChange={e=>show(e.target.value)}>
@@ -40,6 +45,10 @@ export default function AccessDirectory({account='self'}:{account?:string}) {
       <option value="teams">Team memberships</option>
       {account==='self' && <><option value="directory">Workspace teams</option><option value="hosts">Serving hosts</option></>}
     </select></label>
+    {kind==='apis' && !team && userID!=null && <label className="tool-row">
+      <input type="checkbox" checked={direct} onChange={e=>{setDirect(e.target.checked);setPage(1)}} />
+      Only projects assigned directly to this user
+    </label>}
     {team && <button onClick={()=>show('apis')}>Clear team filter · {team.name}</button>}
     {kind!=='hosts' && <form onSubmit={e=>{e.preventDefault();setPage(1);setQ(query.trim());setSelected(undefined)}}>
       <div className="tool-row">
