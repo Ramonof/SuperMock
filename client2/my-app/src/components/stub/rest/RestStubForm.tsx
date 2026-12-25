@@ -1,3 +1,4 @@
+import ResponseOptions, { ResponseHeaderRows } from "./ResponseOptions";
 import { CodeField, RequestConditions } from "./CodeField";
 import type { operationDraft } from "./openapiOperations";
 import { stubMethods } from "@/utils/httpMethods";
@@ -120,16 +121,19 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 				    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
 				</label>
 				<StubSectionHeading section="Response" />
+				<ResponseOptions type={responseType} setType={setResponseType} fault={fault} setFault={setFault}
+				    headers={headers} setHeaders={setHeaders} busy={files.busy} />
 				{!isProxy && !(isCopy && copy.statusCode) && <>
 					<Text>Status code</Text>
 					<Input aria-label="Status code" type="number" min={100} max={599} value={status} onChange={(e) => setStatus(Number(e.target.value))} />
 				</>}
+				<ResponseHeaderRows value={headers} onChange={setHeaders} />
 				<CodeField label="Response headers" hint="JSON object" value={headers} onChange={setHeaders} placeholder='{"X-Request-Id":"abc123"}' />
-				<RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
-				<ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
 				<label htmlFor="new-stub-response-type">Response type</label>
 				<Select isDisabled={files.busy} id="new-stub-response-type" value={responseType} onChange={e => setResponseType(e.target.value)}>
 					<option value="json">JSON</option>
+					<option value="text">Text</option>
+					<option value="base64">Base64</option>
 					<option value="template">Template</option>
 					<option value="file-template">File template</option>
 					<option value="proxy">Proxy</option>
@@ -139,6 +143,8 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					isProxy ? <ProxyResponseFields draft={proxy} onChange={setProxy} /> :
 					isCopy ? <MountebankCopyFields project={ProjectId} draft={copy} onChange={setCopy} /> : <CodeField label="Response body" large templates={responseType === "template"}
                     placeholder='{"id":"cust_1042","active":true}' value={newRestStubResponseBody} onChange={setNewRestStubResponseBody} />}
+				<RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
+				<ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
 				<WebhookFields conditions={conditions} onChange={setConditions} />
 				<Button
 					mx={2}

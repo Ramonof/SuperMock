@@ -22,3 +22,16 @@
   .rule-builder .rule-row > .rule-not { flex-basis:55px }
   .rule-buttons button { font-size:12px; padding:6px 7px }
 }
+
+.header-values { display:grid; flex:2 1 155px; min-width:0; gap:6px }
+.header-values > div { display:flex; align-items:center; gap:4px }
+.header-values button { padding:6px; color:var(--muted) }
+.stub-form .workspace-tabs { display:flex; border-bottom:1px solid var(--line); gap:4px }
+.stub-form .workspace-tabs button { border-bottom:2px solid transparent; padding:8px 12px; font-weight:600 }
+.stub-form .workspace-tabs button[aria-pressed=true] { border-color:var(--primary); color:var(--primary-strong) }
+.response-options { display:flex; align-items:center; flex-wrap:wrap; gap:12px }
+.response-options > label { min-width:140px }
+.response-options input[type=checkbox],.rule-builder input[type=checkbox] { accent-color:var(--primary) }
+.stub-form .request-advanced[open] { padding:12px; border:1px solid var(--line); border-radius:12px }
+.stub-form .request-advanced[open] > summary { padding-block:0 }
+.stub-form .request-advanced > summary::marker { color:var(--primary) }

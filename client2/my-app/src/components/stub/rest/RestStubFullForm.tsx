@@ -1,3 +1,4 @@
+import ResponseOptions, { ResponseHeaderRows } from "./ResponseOptions";
 import { Help } from './WorkspaceHelp'
 import ResponseCode from "./ResponseCode";
 import { CodeField, RequestConditions } from "./CodeField";
@@ -167,12 +168,13 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel
                             hint="Use JSON key/value pairs. An empty object matches any query." placeholder='{"page":"1"}' />
                     </details>
                     <StubSectionHeading section="Response" />
+                    <ResponseOptions type={newRestStubType} setType={setNewRestStubType} fault={fault} setFault={setFault}
+                        headers={responseHeaders} setHeaders={setResponseHeaders} busy={files.busy} />
                     {!isProxy && !(isCopy && copy.statusCode) && <>
                         <Text color={color}>Status code</Text>
                         <Input aria-label="Status code" type="number" min={100} max={599} value={responseStatus} onChange={(e) => setResponseStatus(Number(e.target.value))} />
                     </>}
-                    <RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
-                    <ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={responseDelayMs} setFixed={setResponseDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
+                    <ResponseHeaderRows value={responseHeaders} onChange={setResponseHeaders} />
                     <CodeField label="Response headers" hint="JSON object" value={responseHeaders} onChange={setResponseHeaders} placeholder='{"X-Request-Id":"abc123"}' />
                     {isCopy && responseSequence.trim() !== "[]" && <Text fontSize="sm">Steps with their own response body override the copy rules below. Edit these steps in the sequence.</Text>}
                     <CodeField label="Response sequence" value={responseSequence} onChange={setResponseSequence}
@@ -197,6 +199,8 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel
                     {isFile && <FileResponseFields key={ProjectId + "/" + StubId} draft={files} onChange={setFiles} />}
                     {!isProxy && !isCopy && !isFile &&
                         <ResponseCode type={newRestStubType} value={newRestStubResponseBody} onChange={value => { setNewRestStubResponseBody(value); if (isSuccess) reset(); }} />}
+                    <RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
+                    <ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={responseDelayMs} setFixed={setResponseDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
                     <WebhookFields conditions={conditions} onChange={setConditions} />
                 </Stack>
             </section>

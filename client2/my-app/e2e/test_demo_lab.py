@@ -173,6 +173,7 @@ class DemoLab(unittest.TestCase):
         expect(opened.value.locator("#contract")).to_be_visible()
         self.assertTrue(opened.value.url.endswith("/about/stubs#contract"))
 
+    @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
     def test_workspace_settings(self):
         self.open_editor()
         page = self.page
@@ -194,6 +195,7 @@ class DemoLab(unittest.TestCase):
         expect(panel.get_by_label("Find recipient")).to_be_visible()
         expect(panel.get_by_label("Authentication method")).to_have_count(1)
 
+    @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
     def test_workspace_chaos(self):
         self.open_editor()
         page = self.page
@@ -238,6 +240,7 @@ class DemoLab(unittest.TestCase):
         logs = client.get(self.base + "/projects/" + pid + "/stub-requests", headers=self.auth).json()
         self.assertTrue(any(row.get("validation_issues") for row in logs))
 
+    @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
     def test_workspace_log(self):
         page = self.page
         settings = page.request.put(self.url + "/journal-settings", headers=self.auth,
@@ -263,6 +266,40 @@ class DemoLab(unittest.TestCase):
         expect(page.get_by_text("No requests match this filter.")).to_be_visible()
         page.get_by_label("Search log").fill("/lab/products")
         expect(table).to_be_visible()
+
+    @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
+    def test_visual_rules(self):
+        page = self.page
+        page.goto(f"{self.ui}/project/{self.lab}/rest/stubs/create")
+        page.get_by_label("Stub name", exact=True).fill("Visual match")
+        page.get_by_label("Request path", exact=True).fill("/visual")
+        page.get_by_role("button", name="Query param", exact=True).click()
+        page.get_by_label("Query param 1 name").fill("mode")
+        page.get_by_label("Query param 1 value").fill("skip")
+        page.get_by_label("Negate Query param 1").check()
+        page.get_by_role("button", name="Header", exact=True).click()
+        page.get_by_label("Header 1 name", exact=True).fill("X-Token")
+        page.get_by_label("Header 1 operator", exact=True).select_option("contains")
+        page.get_by_label("Header 1 value", exact=True).fill("test")
+        page.get_by_role("button", name="Response header", exact=True).click()
+        page.get_by_label("Response header 1 name").fill("X-Region")
+        page.get_by_label("Response header 1 value 1", exact=True).fill("west")
+        page.get_by_label("Enable dynamic response templating").check()
+        page.get_by_label("Response body", exact=True).fill('{"mode":"{{request.query.mode}}"}')
+        with page.expect_response(lambda r: r.url == self.url + "/stub" and r.request.method == "POST") as result:
+            page.get_by_role("button", name="Create stub").click()
+        self.assertTrue(result.value.ok, result.value.text())
+        page.wait_for_url("**/rest/stubs/" + str(result.value.json()["id"]))
+        page.reload()
+        expect(page.get_by_label("Negate Query param 1")).to_be_checked()
+        expect(page.get_by_label("Response header 1 value 1", exact=True)).to_have_value("west")
+        url = self.mock + "/visual?mode="
+        self.assertEqual(page.request.get(url + "ok").status, 404)
+        headers = {"X-Token":"test-example"}
+        self.assertEqual(page.request.get(url + "skip", headers=headers).status, 404)
+        reply = page.request.get(url + "ok", headers=headers)
+        self.assertEqual(reply.headers["x-region"], "west")
+        self.assertEqual(reply.json(), {"mode":"ok"})
 
     def test_tool_navigation(self):
         page = self.page
