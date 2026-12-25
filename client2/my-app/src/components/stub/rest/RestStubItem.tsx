@@ -33,9 +33,9 @@ const RestStubItem = ({ Project: stub, sourceWarning, preview }: { preview?: boo
                         ? stub.type : stub.response_body?.slice(0, 100).replace(/\s+/g, ' ')}</code>
                 </span>}
 			</Link>
-			<button className="stub-delete" type="button" onClick={() => deleteStub()} aria-label={`Delete ${stub.name}`}>
+			{!preview && <button className="stub-delete" type="button" onClick={() => deleteStub()} aria-label={`Delete ${stub.name}`}>
 				{isPending ? <Spinner size="xs" /> : <MdDelete size={18} />}
-			</button>
+			</button>}
 		</div>
 	)
 }

@@ -18,12 +18,14 @@ import { BASE_URL } from "@/main";
 import { Input, Button, Spinner, Stack, Text, HStack, Select, Radio, RadioGroup, useColorModeValue } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { LuSave, LuX } from "react-icons/lu";
+import { LuCopy, LuTrash2, LuSave, LuX } from "react-icons/lu";
 import type { RestStub } from "./RestStubList";
 import apiClient from "@/utils/request";
 
 
-const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel }: { onCancel?: () => void, ProjectId: string, StubId: string, restStubs: RestStub[], setRestStubs: Dispatch<SetStateAction<RestStub[]>> }) => {
+const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel, onSelect }: { onSelect?: (id?: number) => void, onCancel?: () => void, ProjectId: string, StubId: string, restStubs: RestStub[], setRestStubs: Dispatch<SetStateAction<RestStub[]>> }) => {
+    const [cloning, setCloning] = useState(false);
+    const editor = useRef<HTMLElement>(null);
     const color = useColorModeValue("gray.800", "yellow.100")
     
     const [urlMode, setUrlMode] = useState<UrlMode>("path");
@@ -85,19 +87,31 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel
         setNewRestStubType(stub.type);
     }, [ProjectId, StubId, stub]);
 
+    const collection = BASE_URL + "/projects/" + ProjectId + "/stub";
+    const remove = useMutation({
+        mutationFn: () => apiClient({url: collection + "/" + StubId, method: "DELETE"}),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({queryKey: ["getRestStubs", ProjectId]});
+            onSelect?.(restStubs.find(item => String(item.id) !== StubId)?.id);
+        },
+    });
     const { mutate: updateRestStub, isPending: isCreating, isSuccess, reset } = useMutation({
         mutationKey: ["updateRestStub"],
         mutationFn: async () => {
             try {
                 const res = await apiClient({
-					url: BASE_URL + "/projects/" + ProjectId + "/stub/" + StubId, 
-					method: 'PUT',
+					url: cloning ? collection : collection + "/" + StubId,
+                    method: cloning ? 'POST' : 'PUT',
                     headers: {
                         "Content-Type": "application/json",
                     },
                     data: JSON.stringify({ ...writeUrlMatch(urlMode, newRestStubPath, conditions), priority, name: newRestStubName, method: newRestStubMethod, type: newRestStubType, response_body: isProxy ? serializeProxy(proxy) : isCopy ? serializeCopy(copy) : isFile ? serializeFiles(files) : newRestStubResponseBody, response_status: isProxy ? 200 : responseStatus, response_headers: responseHeaders, response_sequence: responseSequence, query_params: queryParams, response_delay_ms: distribution ? 0 : responseDelayMs, delay_distribution: distribution, chunked_delay: chunks, fault: isProxy ? "" : fault, rate_limit_name: rateLimit || null }),
 				});
 
+                if (cloning) {
+                    onSelect?.(res.data.id);
+                    return res;
+                }
                 queryClient.setQueryData(["getStubById", ProjectId, StubId], res.data);
                 setRestStubs(restStubs.map(item => (item.id == res.data.id ? res.data : item)));
                 
@@ -123,9 +137,9 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel
 
     return (
         <form onSubmit={(event) => { event.preventDefault(); updateRestStub(); }} className="stub-form" onChange={() => { if (isSuccess) reset(); }}>
-            <section className="endpoint-editor" aria-label="Edit response" tabIndex={0}>
+            <section ref={editor} className="endpoint-editor" aria-label="Edit response" tabIndex={0}>
                 <Stack gap={2}>
-                    <h2 className="stub-details-title">Stub details <span>#{StubId}</span></h2>
+                    <h2 className="stub-details-title">{cloning ? 'Clone stub' : <>Stub details <span>#{StubId}</span></>}</h2>
                     {isLoading && <Spinner size="sm" />}
                     <Text color={color}>
                         Name
@@ -205,10 +219,22 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel
                 </Stack>
             </section>
             <div className="endpoint-actions editor-actions">
-                <Button type="submit" isDisabled={!stub || isCreating || (isFile && !!fileProblem(files))}>
-                    {isCreating ? <Spinner size="xs" /> : <LuSave />} Save
+                <Button type="submit" isDisabled={!stub || remove.isPending || isCreating || (isFile && !!fileProblem(files))}>
+                    {isCreating ? <Spinner size="xs" /> : <LuSave />} {cloning ? "Save clone" : "Save"}
                 </Button>
-                {onCancel && <button type="button" disabled={isCreating} onClick={onCancel}><LuX /> Cancel</button>}
+                {onSelect && !cloning && <button type="button" disabled={!stub || isCreating || remove.isPending} onClick={() => {
+                    reset();
+                    setCloning(true);
+                    setNewRestStubName(name => name + " (copy)");
+                    editor.current?.scrollTo({top: 0});
+                    editor.current?.querySelector<HTMLInputElement>('input[aria-label="Stub name"]')?.select();
+                }}><LuCopy /> Clone</button>}
+                {onCancel && <button type="button" disabled={isCreating || remove.isPending} onClick={onCancel}><LuX /> Cancel</button>}
+                {onSelect && !cloning && <button className="delete-current" type="button" disabled={!stub || remove.isPending || isCreating}
+                    onClick={() => { if (window.confirm(`Delete "${stub?.name}" and discard edits?`)) remove.mutate(); }}>
+                    <LuTrash2 /> Delete
+                </button>}
+                {remove.isError && <span role="alert">Could not delete this stub.</span>}
                 {isSuccess && <span role="status">Saved</span>}
             </div>
         </form>

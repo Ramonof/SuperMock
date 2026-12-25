@@ -85,8 +85,9 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 
 	return (
 		<form onSubmit={(event) => { event.preventDefault(); createRestStub(); }} className="stub-form">
+			<section className="endpoint-editor" aria-label="New REST stub" tabIndex={0}>
 			<Stack gap={2}>
-				<StubSectionHeading section="Request" />
+				<h2 className="stub-details-title">New REST stub</h2>
 				<Text>
 					Name
 				</Text>
@@ -98,10 +99,8 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					onChange={(e) => setNewRestStubName(e.target.value)}
 					// ref={(input) => input && input.focus()}
 				/>
-				<Text>
-					Request path
-				</Text>
-				<UrlMatchMode mode={urlMode} onChange={setUrlMode} />
+				<StubSectionHeading section="Request" />
+				<div className="stub-url-row">
 				<Select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="HTTP method">
 					{stubMethods.map((value) => <option key={value} value={value}>{value}</option>)}
 				</Select>
@@ -113,13 +112,20 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					onChange={(e) => setNewRestStubPath(e.target.value)}
 					// ref={(input) => input && input.focus()}
 				/>
+				</div>
+				<details className="request-advanced" open>
+				<summary>Advanced</summary>
+				<div className="request-options">
+				<UrlMatchMode mode={urlMode} onChange={setUrlMode} />
+				<label>Priority (1 is highest)
+				    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
+				</label>
+				</div>
 				<MatcherFields value={conditions} onChange={setConditions} template={urlMode === "pathTemplate"} />
 				<RequestConditions value={conditions} onChange={setConditions} />
 				<ClientIPField conditions={conditions} onChange={setConditions} />
 				<CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
-				<label>Priority (1 is highest)
-				    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
-				</label>
+				</details>
 				<StubSectionHeading section="Response" />
 				<ResponseOptions type={responseType} setType={setResponseType} fault={fault} setFault={setFault}
 				    headers={headers} setHeaders={setHeaders} busy={files.busy} />
@@ -146,18 +152,24 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 				<RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
 				<ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={delayMs} setFixed={setDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
 				<WebhookFields conditions={conditions} onChange={setConditions} />
+			</Stack>
+			</section>
+			<div className="endpoint-actions editor-actions">
 				<Button
 					mx={2}
 					type='submit'
-					isDisabled={isFile && !!fileProblem(files)}
+					isDisabled={isCreating || (isFile && !!fileProblem(files))}
 					aria-label="Create stub"
 					_active={{
 						transform: "scale(.97)",
 					}}
 				>
-					{isCreating ? <Spinner size={"xs"} /> : <IoMdAdd size={30} />}
+					{isCreating ? <Spinner size={"xs"} /> : <IoMdAdd size={18} />} Create stub
 				</Button>
-			</Stack>
+				<button type="button" disabled={isCreating} onClick={() => navigate({
+					to: '/project/$projectId/rest/stubs', params: {projectId: ProjectId},
+				})}>Cancel</button>
+			</div>
 		</form>
 	);
 };

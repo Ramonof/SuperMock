@@ -3498,7 +3498,7 @@ paths:
                 for key, region in [("R", "Request log"), ("S", "REST stubs"), ("R", "Request log")]:
                     page.keyboard.press(f"Shift+{key}")
                     expect(page.get_by_role("region", name=region)).to_be_focused()
-                page.get_by_role("button", name="Close project activity").click()
+                page.get_by_role("button", name="Back to stub").click()
                 expect(page.get_by_label("Stub name")).to_have_value("Hello")
                 page.get_by_label("Request path").fill("/hello")
                 page.get_by_label("Priority (1 is highest)").fill("9")

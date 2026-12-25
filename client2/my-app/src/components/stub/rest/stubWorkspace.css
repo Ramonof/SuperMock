@@ -213,3 +213,12 @@
 .workspace-settings .request-log fieldset fieldset > div { display:flex; align-items:center; max-width:100% }
 .workspace-settings .request-log fieldset fieldset > div label { display:flex; flex-wrap:nowrap; white-space:nowrap }
 .workspace-settings .request-log fieldset fieldset input[type=checkbox] { width:auto }
+
+.stub-form div.stub-url-row { display:flex; gap:10px; align-items:center }
+.endpoint-scroll .stub-row__name { padding-right:0 }
+.endpoint-actions .delete-current { color:var(--danger); border-color:color-mix(in srgb,var(--danger) 45%,var(--line)) }
+.endpoint-actions .delete-current:hover { background:color-mix(in srgb,var(--danger) 9%,var(--panel-solid)) }
+@media(max-width:760px) {
+  .endpoint-form .editor-actions button svg { display:none }
+  .endpoint-form .editor-actions button.chakra-button[type=submit] { padding:6px 10px }
+}

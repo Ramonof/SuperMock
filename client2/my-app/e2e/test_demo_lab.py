@@ -301,6 +301,30 @@ class DemoLab(unittest.TestCase):
         self.assertEqual(reply.headers["x-region"], "west")
         self.assertEqual(reply.json(), {"mode":"ok"})
 
+    @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
+    def test_stub_footer(self):
+        self.open_editor()
+        page = self.page
+        page.get_by_role("button", name="Clone", exact=True).click()
+        page.get_by_label("Request path", exact=True).fill("/lab/copy")
+        with page.expect_response(lambda r: r.url == self.url + "/stub" and r.request.method == "POST") as created:
+            page.get_by_role("button", name="Save clone").click()
+        self.assertTrue(created.value.ok, created.value.text())
+        stub = created.value.json()
+        self.assertEqual(stub["request_conditions"]["dataSource"]["name"], "products")
+        page.wait_for_url("**/stubs/" + str(stub["id"]))
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.get_by_role("button", name="Delete", exact=True).click()
+        page.wait_for_url(lambda url: not url.endswith("/" + str(stub["id"])))
+        self.assertEqual(page.request.get(self.mock + "/lab/copy").status, 404)
+        self.assertEqual(page.request.get(self.mock + "/lab/products").status, 200)
+        page.get_by_role("link", name="Add stub", exact=True).click()
+        expect(page.get_by_role("region", name="New REST stub")).to_be_visible()
+        page.get_by_label("Stub name", exact=True).fill("Keep my draft")
+        page.get_by_role("button", name="Request log", exact=True).click()
+        page.get_by_role("button", name="Back to stub").click()
+        expect(page.get_by_label("Stub name", exact=True)).to_have_value("Keep my draft")
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):
