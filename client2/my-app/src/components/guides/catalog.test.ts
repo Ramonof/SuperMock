@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { migrationSteps } from './comparison'
 import { guides, isTopic, searchGuides, topics } from './catalog'
 
 describe('documentation catalog', () => {
@@ -40,6 +41,14 @@ describe('documentation catalog', () => {
     }
     expect(searchGuides('WireMock Cloud JUnit')).toContain('comparison')
     expect(searchGuides('LRU PostgreSQL')).toContain('comparison')
+  })
+
+  it('links each migration step to the corresponding instructions', () => {
+    expect(migrationSteps.map(step => step.topic)).toEqual(['tools', 'requester', 'settings'])
+    for (const {topic, anchor} of migrationSteps) {
+      expect(isTopic(topic)).toBe(true)
+      if (anchor) expect(guides[topic].sections.map(s => s.id)).toContain(anchor)
+    }
   })
 
   it('finds interface labels and examples across languages', () => {

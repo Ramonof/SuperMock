@@ -1,13 +1,16 @@
 import { article, section, type Section } from './articles'
 import type { Topic } from './catalog'
 
-type Feature = {
+type GuideTarget = {
+  topic: Exclude<Topic, 'comparison'>
+  anchor?: string
+}
+
+type Feature = GuideTarget & {
   label: string
   oss: string
   cloud: string
   supermock: string
-  topic: Exclude<Topic, 'comparison'>
-  anchor?: string
 }
 
 export type Comparison = {
@@ -19,8 +22,23 @@ function category(id: string, title: string, intro: string, comparison: Comparis
   return { ...section(id, title, intro), comparison }
 }
 
+export const migrationSteps = [
+  {
+    title: 'Импортируйте правила', topic: 'tools', anchor: 'choose',
+    text: 'Загрузите папки mappings и __files. Проверьте, какие поля отклонил импорт. Если правила используют Java-расширения, проверьте их отдельно.',
+  },
+  {
+    title: 'Повторите знакомые запросы', topic: 'requester',
+    text: 'Сравните код, заголовки и тело ответа при успешном вызове и при ошибке. Проверьте две независимые сессии.',
+  },
+  {
+    title: 'Подключите команду', topic: 'settings',
+    text: 'Выдайте права на проект и поделитесь его Base URL. При импорте правил история запросов, права и текущие значения состояния не переносятся.',
+  },
+] satisfies Array<GuideTarget & { title: string, text: string }>
+
 export const comparisonGuide = article('Справочник', 'SuperMock и WireMock',
-  'Сравните WireMock OSS для Java, WireMock Cloud и SuperMock. Названия строк ведут к инструкциям SuperMock. Возможности Cloud зависят от тарифа.',
+  'Разверните SuperMock в своей сети и настройте заглушки в браузере. Разделите сессии по заголовку запроса, чтобы QA и CI могли проверять один и тот же заказ параллельно.',
 
   category('workflow', 'Разработка и запуск',
     'WireMock OSS можно запустить прямо в тесте JVM. В Cloud и SuperMock команда работает с общим сервисом.', {
@@ -114,7 +132,5 @@ export const comparisonGuide = article('Справочник', 'SuperMock и Wir
       },
     }),
 
-  section('migration', 'Что проверить при переносе',
-    'Начните с отдельного проекта и нескольких правил. Перенесите `mappings` вместе с файлами из `__files`. SuperMock проверяет входные данные и может отклонить неподдерживаемые поля. Пользовательские расширения Java и их зависимости проверьте отдельно.',
-    'Повторите успешный запрос, запрос с ошибкой и два вызова с разными сессиями. Сравните статус, заголовки и тело ответа. Импорт правил сам по себе не переносит текущие значения состояния, журнал вызовов и права пользователей.'),
+  section('migration', 'Уже используете WireMock?', ...migrationSteps.map(step => step.title + ' ' + step.text)),
 )

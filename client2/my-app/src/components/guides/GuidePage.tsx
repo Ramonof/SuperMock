@@ -3,7 +3,6 @@ import { Link } from '@tanstack/react-router'
 import { LuArrowLeft, LuArrowRight, LuBookOpen, LuBraces, LuCheck, LuChevronDown, LuCopy, LuList, LuSearch, LuX } from 'react-icons/lu'
 import { groups, guides, searchGuides, topics, type Topic } from './catalog'
 import type { Section } from './articles'
-import ComparisonTable from './ComparisonTable'
 import ApiDirectory from './ApiDirectory'
 import './guides.css'
 
@@ -13,7 +12,7 @@ function GuideLink({topic, active, children, follow}: {topic: Topic, active?: bo
   </Link>
 }
 
-function Search() {
+export function Search() {
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
@@ -137,14 +136,10 @@ export default function GuidePage({topic}: {topic: Topic}) {
           <h1>{page.title}</h1>
           <p>{page.intro}</p>
         </header>
-        {topic === 'comparison' && <nav className="comparison-jump" aria-label="Категории сравнения">
-          {page.sections.map(s => <a key={s.id} href={'#' + s.id}>{s.title}</a>)}
-        </nav>}
         {page.sections.map(section => <section key={section.id} aria-labelledby={section.id}>
           <h2 id={section.id}><a href={'#' + section.id}>{section.title}</a></h2>
           {section.paragraphs.map(text => <p key={text}><RichText text={text} /></p>)}
           {section.example && <Example example={section.example} />}
-          {section.comparison && <ComparisonTable data={section.comparison} title={section.title} />}
           {topic === 'api' && section.id === 'catalog' && <ApiDirectory />}
         </section>)}
         {(topic === 'overview' || topic === 'stubs') && <Link to="/projects" className="primary-link">Открыть Projects <LuArrowRight /></Link>}

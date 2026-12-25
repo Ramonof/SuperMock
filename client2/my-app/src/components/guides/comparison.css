@@ -1,15 +1,8 @@
-.guide-layout:has(.guide-comparison) {
-  column-gap:clamp(20px,2.5vw,40px);
-}
-.guide-body:has(.guide-comparison) { width:100% }
-@media(min-width:1101px) and (max-width:1300px) {
-  .guide-layout:has(.guide-comparison) { grid-template-columns:186px minmax(0,1fr) 166px; column-gap:20px }
-}
 .guide-comparison { container-type:inline-size; position:relative }
 .guide-comparison table {
   width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0;
   border:1px solid var(--line); border-radius:12px; font-size:14px; line-height:1.5;
-  text-align:left; overflow:hidden;
+  text-align:left; overflow:hidden; background:var(--panel-solid);
 }
 .guide-comparison :is(th,td) { padding:14px 12px; vertical-align:top; text-align:left; overflow-wrap:anywhere }
 .guide-comparison thead th {
@@ -20,7 +13,7 @@
 .guide-comparison tbody :is(th,td) { border-top:1px solid var(--line) }
 .guide-comparison td:last-child { background:color-mix(in srgb,var(--primary-soft) 40%,transparent) }
 .guide-comparison tbody tr:is(:hover,:focus-within) { background:var(--panel-muted) }
-.guide-comparison td span,.comparison-jump { display:none }
+.guide-comparison td span { display:none }
 .guide-comparison th a {
   display:flex; align-items:baseline; justify-content:space-between; gap:5px;
   color:var(--primary-strong); font-weight:600;
@@ -28,16 +21,13 @@
 .guide-comparison th a span { min-width:0 }
 .guide-comparison th a svg { flex:none; align-self:flex-start; margin-top:3px }
 .guide-comparison a svg { display:inline; vertical-align:middle; width:1em; height:1em }
-.guide-comparison a:hover,.comparison-jump a:hover { text-decoration:underline; text-underline-offset:3px }
+.guide-comparison a:hover { text-decoration:underline; text-underline-offset:3px }
 .comparison-sources {
   display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:12px; font-size:13px; line-height:1.5;
 }
 .comparison-sources span { color:var(--muted) }
 .comparison-sources a { font-weight:500 }
 .comparison-sources svg { color:var(--muted) }
-@media(max-width:1100px) {
-  .comparison-jump { display:flex; flex-wrap:wrap; gap:6px 16px; line-height:1.6; font-size:14px; color:var(--primary-strong) }
-}
 @container (max-width:690px) {
   .guide-comparison :is(th,td) { padding:11px 9px }
   .guide-comparison thead th { font-size:12px }
