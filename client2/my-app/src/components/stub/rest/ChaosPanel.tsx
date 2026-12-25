@@ -12,6 +12,11 @@ const modes = {
 type Mode = keyof typeof modes;
 type Settings = { enabled: boolean; percentage: number; modes: Mode[] | null; delay_ms: number; statuses: number[] | null };
 
+export function chaosQuery(project: string) {
+    return {queryKey: ["projectChaos", project], queryFn: async (): Promise<Settings> =>
+        (await apiClient({url: BASE_URL + `/projects/${project}/chaos`})).data};
+}
+
 export default function ChaosPanel({project}: {project: string}) {
     const url = BASE_URL + `/projects/${project}/chaos`;
     const key = ["projectChaos", project];
@@ -19,7 +24,7 @@ export default function ChaosPanel({project}: {project: string}) {
     const [draft, setDraft] = useState<Settings>();
     const [codes, setCodes] = useState<string>();
     const [saved, setSaved] = useState(false);
-    const query = useQuery<Settings>({queryKey: key, queryFn: async () => (await apiClient({url})).data});
+    const query = useQuery(chaosQuery(project));
     const update = useMutation({
         mutationFn: async (settings: Settings): Promise<Settings> => (await apiClient({url, method: "PUT", data: settings})).data,
         onSuccess: settings => {

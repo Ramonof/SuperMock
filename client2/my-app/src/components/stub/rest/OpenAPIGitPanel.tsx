@@ -9,10 +9,17 @@ import GitKeyDirectory from "./GitKeyDirectory";
 
 type Settings = { keyId?: string; repository: string; branch: string; file: string; revision: string; publicKey: string };
 type Action = "save" | "test" | "disconnect" | "pull" | "push";
-type Props = { project: string; revision?: string; hasDraft: boolean; published: boolean };
+type Props = { expanded?: boolean; project: string; revision?: string; hasDraft: boolean; published: boolean };
 const initial: Settings = { repository: "", branch: "main", file: "openapi.yaml", revision: "", publicKey: "" };
 
-export default function OpenAPIGitPanel({project, revision: contractRevision, hasDraft, published}: Props) {
+export function gitQuery(project: string) {
+    return {queryKey: ["openapiGit", project], queryFn: async (): Promise<Settings> => {
+        const response = await apiClient({url: BASE_URL + `/projects/${project}/openapi-git`});
+        return response.status === 204 ? initial : response.data;
+    }};
+}
+
+export default function OpenAPIGitPanel({project, expanded, revision: contractRevision, hasDraft, published}: Props) {
     const url = BASE_URL + `/projects/${project}/openapi-git`;
     const key = ["openapiGit", project];
     const client = useQueryClient();
@@ -20,12 +27,7 @@ export default function OpenAPIGitPanel({project, revision: contractRevision, ha
     const [directory, setDirectory] = useState(false);
     const [open, setOpen] = useState(false);
     const [draft, setDraft] = useState<Settings>();
-    const query = useQuery<Settings>({
-        queryKey: key, enabled: open, queryFn: async () => {
-            const response = await apiClient({url});
-            return response.status === 204 ? initial : response.data;
-        },
-    });
+    const query = useQuery({...gitQuery(project), enabled: expanded || open});
     const saved = query.data;
     const current = draft ?? saved ?? initial;
     const change = useMutation({
@@ -59,7 +61,7 @@ export default function OpenAPIGitPanel({project, revision: contractRevision, ha
     });
     const failure = isAxiosError(change.error) ? change.error.response : undefined;
     const edit = (patch: Partial<Settings>) => { change.reset(); setConflict(undefined); setDraft({...current, ...patch}); };
-    return <details onToggle={e => setOpen(e.currentTarget.open)}>
+    return <details open={expanded || open} onToggle={e => setOpen(e.currentTarget.open)}>
         <summary>Git repository settings</summary>
         {query.isLoading && <Text>Loading Git settings…</Text>}
         {query.isError && <Text role="alert">Could not read Git settings.</Text>}

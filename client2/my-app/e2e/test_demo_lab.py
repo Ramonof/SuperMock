@@ -148,6 +148,31 @@ class DemoLab(unittest.TestCase):
             for selector in (".endpoint-editor", ".cm-scroller", ".endpoint-sidebar"):
                 self.assertTrue(page.locator(selector).evaluate("e => e.scrollWidth <= e.clientWidth + 1"), selector)
 
+    def test_workspace_contract(self):
+        page = self.page
+        self.open_editor()
+        rail = page.get_by_role("navigation", name="Project sections")
+        self.assertEqual(rail.locator("button span").all_text_contents()[:6],
+                         ["Stubs", "Request log", "Chaos", "Settings", "OpenAPI", "Version history"])
+        expect(page.get_by_role("button", name="Chaos disabled")).to_be_visible()
+        page.get_by_role("button", name="GIT syncing disabled").click()
+        expect(page.get_by_role("tab", name="Settings")).to_have_attribute("aria-selected", "true")
+        expect(page.get_by_label("SSH repository")).to_be_visible()
+        expect(page.get_by_label("Validation mode", exact=True)).to_be_visible()
+        page.get_by_role("tab", name="Document").click()
+        document = page.get_by_label("OpenAPI document", exact=True)
+        self.assertIn("/lab/products", document.input_value())
+        document.fill("openapi: 3.1.0")
+        page.get_by_role("tab", name="Settings").click()
+        expect(document).to_be_hidden()
+        rail.get_by_role("button", name="Stubs", exact=True).click()
+        rail.get_by_role("button", name="OpenAPI", exact=True).click()
+        expect(document).to_have_value("openapi: 3.1.0")
+        with page.expect_popup() as opened:
+            page.get_by_role("link", name="Documentation for OpenAPI documents").first.click()
+        expect(opened.value.locator("#contract")).to_be_visible()
+        self.assertTrue(opened.value.url.endswith("/about/stubs#contract"))
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):

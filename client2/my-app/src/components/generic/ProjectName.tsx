@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { LuCopy, LuCheck } from 'react-icons/lu'
 import ServingHost from './ServingHost'
 import HttpRequester from '@/components/project/HttpRequester'
 import { BASE_URL } from '@/main'
@@ -25,8 +27,9 @@ export function useProjectSummary(ProjectId: string) {
 	})
 }
 
-export default function ProjectName({ ProjectId, actions }: { ProjectId: string; actions?: React.ReactNode }) {
+export default function ProjectName({ ProjectId, actions, badges }: { badges?: React.ReactNode; ProjectId: string; actions?: React.ReactNode }) {
 	const { data: project } = useProjectSummary(ProjectId)
+	const [copy, setCopy] = useState('')
 	let base = project?.baseUrl
 	if (!base && project?.host) {
 		const url = new URL(BASE_URL)
@@ -37,12 +40,18 @@ export default function ProjectName({ ProjectId, actions }: { ProjectId: string;
 	return <div className="project-name">
 		<div className="project-title-row">
 			<h1>{project?.name || 'Project workspace'}</h1>
+            {badges}
 			{!actions && project?.role === 'admin' && <ProjectEditor key={ProjectId} id={ProjectId} project={project} />}
 		</div>
 		{project?.description && <p className="project-description">{project.description}</p>}
 		{base && <div className="project-host-url">
-			<span>HTTP mock URL</span>
+			<span>{actions ? 'Base URL' : 'HTTP mock URL'}</span>
 			<code>{base}</code>
+            {actions && <button type="button" title="Copy base URL" aria-label="Copy base URL" onClick={async () => {
+                try { await navigator.clipboard.writeText(base!); setCopy('Copied') }
+                catch { setCopy('Select the URL to copy it') }
+            }}>{copy === 'Copied' ? <LuCheck /> : <LuCopy />}</button>}
+            {copy && <small role="status">{copy}</small>}
 		</div>}
 		{!actions && project?.role === 'admin' && project.mockHost && <ServingHost key={ProjectId + ':' + project.mockHost} id={ProjectId} project={project} />}
         <HttpRequester key={ProjectId} project={ProjectId}>{actions}</HttpRequester>

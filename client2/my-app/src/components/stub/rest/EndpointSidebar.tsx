@@ -2,27 +2,32 @@ import { Help } from './WorkspaceHelp'
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
-  LuArrowLeft, LuBlocks, LuBookOpen, LuChevronLeft, LuClipboardList, LuHistory,
+  LuArrowUpRight, LuArrowLeft, LuBlocks, LuBookOpen, LuChevronLeft, LuClipboardList, LuHistory,
   LuListTree, LuPanelLeft, LuPlus, LuSettings, LuSlidersHorizontal, LuTriangleAlert, LuWorkflow, LuX,
 } from 'react-icons/lu'
 import ProjectName from '@/components/generic/ProjectName'
+import { useQuery } from '@tanstack/react-query'
+import { gitQuery } from './OpenAPIGitPanel'
+import { chaosQuery } from './ChaosPanel'
+import { ResetState } from './ScenarioPanel'
+import type { ContractTab } from './OpenAPIContractPanel'
 import StatefulSet from './StatefulSet'
 
 const sections = {
   list: ['Stubs', LuListTree],
   log: ['Request log', LuClipboardList],
-  scenarios: ['Scenarios', LuWorkflow],
   chaos: ['Chaos', LuTriangleAlert],
   settings: ['Settings', LuSettings],
-  tools: ['Tools', LuSlidersHorizontal],
   contract: ['OpenAPI', LuBookOpen],
   history: ['Version history', LuHistory],
+  scenarios: ['Scenarios', LuWorkflow],
+  tools: ['Tools', LuSlidersHorizontal],
 } as const
 export type SidebarView = keyof typeof sections
 type Props = {
   project: string
   view: SidebarView
-  select: (view: SidebarView) => void
+  select: (view: SidebarView, tab?: ContractTab) => void
   refresh: () => Promise<void>
   panels: Record<SidebarView, ReactNode>
   children: ReactNode
@@ -30,6 +35,24 @@ type Props = {
   setFolded: (state: boolean) => void
   showList: boolean
   toggleList: (open: boolean) => void
+}
+
+function status(value: boolean | undefined, error: boolean) {
+  if (error) return 'unavailable'
+  return value === undefined ? 'loading' : value ? 'enabled' : 'disabled'
+}
+
+export function ProjectStatus({project, select}: Pick<Props, 'project' | 'select'>) {
+  const git = useQuery({...gitQuery(project), retry:false, staleTime:30000})
+  const chaos = useQuery({...chaosQuery(project), retry:false, staleTime:30000})
+  return <div className="project-status">
+    <button type="button" data-enabled={!!git.data?.repository} onClick={() => select('contract', 'Settings')}>
+      GIT syncing {status(git.data && !!git.data.repository, git.isError)} <LuArrowUpRight />
+    </button>
+    <button type="button" data-enabled={chaos.data?.enabled} onClick={() => select('chaos')}>
+      Chaos {status(chaos.data?.enabled, chaos.isError)} <LuArrowUpRight />
+    </button>
+  </div>
 }
 
 export function EndpointSidebar({project, view, select, refresh, panels, children, showList, toggleList, folded, setFolded}: Props) {
@@ -48,11 +71,12 @@ export function EndpointSidebar({project, view, select, refresh, panels, childre
       <Link to="/projects"><LuArrowLeft aria-hidden /><span>All projects</span></Link>
     </nav>
     <header className="endpoint-head">
-      <ProjectName ProjectId={project} actions={
+      <ProjectName ProjectId={project} badges={<ProjectStatus project={project} select={select} />} actions={<>
         <button className="http-toggle" type="button" onClick={() => select('tools')}>
           <LuSlidersHorizontal /> Record or import
         </button>
-      } />
+        <ResetState project={project} compact />
+      </>} />
     </header>
     <div className="stub-editor-layout" hidden={!editing} data-folded={folded} data-browsing={showList}>
       <aside className="endpoint-sidebar" aria-label="Endpoint list">

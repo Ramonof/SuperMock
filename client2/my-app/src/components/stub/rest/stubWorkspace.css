@@ -166,3 +166,30 @@
   .endpoint-rail :is(a,button) { height:min(34px,8dvh); font-size:16px }
   .endpoint-head { max-height:30dvh }
 }
+
+.endpoint-rail button:nth-child(7) { margin-top:10px }
+.endpoint-rail button:nth-child(7)::after { content:""; position:absolute; top:-8px; width:70%; border-top:1px solid var(--line) }
+.endpoint-head .project-host-url { align-items:center }
+.project-status { display:flex; flex-wrap:wrap; gap:6px }
+.project-status button {
+  display:inline-flex; gap:5px; align-items:center; padding:4px 7px; font-size:12px; font-weight:500;
+  background:color-mix(in srgb,var(--danger) 9%,var(--panel-solid)); color:var(--ink); border-radius:5px;
+}
+.project-status button[data-enabled=true] { background:var(--primary-soft); color:var(--primary-strong) }
+.project-status button:hover { outline:1px solid var(--muted) }
+.endpoint-head .http-tester .http-toggle.chakra-button { height:auto; background:var(--panel-solid); color:var(--ink); border:1px solid var(--line) }
+.endpoint-section .workspace-tabs { display:flex; border-bottom:1px solid var(--line); margin:4px 0 14px }
+.endpoint-section .workspace-tabs button { border:0; background:transparent; border-radius:0; padding:8px 14px; border-bottom:2px solid transparent }
+.endpoint-section .workspace-tabs button[aria-selected=true] { color:var(--primary-strong); border-color:var(--primary) }
+.endpoint-section h3 { font-size:16px; margin:16px 0 6px; font-weight:650 }
+.endpoint-section .contract-document textarea { display:block; width:100%; min-height:35vh; resize:vertical; font:14px/1.6 Consolas,monospace; padding:14px }
+.endpoint-section .contract-options label { display:flex; width:fit-content; margin-bottom:10px }
+.endpoint-section .contract-options p,.endpoint-section .contract-document p { color:var(--muted); font-size:14px; max-width:80ch }
+@media (max-width:900px) {
+  .project-status button { font-size:11px; padding:3px 5px }
+  .endpoint-head .http-tester .http-toggle.chakra-button { font-size:12px; padding:4px 7px }
+}
+@media (max-width:519px) {
+  .endpoint-head .project-title-row { gap:4px }
+  .endpoint-head .http-tester .http-toggle.chakra-button { font-size:11px; padding:4px 5px }
+}

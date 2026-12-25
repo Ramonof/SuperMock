@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
+import { Help } from "./WorkspaceHelp";
 import OpenAPIGitPanel from "./OpenAPIGitPanel";
 
 type ValidationMode = "none" | "hard" | "soft" | "hard-spec";
@@ -12,13 +13,16 @@ type ValidationMode = "none" | "hard" | "soft" | "hard-spec";
 type SavedContract = { enabled: boolean; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; portalSecurity?: "NONE" | "OIDC"; mode: "off" | ValidationMode; document: string; revision: string };
 type Draft = { revision: string; mode: ValidationMode; validateResponses: boolean; generateStubs: boolean; generateDocument: boolean; generateDefaults: boolean; publicDocumentation: boolean; portalSecurity?: "NONE" | "OIDC"; document: string | File };
 
-export default function OpenAPIContractPanel({ project, target }: { project: string; target?: OperationTarget }) {
+export type ContractTab = "Document" | "Settings";
+type ContractProps = { project: string; target?: OperationTarget; tab?: ContractTab; onTab?: (next: ContractTab) => void };
+
+export default function OpenAPIContractPanel({ project, target, tab, onTab }: ContractProps) {
     const editor = useRef<HTMLTextAreaElement>(null);
     const handled = useRef<OperationTarget | undefined>(undefined);
     const [navigationError, setNavigationError] = useState("");
     const documentId = useId();
     const [draft, setDraft] = useState<Draft>();
-    const [editingText, setEditingText] = useState(false);
+    const [editingText, setEditingText] = useState(!!tab);
     const [inputKey, setInputKey] = useState(0);
     const queryClient = useQueryClient();
     const queryKey = ["openapiContract", project, "editor"];
@@ -99,12 +103,19 @@ export default function OpenAPIContractPanel({ project, target }: { project: str
             ? "Contract violations return errors defined in the OpenAPI document." : contract.data.validateResponses
             ? "Requests and stub responses must match the project contract." : "Requests must match the project contract."}</Text>}
         <fieldset disabled={!current || change.isPending}>
+            {tab && <div role="tablist" aria-label="OpenAPI description" className="workspace-tabs">
+                {(["Document", "Settings"] as const).map(name =>
+                    <button type="button" key={name} role="tab" aria-selected={tab === name}
+                        onClick={() => onTab?.(name)}>{name}</button>)}
+            </div>}
+            <div hidden={tab === "Settings"} className="contract-document">
+            {tab && <p>Paste an OpenAPI 3.0 or 3.1 document in YAML or JSON. Use Settings to publish documentation, validate traffic or generate stubs.</p>}
             {editingText ? <>
                 <label htmlFor={documentId}>OpenAPI document</label>
                 <textarea ref={editor} id={documentId} rows={14} spellCheck={false}
                     value={typeof current?.document === "string" ? current.document : ""}
                     onChange={e => edit({document: e.target.value})}/>
-                <Button onClick={() => {reset(); setEditingText(false); change.reset();}}>{draft ? 'Discard draft and close' : 'Close document editor'}</Button>
+                {!tab && <Button onClick={() => {reset(); setEditingText(false); change.reset();}}>{draft ? 'Discard draft and close' : 'Close document editor'}</Button>}
             </> : <>
                 <label>OpenAPI 3.0 or 3.1 contract <input key={inputKey} type="file" accept=".json,.yaml,.yml"
                     onChange={e => edit({document: e.target.files?.[0] ?? saved?.document ?? ""})}/></label>
@@ -112,23 +123,18 @@ export default function OpenAPIContractPanel({ project, target }: { project: str
                     edit({}); setEditingText(true);
                 }}>Edit saved document</Button>
             </>}
-            <label>Validation mode <select value={current?.mode ?? "hard"} onChange={e => edit({mode: e.target.value as ValidationMode})}>
-                <option value="none">Keep document without validation</option>
-                <option value="hard">Reject violations</option>
-                <option value="hard-spec">Reject with contract error response</option>
-                <option value="soft">Log warnings</option>
-            </select></label>
-            <label><input type="checkbox" checked={current?.validateResponses ?? false}
-                onChange={e => edit({validateResponses: e.target.checked})}/> Also validate stub responses</label>
-            <label><input type="checkbox" checked={current?.generateStubs ?? false}
-                onChange={e => edit({generateStubs: e.target.checked})}/> Update generated stubs when saving this contract</label>
-            <label><input type="checkbox" checked={current?.generateDefaults ?? false} disabled={!current?.generateStubs}
-                onChange={e => edit({generateDefaults: e.target.checked})}/> Generate a fallback stub for each operation with a 2xx response</label>
-            <label><input type="checkbox" checked={current?.generateDocument ?? false}
-                onChange={e => edit({generateDocument: e.target.checked})}/> Update this contract when saving REST stubs</label>
-            {current?.generateDocument && <Text fontSize="sm">
-                Saving a static stub rewrites this document as JSON. YAML comments and formatting will be lost.
-            </Text>}
+            {tab && <label>Load file <input type="file" key={inputKey} accept=".json,.yaml,.yml" onChange={async e => {
+                const file = e.target.files?.[0];
+                if (!file || (draft && !window.confirm("Replace your draft with this file?"))) return;
+                try {
+                    const document = await file.text();
+                    setNavigationError("");
+                    edit({document});
+                } catch { setNavigationError("Could not read this file."); }
+            }} /></label>}
+            </div>
+            <div hidden={tab === "Document"} className="contract-options">
+            {tab && <h3>Documentation <Help topic="contract" /></h3>}
             <label><input type="checkbox" checked={current?.publicDocumentation ?? false}
                 onChange={e => edit({publicDocumentation: e.target.checked})}/> Enable API documentation</label>
             {current?.publicDocumentation && saved?.portalSecurity && <label>Documentation access
@@ -146,10 +152,35 @@ export default function OpenAPIContractPanel({ project, target }: { project: str
             {saved?.publicDocumentation && (saved.portalSecurity === "OIDC"
                 ? <a href={`/portal/${project}`} target="_blank" rel="noopener noreferrer">Open SSO documentation ↗</a>
                 : <a href={BASE_URL + `/public/openapi/${project}`} target="_blank" rel="noopener noreferrer">Open public documentation ↗</a>)}
+            {tab && <h3>Validation</h3>}
+            <label>Validation mode <select aria-label="Validation mode" value={current?.mode ?? "hard"} onChange={e => edit({mode: e.target.value as ValidationMode})}>
+                <option value="none">Keep document without validation</option>
+                <option value="hard">Reject violations</option>
+                <option value="hard-spec">Reject with contract error response</option>
+                <option value="soft">Log warnings</option>
+            </select></label>
+            <label><input type="checkbox" checked={current?.validateResponses ?? false}
+                onChange={e => edit({validateResponses: e.target.checked})}/> Also validate stub responses</label>
+            {tab && <h3>Generation</h3>}
+            <label><input type="checkbox" checked={current?.generateStubs ?? false}
+                onChange={e => edit({generateStubs: e.target.checked})}/> Update generated stubs when saving this contract</label>
+            <label><input type="checkbox" checked={current?.generateDefaults ?? false} disabled={!current?.generateStubs}
+                onChange={e => edit({generateDefaults: e.target.checked})}/> Generate a fallback stub for each operation with a 2xx response</label>
+            <label><input type="checkbox" checked={current?.generateDocument ?? false}
+                onChange={e => edit({generateDocument: e.target.checked})}/> Update this contract when saving REST stubs</label>
+            {current?.generateDocument && <Text fontSize="sm">
+                Saving a static stub rewrites this document as JSON. YAML comments and formatting will be lost.
+            </Text>}
+            </div>
+            {tab && <Button disabled={contract.isFetching} onClick={async () => {
+                if (draft && !window.confirm("Discard document and settings changes and reload?")) return;
+                const updated = await contract.refetch();
+                if (updated.isSuccess) {reset(); change.reset();}
+            }}>Refresh</Button>}
             <Button disabled={!draft || !draft.document || conflict} onClick={() => draft && change.mutate({value: draft})}>
                 {editingText ? "Save document" : "Apply contract"}
             </Button>
-            {saved?.enabled && <Button disabled={conflict} onClick={() => current && change.mutate({value: current, remove: true})}>Delete saved contract</Button>}
+            {saved?.enabled && <Button disabled={conflict} onClick={() => current && (!tab || window.confirm("Delete the saved contract and disable validation?")) && change.mutate({value: current, remove: true})}>Delete saved contract</Button>}
         </fieldset>
         {conflict && <Button disabled={contract.isFetching} onClick={async () => {
             const updated = await contract.refetch();
@@ -157,7 +188,10 @@ export default function OpenAPIContractPanel({ project, target }: { project: str
         }}>Discard draft and reload saved version</Button>}
         {change.isError && <Text role="alert">{typeof failure?.data === "string"
             ? failure.data.trim() : failure?.data?.message ?? "Could not update the contract."}</Text>}
-        <OpenAPIGitPanel key={project} project={project} revision={saved?.revision}
+        <div hidden={tab === "Document"}>
+        {tab && <h3>Synchronize with a Git repository <Help topic="git" /></h3>}
+        <OpenAPIGitPanel expanded={tab === "Settings"} key={project} project={project} revision={saved?.revision}
             hasDraft={!!draft || change.isPending} published={!!saved?.publicDocumentation}/>
+        </div>
     </Box>;
 }

@@ -27,7 +27,7 @@ import ChaosPanel from "./ChaosPanel";
 import { JournalCaptureSettings, RecordedRequestData, RecordedResponse, RecordedWebhookMessages } from "./JournalCapture";
 import CSVSourcePanel from "./CSVSourcePanel";
 import DatabaseSourcesPanel from "./DatabaseSourcesPanel";
-import OpenAPIContractPanel from "./OpenAPIContractPanel";
+import OpenAPIContractPanel, { type ContractTab } from "./OpenAPIContractPanel";
 import GraphQLSchemaPanel from "./GraphQLSchemaPanel";
 import MountebankImport from "./MountebankImport";
 import WireMockImport from "./WireMockImport";
@@ -83,15 +83,16 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 		.map(stub => [stub.id, stub.name])), [ProjectId, restStubs]);
 	const [view, setView] = useState<SidebarView>("list");
 	const sidebar = !!children;
+    const [contractTab, setContractTab] = useState<ContractTab>("Document");
 	const [showSettings, setShowSettings] = useState(false);
 	const [showList, setShowList] = useState(false);
 	const [folded, setFolded] = useState(false);
-	function selectView(next: SidebarView) {
+	function selectView(next: SidebarView, tab: ContractTab = "Document") {
 		setView(next);
 		if (next === "scenarios") setShowScenarios(true);
 		if (next === "settings") setShowSettings(true);
 		if (next === "chaos") setShowChaos(true);
-		if (next === "contract") setShowContract(true);
+		if (next === "contract") { setShowContract(true); setContractTab(tab); }
 		if (next === "log") setShowLogs(true);
 		setShowList(false);
 		setFolded(false);
@@ -427,7 +428,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 			settings: showSettings && <EndpointSettings project={ProjectId} />,
 			scenarios: showScenarios && <ScenarioPanel project={ProjectId} />,
 			chaos: showChaos && <ChaosPanel project={ProjectId} />,
-			contract: showContract && <OpenAPIContractPanel project={ProjectId} target={operationTarget} />,
+			contract: showContract && <OpenAPIContractPanel tab={contractTab} onTab={setContractTab} project={ProjectId} target={operationTarget} />,
 			history: view === "history" && <div className="project-tools"><ProjectVersions project={ProjectId} expanded /></div>,
 		}}>
 		{children}
