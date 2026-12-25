@@ -4,6 +4,7 @@ import { isAxiosError } from 'axios'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
 import './projectEditor.css'
+import DeleteProject from './DeleteProject'
 
 export type ProjectSummary = {
   name: string
@@ -24,6 +25,7 @@ export default function ProjectEditor({ id, project }: { id: string; project: Pr
 
 function EditForm({ id, initial, close }: { id: string; initial: ProjectSummary; close: () => void }) {
   const client = useQueryClient()
+  const [deleting, setDeleting] = useState(false)
   const [name, setName] = useState(initial.name)
   const [description, setDescription] = useState(initial.description ?? '')
   const [hostname, setHostname] = useState(initial.hostname ?? '')
@@ -63,6 +65,8 @@ function EditForm({ id, initial, close }: { id: string; initial: ProjectSummary;
     }
   }
 
+  if (deleting) return <DeleteProject id={id} name={initial.name} close={() => setDeleting(false)}
+    onDeleted={() => window.location.assign('/projects')} />
   return <form className="project-editor" onSubmit={save} aria-label="Edit project">
     <fieldset disabled={busy}>
       <label>Project name<input value={name} required onChange={event => setName(event.target.value)} /></label>
@@ -76,6 +80,7 @@ function EditForm({ id, initial, close }: { id: string; initial: ProjectSummary;
       <div>
         <button type="submit" disabled={!canSave}>{busy ? 'Saving…' : 'Save changes'}</button>
         <button type="button" onClick={close}>Cancel</button>
+        <button className="delete-project" type="button" onClick={() => setDeleting(true)}>Delete project</button>
       </div>
     </fieldset>
   </form>

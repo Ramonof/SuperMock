@@ -11,3 +11,7 @@
 .project-editor [role=alert] { color: var(--danger); }
 .project-editor button[type=submit] { background: var(--primary-strong); color: var(--panel-solid); margin-right: 8px; }
 .project-editor button:disabled { opacity: .6; cursor: default; }
+
+.project-editor .delete-project {color:var(--danger);background:transparent;margin-left:8px}
+.project-editor .delete-project:hover:not(:disabled){text-decoration:underline}
+.project-editor[aria-label="Confirm project deletion"] label{margin:14px 0}
