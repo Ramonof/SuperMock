@@ -51,6 +51,53 @@ class DemoLab(unittest.TestCase):
         self.assertIn("lab-limit", client.get(self.url + "/rate-limits", headers=self.auth).text())
         self.assertIn("Checkout", client.get(self.url + "/scenarios", headers=self.auth).text())
 
+    def open_editor(self):
+        stubs = self.page.request.get(self.url + "/stub", headers=self.auth).json()
+        stub = next(s for s in stubs if s["path"] == "/lab/products")
+        self.page.goto(f"{self.ui}/project/{self.lab}/rest/stubs/{stub['id']}")
+        expect(self.page.get_by_label("Request path", exact=True)).to_have_value("/lab/products")
+        expect(self.page.get_by_role("link", name=stub["name"], exact=False)).to_be_visible()
+
+    def test_editor_scroll_and_sidebar(self):
+        page = self.page
+        self.open_editor()
+        sidebar = page.get_by_role("complementary", name="Endpoint sidebar")
+        editor = page.get_by_role("region", name="Edit response")
+        listing = sidebar.locator(".endpoint-scroll:visible")
+        page.get_by_label("Priority (1 is highest)").fill("9")
+        for width in (1360, 590, 390):
+            page.set_viewport_size({"width": width, "height": 686})
+            with self.subTest(width=width):
+                self.assertTrue(page.evaluate("""() => document.documentElement.scrollWidth <= innerWidth &&
+                    document.documentElement.scrollHeight <= innerHeight"""))
+                for pane in (listing, editor):
+                    self.assertTrue(pane.evaluate("p => p.scrollWidth <= p.clientWidth + 1"))
+                editor.evaluate("p => p.scrollTop = 120")
+                top = editor.evaluate("p => p.scrollTop")
+                self.assertGreater(top, 0)
+                listing.evaluate("p => p.scrollTop = 75")
+                pos = listing.evaluate("p => p.scrollTop")
+                if width < 780:
+                    self.assertGreater(pos, 0)
+                self.assertEqual(editor.evaluate("p => p.scrollTop"), top)
+                editor.evaluate("p => p.scrollTop = 0")
+                self.assertEqual(listing.evaluate("p => p.scrollTop"), pos)
+                sidebar.get_by_role("button", name="Tools", exact=True).click()
+                expect(sidebar.get_by_text("Record traffic", exact=True)).to_be_visible()
+                sidebar.get_by_role("button", name="Scenarios", exact=True).click()
+                expect(sidebar.get_by_label("State of Checkout")).to_be_visible()
+                sidebar.get_by_role("button", name="List", exact=False).first.click()
+                self.assertEqual(listing.evaluate("p => p.scrollTop"), pos)
+                if width < 780:
+                    sidebar.get_by_label("Collapse sidebar").click()
+                    expect(sidebar.get_by_role("region", name="REST stubs")).to_be_hidden()
+                    sidebar.get_by_label("Expand sidebar").click()
+                expect(page.get_by_label("Priority (1 is highest)")).to_have_value("9")
+        page.keyboard.press("Shift+R")
+        expect(sidebar.get_by_role("region", name="Request log")).to_be_focused()
+        page.keyboard.press("Shift+S")
+        expect(sidebar.get_by_role("region", name="REST stubs")).to_be_focused()
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):

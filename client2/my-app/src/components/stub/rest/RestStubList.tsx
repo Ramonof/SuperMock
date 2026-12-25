@@ -1,3 +1,4 @@
+import { EndpointSidebar, type SidebarView } from "./EndpointSidebar";
 import HttpHistory from '@/components/tools/HttpHistory'
 import MappingManager from '@/components/tools/MappingManager'
 import ImportJobs from '@/components/tools/ImportJobs'
@@ -73,17 +74,25 @@ type ValidationIssue = { httpMessage: "request" | "response"; within: string; ru
 type WebhookEvent = {hasMessages?: boolean; result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
 type RequestLog = StubMatch & { webhook_events?: WebhookEvent[]; grpc_reason?: string; request_id: string; method: string; path: string; status: number; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean; response_uuid?: string };
 
-const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone, openGraphQL }: { openGraphQL?: boolean, standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
+const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone, sidebar, openGraphQL }: { sidebar?: boolean, openGraphQL?: boolean, standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const { sourceWarning } = useCSVSourceCatalog(ProjectId, !!restStubs?.some(stub => stub.request_conditions?.dataSource));
 	const stubNames = useMemo(() => new Map(restStubs
 		.filter(stub => String(stub.project_id) === ProjectId)
 		.map(stub => [stub.id, stub.name])), [ProjectId, restStubs]);
+	const [view, setView] = useState<SidebarView>("list");
+	const [collapsed, setCollapsed] = useState(false);
+	function selectView(next: SidebarView) {
+		setView(next);
+		if (next === "scenarios") setShowScenarios(true);
+		setCollapsed(false);
+	}
 	const [showLogs, setShowLogs] = useState(initialTarget === "log");
 	const list = useRef<HTMLDivElement>(null);
 	const log = useRef<HTMLDivElement>(null);
 	const [target, setTarget] = useState(initialTarget);
-	useShortcut("S", "Go to REST stubs", () => setTarget("stubs"));
+	useShortcut("S", "Go to REST stubs", () => { selectView("list"); setTarget("stubs"); });
 	useShortcut("R", "Go to request log", () => {
+		selectView("tools");
 		setShowLogs(true);
 		setTarget("log");
 	});
@@ -232,13 +241,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 		},
 	});
 
-	return (
-		<>
-			{isLoading && (
-				<Flex justifyContent={"center"} my={4} aria-label="Loading stubs">
-					<Spinner size={"xl"} />
-				</Flex>
-			)}
+	const tools = <>
 			<details className="stub-toolbar" open>
 				<summary>Endpoint tools <span>{restStubs.length} {restStubs.length === 1 ? 'endpoint' : 'endpoints'}</span></summary>
 				<div className="tool-groups">
@@ -253,7 +256,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					</section>
 					<section className="tool-group">
 						<h3>State &amp; behavior</h3>
-						<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
+						{!sidebar && <Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>}
 						<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
 						<Button aria-expanded={showDatabaseSources} onClick={() => setShowDatabaseSources(!showDatabaseSources)}>Database sources</Button>
 						<Button aria-expanded={showLimits} onClick={() => setShowLimits(!showLimits)}>Rate limits</Button>
@@ -282,7 +285,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 				</div>
 			</details>
 			{showRecording && <ProxyRecordingPanel key={ProjectId} project={ProjectId} />}
-			{showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
+			{!sidebar && showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
 			{showLimits && <RateLimitsPanel key={ProjectId} project={ProjectId} />}
 			{showDelay && <ProjectDelayPanel key={ProjectId} project={ProjectId} />}
 			{showChaos && <ChaosPanel key={ProjectId} project={ProjectId} />}
@@ -389,16 +392,28 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					</JournalSnapshot>
 					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>}
+			</>;
+	const browser = <>
+			{isLoading && (
+				<Flex justifyContent={"center"} my={4} aria-label="Loading stubs">
+					<Spinner size={"xl"} />
+				</Flex>
+			)}
 			<div className="stub-list" tabIndex={-1} ref={list} role="region" aria-label="REST stubs">
 				<StubBrowser allowCreate={standalone} key={ProjectId} project={ProjectId} stubs={restStubs}
 					editOperation={(operation, revision) => {
+						selectView("tools");
 						setOperationTarget({ project: ProjectId, revision, operation });
 						setShowContract(true);
 					}} renderStub={stub =>
 					<RestStubItem key={stub.id} Project={stub} sourceWarning={sourceWarning(stub.request_conditions?.dataSource)} />
 				} empty={!isLoading && <div className="empty-state"><div className="empty-state__mark">↗</div><Text className="section-title">No request stubs yet</Text><Text className="section-copy">Add an endpoint to start shaping your mock API.</Text></div>} />
 			</div>
-		</>
-	);
+		</>;
+	if (!sidebar) return <>{tools}{browser}</>;
+	return <EndpointSidebar view={view} select={selectView} count={restStubs.length}
+		collapsed={collapsed} collapse={() => setCollapsed(!collapsed)}
+		list={browser} tools={tools}
+		scenarios={showScenarios && <ScenarioPanel project={ProjectId} />} />;
 };
 export default RestStubList;

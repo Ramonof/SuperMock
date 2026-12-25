@@ -1,0 +1,80 @@
+/* Keep the application header in flow so wrapped navigation never covers the editor. */
+.app-shell:has(.endpoint-workspace) { height:100dvh; min-height:0; overflow:clip }
+.app-shell:has(.endpoint-workspace) .app-main { min-height:0; display:flex; flex-direction:column }
+.app-shell:has(.endpoint-workspace) .site-footer { display:none }
+.endpoint-workspace {
+  display:flex; flex-direction:column; flex:1; min-height:0;
+  width:min(1600px,96%); margin-inline:auto; padding-bottom:12px;
+}
+.endpoint-nav { display:flex; gap:12px; align-items:center; padding:9px 0 }
+.endpoint-nav .project-tabs { width:auto; flex:1; margin:0; border:0; padding:0 }
+.endpoint-nav .project-tabs a:first-child { margin-right:0 }
+.endpoint-nav .primary-link { padding:8px 12px; min-height:36px; font-size:14px; gap:5px; flex-shrink:0 }
+.endpoint-workspace .stub-editor-layout {
+  flex:1; min-height:0; display:grid; gap:14px;
+  grid-template-columns:clamp(330px,32%,490px) minmax(0,1fr); grid-template-rows:minmax(0,1fr);
+}
+.endpoint-workspace .workspace-panel { min-height:0; border-radius:15px }
+.endpoint-sidebar { display:flex; flex-direction:column; padding:0; overflow:clip }
+.endpoint-switch { display:flex; align-items:center; padding:8px; gap:3px; border-bottom:1px solid var(--line) }
+.endpoint-switch button {
+  flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 4px;
+  border-radius:8px; font-size:13px; font-weight:600; color:var(--muted);
+}
+.endpoint-switch button:hover { background:var(--panel-muted); color:var(--ink) }
+.endpoint-switch button[aria-pressed=true] { background:var(--primary-soft); color:var(--primary-strong) }
+.endpoint-switch button span { font-size:12px; font-variant-numeric:tabular-nums }
+.endpoint-switch button.endpoint-fold { display:none; flex:0 0 30px }
+.endpoint-views { flex:1; min-height:0 }
+.endpoint-scroll, .endpoint-editor {
+  height:100%; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; scroll-padding-block:12px;
+  scrollbar-color:var(--muted) transparent; scrollbar-width:thin;
+}
+.endpoint-scroll { padding:12px; overflow-wrap:anywhere }
+.endpoint-scroll .stub-navigation { position:sticky; top:-12px; z-index:1; padding:10px 0; background:var(--panel-solid); margin-top:-10px }
+.endpoint-scroll .stub-navigation input { flex-basis:130px; width:100% }
+.endpoint-scroll .stub-row { flex-wrap:nowrap; gap:8px; padding:10px; border-radius:11px }
+.endpoint-scroll .stub-row:has([data-status=active]) { border-color:var(--primary); background:var(--primary-soft) }
+.endpoint-scroll .stub-row__link { flex:1; flex-direction:column; align-items:stretch; gap:4px }
+.endpoint-scroll .stub-row__request { max-width:none; font-size:12px }
+.endpoint-scroll .tool-groups { grid-template-columns:minmax(0,1fr) }
+.endpoint-scroll .request-log { height:auto; max-height:none; overflow:visible; min-width:0; margin:0; padding:10px; box-shadow:none }
+.endpoint-scroll .request-log :is(input,select,fieldset,textarea,button) { min-width:0; max-width:100%; white-space:normal }
+.endpoint-scroll .request-log pre { white-space:pre-wrap; overflow-wrap:anywhere }
+.endpoint-scroll .request-log button { margin-block:4px }
+.endpoint-editor { container-type:inline-size; overflow-wrap:anywhere }
+.endpoint-editor .project-name { margin:0 0 16px; padding:0 0 14px; width:100%; border-bottom:1px solid var(--line) }
+.endpoint-editor .project-title-row h1 { font-size:20px; letter-spacing:-.025em }
+.endpoint-editor .project-title-row { justify-content:space-between }
+.endpoint-editor .project-host-url { margin-top:6px; font-size:13px }
+.endpoint-editor .http-tester { margin-top:8px }
+.endpoint-editor .workspace-panel__heading { font-size:13px; color:var(--muted); margin-bottom:6px }
+.endpoint-editor .workspace-panel__heading span { background:var(--panel-muted); border-radius:7px; padding:4px 8px; font-size:12px }
+@media(max-width:780px) {
+  .endpoint-workspace .stub-editor-layout {
+    grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,32%) minmax(0,1fr); gap:8px;
+  }
+  .endpoint-workspace .stub-editor-layout > section:last-child { order:0 }
+  .endpoint-workspace .stub-editor-layout:has(.endpoint-views[data-collapsed=true]) { grid-template-rows:auto minmax(0,1fr) }
+  .endpoint-workspace .stub-editor-layout:has(.endpoint-views[data-collapsed=false] .endpoint-scroll:not(:first-child):not([hidden])) { grid-template-rows:minmax(0,55%) minmax(0,1fr) }
+  .endpoint-views[data-collapsed=true] { display:none }
+  .endpoint-switch button.endpoint-fold { display:flex }
+  .endpoint-fold[aria-expanded=false] svg { transform:rotate(180deg) }
+  .endpoint-switch { padding:4px 6px }
+  .endpoint-nav { gap:6px; padding-block:6px }
+  .endpoint-nav .project-tabs { display:flex; gap:2px }
+  .endpoint-nav .project-tabs a { padding:6px; gap:4px; font-size:12px }
+  .endpoint-nav .primary-link { font-size:12px; padding:6px 8px; min-height:32px }
+  .endpoint-scroll { padding:8px }
+  .endpoint-scroll .stub-navigation { position:static; padding:0; margin:0 }
+  .endpoint-workspace .endpoint-editor { padding:13px }
+}
+@media(max-width:530px) {
+  .endpoint-nav .project-tabs { display:grid; grid-template-columns:auto 1fr }
+  .endpoint-nav .project-tabs a { padding:3px; width:fit-content }
+  .endpoint-switch button:not(.endpoint-fold) svg { display:none }
+}
+@media(max-height:490px) {
+  .app-shell:has(.endpoint-workspace) .site-header { display:none }
+  .endpoint-nav { padding-block:2px }
+}
