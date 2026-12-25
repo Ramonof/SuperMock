@@ -122,7 +122,6 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 }
 .primary-link:hover, .primary-action:hover { transform: translateY(-2px); box-shadow: 0 14px 26px color-mix(in srgb, var(--primary) 30%, transparent); }
 
-.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .secondary-link { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 17px; border: 1px solid var(--line); border-radius: 13px; color: var(--ink); background: var(--panel); font-size: 14px; font-weight: 700; }
 .project-create { display: flex; flex-direction: column; gap: 10px; padding: 9px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 12px 32px rgba(40, 48, 90, .06); }
 .project-create input:not([type=checkbox]), .auth-card input, .stub-form input, .stub-form select, .stub-form textarea, .chakra-input, .chakra-select, .chakra-textarea { border-color: var(--line) !important; border-radius: 11px !important; color: var(--ink) !important; background: var(--panel-solid) !important; }
@@ -272,7 +271,6 @@ details.recording-options textarea { font-family: monospace; resize: vertical; }
 .about-content p { color: var(--muted); line-height: 1.7; }.about-points { display: grid; gap: 12px; margin: 18px 0; }.about-point { padding: 14px 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel-solid); }
 
 @media (max-width: 850px) {
-  .home-hero { grid-template-columns: 1fr; }.hero-art { min-height: 260px; }
   .project-module-grid { grid-template-columns: 1fr 1fr; }
   .stub-editor-layout { grid-template-columns: 1fr; }
   .showcase-section { gap: 24px; }
@@ -284,7 +282,6 @@ details.recording-options textarea { font-family: monospace; resize: vertical; }
   .site-actions { gap: 6px; }.site-actions .chakra-button, .site-actions button { min-height: 36px; padding: 0 10px; font-size: 12px; }.site-actions .theme-toggle { min-width: 36px; width: 36px; }
   .site-user { display: none; }.app-main { min-height: calc(100vh - 130px); }
   .page-wrap, .page-wrap--narrow, .project-name { width: calc(100% - 28px); }.page-wrap { padding: 36px 0 52px; }
-  .home-page { padding-top: 24px; }.home-hero { padding: 27px 22px; gap: 16px; border-radius: 23px; }.home-hero h1 { font-size: clamp(36px, 12vw, 54px); }.home-hero p { margin: 17px 0 21px; font-size: 15px; }.hero-art { min-height: 240px; }.hero-status { right: -3px; bottom: 10px; }
   .feature-grid, .project-module-grid, .showcase-section { grid-template-columns: 1fr; }.feature-grid { gap: 10px; }.feature-card { padding: 19px; }.showcase-section { margin-top: 44px; }
   .project-heading { display: block; }.project-heading .page-title { margin-bottom: 8px; }
   .stub-workspace { width: calc(100% - 28px); grid-template-columns: 1fr; gap: 12px; }

@@ -417,6 +417,46 @@ class DemoLab(unittest.TestCase):
         expect(page).to_have_url(path + "/" + str(created.json()["id"]))
         expect(page.get_by_label("Stub name", exact=True)).to_have_value("First")
 
+    def test_home_page(self):
+        page = self.page
+        page.goto(self.ui + "/")
+        home = page.get_by_role("article")
+        hero = home.locator("header")
+        expect(hero.get_by_role("link", name="Открыть проекты")).to_have_attribute("href", "/projects")
+        expect(home.get_by_role("link", name="Открыть песочницу")).to_have_attribute(
+            "href", self.api + "/sandboxes")
+        page.get_by_role("button", name="Sign Out").click()
+        expect(page.get_by_role("button", name="Sign In", exact=True)).to_be_visible()
+        expect(hero.get_by_role("link", name="Открыть песочницу")).to_have_attribute(
+            "href", self.api + "/sandboxes")
+        expect(home.get_by_role("link", name="Создать проект")).to_have_attribute("href", "/projects")
+        compare = hero.get_by_role("link", name="Сравнить с WireMock")
+        expect(compare).to_have_attribute("href", "/about/comparison")
+        preview = home.get_by_role("region", name="Пример ответа API")
+        preview.get_by_role("button", name="503 Unavailable").click()
+        preview.get_by_role("button", name="Запустить").click()
+        expect(preview.locator("pre")).to_contain_text("service_unavailable")
+        for width in (1360, 900, 590, 390, 320):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 740})
+                expect(compare).to_be_in_viewport()
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                self.assertTrue(preview.locator("pre").evaluate("el => el.scrollWidth <= el.clientWidth"))
+        compare.click()
+        expect(page).to_have_url(self.ui + "/about/comparison")
+        expect(page.locator(".product-choices h3")).to_have_text(["WireMock OSS", "WireMock Cloud", "SuperMock"])
+        page.go_back()
+        expect(compare).to_be_visible()
+        guides = home.locator("section a[href^='/about/']").evaluate_all("els => els.map(a => a.href)")
+        self.assertEqual(len(guides), 6)
+        for url in guides:
+            with self.subTest(guide=url):
+                page.goto(url)
+                expect(page).to_have_url(url)
+                expect(page.locator(".guide-body h1")).to_be_visible()
+                if "#" in url:
+                    expect(page.locator("#" + url.split("#")[1])).to_be_in_viewport()
+
     def test_documentation(self):
         page = self.page
         page.goto(self.ui + "/about/stubs#scenarios")
@@ -433,7 +473,7 @@ class DemoLab(unittest.TestCase):
                 index.get_by_role("link", name=title, exact=True).click()
                 expect(page).to_have_url(href)
                 if href == self.ui + "/about/comparison":
-                    expect(article.locator(".compare-eyebrow")).to_have_text(title)
+                    expect(article.locator(".product-eyebrow")).to_have_text(title)
                     expect(article.get_by_role("heading", level=1)).to_contain_text("Один стенд")
                     expect(article.get_by_role("navigation", name="На этой странице")).to_be_visible()
                     page.go_back()

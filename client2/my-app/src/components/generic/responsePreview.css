@@ -1,0 +1,55 @@
+.preview-path,.preview-options,.preview-output > div {
+  display:flex; align-items:center; gap:9px; font-size:13px;
+}
+.preview-path { gap:12px }
+.preview-path b {
+  font:700 13px ui-monospace,monospace; background:#1b4755; color:#9cddfa;
+  border-radius:6px; padding:4px 8px;
+}
+.preview-path code { font-size:16px; min-width:0; overflow-wrap:anywhere }
+.preview-path button {
+  margin-left:auto; display:flex; align-items:center; gap:7px; border-radius:7px;
+  padding:7px 14px; background:#71e1bc; color:#0a332c; font-weight:650;
+}
+.preview-path button:hover { background:#b6f5d6 }
+.preview-options { padding:16px 0; color:#b0cdc7 }
+.preview-options button {
+  padding:6px 13px; font:600 13px ui-monospace,monospace; border-radius:6px;
+  border:1px solid #476760; color:#e0f3f0;
+}
+.preview-options button:hover { border-color:#b0cdc7 }
+.preview-options button[aria-pressed=true] { background:#204d45; color:#91f5cf; border-color:#71e1bc }
+.preview-output { border-top:1px solid #ffffff20 }
+.preview-output > div { height:44px; gap:14px }
+.preview-output b { color:#83eec8 }
+.preview-output .preview-error { color:#ffbf84 }
+.preview-output span { color:#acc6c1 }
+.preview-output button { margin-left:auto; font-size:17px; padding:7px; border-radius:6px }
+.preview-output button:hover { background:#ffffff20 }
+.preview-output pre {
+  font:14px/1.55 ui-monospace,monospace; min-height:133px; margin:0;
+  white-space:pre-wrap; overflow-wrap:anywhere; counter-reset:line;
+}
+.preview-output pre > span::before {
+  counter-increment:line; content:counter(line); color:#7f9e99;
+  display:inline-block; width:28px; user-select:none;
+}
+.preview-output pre em { font-style:normal; color:#a9cafb }
+.preview-output pre strong { font-weight:500; color:#aae6a1 }
+.preview-output small { display:block; margin-top:10px; font-size:13px; color:#b0cdc7 }
+@media(max-width:520px) {
+  .preview-path { gap:7px }
+  .preview-path b { font-size:11px; padding:4px 6px }
+  .preview-path code { font-size:13px }
+  .preview-path button { padding-inline:9px; font-size:12px }
+  .preview-output pre { font-size:12px; min-height:114px }
+  .preview-output small { font-size:12px }
+}
+@media(max-width:365px) {
+  .preview-path button svg { display:none }
+  .preview-path button { padding-inline:6px }
+  .preview-path code { font-size:12px }
+  .preview-options { gap:6px }
+  .preview-options button { padding-inline:10px }
+  .preview-output pre > span::before { width:18px }
+}

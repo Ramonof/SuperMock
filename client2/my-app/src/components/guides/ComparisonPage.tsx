@@ -1,10 +1,10 @@
 import { useEffect } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
 import {
-  LuArrowDown, LuArrowRight, LuArrowUpRight, LuBookOpen, LuCloud, LuCodeXml,
+  LuArrowDown, LuArrowRight, LuBookOpen, LuCloud, LuCodeXml,
   LuGitCompare, LuHistory, LuNetwork, LuShieldCheck,
 } from 'react-icons/lu'
-import { BASE_URL } from '@/main'
+import ProductHero, { SandboxLink } from '@/components/generic/ProductHero'
 import { comparisonGuide, migrationSteps } from './comparison'
 import ComparisonTable from './ComparisonTable'
 import OrderPreview from './OrderPreview'
@@ -16,7 +16,7 @@ const categories = comparisonGuide.sections.filter(section => section.comparison
 function FeatureComparison() {
   const hash = useLocation({select: location => location.hash})
   const active = categories.find(category => category.id === hash) ?? categories[0]
-  return <section className="compare-width compare-choice" aria-labelledby="compare">
+  return <section className="product-width product-section" aria-labelledby="compare">
     <h2 id="compare">Что подходит вашей команде?</h2>
     <div className="product-choices">
       <div>
@@ -45,10 +45,10 @@ function FeatureComparison() {
 }
 
 function TeamBenefits() {
-  return <section className="compare-why" aria-labelledby="benefits">
-    <div className="compare-width">
+  return <section className="product-section product-band" aria-labelledby="benefits">
+    <div className="product-width">
       <h2 id="benefits">Что изменится в работе команды</h2>
-      <div className="compare-benefits">
+      <div className="product-benefits">
         <div>
           <LuNetwork />
           <h3>Команда редактирует заглушки в браузере</h3>
@@ -73,7 +73,7 @@ function TeamBenefits() {
 }
 
 function Migration() {
-  return <section className="compare-width compare-move" aria-labelledby="migration">
+  return <section className="product-width product-section product-steps" aria-labelledby="migration">
     <div>
       <h2 id="migration">Уже используете WireMock?</h2>
       <p>Начните с одного маршрута в отдельном проекте. Так вы сможете проверить совместимость до переноса остальных правил.</p>
@@ -89,28 +89,22 @@ function Migration() {
 }
 
 export default function ComparisonPage() {
-  const sandbox = BASE_URL.replace(/\/api\/v1\/?$/, '') + '/sandboxes'
   useEffect(() => {
     const title = document.title
     document.title = 'SuperMock, WireMock OSS и WireMock Cloud — сравнение'
     return () => { document.title = title }
   }, [])
-  return <article className="compare-page" lang="ru">
-    <header className="compare-hero">
-      <div className="compare-width">
-        <div className="compare-pitch">
-          <div className="compare-eyebrow"><LuGitCompare /> {comparisonGuide.title}</div>
-          <h1>Один стенд для всех.<br /><span>Свои данные у каждого.</span></h1>
-          <p>{comparisonGuide.intro}</p>
-          <div className="compare-actions">
-            <a className="primary-link" href={sandbox}>Открыть песочницу <LuArrowUpRight /></a>
-            <a href="#compare">Сравнить решения <LuArrowDown /></a>
-          </div>
-        </div>
-        <OrderPreview />
-      </div>
-    </header>
-    <nav className="compare-nav compare-width" aria-label="На этой странице">
+  return <article className="product-page" lang="ru">
+    <ProductHero
+      eyebrow={<><LuGitCompare /> {comparisonGuide.title}</>}
+      title="Один стенд для всех."
+      accent="Свои данные у каждого."
+      intro={comparisonGuide.intro}
+      actions={<><SandboxLink /><a href="#compare">Сравнить решения <LuArrowDown /></a></>}
+    >
+      <OrderPreview />
+    </ProductHero>
+    <nav className="compare-nav product-width" aria-label="На этой странице">
       <a href="#compare">Сравнение</a>
       <a href="#benefits">Преимущества</a>
       <a href="#migration">Переход с WireMock</a>

@@ -6,14 +6,14 @@ import { LuSun, LuUserRound } from 'react-icons/lu'
 
 import OperationBrowser from '@/components/generic/OperationBrowser'
 import { ShortcutButton, ShortcutProvider } from '@/components/generic/Shortcuts'
-import type { AuthState } from '@/context/auth'
+import { useAuth, type AuthState } from '@/context/auth'
 
 interface MyRouterContext {
   auth: AuthState
 }
 
 function RootLayout() {
-  const { auth } = Route.useRouteContext()
+  const auth = useAuth()
   const { colorMode, toggleColorMode } = useColorMode()
   const location = useLocation()
   const navigate = useNavigate()
