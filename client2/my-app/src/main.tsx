@@ -1,7 +1,6 @@
 import { RouterProvider } from '@tanstack/react-router'
 
 import './styles.css'
-import reportWebVitals from './reportWebVitals.ts'
 
 import { useAuth, AuthProvider } from './context/auth.tsx'
 import { createRouter } from './router.tsx'
@@ -27,20 +26,3 @@ export function App() {
     </AuthProvider>
   )
 }
-
-// Render the app
-// const rootElement = document.getElementById('app')
-// if (rootElement && !rootElement.innerHTML) {
-//   const root = ReactDOM.createRoot(rootElement)
-//   root.render(
-//     <StrictMode>
-//       <ChakraProvider>
-//         <QueryClientProvider client={queryClient}>
-//           <App />
-//         </QueryClientProvider>
-//       </ChakraProvider>
-//     </StrictMode>,
-//   )
-// }
-
-reportWebVitals()

@@ -2,11 +2,31 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
+
+func TestComposeBuildsWebClientFromSource(t *testing.T) {
+	data, err := os.ReadFile("../../docker-compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Services map[string]struct{ Build struct{ Context string } }
+	}
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join("../..", cfg.Services["supermock"].Build.Context)
+	for _, file := range []string{"Dockerfile", "package-lock.json", "src/entry-client.tsx", "src/entry-server.tsx", "server.js"} {
+		if info, err := os.Stat(filepath.Join(root, file)); err != nil || !info.Mode().IsRegular() {
+			t.Fatalf("missing client build input %s in %s", file, root)
+		}
+	}
+}
 
 func TestComposePublishesOnlyOnLoopbackByDefault(t *testing.T) {
 	data, err := os.ReadFile("../../docker-compose.yml")
