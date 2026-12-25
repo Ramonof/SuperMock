@@ -3,6 +3,7 @@ import { useRecordingHeaders } from "./useRecordingHeaders";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import RecordingLookup from '../../tools/RecordingLookup'
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import { downloadRecordingFile, downloadSnapshot } from "./recordingDownload";
@@ -163,6 +164,7 @@ export default function ProxyRecordingPanel({ project }: { project: string }) {
     const detail = isAxiosError(change.error) && typeof change.error.response?.data === "string"
         ? change.error.response.data.trim() : "Could not change recording session.";
     return <section aria-label="Traffic recording" className="request-log">
+        <RecordingLookup project={project} />
         {disabledSession && disabledSession === (current.data?.id ?? result?.id) &&
             <p role="alert">Recording transformers are disabled on this server. The requested transformations will not be applied.</p>}
         {result && <p role="status"><a download={`recording-${result.id}.json`} href={result.href}>
