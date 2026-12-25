@@ -15,6 +15,7 @@ import { Route as AboutRouteImport } from './routes/about'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedProjectsRouteImport } from './routes/_authenticated/projects'
+import { Route as AboutTopicRouteImport } from './routes/about.$topic'
 import { Route as AboutComparisonRouteImport } from './routes/about.comparison'
 import { Route as AboutOverviewRouteImport } from './routes/about.overview'
 import { Route as AboutStubsRouteImport } from './routes/about.stubs'
@@ -53,6 +54,11 @@ const AuthenticatedProjectsRoute = AuthenticatedProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
   getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AboutTopicRoute = AboutTopicRouteImport.update({
+  id: '/$topic',
+  path: '/$topic',
+  getParentRoute: () => AboutRoute,
 } as any)
 const AboutComparisonRoute = AboutComparisonRouteImport.update({
   id: '/comparison',
@@ -111,6 +117,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/projects': typeof AuthenticatedProjectsRoute
+  '/about/$topic': typeof AboutTopicRoute
   '/about/comparison': typeof AboutComparisonRoute
   '/about/overview': typeof AboutOverviewRoute
   '/about/stubs': typeof AboutStubsRoute
@@ -127,6 +134,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/projects': typeof AuthenticatedProjectsRoute
+  '/about/$topic': typeof AboutTopicRoute
   '/about/comparison': typeof AboutComparisonRoute
   '/about/overview': typeof AboutOverviewRoute
   '/about/stubs': typeof AboutStubsRoute
@@ -145,6 +153,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/projects': typeof AuthenticatedProjectsRoute
+  '/about/$topic': typeof AboutTopicRoute
   '/about/comparison': typeof AboutComparisonRoute
   '/about/overview': typeof AboutOverviewRoute
   '/about/stubs': typeof AboutStubsRoute
@@ -163,6 +172,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/dashboard'
     | '/projects'
+    | '/about/$topic'
     | '/about/comparison'
     | '/about/overview'
     | '/about/stubs'
@@ -179,6 +189,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/dashboard'
     | '/projects'
+    | '/about/$topic'
     | '/about/comparison'
     | '/about/overview'
     | '/about/stubs'
@@ -196,6 +207,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/_authenticated/dashboard'
     | '/_authenticated/projects'
+    | '/about/$topic'
     | '/about/comparison'
     | '/about/overview'
     | '/about/stubs'
@@ -258,6 +270,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects'
       preLoaderRoute: typeof AuthenticatedProjectsRouteImport
       parentRoute: typeof AuthenticatedRoute
+    }
+    '/about/$topic': {
+      id: '/about/$topic'
+      path: '/$topic'
+      fullPath: '/about/$topic'
+      preLoaderRoute: typeof AboutTopicRouteImport
+      parentRoute: typeof AboutRoute
     }
     '/about/comparison': {
       id: '/about/comparison'
@@ -354,12 +373,14 @@ const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
 )
 
 interface AboutRouteChildren {
+  AboutTopicRoute: typeof AboutTopicRoute
   AboutComparisonRoute: typeof AboutComparisonRoute
   AboutOverviewRoute: typeof AboutOverviewRoute
   AboutStubsRoute: typeof AboutStubsRoute
 }
 
 const AboutRouteChildren: AboutRouteChildren = {
+  AboutTopicRoute: AboutTopicRoute,
   AboutComparisonRoute: AboutComparisonRoute,
   AboutOverviewRoute: AboutOverviewRoute,
   AboutStubsRoute: AboutStubsRoute,

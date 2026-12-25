@@ -176,8 +176,8 @@ class DemoLab(unittest.TestCase):
         expect(document).to_contain_text("openapi: 3.1.0")
         with page.expect_popup() as opened:
             page.get_by_role("link", name="Documentation for OpenAPI documents").first.click()
-        expect(opened.value.locator("#contract")).to_be_visible()
-        self.assertTrue(opened.value.url.endswith("/about/stubs#contract"))
+        expect(opened.value.get_by_role("heading", name="Контракт OpenAPI", exact=True)).to_be_visible()
+        self.assertTrue(opened.value.url.endswith("/about/contract"))
 
     @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
     def test_workspace_settings(self):
@@ -398,6 +398,74 @@ class DemoLab(unittest.TestCase):
         page.get_by_role("button", name="Refresh stubs").click()
         expect(page).to_have_url(path + "/" + str(created.json()["id"]))
         expect(page.get_by_label("Stub name", exact=True)).to_have_value("First")
+
+    def test_documentation(self):
+        page = self.page
+        page.goto(self.ui + "/about/stubs#scenarios")
+        expect(page).to_have_url(self.ui + "/about/scenarios")
+        article = page.get_by_role("article")
+        expect(article.get_by_role("heading", level=1)).to_have_text("Именованные сценарии")
+        index = page.get_by_role("navigation", name="Разделы документации")
+        links = index.get_by_role("link")
+        self.assertGreaterEqual(links.count(), 33)
+        pages = links.evaluate_all("els => els.map(e => [e.href, e.textContent])")
+        self.assertEqual(len(set(href for href, _ in pages)), len(pages))
+        for href, title in pages:
+            with self.subTest(topic=href):
+                index.get_by_role("link", name=title, exact=True).click()
+                expect(page).to_have_url(href)
+                expect(article.get_by_role("heading", level=1)).to_have_text(title)
+                expect(index.locator('[aria-current="page"]')).to_have_text(title)
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                self.assertTrue(page.locator(".guide-toc a").evaluate_all(
+                    "els => els.length >= 2 && els.every(a => document.getElementById(a.hash.slice(1)))"))
+        page.keyboard.press("Control+k")
+        search = page.get_by_role("searchbox", name="Поиск по документации")
+        search.fill("required state")
+        search.press("Enter")
+        expect(page).to_have_url(self.ui + "/about/scenarios")
+        page.get_by_role("navigation", name="На этой странице").get_by_text("Настройте переход в Paid").click()
+        expect(page).to_have_url(self.ui + "/about/scenarios#configure")
+        expect(page.locator("#configure")).to_be_in_viewport()
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        article.get_by_role("button", name="Копировать").first.click()
+        copied = page.evaluate("navigator.clipboard.readText()")
+        self.assertEqual(json.loads(copied)["scenario"]["newState"], "Paid")
+        page.get_by_role("link", name="API", exact=True).click()
+        page.get_by_label("Фильтр операций").fill("GET scenarios")
+        expect(page.locator(".api-directory li").first).to_contain_text("/scenarios")
+        page.set_viewport_size({"width": 390, "height": 686})
+        expect(index).to_be_hidden()
+        page.get_by_role("button", name="Темы").click()
+        index.get_by_role("link", name="Состояние по ключу").click()
+        expect(article.get_by_role("heading", level=1)).to_have_text("Состояние по ключу")
+        expect(index).to_be_hidden()
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.reload()
+        expect(article.get_by_role("heading", level=1)).to_have_text("Состояние по ключу")
+
+    @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
+    def test_scenario_guide_example(self):
+        page = self.page
+        page.goto(self.ui + "/about/scenarios#configure")
+        transition = json.loads(page.locator("article pre code").first.inner_text())
+        project = page.request.post(self.base + "/projects", headers=self.auth,
+                                    data={"name": "docs-" + uuid.uuid4().hex}).json()["id"]
+        url = f"{self.base}/projects/{project}/stub"
+        for method, status, body, conditions in [
+            ("GET", 200, "pending", {"scenario": {"name":"Checkout", "requiredState":"Started"}}),
+            ("POST", 201, "ok", transition),
+            ("GET", 200, "paid", {"scenario": {"name":"Checkout", "requiredState":"Paid"}}),
+        ]:
+            saved = page.request.post(url, headers=self.auth, data={
+                "method":method, "name":body, "path":"/checkout", "type":"text", "response_body":body,
+                "request_conditions":conditions, "response_status":status, "response_headers":"{}",
+                "query_params":"{}", "response_sequence":"[]"})
+            self.assertTrue(saved.ok, saved.text())
+        checkout = f"{self.api}/projects/{project}/checkout"
+        self.assertEqual(page.request.get(checkout).text(), "pending")
+        self.assertEqual(page.request.post(checkout).status, 201)
+        self.assertEqual(page.request.get(checkout).text(), "paid")
 
     def test_tool_navigation(self):
         page = self.page
