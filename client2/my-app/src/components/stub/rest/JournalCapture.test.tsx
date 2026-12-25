@@ -104,3 +104,30 @@ it.each([
     fireEvent.click(summary);
     await waitFor(() => expect(screen.queryByText(expected)).toBeNull());
 });
+
+it("explains every recording option and saves the three name lists independently", async () => {
+    const fields = {headerNames: ["X-Test", "Accept"], queryNames: ["page"], cookieNames: []};
+    request.mockResolvedValueOnce({data: {recordBodies: false, cookieNames: ["locale"]}})
+        .mockResolvedValueOnce({data: fields});
+    const toggle = setup();
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    fireEvent.click(screen.getByText("Choose request fields to record"));
+    const switches = screen.getAllByRole("checkbox");
+    const names = screen.getAllByRole("textbox");
+    expect(switches).toHaveLength(8);
+    expect(names).toHaveLength(3);
+    const hints = [...switches, ...names].map(control => {
+        const hint = document.getElementById(control.getAttribute("aria-describedby")!);
+        expect(hint?.textContent).toBeTruthy();
+        expect(control.closest(".journal-field")?.contains(hint)).toBe(true);
+        return hint;
+    });
+    expect(new Set(hints).size).toBe(11);
+    fireEvent.change(screen.getByLabelText(/Header names/), {target: {value: " X-Test\n\nAccept "}});
+    fireEvent.change(screen.getByLabelText(/Query parameter names/), {target: {value: "page"}});
+    fireEvent.change(screen.getByLabelText(/Cookie names/), {target: {value: ""}});
+    fireEvent.click(screen.getByRole("button", {name: "Save recorded fields"}));
+    await waitFor(() => expect(request).toHaveBeenLastCalledWith({
+        url: "/api/v1/projects/42/journal-settings", method: "PUT", data: fields,
+    }));
+});

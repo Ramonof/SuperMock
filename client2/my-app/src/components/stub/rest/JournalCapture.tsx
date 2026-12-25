@@ -1,9 +1,29 @@
+import JournalField from "./JournalField";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 
 type Settings = { recordBodies: boolean; recordResponses?: boolean; recordWebhookTraffic?: boolean; recordExpressionOutput?: boolean; includeBinaryBodies?: boolean; recordUrl?: boolean; recordOrigin?: boolean; recordClientIp?: boolean; headerNames?: string[]; queryNames?: string[]; cookieNames?: string[] };
+
+const recordingOptions = [
+    ["recordBodies", "Record text request bodies (up to 1 MiB)",
+        "Save incoming text, JSON and form data so you can inspect and filter requests by their content."],
+    ["recordResponses", "Record HTTP responses (up to 1 MiB)",
+        "Save response headers and bodies for inspection or replay. Responses may contain sensitive data visible to anyone who can read this log."],
+    ["recordExpressionOutput", "Record non-boolean request expression output",
+        "Show what a request matcher returned when its expression produced something other than true or false."],
+    ["recordWebhookTraffic", "Record webhook requests and responses (up to 64 KiB per body)",
+        "Keep the outgoing webhook message and the reply from its destination to troubleshoot delivery."],
+    ["includeBinaryBodies", "Include binary request and response bodies",
+        "Save binary content as Base64. Enable request, response or webhook recording first."],
+    ["recordUrl", "Record request URL including query string",
+        "Save the path and full query string for URL filters. This can include values outside the list of selected query parameters."],
+    ["recordOrigin", "Record scheme, host and port",
+        "Keep the HTTP or HTTPS scheme, hostname and port so you can filter by the address that received the request."],
+    ["recordClientIp", "Record client IP addresses",
+        "Store the direct connection address. Behind a proxy this is the proxy’s IP address."],
+] as const;
 
 export function JournalCaptureSettings({project}: {project: string}) {
     const client = useQueryClient();
@@ -25,58 +45,34 @@ export function JournalCaptureSettings({project}: {project: string}) {
         },
         onSettled: () => setPending(undefined),
     });
-    return <div>
-        <label><input type="checkbox" checked={pending?.recordBodies ?? settings.data?.recordBodies ?? false}
-            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
-                setPending({recordBodies: e.target.checked});
-                save.mutate({recordBodies: e.target.checked});
-            }} />
-            Record text request bodies (up to 1 MiB)</label>
-        <label><input type="checkbox" checked={pending?.recordResponses ?? settings.data?.recordResponses ?? false}
-            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
-                const update = {recordResponses: e.target.checked};
-                setPending(update);
-                save.mutate(update);
-            }} />Record HTTP responses (up to 1 MiB)</label>
-        <small>Response bodies may contain sensitive data. Anyone who can read this journal can view them. Turning this off keeps previously recorded responses until the entries are deleted.</small>
-        <label><input type="checkbox" checked={pending?.recordExpressionOutput ?? settings.data?.recordExpressionOutput ?? false}
-            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
-                setPending({recordExpressionOutput: e.target.checked});
-                save.mutate({recordExpressionOutput: e.target.checked});
-            }} />Record non-boolean request expression output</label>
-        <label><input type="checkbox" checked={pending?.recordWebhookTraffic ?? settings.data?.recordWebhookTraffic ?? false}
-            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
-                setPending({recordWebhookTraffic: e.target.checked});
-                save.mutate({recordWebhookTraffic: e.target.checked});
-            }} />Record webhook requests and responses (up to 64 KiB per body)</label>
-        <label><input type="checkbox" checked={pending?.includeBinaryBodies ?? settings.data?.includeBinaryBodies ?? false}
-            disabled={!(settings.data?.recordBodies || settings.data?.recordResponses || settings.data?.recordWebhookTraffic) || save.isPending || pending !== undefined} onChange={e => {
-                setPending({includeBinaryBodies: e.target.checked});
-                save.mutate({includeBinaryBodies: e.target.checked});
-            }} />Include binary request and response bodies</label>
-        <label><input type="checkbox" checked={pending?.recordUrl ?? settings.data?.recordUrl ?? false}
-            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
-                setPending({recordUrl: e.target.checked});
-                save.mutate({recordUrl: e.target.checked});
-            }} />Record request URL including query string</label>
-        <label><input type="checkbox" checked={pending?.recordOrigin ?? settings.data?.recordOrigin ?? false}
-            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
-                setPending({recordOrigin: e.target.checked});
-                save.mutate({recordOrigin: e.target.checked});
-            }} />Record scheme, host and port</label>
-        <label><input type="checkbox" checked={pending?.recordClientIp ?? settings.data?.recordClientIp ?? false}
-            disabled={!settings.data || save.isPending || pending !== undefined} onChange={e => {
-                const update = {recordClientIp: e.target.checked};
-                setPending(update);
-                save.mutate(update);
-            }} />Record client IP addresses</label>
-        <small>Stores the direct connection address for new HTTP requests. Behind a proxy this is the proxy’s IP address.</small>
+    const locked = !settings.data || save.isPending || pending !== undefined;
+    const capturesBodies = settings.data?.recordBodies || settings.data?.recordResponses || settings.data?.recordWebhookTraffic;
+    return <div className="journal-options">
+        <h3>Recording settings</h3>
+        <p>Switches save immediately for new requests in this project. Turning recording off keeps previously saved data until you delete the entries.</p>
+        {recordingOptions.map(([field, label, hint]) =>
+            <JournalField key={field} toggle label={label} hint={hint}>
+                <input type="checkbox" checked={pending?.[field] ?? settings.data?.[field] ?? false}
+                    disabled={locked || (field === "includeBinaryBodies" && !capturesBodies)}
+                    onChange={event => {
+                        const update = {[field]: event.target.checked};
+                        setPending(update);
+                        save.mutate(update);
+                    }} />
+            </JournalField>)}
         <details>
             <summary>Choose request fields to record</summary>
-            <fieldset disabled={!settings.data || save.isPending}>
-                <label>Header names (one per line)<textarea value={headers ?? settings.data?.headerNames?.join("\n") ?? ""} onChange={e => setHeaders(e.target.value)} /></label>
-                <label>Query parameter names (one per line)<textarea value={query ?? settings.data?.queryNames?.join("\n") ?? ""} onChange={e => setQuery(e.target.value)} /></label>
-                <label>Cookie names (one per line)<textarea value={cookies ?? settings.data?.cookieNames?.join("\n") ?? ""} onChange={e => setCookies(e.target.value)} /></label>
+            <fieldset disabled={locked}>
+                <p>Enter one name per line, then select Save recorded fields. Clear a list to stop saving those fields for future requests.</p>
+                <JournalField label="Header names (one per line)" hint="Save values of selected request headers, such as X-Region. Avoid authorization headers and API keys.">
+                    <textarea placeholder="X-Region" value={headers ?? settings.data?.headerNames?.join("\n") ?? ""} onChange={e => setHeaders(e.target.value)} />
+                </JournalField>
+                <JournalField label="Query parameter names (one per line)" hint="Save individual query values for matching. For /orders?status=paid, enter status.">
+                    <textarea placeholder="status" value={query ?? settings.data?.queryNames?.join("\n") ?? ""} onChange={e => setQuery(e.target.value)} />
+                </JournalField>
+                <JournalField label="Cookie names (one per line)" hint="Save the values of named cookies, such as locale. Avoid session cookies.">
+                    <textarea placeholder="locale" value={cookies ?? settings.data?.cookieNames?.join("\n") ?? ""} onChange={e => setCookies(e.target.value)} />
+                </JournalField>
                 <button type="button" disabled={headers === undefined && query === undefined && cookies === undefined} onClick={() => save.mutate({
                     cookieNames: cookies?.split("\n").map(name => name.trim()).filter(Boolean),
                     headerNames: headers?.split("\n").map(name => name.trim()).filter(Boolean),
