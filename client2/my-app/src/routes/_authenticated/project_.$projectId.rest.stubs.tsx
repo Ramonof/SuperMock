@@ -1,3 +1,4 @@
+import ProjectNavigation from '@/components/project/ProjectNavigation'
 import ProjectName from '@/components/generic/ProjectName'
 import RestStubList from '@/components/stub/rest/RestStubList'
 import StubsInfo from '@/components/stub/rest/StubsInfo'
@@ -9,15 +10,16 @@ export const Route = createFileRoute('/_authenticated/project_/$projectId/rest/s
 
 function RestStubs() {
   const { projectId } = Route.useParams()
-  const openLog = useLocation({ select: location => location.hash === 'request-log' })
+  const panel = useLocation({ select: location => location.hash })
   const [restStubs, setRestStubs] = useState<RestStub[]>([])
   return (
     <>
       <ProjectName ProjectId={projectId} />
+      <ProjectNavigation projectId={projectId} />
       <section className="page-wrap" style={{ paddingTop: 8 }}>
         <StubsInfo ProjectId={projectId} />
         <div className="workspace-panel">
-          <RestStubList standalone initialTarget={openLog ? 'log' : undefined} ProjectId={projectId} restStubs={restStubs} setRestStubs={setRestStubs} />
+          <RestStubList standalone initialTarget={panel === 'request-log' ? 'log' : undefined} openGraphQL={panel === 'graphql'} ProjectId={projectId} restStubs={restStubs} setRestStubs={setRestStubs} />
         </div>
       </section>
     </>

@@ -3376,6 +3376,88 @@ paths:
             finally:
                 browser.close()
 
+    def test_project_navigation_and_operations(self):
+        ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
+        name = "navigation-" + uuid.uuid4().hex[:10]
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.environ.get("SUPERMOCK_E2E_BROWSER", "chrome"))
+            page = browser.new_page()
+            page.goto(ui + "/login?redirect=/projects")
+            page.get_by_label("Username", exact=True).fill(os.environ["SUPERMOCK_E2E_USER"])
+            page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
+            page.get_by_role("button", name="Sign in", exact=True).click()
+
+            def check_layout(screen):
+                for width in (1360, 390):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+                                    f"{screen} overflows at {width}px")
+                page.set_viewport_size({"width": 1360, "height": 900})
+
+            page.get_by_label("Project name").fill(name)
+            page.get_by_label("Create project").click()
+            link = page.get_by_role("link").filter(has_text=name)
+            expect(link).to_be_visible()
+            check_layout("projects")
+            link.click()
+            expect(page.get_by_role("heading", name=name)).to_be_visible()
+            project_id = page.url.split("/")[-1]
+            check_layout("overview")
+            with page.expect_response("**/api/v1/operations") as response:
+                page.get_by_role("button", name="API explorer").click()
+            catalog = response.value.json()
+            dialog = page.get_by_role("dialog", name="Management API explorer")
+            rows = dialog.locator(".operation-results button")
+            expect(rows).to_have_count(len(catalog))
+            self.assertEqual(rows.all_text_contents(), [op["method"] + op["path"] for op in catalog])
+            for op in catalog:
+                self.assertRegex(op["path"], r"^/(?:[a-zA-Z0-9_./-]|\{\w+\})+$")
+            dialog.get_by_role("searchbox").fill("GET /mock-apis/{project_id}/requests")
+            rows.filter(has_text="GET/mock-apis/{project_id}/requests").first.click()
+            expect(dialog.get_by_label("project id")).to_have_value(project_id)
+            dialog.get_by_role("button", name="Send request").click()
+            expect(dialog.get_by_text("HTTP 200", exact=True)).to_be_visible()
+            check_layout("explorer")
+            page.keyboard.press("Escape")
+
+            page.get_by_role("link").filter(has_text="GraphQL").click()
+            expect(page.get_by_label("GraphQL schema file")).to_be_visible()
+            check_layout("graphql")
+            tabs = page.get_by_role("navigation", name="Project sections")
+            tabs.get_by_text("Overview").click()
+            page.get_by_role("link").filter(has_text="Request log").click()
+            expect(page.get_by_role("region", name="Request log")).to_be_focused()
+            check_layout("journal")
+            tabs.get_by_text("State & scenarios").click()
+            expect(page.get_by_label("Default state context")).to_be_visible()
+            check_layout("state")
+            tabs.get_by_text("Endpoints").click()
+            expect(page.get_by_role("heading", name="Traffic & stubs")).to_be_visible()
+            page.get_by_text("Endpoint tools").click()
+            expect(page.get_by_role("heading", name="Traffic & stubs")).to_be_hidden()
+            page.get_by_text("Endpoint tools").click()
+            expect(page.get_by_role("heading", name="Traffic & stubs")).to_be_visible()
+            page.get_by_role("link", name="Add stub").click()
+            expect(page.get_by_label("Stub name")).to_be_visible()
+            check_layout("create")
+            page.get_by_label("Stub name").fill("Health")
+            page.get_by_label("Request path").fill("/health")
+            page.get_by_label("Response body", exact=True).fill('{"ok":true}')
+            page.locator('form.stub-form button[type="submit"]').click()
+            expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
+            check_layout("edit")
+            tabs.get_by_text("All projects").click()
+            expect(link).to_be_visible()
+            page.get_by_role("link", name="My profile").click()
+            page.get_by_role("button", name="View usage").click()
+            expect(page.get_by_text("Matched requests", exact=True)).to_be_visible()
+            page.get_by_role("button", name="Switch to dark theme").click()
+            check_layout("profile")
+            page.goto(f"{ui}/portal/{project_id}")
+            expect(page.get_by_text("This API reference is unavailable.")).to_be_visible()
+            check_layout("portal")
+            browser.close()
+
     def test_first_stub_and_request_log(self):
         ui = os.environ["SUPERMOCK_E2E_UI"].rstrip("/")
         api = os.environ["SUPERMOCK_E2E_API"].rstrip("/")

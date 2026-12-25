@@ -1,0 +1,86 @@
+/* Project directory */
+.project-create button[type=submit] { width:auto; flex-shrink:0; padding-inline:18px; gap:6px }
+.project-create input[type=text]:focus-visible { outline:2px solid var(--primary); outline-offset:-2px }
+.directory-actions,.project-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-block:18px 30px }
+.directory-actions > section,.project-tools > section,.project-tools h2 { flex-basis:100%; min-width:0 }
+.directory-actions > button,.project-tools > button,.project-pages button {
+  background:var(--panel); color:var(--ink); border:1px solid var(--line); padding:9px 14px;
+  border-radius:10px; font-weight:600; font-size:14px; height:auto
+}
+.directory-actions > button:hover,.project-tools > button:hover,
+.directory-actions > [aria-expanded=true],.project-tools > [aria-expanded=true] {
+  color:var(--primary); border-color:var(--primary); background:var(--primary-soft)
+}
+.project-row { box-shadow:none; border-radius:14px }
+.project-row:hover { border-color:var(--primary); transform:none; background:var(--primary-soft) }
+
+/* Shared navigation and overview */
+.project-tabs {
+  display:flex; gap:6px; flex-wrap:wrap; width:min(1240px,92%); margin:0 auto 18px;
+  padding-block:4px 12px; border-bottom:1px solid var(--line)
+}
+.project-tabs a { display:flex; gap:7px; align-items:center; padding:9px 12px; font-weight:600; font-size:14px; color:var(--muted); border-radius:9px }
+.project-tabs a:first-child { margin-right:auto }
+.project-tabs a:is(:hover,[data-status=active]) { color:var(--primary); background:var(--primary-soft) }
+.project-tabs svg { flex-shrink:0 }
+.project-module-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr)); gap:14px; margin-bottom:24px }
+.project-module-grid .module-card { align-items:flex-start; text-align:left; min-height:0; padding:21px; color:var(--ink); gap:8px }
+.project-module-grid .module-card:is(:hover,[aria-expanded=true]) { border-color:var(--primary); transform:none }
+.project-module-grid .module-card > svg { color:var(--primary); background:var(--primary-soft); padding:10px; width:42px; height:42px; border-radius:12px; margin-bottom:8px }
+.module-card :is(h2,.module-title) { display:flex; align-items:center; justify-content:space-between; width:100%; margin:0; font-size:18px; font-weight:700 }
+.module-card > :is(p,span:last-child),.state-help p { color:var(--muted); font-size:14px; line-height:1.55 }
+.project-tools h2,.state-help h3 { font-size:18px; font-weight:700; margin:0 0 6px }
+.page-wrap.state-page { padding-top:12px }
+.state-help { margin-top:20px; padding:20px }
+
+/* REST tools also appear alongside the editor in a narrower column. */
+.stub-workspace { display:block }
+.stub-toolbar { display:block; container-type:inline-size }
+.stub-page-heading { display:flex; flex-wrap:wrap; gap:14px; align-items:center; justify-content:space-between; margin-bottom:18px }
+.stub-toolbar summary { cursor:pointer; color:var(--ink); font-size:15px; font-weight:650; padding-block:4px }
+.stub-toolbar summary span { color:var(--muted); margin-left:8px; font-weight:450; font-size:14px }
+.stub-toolbar[open] summary { margin-bottom:12px }
+.project-tools .project-meta-card { margin:0; box-shadow:none; padding:10px 14px; font-size:14px; border-radius:10px }
+.project-tools .project-meta-card[open] { width:100%; min-width:0; overflow:auto }
+.project-tools .project-meta-card summary { font-weight:600; cursor:pointer }
+.request-log p { font:inherit; line-height:1.6 }
+.request-log .graphql-editor { width:100%; display:grid; margin:12px 0; gap:8px }
+.graphql-editor textarea { width:100%; resize:vertical; font:14px/1.5 ui-monospace,monospace }
+.tool-groups { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+.tool-group { display:flex; align-content:flex-start; align-items:center; flex-wrap:wrap; gap:7px; border-top:2px solid var(--line); padding-top:10px; min-width:0 }
+.tool-group h3 { width:100%; font-size:14px; font-weight:700; margin:0 0 4px; color:var(--ink) }
+.tool-group > label:not(.file-button) { color:var(--muted); font-size:13px; font-weight:500 }
+.tool-group .chakra-button { padding:7px 10px; border-radius:8px; max-width:100%; height:auto; min-height:36px; font-size:13px; font-weight:550; white-space:normal }
+.tool-group .chakra-button[aria-expanded=true] { color:var(--primary); background:var(--primary-soft); border-color:var(--primary) }
+.file-button { position:relative; cursor:pointer; overflow:hidden }
+.file-button input { position:absolute; width:1px; height:1px; opacity:0 }
+.file-button:focus-within { outline:2px solid var(--primary); outline-offset:2px }
+.request-log { max-height:68vh; padding:16px; font-size:14px; scroll-margin-top:90px; overflow-wrap:anywhere }
+.request-log :is(input,select,textarea):not([type=checkbox],[type=radio],[type=file]),.project-filters :is(input,select) {
+  min-height:36px; border:1px solid var(--line); border-radius:8px; background:var(--panel-solid); color:var(--ink); padding:6px 10px; max-width:100%
+}
+.request-log :is(fieldset,form),.stub-form :is(fieldset,form),.workspace-main { min-width:0 }
+.request-log fieldset { padding-block:10px }
+.request-log legend { font-weight:700 }
+.request-log label { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; max-width:100%; margin:4px 8px 4px 0 }
+.request-log :is(input,textarea,select,button),.stub-form :is(input,textarea,select,button) { max-width:100% }
+.stub-form .chakra-text { font-size:13px; font-weight:600 }
+.workspace-panel__heading { flex-wrap:wrap; gap:6px }
+@container (max-width:900px) { .tool-groups { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@container (max-width:370px) { .tool-groups { grid-template-columns:1fr } }
+@media (max-width:950px) {
+  .stub-editor-layout { grid-template-columns:minmax(0,1fr) }
+  .stub-editor-layout > section:last-child { order:-1 }
+}
+@media (max-width:620px) {
+  .project-create > div:first-child { flex-direction:column }
+  .project-create button[type=submit] { width:100% }
+  .project-tabs { display:grid; grid-template-columns:1fr 1fr; gap:4px }
+  .project-tabs a { padding:8px; font-size:13px }
+  .project-tabs a:first-child { margin:0 }
+  .workspace-panel,.request-log { padding:12px }
+  .project-module-grid .module-card { padding:16px; gap:5px }
+  .project-module-grid .module-card > svg { margin-bottom:4px }
+  .project-name,.page-wrap,.stub-workspace { width:92% }
+  .project-filters select { min-width:0; max-width:100% }
+}

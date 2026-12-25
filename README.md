@@ -142,6 +142,8 @@ For the Go API, configure `config/config_local.yaml` and set the required `AUTH_
 go run . --config=./config/config_local.yaml
 ```
 
+See the [UI feature map](docs/frontend-coverage.md) for workspace navigation and the management API explorer.
+
 For the UI, install dependencies in `client2/my-app` with `npm install`, then run `npm run dev`. Production assets can be built with `npm run build` (client and SSR bundles).
 
 ## Checks

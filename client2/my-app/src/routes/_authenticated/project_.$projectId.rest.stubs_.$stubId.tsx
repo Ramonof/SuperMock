@@ -1,9 +1,10 @@
+import ProjectNavigation from '@/components/project/ProjectNavigation'
 import ProjectName from '@/components/generic/ProjectName'
 import RestStubFullForm from '@/components/stub/rest/RestStubFullForm'
 import type { RestStub } from '@/components/stub/rest/RestStubList'
 import RestStubList from '@/components/stub/rest/RestStubList'
 import StubsInfo from '@/components/stub/rest/StubsInfo'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
 
 export const Route = createFileRoute('/_authenticated/project_/$projectId/rest/stubs_/$stubId')({ component: RestStubs })
@@ -15,18 +16,9 @@ function RestStubs() {
   return (
     <>
       <ProjectName ProjectId={projectId} />
+      <ProjectNavigation projectId={projectId} />
       <div className="stub-workspace">
-        <nav className="workspace-nav" aria-label="Project sections">
-          <div className="workspace-nav__label">Project setup</div>
-          <Link to="/project/$projectId/rest/stubs" params={{ projectId }} activeProps={{ className: 'active' }}>
-            <span className="workspace-nav__dot" /> REST stubs
-          </Link>
-          <Link to="/project/$projectId/variables" params={{ projectId }} activeProps={{ className: 'active' }}>
-            <span className="workspace-nav__dot" /> Variables
-          </Link>
-        </nav>
-
-        <main className="workspace-main">
+        <div className="workspace-main">
           <StubsInfo ProjectId={projectId} />
           <div className="stub-editor-layout">
             <section className="workspace-panel">
@@ -38,7 +30,7 @@ function RestStubs() {
               <RestStubFullForm ProjectId={projectId} StubId={stubId} restStubs={restStubs} setRestStubs={setRestStubs} />
             </section>
           </div>
-        </main>
+        </div>
       </div>
     </>
   )

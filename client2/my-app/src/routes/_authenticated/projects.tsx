@@ -16,14 +16,16 @@ function Projects() {
     <section className="page-wrap page-wrap--narrow">
       <div className="page-intro">
         <span className="eyebrow">Workspace</span>
-        <h1 className="page-title">Your projects, <span className="gradient-text">in one place.</span></h1>
+        <h1 className="page-title">Projects</h1>
         <p className="page-lede">Create a mock project for each service or integration you want to build against.</p>
       </div>
       <ProjectForm onCreated={() => setDirectoryVersion(value => value + 1)} />
-      <DatabaseConnections />
-      <Users />
-      <Teams />
-      <SourceAccess initiallyOpen={sources} />
+      <section className="directory-actions" aria-label="Workspace settings">
+        <DatabaseConnections />
+        <Users />
+        <Teams />
+        <SourceAccess initiallyOpen={sources} />
+      </section>
       <ProjectList key={directoryVersion} />
     </section>
   )

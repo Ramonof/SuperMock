@@ -1,3 +1,4 @@
+import { LuBraces, LuCable, LuNetwork, LuArrowUpRight, LuChevronDown, LuChevronUp, LuListChecks } from 'react-icons/lu'
 import { useProjectLinks } from './useProjectLinks'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -11,37 +12,30 @@ const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => {
 	useProjectLinks(ProjectId, !showGrpc)
 	return (
 	<>
-		<div className="project-heading">
-			<div>
-				<span className="eyebrow">Project workspace</span>
-				<h2 className="page-title">Choose a mock <span className="gradient-text">service.</span></h2>
-			</div>
-		</div>
-		<div className="project-module-grid">
-			<Link className="module-card" to="/project/$projectId/rest/stubs" params={{ projectId: ProjectId }}>
-				<div className="module-card__top"><span className="module-card__icon">REST</span><span className="module-card__arrow">↗</span></div>
-				<h2>REST API</h2>
-				<p>Build request matchers and configure complete HTTP responses.</p>
-			</Link>
-			<button type="button" className="module-card" aria-label="gRPC stubs" aria-expanded={showGrpc} onClick={() => setShowGrpc(!showGrpc)}>
-				<span className="module-card__icon">gRPC</span>
-				<span>Configure method responses and status codes.</span>
-			</button>
-			<div className="module-card" aria-disabled="true">
-				<div className="module-card__top"><span className="module-card__icon">MQ</span><span className="module-card__arrow">···</span></div>
-				<h2>Event streams</h2>
-				<p>Kafka and asynchronous API mocks are coming later.</p>
-			</div>
-		</div>
+        <div className="project-module-grid">
+            <Link className="module-card" to="/project/$projectId/rest/stubs" params={{projectId: ProjectId}}>
+                <LuBraces /><h2>REST API <LuArrowUpRight /></h2>
+                <p>Match requests, return responses and record traffic.</p>
+            </Link>
+            <button type="button" className="module-card" aria-label="gRPC stubs" aria-expanded={showGrpc} onClick={() => setShowGrpc(!showGrpc)}>
+                <LuCable /><span className="module-title">gRPC {showGrpc ? <LuChevronUp /> : <LuChevronDown />}</span>
+                <span>Import a descriptor and configure method responses.</span>
+            </button>
+            <Link className="module-card" to="/project/$projectId/rest/stubs" hash="graphql" params={{projectId:ProjectId}}>
+                <LuNetwork /><h2>GraphQL <LuArrowUpRight /></h2>
+                <p>Manage schemas, generate stubs and validate queries.</p>
+            </Link>
+            <Link className="module-card" to="/project/$projectId/rest/stubs" hash="request-log" params={{projectId:ProjectId}}>
+                <LuListChecks /><h2>Request log <LuArrowUpRight /></h2>
+                <p>Review matches, misses and recorded responses.</p>
+            </Link>
+        </div>
 		{showGrpc && <GrpcStubs key={ProjectId} project={ProjectId} />}
-		<ProjectSharing project={ProjectId} />
+		<section className="project-tools"><h2>Access &amp; history</h2><ProjectSharing project={ProjectId} />
 		<StubAuditHistory key={`audit-${ProjectId}`} project={ProjectId} />
 		<ProjectVersions key={`versions-${ProjectId}`} project={ProjectId} />
-		<div className="surface-card surface-card--flat project-meta-card">
-			<p>Project ID <strong>#{ProjectId}</strong> <span>·</span> Manage REST endpoints and response behavior from this workspace.</p>
-		</div>
-	</>
-)
+        </section>
+    </>
+    )
 }
-
 export default ProjectInfo

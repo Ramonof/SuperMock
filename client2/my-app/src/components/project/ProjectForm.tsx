@@ -91,7 +91,7 @@ const ProjectForm = ({ onCreated }: { onCreated?: () => void }) => {
 						transform: "scale(.97)",
 					}}
 				>
-					{isCreating ? <Spinner size={"xs"} /> : <IoMdAdd size={24} />}
+					{isCreating ? <Spinner size={"xs"} /> : <><IoMdAdd size={19} /> Create project</>}
 				</Button>
 			</Flex>
 			<div className="project-create-options">

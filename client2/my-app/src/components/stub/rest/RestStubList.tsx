@@ -1,6 +1,6 @@
 import type { ChunkedDelay, DelayDistribution } from "./ResponseDelayFields";
 import { isAxiosError } from "axios";
-import { Flex, Spinner, Text, Button, HStack, Box } from "@chakra-ui/react";
+import { Flex, Spinner, Text, Button, Box } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE_URL } from "@/main";
 import RestStubItem from "./RestStubItem";
@@ -68,7 +68,7 @@ type ValidationIssue = { httpMessage: "request" | "response"; within: string; ru
 type WebhookEvent = {hasMessages?: boolean; result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
 type RequestLog = StubMatch & { webhook_events?: WebhookEvent[]; grpc_reason?: string; request_id: string; method: string; path: string; status: number; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean; response_uuid?: string };
 
-const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone }: { standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
+const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone, openGraphQL }: { openGraphQL?: boolean, standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const { sourceWarning } = useCSVSourceCatalog(ProjectId, !!restStubs?.some(stub => stub.request_conditions?.dataSource));
 	const stubNames = useMemo(() => new Map(restStubs
 		.filter(stub => String(stub.project_id) === ProjectId)
@@ -96,7 +96,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 	const [showDatabaseSources, setShowDatabaseSources] = useState(false);
 	const [showContract, setShowContract] = useState(false);
 	const [operationTarget, setOperationTarget] = useState<OperationTarget>();
-	const [showGraphQL, setShowGraphQL] = useState(false);
+	const [showGraphQL, setShowGraphQL] = useState(!!openGraphQL);
 	const [generateParameters, setGenerateParameters] = useState(false);
 	const [matchFilter, setMatchFilter] = useState("");
 	const [methodFilter, setMethodFilter] = useState("");
@@ -234,32 +234,44 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					<Spinner size={"xl"} />
 				</Flex>
 			)}
-			<div className="stub-toolbar">
-				<Text className="section-copy">{restStubs.length} {restStubs.length === 1 ? 'endpoint' : 'endpoints'}</Text>
-				<HStack className="stub-toolbar__actions" gap={2} flexWrap="wrap">
-					<Button onClick={() => exportMappings("openapi")}>Export OpenAPI</Button>
-					<Button as="label">Import OpenAPI<input hidden type="file" accept="application/json,application/yaml,.json,.yaml,.yml" onChange={importArchive("openapi")} /></Button>
-					<label><input type="checkbox" checked={generateParameters} onChange={e => setGenerateParameters(e.target.checked)} /> Generate OpenAPI path and query values</label>
-					<Button onClick={() => setShowRecording(!showRecording)} aria-expanded={showRecording}>Record traffic</Button>
-					<Button as="label">Import HAR<input hidden type="file" accept=".har" onChange={importArchive("har")} /></Button>
-					<Button as="label">Import Postman<input hidden type="file" accept=".json" onChange={importArchive("postman")} /></Button>
-					<MountebankImport key={"mb-" + ProjectId} project={ProjectId} />
-					<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
-					{standalone && <ClearHttpStubs key={"clear-" + ProjectId} project={ProjectId} count={stubNames.size} />}
-					<MockAssistant key={"ai-" + ProjectId} project={ProjectId} stubs={restStubs} refresh={refreshImported} />
-                    <StatefulSet key={"set-" + ProjectId} project={ProjectId} refresh={refreshImported} />
-                    <Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
-					<Button onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
-					<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
-					<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
-					<Button aria-expanded={showDatabaseSources} onClick={() => setShowDatabaseSources(!showDatabaseSources)}>Database sources</Button>
-					<Button aria-expanded={showContract} onClick={() => { setOperationTarget(undefined); setShowContract(!showContract); }}>OpenAPI validation</Button>
-					<Button aria-expanded={showLimits} onClick={() => setShowLimits(!showLimits)}>Rate limits</Button>
-					<Button aria-expanded={showDelay} onClick={() => setShowDelay(!showDelay)}>Project delay</Button>
-					<Button aria-expanded={showChaos} onClick={() => setShowChaos(!showChaos)}>Project chaos</Button>
-					<Button aria-expanded={showGraphQL} onClick={() => setShowGraphQL(!showGraphQL)}>GraphQL schema</Button>
-				</HStack>
-			</div>
+			<details className="stub-toolbar" open>
+				<summary>Endpoint tools <span>{restStubs.length} {restStubs.length === 1 ? 'endpoint' : 'endpoints'}</span></summary>
+				<div className="tool-groups">
+					<section className="tool-group">
+						<h3>Traffic &amp; stubs</h3>
+						<Button aria-expanded={showLogs} onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
+						<Button onClick={() => setShowRecording(!showRecording)} aria-expanded={showRecording}>Record traffic</Button>
+						<MockAssistant key={"ai-" + ProjectId} project={ProjectId} stubs={restStubs} refresh={refreshImported} />
+						<StatefulSet key={"set-" + ProjectId} project={ProjectId} refresh={refreshImported} />
+						{standalone && <ClearHttpStubs key={"clear-" + ProjectId} project={ProjectId} count={stubNames.size} />}
+					</section>
+					<section className="tool-group">
+						<h3>State &amp; behavior</h3>
+						<Button aria-expanded={showScenarios} onClick={() => setShowScenarios(!showScenarios)}>{showScenarios ? "Hide scenarios" : "Show scenarios"}</Button>
+						<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
+						<Button aria-expanded={showDatabaseSources} onClick={() => setShowDatabaseSources(!showDatabaseSources)}>Database sources</Button>
+						<Button aria-expanded={showLimits} onClick={() => setShowLimits(!showLimits)}>Rate limits</Button>
+						<Button aria-expanded={showDelay} onClick={() => setShowDelay(!showDelay)}>Project delay</Button>
+						<Button aria-expanded={showChaos} onClick={() => setShowChaos(!showChaos)}>Project chaos</Button>
+					</section>
+					<section className="tool-group">
+						<h3>API contracts</h3>
+						<Button aria-expanded={showGraphQL} onClick={() => setShowGraphQL(!showGraphQL)}>GraphQL schema</Button>
+						<Button aria-expanded={showContract} onClick={() => { setOperationTarget(undefined); setShowContract(!showContract); }}>OpenAPI validation</Button>
+						<Button onClick={() => exportMappings("openapi")}>Export OpenAPI</Button>
+						<Button as="label" className="file-button">Import OpenAPI<input type="file" accept="application/json,application/yaml,.json,.yaml,.yml" onChange={importArchive("openapi")} /></Button>
+						<label><input type="checkbox" checked={generateParameters} onChange={e => setGenerateParameters(e.target.checked)} /> Generate OpenAPI path and query values</label>
+					</section>
+					<section className="tool-group">
+						<h3>Import &amp; export</h3>
+						<Button as="label" className="file-button">Import HAR<input type="file" accept=".har" onChange={importArchive("har")} /></Button>
+						<Button as="label" className="file-button">Import Postman<input type="file" accept=".json" onChange={importArchive("postman")} /></Button>
+						<MountebankImport key={"mb-" + ProjectId} project={ProjectId} />
+						<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
+						<Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
+					</section>
+				</div>
+			</details>
 			{showRecording && <ProxyRecordingPanel key={ProjectId} project={ProjectId} />}
 			{showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
 			{showLimits && <RateLimitsPanel key={ProjectId} project={ProjectId} />}

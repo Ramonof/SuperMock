@@ -1,3 +1,4 @@
+import ProjectNavigation from '@/components/project/ProjectNavigation'
 import ProjectName from '@/components/generic/ProjectName'
 import ProjectInfo from '@/components/project/ProjectInfo'
 import { createFileRoute } from '@tanstack/react-router'
@@ -9,6 +10,7 @@ function Project() {
   return (
     <>
       <ProjectName ProjectId={projectId} />
+      <ProjectNavigation projectId={projectId} />
       <section className="page-wrap" style={{ paddingTop: 8 }}>
         <ProjectInfo ProjectId={projectId} />
       </section>
