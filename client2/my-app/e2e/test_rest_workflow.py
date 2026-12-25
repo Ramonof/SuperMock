@@ -4515,10 +4515,12 @@ paths:
                             {"is": {"statusCode": 202, "body": "AP8=", "_mode": "binary"}}]}],
                     "defaultResponse": {"statusCode": 404, "body": "no dispatch"}}
                 imposters = {"imposters": [{"protocol": "tcp", "stubs": []}, imposter]}
-                page.once("dialog", lambda dialog: dialog.accept("2"))
-                with page.expect_response(lambda r: r.request.method == "POST" and "/mountebank?" in r.url) as selected:
-                    page.get_by_text("Import Mountebank", exact=True).locator("input").set_input_files({
-                        "name": "imposters.json", "mimeType": "application/json", "buffer": json.dumps(imposters).encode()})
+                page.get_by_label("Mountebank JSON file").set_input_files({
+                    "name": "imposters.json", "mimeType": "application/json", "buffer": json.dumps(imposters).encode()})
+                page.get_by_label("Service to import").select_option(value="1")
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/mountebank")) as selected:
+                    page.get_by_role("button", name="Import selected service").click()
+                self.assertEqual(selected.value.request.post_data_json, imposter)
                 self.assertEqual(selected.value.json(), {"imported": 2}, selected.value.text())
                 dispatch = f"{api}/projects/{project_id}/MB-DISPATCH?ZONE=NORTH"
                 for status in (201, 201, 202, 201):
