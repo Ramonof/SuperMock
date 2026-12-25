@@ -1,3 +1,4 @@
+import { Help, pageTopic } from '@/components/stub/rest/WorkspaceHelp'
 import { useColorMode } from '@chakra-ui/react'
 import { createRootRouteWithContext, Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { IoMoon } from 'react-icons/io5'
@@ -16,6 +17,7 @@ function RootLayout() {
   const { colorMode, toggleColorMode } = useColorMode()
   const location = useLocation()
   const navigate = useNavigate()
+  const topic = pageTopic(location.pathname, location.hash)
 
   function redirectOnClick(): void {
     navigate({ to: '/login', search: { redirect: location.href } })
@@ -32,6 +34,7 @@ function RootLayout() {
           </Link>
           <div className="site-nav">
             <Link to="/about/overview" activeProps={{ className: 'active' }}>Guides</Link>
+            {topic && <Help topic={topic} />}
             <Link to="/projects" activeProps={{ className: 'active' }}>Projects</Link>
           </div>
           <div className="site-actions">

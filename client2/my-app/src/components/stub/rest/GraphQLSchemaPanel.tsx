@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Box, Button, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
+import { Help } from './WorkspaceHelp'
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
 import GraphQLGenerationPanel from "./GraphQLGenerationPanel";
@@ -72,6 +73,7 @@ export default function GraphQLSchemaPanel({ project }: { project: string }) {
     }
     const busy = !schema.isSuccess || schema.isFetching || reading || change.isPending;
     return <Box id="graphql" className="request-log" aria-label="Project GraphQL schema">
+        <Help topic="graphql" />
         {schema.data?.document && <Text>GraphQL endpoint <code>/projects/{project}/graphql</code></Text>}
         {schema.data?.document && <GraphQLGenerationPanel url={url} onSaved={() => void schema.refetch()} />}
         {schema.data?.document && <GraphQLValidationMode url={url} onSaved={refreshRevision} />}

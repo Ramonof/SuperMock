@@ -89,7 +89,7 @@ it("starts a download-only session and retrieves only that session's mappings", 
     expect(request).toHaveBeenCalledWith({url: "/api/v1/mock-apis/7/recordings/start", method: "POST", data: {targetBaseUrl: target, ...deferred}});
     request.mockResolvedValueOnce({data: {mappings: [{id: "1"}]}});
     fireEvent.click(screen.getByText("Stop and prepare download"));
-    const link = await screen.findByRole("link");
+    const link = await screen.findByRole("link", {name: /Download recording/});
     expect(link.getAttribute("download")).toBe("recording-" + id + ".json");
     expect(request).toHaveBeenLastCalledWith({url: "/api/v1/mock-apis/7/recordings/stop", method: "POST", params: {sessionId: id}});
     expect(create).toHaveBeenCalledOnce();

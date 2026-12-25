@@ -1,3 +1,4 @@
+import { Help, type HelpTopic } from '@/components/stub/rest/WorkspaceHelp'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { LuX } from 'react-icons/lu'
 import { isAxiosError } from 'axios'
@@ -20,7 +21,7 @@ export function download(name: string, value: unknown) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
-export default function ToolDialog({title, children}: {title: string; children: ReactNode}) {
+export default function ToolDialog({title, children, topic}: {title: string; children: ReactNode; topic?: HelpTopic}) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -30,7 +31,7 @@ export default function ToolDialog({title, children}: {title: string; children: 
       ref.current?.showModal()
     }}>{title}</button>
     <dialog ref={ref} className="feature-dialog" aria-labelledby={id} onClose={() => setOpen(false)}>
-      <header><h2 id={id}>{title}</h2>
+      <header><h2 id={id}>{title}</h2>{topic && <Help topic={topic} />}
         <button type="button" aria-label="Close" onClick={() => ref.current?.close()}><LuX /></button>
       </header>
       {open && <div className="feature-body">{children}</div>}

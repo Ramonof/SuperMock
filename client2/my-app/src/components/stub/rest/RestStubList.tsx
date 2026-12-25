@@ -255,7 +255,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					<section className="tool-group">
 						<h3>Traffic &amp; stubs</h3>
                         {sidebar && <Link to="/project/$projectId/rest/stubs" hash="manage" params={{ projectId: ProjectId }}>Manage endpoints</Link>}
-						<ToolDialog title="HTTP history"><HttpHistory key={ProjectId} project={ProjectId} /></ToolDialog>
+						<ToolDialog title="HTTP history" topic="log"><HttpHistory key={ProjectId} project={ProjectId} /></ToolDialog>
 						{!sidebar && <Button aria-expanded={showLogs} onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>}
 						<Button onClick={() => setShowRecording(!showRecording)} aria-expanded={showRecording}>Record traffic</Button>
 						<MockAssistant key={"ai-" + ProjectId} project={ProjectId} stubs={restStubs} refresh={refreshImported} />
@@ -285,9 +285,9 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 						<Button as="label" className="file-button">Import Postman<input type="file" accept=".json" onChange={importArchive("postman")} /></Button>
 						<MountebankImport key={"mb-" + ProjectId} project={ProjectId} />
 						<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
-						<ToolDialog title="WireMock mappings"><MappingManager key={ProjectId} project={ProjectId} refresh={refreshImported} /></ToolDialog>
-						<ToolDialog title="Import jobs"><ImportJobs key={ProjectId} project={ProjectId} refresh={refreshImported} /></ToolDialog>
-						<ToolDialog title="Replace mappings"><WireProject project={ProjectId} refresh={refreshImported} /></ToolDialog>
+						<ToolDialog title="WireMock mappings" topic="mappings"><MappingManager key={ProjectId} project={ProjectId} refresh={refreshImported} /></ToolDialog>
+						<ToolDialog title="Import jobs" topic="tools"><ImportJobs key={ProjectId} project={ProjectId} refresh={refreshImported} /></ToolDialog>
+						<ToolDialog title="Replace mappings" topic="tools"><WireProject project={ProjectId} refresh={refreshImported} /></ToolDialog>
 						<Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					</section>
 				</div>

@@ -1,3 +1,4 @@
+import { Help } from '@/components/stub/rest/WorkspaceHelp'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LuBraces, LuSearch, LuX } from 'react-icons/lu'
@@ -29,7 +30,7 @@ export default function OperationBrowser({ project }: { project?: string }) {
     <button type="button" className="operation-trigger" title="Explore management API" aria-label="API explorer"
       onClick={() => { setOpen(true); dialog.current?.showModal() }}><LuBraces aria-hidden="true" /><span>API explorer</span></button>
     <dialog className="operations" ref={dialog} aria-label="Management API explorer" onClose={() => setOpen(false)}>
-      <header><div><h2>API explorer</h2><p>Manage this workspace with your current permissions.</p></div>
+      <header><div><h2>API explorer</h2><p>Manage this workspace with your current permissions. <Help topic="api" /></p></div>
         <button aria-label="Close explorer" onClick={() => dialog.current?.close()}><LuX /></button></header>
       {open && <OperationList project={project} />}
     </dialog>

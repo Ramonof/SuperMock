@@ -355,6 +355,7 @@ class DemoLab(unittest.TestCase):
         expect(page.get_by_label("Stub name", exact=True)).to_have_value(stubs[0]["name"])
         expect(page.locator(".stub-row__link").first).to_have_attribute("data-status", "active")
         expect(page.get_by_role("button", name="Copy base URL")).to_be_visible()
+        expect(page.get_by_role("link", name="Documentation for Editing stubs")).to_have_attribute("href", "/about/editor")
         page.go_back()
         expect(page).to_have_url(self.ui + "/projects")
         page.goto(path + "/" + str(stubs[-1]["id"]))
@@ -381,7 +382,7 @@ class DemoLab(unittest.TestCase):
         for width in (1360, 590, 390):
             page.set_viewport_size({"width": width, "height": 686})
             expect(page.get_by_role("heading", name="No request stubs yet")).to_be_in_viewport()
-            expect(page.get_by_role("link", name="Documentation")).to_have_attribute("href", "/about/stubs")
+            expect(page.get_by_role("link", name="Documentation", exact=True)).to_have_attribute("href", "/about/stubs")
             expect(page.get_by_role("link", name="New stub")).to_be_in_viewport()
             expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))

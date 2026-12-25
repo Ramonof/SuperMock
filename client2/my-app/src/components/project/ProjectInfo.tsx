@@ -36,7 +36,7 @@ const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => {
         </div>
 		{showGrpc && <GrpcStubs key={ProjectId} project={ProjectId} />}
 		<section className="project-tools"><h2>Access &amp; history</h2><ProjectSharing project={ProjectId} />
-        {user?.role==='admin' && <ToolDialog title="Signing & JWT"><SigningSettings key={ProjectId} project={ProjectId} /></ToolDialog>}
+        {user?.role==='admin' && <ToolDialog title="Signing & JWT" topic="security"><SigningSettings key={ProjectId} project={ProjectId} /></ToolDialog>}
 		<StubAuditHistory key={`audit-${ProjectId}`} project={ProjectId} />
 		<ProjectVersions key={`versions-${ProjectId}`} project={ProjectId} />
         </section>

@@ -7,6 +7,7 @@ import GrpcRequester from './GrpcRequester'
 import GrpcJournal from './GrpcJournal'
 import { isAxiosError } from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Help } from '@/components/stub/rest/WorkspaceHelp'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
 
@@ -78,6 +79,7 @@ export default function GrpcStubs({ project }: { project: string }) {
     }
     return <section className="surface-card grpc-editor" aria-label="gRPC stubs">
         <h2>gRPC stubs</h2>
+        <Help topic="grpc" />
         <ToolDialog title="Protobuf files"><ProtoFiles project={project} /></ToolDialog>
         <form onSubmit={e => { e.preventDefault(); if (descriptor) upload.mutate(descriptor) }}>
             <label>Protobuf descriptor set <input type="file" required accept=".dsc,.pb,.protoset,.bin" disabled={upload.isPending}

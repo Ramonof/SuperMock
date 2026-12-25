@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { LuTerminal } from 'react-icons/lu'
+import { Help } from '@/components/stub/rest/WorkspaceHelp'
 import { BASE_URL } from '@/main'
 
 export function projectCommands(base: string, id: string) {
@@ -36,7 +37,7 @@ export default function RunViaCLI({ project }: { project: string }) {
       onClick={() => { setOpen(!open); setFeedback('') }}><LuTerminal /> Run via CLI</button>
     {open && <section id="cli-launch" className="http-panel" aria-label="Run via CLI">
       {!commands ? <p role="alert">Check the project ID and API base URL before generating commands.</p> : <>
-        <p>Use the SuperMock CLI in PowerShell 7+ or a POSIX shell. Sign in if needed.</p>
+        <p>Use the SuperMock CLI in PowerShell 7+ or a POSIX shell. Sign in if needed. <Help topic="cli" /></p>
         <pre aria-label="CLI login command">{commands.login}</pre>
         <button type="button" onClick={() => copy(commands.login, 'Login command copied.')}>Copy login command</button>
         <p>Run in a new working directory. The CLI downloads the project and starts local services only if the download succeeds.</p>

@@ -27,7 +27,7 @@ export default function EndpointSettings({project}: {project: string}) {
       <h3>Admin access <Help topic="settings" /></h3>
       <div className="project-tools">
         <ProjectSharing hideAuth project={project} />
-        {user?.role === 'admin' && <ToolDialog title="Signing & JWT"><SigningSettings project={project} /></ToolDialog>}
+        {user?.role === 'admin' && <ToolDialog title="Signing & JWT" topic="security"><SigningSettings project={project} /></ToolDialog>}
       </div>
     </section>
     {admin && <section>

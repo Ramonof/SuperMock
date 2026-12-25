@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { LuSend, LuX } from 'react-icons/lu'
+import { Help } from '@/components/stub/rest/WorkspaceHelp'
 import { BASE_URL } from '@/main'
 import apiClient from '@/utils/request'
 import { requestMethods } from '@/utils/httpMethods'
@@ -109,6 +110,7 @@ export default function HttpRequester({ project, children }: { project: string; 
     <div id="http-test-panel" className="http-panel" hidden={!open} tabIndex={-1} ref={panel}>
       <form aria-label="Test HTTP request" onSubmit={send} autoComplete="off">
         <fieldset disabled={pending}>
+          <Help topic="requester" />
           <div className="http-target">
             <select aria-label="Test method" value={method} onChange={e => setMethod(e.target.value)}>
               {requestMethods.map(m => <option key={m}>{m}</option>)}
