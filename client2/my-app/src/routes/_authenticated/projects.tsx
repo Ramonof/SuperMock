@@ -1,3 +1,4 @@
+import AccessDirectory from '@/components/tools/AccessDirectory'
 import TemplateLibrary from '@/components/tools/TemplateLibrary'
 import WireProject from '@/components/tools/WireProject'
 import { useState } from 'react'
@@ -28,6 +29,7 @@ function Projects() {
         <ToolDialog title="New environment"><EnvironmentForm /></ToolDialog>
         <ToolDialog title="Import project"><WireProject /></ToolDialog>
         <ToolDialog title="Template library"><TemplateLibrary /></ToolDialog>
+        <ToolDialog title="My access"><AccessDirectory /></ToolDialog>
         <DatabaseConnections />
         <Users />
         <Teams />

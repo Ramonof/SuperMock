@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import { useAuth } from "@/context/auth";
+import AccessDirectory from '../tools/AccessDirectory'
+import ToolDialog from '../tools/ToolDialog'
 import apiClient from "@/utils/request";
 import Invitations from "./Invitations";
 import OIDCLinkEditor from "./OIDCLinkEditor";
@@ -143,6 +145,7 @@ function Accounts() {
                     aria-label={(user.role === "user" ? "Make administrator " : "Make member ") + user.username}>
                     {user.role === "user" ? "Make administrator" : "Make member"}
                 </button>{" "}
+                <ToolDialog title={'Access for '+user.username}><AccessDirectory account={user.id} /></ToolDialog>
                 <OIDCLinkEditor account={{id: Number(user.id), user: user.username, role: user.role}} />{" "}
                 {user.role === "user" && <>
                     <button type="button" disabled={busy} aria-label={"Remove from organisation " + user.username}
