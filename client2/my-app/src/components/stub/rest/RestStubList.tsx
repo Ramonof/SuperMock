@@ -1,3 +1,5 @@
+import EndpointSettings from "./EndpointSettings";
+import ProjectVersions from "@/components/project/ProjectVersions";
 import { EndpointSidebar, type SidebarView } from "./EndpointSidebar";
 import HttpHistory from '@/components/tools/HttpHistory'
 import MappingManager from '@/components/tools/MappingManager'
@@ -74,26 +76,33 @@ type ValidationIssue = { httpMessage: "request" | "response"; within: string; ru
 type WebhookEvent = {hasMessages?: boolean; result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
 type RequestLog = StubMatch & { webhook_events?: WebhookEvent[]; grpc_reason?: string; request_id: string; method: string; path: string; status: number; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean; response_uuid?: string };
 
-const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone, sidebar, openGraphQL }: { sidebar?: boolean, openGraphQL?: boolean, standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
+const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone, children, openGraphQL }: { children?: React.ReactNode, openGraphQL?: boolean, standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const { sourceWarning } = useCSVSourceCatalog(ProjectId, !!restStubs?.some(stub => stub.request_conditions?.dataSource));
 	const stubNames = useMemo(() => new Map(restStubs
 		.filter(stub => String(stub.project_id) === ProjectId)
 		.map(stub => [stub.id, stub.name])), [ProjectId, restStubs]);
 	const [view, setView] = useState<SidebarView>("list");
-	const [collapsed, setCollapsed] = useState(false);
+	const sidebar = !!children;
+	const [showSettings, setShowSettings] = useState(false);
+	const [showList, setShowList] = useState(false);
+	const [folded, setFolded] = useState(false);
 	function selectView(next: SidebarView) {
 		setView(next);
 		if (next === "scenarios") setShowScenarios(true);
-		setCollapsed(false);
+		if (next === "settings") setShowSettings(true);
+		if (next === "chaos") setShowChaos(true);
+		if (next === "contract") setShowContract(true);
+		if (next === "log") setShowLogs(true);
+		setShowList(false);
+		setFolded(false);
 	}
 	const [showLogs, setShowLogs] = useState(initialTarget === "log");
 	const list = useRef<HTMLDivElement>(null);
 	const log = useRef<HTMLDivElement>(null);
 	const [target, setTarget] = useState(initialTarget);
-	useShortcut("S", "Go to REST stubs", () => { selectView("list"); setTarget("stubs"); });
+	useShortcut("S", "Go to REST stubs", () => { selectView("list"); setShowList(true); setTarget("stubs"); });
 	useShortcut("R", "Go to request log", () => {
-		selectView("tools");
-		setShowLogs(true);
+		selectView("log");
 		setTarget("log");
 	});
 	useEffect(() => {
@@ -182,7 +191,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 	});
 	const { data: requestLogs, error: logError, isLoading: loadingLog, isFetching: fetchingLog, refetch: refreshLog } = useQuery<RequestLog[]>({
 		queryKey: ["restRequestLogs", ProjectId, filters.toString()],
-		enabled: showLogs && validFilters,
+		enabled: (sidebar ? view === "log" : showLogs) && validFilters,
 		refetchInterval: query => query.state.data?.some(entry => Date.now() - Date.parse(entry.created_at) < 120000 &&
 			entry.webhook_events?.some(event => event.result === "scheduled" || event.result === "sending")) ? 1000 : false,
 		retry: (attempt, error) => !(isAxiosError(error) && error.response?.status === 400) && attempt < 3,
@@ -223,7 +232,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 			alert(detail || `${format.toUpperCase()} import failed. Check the file for unsupported or conflicting routes.`);
 		}
 	};
-	const { isLoading } = useQuery<RestStub[]>({
+	const { isLoading, refetch, isFetching } = useQuery<RestStub[]>({
 		queryKey: ["getRestStubs", ProjectId],
 		queryFn: async ({signal}) => {
 			try {
@@ -248,10 +257,10 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					<section className="tool-group">
 						<h3>Traffic &amp; stubs</h3>
 						{standalone && <ToolDialog title="HTTP history"><HttpHistory key={ProjectId} project={ProjectId} /></ToolDialog>}
-						<Button aria-expanded={showLogs} onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>
+						{!sidebar && <Button aria-expanded={showLogs} onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>}
 						<Button onClick={() => setShowRecording(!showRecording)} aria-expanded={showRecording}>Record traffic</Button>
 						<MockAssistant key={"ai-" + ProjectId} project={ProjectId} stubs={restStubs} refresh={refreshImported} />
-						<StatefulSet key={"set-" + ProjectId} project={ProjectId} refresh={refreshImported} />
+						{!sidebar && <StatefulSet key={"set-" + ProjectId} project={ProjectId} refresh={refreshImported} />}
 						{standalone && <ClearHttpStubs key={"clear-" + ProjectId} project={ProjectId} count={stubNames.size} />}
 					</section>
 					<section className="tool-group">
@@ -261,12 +270,12 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 						<Button aria-expanded={showDatabaseSources} onClick={() => setShowDatabaseSources(!showDatabaseSources)}>Database sources</Button>
 						<Button aria-expanded={showLimits} onClick={() => setShowLimits(!showLimits)}>Rate limits</Button>
 						<Button aria-expanded={showDelay} onClick={() => setShowDelay(!showDelay)}>Project delay</Button>
-						<Button aria-expanded={showChaos} onClick={() => setShowChaos(!showChaos)}>Project chaos</Button>
+						{!sidebar && <Button aria-expanded={showChaos} onClick={() => setShowChaos(!showChaos)}>Project chaos</Button>}
 					</section>
 					<section className="tool-group">
 						<h3>API contracts</h3>
 						<Button aria-expanded={showGraphQL} onClick={() => setShowGraphQL(!showGraphQL)}>GraphQL schema</Button>
-						<Button aria-expanded={showContract} onClick={() => { setOperationTarget(undefined); setShowContract(!showContract); }}>OpenAPI validation</Button>
+						{!sidebar && <Button aria-expanded={showContract} onClick={() => { setOperationTarget(undefined); setShowContract(!showContract); }}>OpenAPI validation</Button>}
 						<Button onClick={() => exportMappings("openapi")}>Export OpenAPI</Button>
 						<Button as="label" className="file-button">Import OpenAPI<input type="file" accept="application/json,application/yaml,.json,.yaml,.yml" onChange={importArchive("openapi")} /></Button>
 						<label><input type="checkbox" checked={generateParameters} onChange={e => setGenerateParameters(e.target.checked)} /> Generate OpenAPI path and query values</label>
@@ -288,12 +297,13 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 			{!sidebar && showScenarios && <ScenarioPanel key={ProjectId} project={ProjectId} />}
 			{showLimits && <RateLimitsPanel key={ProjectId} project={ProjectId} />}
 			{showDelay && <ProjectDelayPanel key={ProjectId} project={ProjectId} />}
-			{showChaos && <ChaosPanel key={ProjectId} project={ProjectId} />}
+			{!sidebar && showChaos && <ChaosPanel key={ProjectId} project={ProjectId} />}
 			{showSources && <CSVSourcePanel key={ProjectId} project={ProjectId} />}
 			{showDatabaseSources && <DatabaseSourcesPanel key={ProjectId} project={ProjectId} />}
-			{showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} target={operationTarget} />}
+			{!sidebar && showContract && <OpenAPIContractPanel key={ProjectId} project={ProjectId} target={operationTarget} />}
 			{showGraphQL && <GraphQLSchemaPanel key={ProjectId} project={ProjectId} />}
-			{showLogs && <Box id="request-log" role="region" aria-label="Request log" tabIndex={-1} ref={log} className="request-log">
+		</>;
+	const journal = showLogs && <Box id="request-log" role="region" aria-label="Request log" tabIndex={-1} ref={log} className="request-log">
 					<Button type="button" disabled={!validFilters || fetchingLog} onClick={() => void refreshLog()}>
 						Refresh request log
 					</Button>
@@ -391,8 +401,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					</Box>)}
 					</JournalSnapshot>
 					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
-				</Box>}
-			</>;
+				</Box>;
 	const browser = <>
 			{isLoading && (
 				<Flex justifyContent={"center"} my={4} aria-label="Loading stubs">
@@ -400,20 +409,28 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 				</Flex>
 			)}
 			<div className="stub-list" tabIndex={-1} ref={list} role="region" aria-label="REST stubs">
-				<StubBrowser allowCreate={standalone} key={ProjectId} project={ProjectId} stubs={restStubs}
+				<StubBrowser allowCreate={standalone} refresh={sidebar ? () => void refetch() : undefined} fetching={isFetching} key={ProjectId} project={ProjectId} stubs={restStubs}
 					editOperation={(operation, revision) => {
-						selectView("tools");
+						selectView("contract");
 						setOperationTarget({ project: ProjectId, revision, operation });
 						setShowContract(true);
 					}} renderStub={stub =>
-					<RestStubItem key={stub.id} Project={stub} sourceWarning={sourceWarning(stub.request_conditions?.dataSource)} />
+					<RestStubItem preview={sidebar} key={stub.id} Project={stub} sourceWarning={sourceWarning(stub.request_conditions?.dataSource)} />
 				} empty={!isLoading && <div className="empty-state"><div className="empty-state__mark">↗</div><Text className="section-title">No request stubs yet</Text><Text className="section-copy">Add an endpoint to start shaping your mock API.</Text></div>} />
 			</div>
 		</>;
-	if (!sidebar) return <>{tools}{browser}</>;
-	return <EndpointSidebar view={view} select={selectView} count={restStubs.length}
-		collapsed={collapsed} collapse={() => setCollapsed(!collapsed)}
-		list={browser} tools={tools}
-		scenarios={showScenarios && <ScenarioPanel project={ProjectId} />} />;
+	if (!sidebar) return <>{tools}{journal}{browser}</>;
+	return <EndpointSidebar project={ProjectId} view={view} select={selectView} refresh={refreshImported}
+		showList={showList} toggleList={setShowList} folded={folded} setFolded={setFolded}
+		panels={{
+			list: browser, tools, log: journal,
+			settings: showSettings && <EndpointSettings project={ProjectId} />,
+			scenarios: showScenarios && <ScenarioPanel project={ProjectId} />,
+			chaos: showChaos && <ChaosPanel project={ProjectId} />,
+			contract: showContract && <OpenAPIContractPanel project={ProjectId} target={operationTarget} />,
+			history: view === "history" && <div className="project-tools"><ProjectVersions project={ProjectId} expanded /></div>,
+		}}>
+		{children}
+	</EndpointSidebar>;
 };
 export default RestStubList;

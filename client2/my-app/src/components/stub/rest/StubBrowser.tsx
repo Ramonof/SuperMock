@@ -1,3 +1,4 @@
+import { LuRefreshCw } from 'react-icons/lu'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -107,9 +108,9 @@ function Branches({ node, renderStub, actions }: { node: Branch, renderStub: Ren
   </>
 }
 
-type Props = { project: string, stubs: RestStub[], renderStub: RenderStub, empty?: ReactNode, allowCreate?: boolean, editOperation?: (op: ContractOperation, revision: string) => void }
+type Props = { refresh?: () => void, fetching?: boolean, project: string, stubs: RestStub[], renderStub: RenderStub, empty?: ReactNode, allowCreate?: boolean, editOperation?: (op: ContractOperation, revision: string) => void }
 
-export default function StubBrowser({ project, stubs, renderStub, empty, allowCreate, editOperation }: Props) {
+export default function StubBrowser({ refresh, fetching, project, stubs, renderStub, empty, allowCreate, editOperation }: Props) {
   const [tree, setTree] = useState(false)
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
@@ -141,8 +142,9 @@ export default function StubBrowser({ project, stubs, renderStub, empty, allowCr
 
   return <>
     <div className="stub-navigation">
-      <input type="search" aria-label="Search HTTP stubs" placeholder={tree ? 'Find a stub or OpenAPI operation' : 'Find by name, method or path'}
+      <input type="search" aria-label="Search HTTP stubs" placeholder={tree ? 'Find a stub or OpenAPI operation' : refresh ? 'Filter stubs' : 'Find by name, method or path'}
         value={search} onChange={event => setSearch(event.target.value)} />
+      {refresh && <button type="button" aria-label="Refresh stubs" title="Refresh stubs" disabled={fetching} onClick={refresh}><LuRefreshCw /></button>}
       <button type="button" aria-pressed={tree} onClick={() => setTree(!tree)}>Tree view</button>
       {query && <button type="button" onClick={() => setSearch('')}>Clear search</button>}
     </div>

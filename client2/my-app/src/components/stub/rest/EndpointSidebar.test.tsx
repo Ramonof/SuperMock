@@ -1,32 +1,52 @@
 import { useState } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { EndpointSidebar, type SidebarView } from './EndpointSidebar'
 
+vi.mock('@tanstack/react-router', () => ({Link: 'a'}))
+vi.mock('./StatefulSet', () => ({default: () => <button>Create stateful set</button>}))
+vi.mock('@/components/generic/ProjectName', () => ({default: ({actions}: {actions: React.ReactNode}) => <div>{actions}</div>}))
+
 function Workspace() {
-  const [view, setView] = useState<SidebarView>('list')
-  const [collapsed, setCollapsed] = useState(false)
-  return <EndpointSidebar count={9} view={view} select={v => {setView(v); setCollapsed(false)}}
-    collapsed={collapsed} collapse={() => setCollapsed(!collapsed)}
-    list={<input aria-label="Filter" />} tools={<button>Record traffic</button>} scenarios={<button>Refresh states</button>} />
+  const [view, select] = useState<SidebarView>('list')
+  const [folded, setFolded] = useState(false)
+  const [showList, toggleList] = useState(false)
+  return <EndpointSidebar project="9" view={view} select={select} refresh={async () => {}}
+    showList={showList} toggleList={toggleList} folded={folded} setFolded={setFolded}
+    panels={{list:<input aria-label="Filter" />, tools:<button>Record traffic</button>,
+      scenarios:<button>Refresh states</button>, log:'Activity', chaos:'Faults', settings:'Access', history:'Versions', contract:'Specification'}}>
+    <input aria-label="Draft" />
+  </EndpointSidebar>
 }
 afterEach(cleanup)
 
-it('keeps list edits and scroll position when switching to tools and scenarios', () => {
+it('keeps the filter, scroll position and draft across project sections', () => {
   render(<Workspace />)
-  const search = screen.getByLabelText('Filter') as HTMLInputElement
-  fireEvent.change(search, {target:{value:'checkout'}})
-  search.parentElement!.scrollTop = 80
-  fireEvent.click(screen.getByRole('button',{name:'Tools'}))
-  expect(screen.queryByRole('textbox')).toBeNull()
+  const filter = screen.getByLabelText('Filter') as HTMLInputElement
+  const draft = screen.getByLabelText('Draft') as HTMLInputElement
+  fireEvent.change(filter, {target:{value:'checkout'}})
+  fireEvent.change(draft, {target:{value:'unsaved'}})
+  filter.parentElement!.scrollTop = 80
+  for (const [label, content] of [['Tools','Record traffic'],['Scenarios','Refresh states'],['Request log','Activity'],
+    ['Chaos','Faults'],['Settings','Access'],['OpenAPI','Specification'],['Version history','Versions']]) {
+    fireEvent.click(screen.getByRole('button',{name:label}))
+    expect(screen.getByText(content).closest('[hidden]')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+  }
+  fireEvent.click(screen.getByRole('button',{name:'Stubs'}))
+  expect(screen.getByRole('textbox',{name:'Filter'})).toBe(filter)
+  expect(screen.getByRole('textbox',{name:'Draft'})).toBe(draft)
+  expect(filter.value).toBe('checkout')
+  expect(draft.value).toBe('unsaved')
+  expect(filter.parentElement!.scrollTop).toBe(80)
+})
+
+it('can fold the list while keeping the editor and project actions available', () => {
+  render(<Workspace />)
+  fireEvent.click(screen.getByLabelText('Hide stub list'))
+  expect(screen.getByLabelText('Show stub list').getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(screen.getByText('Record or import'))
   expect(screen.getByRole('button',{name:'Record traffic'})).toBeTruthy()
-  fireEvent.click(screen.getByRole('button',{name:'Scenarios'}))
-  expect(screen.getByRole('button',{name:'Refresh states'})).toBeTruthy()
-  expect(screen.queryByRole('button',{name:'Record traffic'})).toBeNull()
-  fireEvent.click(screen.getByRole('button',{name:'Collapse sidebar'}))
-  expect(screen.getByLabelText('Expand sidebar').getAttribute('aria-expanded')).toBe('false')
-  fireEvent.click(screen.getByRole('button',{name:'List 9'}))
-  expect(screen.getByRole('textbox')).toBe(search)
-  expect(search.value).toBe('checkout')
-  expect(search.parentElement!.scrollTop).toBe(80)
+  fireEvent.click(screen.getByRole('button',{name:'Back to stub'}))
+  expect(screen.getByRole('textbox',{name:'Draft'})).toBeTruthy()
 })

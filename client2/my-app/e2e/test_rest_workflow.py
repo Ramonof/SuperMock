@@ -3194,7 +3194,7 @@ paths:
                 link = listing.get_by_role("link", name=re.compile("beta"))
                 self.assertEqual(link.get_attribute("href"), f"/project/{project}/rest/stubs/{saved.json()['id']}")
                 link.click()
-                expect(page.get_by_text("Edit response", exact=False).first).to_be_visible()
+                expect(page.get_by_role("region", name="Edit response", exact=True)).to_be_visible()
                 expect(page.get_by_role("button", name="Delete all HTTP stubs")).to_have_count(0)
                 page.go_back()
                 expect(listing.get_by_role("link")).to_have_count(2)
@@ -3319,7 +3319,7 @@ paths:
                 self.check_filtered_log_refresh(page, log, project)
                 log.get_by_role("link", name=f"Open stub #{stub_id}", exact=True).click()
                 page.wait_for_url(f"{ui}/project/{project}/rest/stubs/{stub_id}")
-                expect(page.get_by_text("Edit response", exact=False).first).to_be_visible()
+                expect(page.get_by_role("region", name="Edit response", exact=True)).to_be_visible()
             finally:
                 browser.close()
 
@@ -3447,7 +3447,7 @@ paths:
             page.locator('form.stub-form button[type="submit"]').click()
             expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
             check_layout("edit")
-            tabs.get_by_text("All projects").click()
+            tabs.get_by_role("link", name="All projects").click()
             expect(link).to_be_visible()
             page.get_by_role("link", name="My profile").click()
             page.get_by_role("button", name="View usage").click()

@@ -36,7 +36,7 @@ function Response({ result }: { result: Result }) {
   </section>
 }
 
-export default function HttpRequester({ project }: { project: string }) {
+export default function HttpRequester({ project, children }: { project: string; children?: React.ReactNode }) {
   const cache = useQueryClient()
   const [open, setOpen] = useState(false)
   const [method, setMethod] = useState('GET')
@@ -105,6 +105,7 @@ export default function HttpRequester({ project }: { project: string }) {
       {open ? <LuX /> : <LuSend />} Test request
     </button>
     <RunViaCLI project={project} />
+    {children}
     <div id="http-test-panel" className="http-panel" hidden={!open} tabIndex={-1} ref={panel}>
       <form aria-label="Test HTTP request" onSubmit={send} autoComplete="off">
         <fieldset disabled={pending}>

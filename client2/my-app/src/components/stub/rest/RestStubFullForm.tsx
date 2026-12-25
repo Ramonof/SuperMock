@@ -16,12 +16,12 @@ import { BASE_URL } from "@/main";
 import { Input, Button, Spinner, Stack, Text, HStack, Select, Radio, RadioGroup, useColorModeValue } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { IoMdAdd } from "react-icons/io";
+import { LuSave, LuX } from "react-icons/lu";
 import type { RestStub } from "./RestStubList";
 import apiClient from "@/utils/request";
 
 
-const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { ProjectId: string, StubId: string, restStubs: RestStub[], setRestStubs: Dispatch<SetStateAction<RestStub[]>> }) => {
+const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel }: { onCancel?: () => void, ProjectId: string, StubId: string, restStubs: RestStub[], setRestStubs: Dispatch<SetStateAction<RestStub[]>> }) => {
     const color = useColorModeValue("gray.800", "yellow.100")
     
     const [urlMode, setUrlMode] = useState<UrlMode>("path");
@@ -83,7 +83,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         setNewRestStubType(stub.type);
     }, [ProjectId, StubId, stub]);
 
-    const { mutate: updateRestStub, isPending: isCreating } = useMutation({
+    const { mutate: updateRestStub, isPending: isCreating, isSuccess, reset } = useMutation({
         mutationKey: ["updateRestStub"],
         mutationFn: async () => {
             try {
@@ -113,91 +113,99 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs }: { Proj
         },
     });
 
+    useEffect(() => {
+        if (!isSuccess) return;
+        const timer = window.setTimeout(reset, 2500);
+        return () => window.clearTimeout(timer);
+    }, [isSuccess, reset]);
+
     return (
-        <form onSubmit={(event) => { event.preventDefault(); updateRestStub(); }} className="stub-form">
-            <Stack gap={2}>
-                {isLoading && <Spinner size="sm" />}
-                <StubSectionHeading section="Request" />
-                <Text color={color}>
-                    Name
-                </Text>
-                <Input
-                    type='text'
-                    aria-label="Stub name"
-                    value={newRestStubName}
-                    onChange={(e) => setNewRestStubName(e.target.value)}
-                    // ref={(input) => input && input.focus()}
-                    textFillColor={color}
-                />
-                <Text color={color}>
-                    Request path
-                </Text>
-                <UrlMatchMode mode={urlMode} onChange={setUrlMode} />
-                <HStack className="stub-url-row">
-                    <Select aria-label="HTTP method" value={newRestStubMethod} onChange={(e) => setNewRestStubMethod(e.target.value)} color={color} width={'fit-content'}>
-                        {stubMethods.map(method => <option key={method} value={method}>{method}</option>)}
-                    </Select>
+        <form onSubmit={(event) => { event.preventDefault(); updateRestStub(); }} className="stub-form" onChange={() => { if (isSuccess) reset(); }}>
+            <section className="endpoint-editor" aria-label="Edit response" tabIndex={0}>
+                <Stack gap={2}>
+                    <h2 className="stub-details-title">Stub details <span>#{StubId}</span></h2>
+                    {isLoading && <Spinner size="sm" />}
+                    <Text color={color}>
+                        Name
+                    </Text>
                     <Input
                         type='text'
-                        aria-label="Request path"
-                        value={newRestStubPath}
-                        onChange={(e) => setNewRestStubPath(e.target.value)}
+                        aria-label="Stub name"
+                        value={newRestStubName}
+                        onChange={(e) => setNewRestStubName(e.target.value)}
                         // ref={(input) => input && input.focus()}
                         textFillColor={color}
                     />
-                </HStack>
-                <RequestConditions value={conditions} onChange={setConditions} />
-                <ClientIPField conditions={conditions} onChange={setConditions} />
-                <CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
-                <label>Priority (1 is highest)
-                    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
-                </label>
-                <CodeField label="Query match" value={queryParams} onChange={setQueryParams}
-                    hint="Use JSON key/value pairs. An empty object matches any query." placeholder='{"page":"1"}' />
-                <ExpressionMatcherField conditions={conditions} onChange={setConditions} />
-                <StubSectionHeading section="Response" />
-                {!isProxy && !(isCopy && copy.statusCode) && <>
-                    <Text color={color}>Status code</Text>
-                    <Input aria-label="Status code" type="number" min={100} max={599} value={responseStatus} onChange={(e) => setResponseStatus(Number(e.target.value))} />
-                </>}
-                <RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
-                <ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={responseDelayMs} setFixed={setResponseDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
-                <CodeField label="Response headers" hint="JSON object" value={responseHeaders} onChange={setResponseHeaders} placeholder='{"X-Request-Id":"abc123"}' />
-                {isCopy && responseSequence.trim() !== "[]" && <Text fontSize="sm">Steps with their own response body override the copy rules below. Edit these steps in the sequence.</Text>}
-                <CodeField label="Response sequence" value={responseSequence} onChange={setResponseSequence}
-                    hint="Responses cycle in array order." placeholder='[{"response_status":200},{"response_status":500}]' />
-                <Text color={color}>Response type</Text>
-                <RadioGroup isDisabled={files.busy} onChange={setNewRestStubType} value={newRestStubType}>
-                    <Stack className="stub-response-types" direction="row" flexWrap="wrap">
-                        <Radio value='json' textColor={color} colorScheme='green'>
-                            <Text color={color}>json</Text>
-                        </Radio>
-                        <Radio textColor={color} value='text' colorScheme='blue'><Text color={color}>text</Text></Radio>
-                        <Radio textColor={color} value='base64' colorScheme='purple'><Text color={color}>base64</Text></Radio>
-                        <Radio textColor={color} value='template' colorScheme='purple'><Text color={color}>template</Text></Radio>
-                        <Radio textColor={color} value="file-template" colorScheme="purple">File template</Radio>
-                        <Radio textColor={color} value="proxy" colorScheme="blue">Proxy</Radio>
-                        <Radio textColor={color} value="mountebank" colorScheme="blue">Mountebank copy</Radio>
-                    </Stack>
-                </RadioGroup>
-                {newRestStubType === "template" && <Text fontSize="sm">Use {'{{request.method}}'}, {'{{request.path.[0]}}'} or {'{{request.query.name}}'}. Triple braces insert the raw value.</Text>}
-                {isProxy && <ProxyResponseFields draft={proxy} onChange={setProxy} />}
-                {isCopy && <MountebankCopyFields project={ProjectId} draft={copy} onChange={setCopy} />}
-                {isFile && <FileResponseFields key={ProjectId + "/" + StubId} draft={files} onChange={setFiles} />}
-                {!isProxy && !isCopy && !isFile &&
-                    <ResponseCode type={newRestStubType} value={newRestStubResponseBody} onChange={setNewRestStubResponseBody} />}
-                <WebhookFields conditions={conditions} onChange={setConditions} />
-                <Button
-                    mx={2}
-                    type='submit'
-                    isDisabled={isFile && !!fileProblem(files)}
-                    _active={{
-                        transform: "scale(.97)",
-                    }}
-                >
-                    {isCreating ? <Spinner size={"xs"} /> : <IoMdAdd size={30} />} Save
+                    <StubSectionHeading section="Request" />
+                    <HStack className="stub-url-row">
+                        <Select aria-label="HTTP method" value={newRestStubMethod} onChange={(e) => setNewRestStubMethod(e.target.value)} color={color} width={'fit-content'}>
+                            {stubMethods.map(method => <option key={method} value={method}>{method}</option>)}
+                        </Select>
+                        <Input
+                            type='text'
+                            aria-label="Request path"
+                            value={newRestStubPath}
+                            onChange={(e) => setNewRestStubPath(e.target.value)}
+                            // ref={(input) => input && input.focus()}
+                            textFillColor={color}
+                        />
+                    </HStack>
+                    <details className="request-advanced" open>
+                        <summary>Advanced</summary>
+                        <div className="request-options">
+                            <UrlMatchMode mode={urlMode} onChange={setUrlMode} />
+                            <label>Priority (1 is highest)
+                                <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
+                            </label>
+                        </div>
+                        <RequestConditions value={conditions} onChange={setConditions} />
+                        <ClientIPField conditions={conditions} onChange={setConditions} />
+                        <CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
+                        <CodeField label="Query match" value={queryParams} onChange={setQueryParams}
+                            hint="Use JSON key/value pairs. An empty object matches any query." placeholder='{"page":"1"}' />
+                        <ExpressionMatcherField conditions={conditions} onChange={setConditions} />
+                    </details>
+                    <StubSectionHeading section="Response" />
+                    {!isProxy && !(isCopy && copy.statusCode) && <>
+                        <Text color={color}>Status code</Text>
+                        <Input aria-label="Status code" type="number" min={100} max={599} value={responseStatus} onChange={(e) => setResponseStatus(Number(e.target.value))} />
+                    </>}
+                    <RateLimitField project={ProjectId} value={rateLimit} onChange={setRateLimit} />
+                    <ResponseDelayFields allowFault={!isProxy} fault={fault} setFault={setFault} fixed={responseDelayMs} setFixed={setResponseDelayMs} distribution={distribution} setDistribution={setDistribution} chunks={chunks} setChunks={setChunks} />
+                    <CodeField label="Response headers" hint="JSON object" value={responseHeaders} onChange={setResponseHeaders} placeholder='{"X-Request-Id":"abc123"}' />
+                    {isCopy && responseSequence.trim() !== "[]" && <Text fontSize="sm">Steps with their own response body override the copy rules below. Edit these steps in the sequence.</Text>}
+                    <CodeField label="Response sequence" value={responseSequence} onChange={setResponseSequence}
+                        hint="Responses cycle in array order." placeholder='[{"response_status":200},{"response_status":500}]' />
+                    <Text color={color}>Response type</Text>
+                    <RadioGroup isDisabled={files.busy} onChange={setNewRestStubType} value={newRestStubType}>
+                        <Stack className="stub-response-types" direction="row" flexWrap="wrap">
+                            <Radio value='json' textColor={color} colorScheme='green'>
+                                <Text color={color}>json</Text>
+                            </Radio>
+                            <Radio textColor={color} value='text' colorScheme='blue'><Text color={color}>text</Text></Radio>
+                            <Radio textColor={color} value='base64' colorScheme='purple'><Text color={color}>base64</Text></Radio>
+                            <Radio textColor={color} value='template' colorScheme='purple'><Text color={color}>template</Text></Radio>
+                            <Radio textColor={color} value="file-template" colorScheme="purple">File template</Radio>
+                            <Radio textColor={color} value="proxy" colorScheme="blue">Proxy</Radio>
+                            <Radio textColor={color} value="mountebank" colorScheme="blue">Mountebank copy</Radio>
+                        </Stack>
+                    </RadioGroup>
+                    {newRestStubType === "template" && <Text fontSize="sm">Use {'{{request.method}}'}, {'{{request.path.[0]}}'} or {'{{request.query.name}}'}. Triple braces insert the raw value.</Text>}
+                    {isProxy && <ProxyResponseFields draft={proxy} onChange={setProxy} />}
+                    {isCopy && <MountebankCopyFields project={ProjectId} draft={copy} onChange={setCopy} />}
+                    {isFile && <FileResponseFields key={ProjectId + "/" + StubId} draft={files} onChange={setFiles} />}
+                    {!isProxy && !isCopy && !isFile &&
+                        <ResponseCode type={newRestStubType} value={newRestStubResponseBody} onChange={value => { setNewRestStubResponseBody(value); if (isSuccess) reset(); }} />}
+                    <WebhookFields conditions={conditions} onChange={setConditions} />
+                </Stack>
+            </section>
+            <div className="endpoint-actions editor-actions">
+                <Button type="submit" isDisabled={!stub || isCreating || (isFile && !!fileProblem(files))}>
+                    {isCreating ? <Spinner size="xs" /> : <LuSave />} Save
                 </Button>
-            </Stack>
+                {onCancel && <button type="button" disabled={isCreating} onClick={onCancel}><LuX /> Cancel</button>}
+                {isSuccess && <span role="status">Saved</span>}
+            </div>
         </form>
     );
 };

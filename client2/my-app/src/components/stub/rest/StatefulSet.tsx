@@ -7,7 +7,7 @@ import { operations, statefulMappings, type Operation } from './generateStateful
 
 const choices = Object.keys(operations) as Operation[]
 
-export default function StatefulSet({ project, refresh }: { project: string; refresh: () => Promise<void> }) {
+export default function StatefulSet({ project, refresh, compact }: { compact?: boolean; project: string; refresh: () => Promise<void> }) {
     const [open, setOpen] = useState(false)
     const [busy, setBusy] = useState(false)
     const [path, setPath] = useState('/items')
@@ -34,7 +34,9 @@ export default function StatefulSet({ project, refresh }: { project: string; ref
     }
     const close = () => { if (!busy) setOpen(false) }
     return <>
-        <Button onClick={() => { setError(''); setMessage(''); setOpen(true) }}>Create stateful set</Button>
+        <Button aria-label="Create stateful set" onClick={() => { setError(''); setMessage(''); setOpen(true) }}>
+            {compact ? 'Stateful set' : 'Create stateful set'}
+        </Button>
         {message && <span role="status">{message}</span>}
         <Modal isOpen={open} onClose={close} size="lg" scrollBehavior="inside">
             <ModalOverlay />

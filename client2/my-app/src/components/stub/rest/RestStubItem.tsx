@@ -7,7 +7,7 @@ import { MdDelete } from 'react-icons/md'
 import { Link } from '@tanstack/react-router'
 import type { RestStub } from './RestStubList'
 
-const RestStubItem = ({ Project: stub, sourceWarning }: { Project: RestStub; sourceWarning?: string }) => {
+const RestStubItem = ({ Project: stub, sourceWarning, preview }: { preview?: boolean; Project: RestStub; sourceWarning?: string }) => {
 	const queryClient = useQueryClient()
 	const { mutate: deleteStub, isPending } = useMutation({
 		mutationKey: ['deleteRestStub', stub.id],
@@ -21,12 +21,17 @@ const RestStubItem = ({ Project: stub, sourceWarning }: { Project: RestStub; sou
 
 	return (
 		<div className="stub-row">
-			<span className="method-pill">{stub.method}</span>
+			{!preview && <span className="method-pill">{stub.method}</span>}
 			<Link className="stub-row__link" to="/project/$projectId/rest/stubs/$stubId" params={{ projectId: String(stub.project_id), stubId: String(stub.id) }}>
 				<span className="stub-row__name">{stub.name}
                     {sourceWarning && <small className="stub-row__warning">{sourceWarning}</small>}
                 </span>
-				<span className="stub-row__request">{readUrlMatch(stub).value}</span>
+				<span className="stub-row__request">{preview && <span className="method-pill">{stub.method}</span>}{readUrlMatch(stub).value}</span>
+                {preview && <span className="stub-preview" aria-hidden="true">
+                    <strong>{stub.response_status || 200}</strong>
+                    <code>{['proxy', 'base64', 'file-template', 'mountebank'].includes(stub.type)
+                        ? stub.type : stub.response_body?.slice(0, 100).replace(/\s+/g, ' ')}</code>
+                </span>}
 			</Link>
 			<button className="stub-delete" type="button" onClick={() => deleteStub()} aria-label={`Delete ${stub.name}`}>
 				{isPending ? <Spinner size="xs" /> : <MdDelete size={18} />}

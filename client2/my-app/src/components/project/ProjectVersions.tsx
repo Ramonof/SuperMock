@@ -178,10 +178,10 @@ function VersionBrowser({ project, account }: { project: string; account: string
     </>
 }
 
-export default function ProjectVersions({ project }: { project: string }) {
-    const [open, setOpen] = useState(false)
+export default function ProjectVersions({ project, expanded = false }: { project: string; expanded?: boolean }) {
+    const [open, setOpen] = useState(expanded)
     const { user } = useAuth()
-    return <details className="surface-card surface-card--flat project-meta-card project-versions" onToggle={e => setOpen(e.currentTarget.open)}>
+    return <details open={open} className="surface-card surface-card--flat project-meta-card project-versions" onToggle={e => setOpen(e.currentTarget.open)}>
         <summary>API versions</summary>
         {open && user && <VersionBrowser key={JSON.stringify([project, user.user])} project={project} account={user.user} />}
     </details>
