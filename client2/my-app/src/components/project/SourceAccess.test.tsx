@@ -86,3 +86,22 @@ it("opens the source directory from the keyboard and keeps the current search", 
     expect(navigate).not.toHaveBeenCalled();
     expect(button.scrollIntoView).toHaveBeenCalledTimes(2);
 });
+
+it.each([["viewer", false], ["editor", false], ["admin", true]] as const)("restricts database CSV downloads for %s", async(role, allowed) => {
+    request.mockImplementation(async ({url}: {url: string}) => {
+        if (url.endsWith("/metadata")) return {data: {dataSource: {version: 1}}};
+        if (url.endsWith("/roles")) return {data: []};
+        if (url.endsWith("/data")) throw new Error("export unavailable");
+        return {data: {dataSources: [{id: 2, projectId: 4, name: "store", kind: "database", role}],
+            meta: {page: 1, total: 1, totalPages: 1}}};
+    });
+    openDirectory();
+    fireEvent.change(await screen.findByLabelText("Data source"), {target: {value: "2"}});
+    await screen.findByText(/Version 1/);
+    expect(!!screen.queryByText("Download CSV")).toBe(allowed);
+    if (allowed) {
+        fireEvent.click(screen.getByText("Download CSV"));
+        await screen.findByText(/Operation failed/);
+        expect(request).toHaveBeenCalledWith(expect.objectContaining({url: "/api/v1/data-sources/2/data", responseType:"blob"}));
+    }
+});

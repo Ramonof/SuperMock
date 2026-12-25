@@ -1,3 +1,4 @@
+import { download } from '../tools/ToolDialog'
 import { useRef, useState } from "react";
 import { useShortcut } from "@/components/generic/Shortcuts";
 import { useQuery } from "@tanstack/react-query";
@@ -33,8 +34,10 @@ function SourceEditor({entry, refresh}: {entry: Entry; refresh: () => Promise<un
     async function run(method: string, path = "", data?: unknown) {
         setBusy(true); setError(""); setPreview("");
         try {
-            const response = await apiClient({url: url + path, method, data, responseType: method === "GET" && !path && entry.kind === "csv" ? "text" : undefined});
-            if (method === "GET") {
+            const response = await apiClient({url: url + path, method, data, responseType: path === "/data" ? "blob" : method === "GET" && !path && entry.kind === "csv" ? "text" : undefined});
+            if (path === "/data") {
+                download(entry.name + ".csv", response.data);
+            } else if (method === "GET") {
                 setPreview(path ? JSON.stringify(response.data.dataSource.rows, null, 2) : response.data);
             } else {
                 await refresh();
@@ -57,6 +60,7 @@ function SourceEditor({entry, refresh}: {entry: Entry; refresh: () => Promise<un
         </>}
         <button onClick={() => void run("GET", "/metadata?data-view=preview")}>Preview 10 rows</button>
         {entry.kind === "csv" && <button onClick={() => void run("GET")}>Read CSV</button>}
+        {(entry.kind === "csv" || canShare) && <button type="button" onClick={() => void run("GET", "/data")}>Download CSV</button>}
         {preview && <><button onClick={() => setPreview("")}>Hide data</button>
             <pre style={{maxHeight: 300, overflow: "auto"}}>{preview}</pre></>}
         {entry.role !== "viewer" && <>
