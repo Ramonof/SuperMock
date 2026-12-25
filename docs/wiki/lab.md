@@ -37,3 +37,7 @@ curl -G http://localhost:8080/projects/2/graphql --data-urlencode 'query={produc
 Откройте **Endpoints → WireMock mappings → Search by metadata**. Задайте путь `$.suite` и значение `checkout`. Нажмите **Find mappings**. В исходном проекте найдутся оба правила оплаты и сброса. Сравните их условия в редакторе.
 
 Для проверки удаления, импорта с заменой или настройки сбоев создайте копию на основе отдельного файла. Настройки SuperMock Lab сохраняются при перезапуске. [Подключения, требующие настройки](integrations.md).
+
+## Swagger Petstore
+
+В **Projects → Swagger Petstore** откройте **Find pets by status without results**. В **Advanced** проверьте условие `status = sold` и приоритет 1. Уберите параметр из запроса, чтобы увидеть предупреждение о нарушении контракта в **Request log**. [Примеры вызовов и адреса](../demo.md).

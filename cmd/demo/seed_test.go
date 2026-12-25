@@ -74,6 +74,22 @@ func TestDemoSeedTwice(t *testing.T) {
 		}
 	}
 
+	var store, routes, covered int
+	if err := tx.QueryRow(`SELECT p.id, count(*), count(c.document::jsonb->'paths'->s.path->lower(s.method))
+        FROM projects p JOIN project_openapi_contracts c ON c.project_id=p.id JOIN reststubs s ON s.project_id=p.id
+        WHERE p.name='Swagger Petstore' AND c.public_documentation AND c.mode='soft'
+        AND c.document::jsonb->'info'->>'title'='Swagger Petstore' GROUP BY p.id`).Scan(&store, &routes, &covered); err != nil || routes != 22 || covered != routes {
+		t.Fatalf("Petstore project=%d routes=%d covered=%d err=%v", store, routes, covered, err)
+	}
+	if _, err := tx.Exec("UPDATE reststubs SET name='Edited inventory' WHERE project_id=$1 AND path='/store/inventory'", store); err != nil {
+		t.Fatal(err)
+	}
+	run("../../seeds/demo.sql")
+	var inventory string
+	if err := tx.QueryRow("SELECT name FROM reststubs WHERE project_id=$1 AND path='/store/inventory'", store).Scan(&inventory); err != nil || inventory != "Edited inventory" {
+		t.Fatal("Petstore edits must survive restarts", err)
+	}
+
 	var lab int
 	if err := tx.QueryRow("SELECT id FROM projects WHERE name='SuperMock Lab'").Scan(&lab); err != nil {
 		t.Fatal(err)

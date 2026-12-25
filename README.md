@@ -28,7 +28,7 @@ With Docker Compose v2, Go 1.26 or newer and Go Task installed, run the followin
 task demo
 ```
 
-Without Go Task, run `go run ./cmd/demo`. The command also creates `SuperMock Lab` with editable examples for gRPC, GraphQL, OpenAPI, CSV, scenarios, delays and rate limits. Existing projects with this name are left unchanged.
+Without Go Task, run `go run ./cmd/demo`. The command also creates `SuperMock Lab` with editable examples for gRPC, GraphQL, OpenAPI, CSV, scenarios, delays and rate limits. It also installs a local `Swagger Petstore` project with 21 OpenAPI operations, 22 HTTP stubs and a documentation portal. Existing projects with these names are left unchanged.
 
 The demo keeps an existing `.env`. If it is missing, the demo copies `test.env` when available or generates credentials from `.env.example`.
 

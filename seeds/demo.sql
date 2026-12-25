@@ -195,6 +195,96 @@ message Product { string sku = 1; string title = 2; }$proto$);
     VALUES ('Lab - Catalogue',lab_id,now(),'lab.Catalogue.Get','{"sku":"A1","title":"Tea"}');
 END $lab$;
 
+-- The embedded Petstore contract is also the source of the local responses.
+DO $petstore$
+DECLARE
+    pid integer;
+    spec jsonb := $api$
+    {
+        "openapi":"3.0.3",
+        "info":{"title":"Swagger Petstore","version":"1.0.0","description":"Local examples. Writes return sample responses without persisting data."},
+        "tags":[{"name":"pet"},{"name":"store"},{"name":"user"}],
+        "paths":{},
+        "components":{"schemas":{
+            "Pet":{"type":"object","required":["name","photoUrls"],"properties":{"id":{"type":"integer"},"name":{"type":"string"},"photoUrls":{"type":"array","items":{"type":"string"}},"status":{"type":"string","enum":["available","pending","sold"]}}},
+            "Order":{"type":"object","properties":{"id":{"type":"integer"},"petId":{"type":"integer"},"quantity":{"type":"integer"},"status":{"type":"string"},"complete":{"type":"boolean"}}},
+            "User":{"type":"object","properties":{"id":{"type":"integer"},"username":{"type":"string"},"firstName":{"type":"string"},"lastName":{"type":"string"}}}
+        }}
+    }$api$;
+    pet jsonb := '{"id":42,"name":"Pepper","photoUrls":[],"status":"available","tags":[{"id":1,"name":"friendly"}]}';
+    customer jsonb := '{"id":7,"username":"sam","firstName":"Sam","lastName":"Lee"}';
+    purchase jsonb := '{"id":10,"petId":42,"quantity":1,"status":"placed","complete":false}';
+    ok jsonb := '{"message":"ok"}';
+    endpoint record;
+    operation jsonb;
+    parameters jsonb;
+    media jsonb;
+    key text;
+BEGIN
+    INSERT INTO projects (name, created_at) VALUES ('Swagger Petstore', now())
+    ON CONFLICT (name) DO NOTHING RETURNING id INTO pid;
+    IF pid IS NULL THEN RETURN; END IF;
+
+    FOR endpoint IN SELECT * FROM (VALUES
+        ('/pet', 'POST', 'addPet', 'Add a pet', pet, 'Pet'),
+        ('/pet', 'PUT', 'updatePet', 'Update a pet', pet, 'Pet'),
+        ('/pet/findByStatus', 'GET', 'findPetsByStatus', 'Find pets by status', jsonb_build_array(pet), NULL),
+        ('/pet/findByTags', 'GET', 'findPetsByTags', 'Find pets by tag', jsonb_build_array(pet), NULL),
+        ('/pet/findByStatus/MultipleExamples', 'GET', 'statusExamples', 'Find pets by status with multiple examples', jsonb_build_array(pet), NULL),
+        ('/pet/findByStatus/singleExample', 'GET', 'statusExample', 'Find pets by status with one example', jsonb_build_array(pet), NULL),
+        ('/pet/{petId}', 'GET', 'getPetById', 'Find pet by ID', pet, NULL),
+        ('/pet/{petId}', 'POST', 'updatePetWithForm', 'Update pet details', pet, NULL),
+        ('/pet/{petId}', 'DELETE', 'deletePet', 'Delete a pet', ok, NULL),
+        ('/pet/{petId}/uploadImage', 'POST', 'uploadFile', 'Upload a pet image', ok, NULL),
+        ('/store/inventory', 'GET', 'getInventory', 'Count pets by status', '{"available":1,"pending":0,"sold":0}'::jsonb, NULL),
+        ('/store/order', 'POST', 'placeOrder', 'Place an order', purchase, 'Order'),
+        ('/store/order/{orderId}', 'GET', 'getOrderById', 'Find order by ID', purchase, NULL),
+        ('/store/order/{orderId}', 'DELETE', 'deleteOrder', 'Delete an order', ok, NULL),
+        ('/user', 'POST', 'createUser', 'Create a user', customer, 'User'),
+        ('/user/createWithList', 'POST', 'createUsersWithListInput', 'Create users from a list', jsonb_build_array(customer), NULL),
+        ('/user/login', 'GET', 'loginUser', 'Log in a sample user', ok, NULL),
+        ('/user/logout', 'GET', 'logoutUser', 'Log out a sample user', ok, NULL),
+        ('/user/{username}', 'GET', 'getUserByName', 'Find a user by name', customer, NULL),
+        ('/user/{username}', 'PUT', 'updateUser', 'Update a user', customer, 'User'),
+        ('/user/{username}', 'DELETE', 'deleteUser', 'Delete a user', ok, NULL)
+    ) AS fixtures(path, method, op, title, body, input_type)
+    LOOP
+        parameters := '[]';
+        key := substring(endpoint.path from '[{]([^}]+)[}]');
+        IF key IS NOT NULL THEN
+            parameters := jsonb_build_array(jsonb_build_object('name',key,'in','path','required',true,
+                'schema',jsonb_build_object('type',CASE WHEN key='username' THEN 'string' ELSE 'integer' END)));
+        ELSIF endpoint.path LIKE '/pet/findByStatus%' THEN
+            parameters := '[{"name":"status","in":"query","required":true,"schema":{"type":"string","enum":["available","pending","sold"]},"example":"available"}]';
+        ELSIF endpoint.op = 'findPetsByTags' THEN
+            parameters := '[{"name":"tags","in":"query","schema":{"type":"string"},"example":"friendly"}]';
+        END IF;
+        IF endpoint.op = 'statusExamples' THEN
+            media := jsonb_build_object('examples',jsonb_build_object('available',jsonb_build_object('value',endpoint.body),'sold','{"value":[]}'::jsonb));
+        ELSE
+            media := jsonb_build_object('example',endpoint.body);
+        END IF;
+        operation := jsonb_build_object('operationId',endpoint.op,'summary',endpoint.title,
+            'tags',jsonb_build_array(split_part(endpoint.path,'/',2)),'parameters',parameters,
+            'responses',jsonb_build_object('200',jsonb_build_object('description','Sample response',
+                'content',jsonb_build_object('application/json',media))));
+        IF endpoint.input_type IS NOT NULL THEN
+            operation := operation || jsonb_build_object('requestBody',jsonb_build_object('required',true,
+                'content',jsonb_build_object('application/json',jsonb_build_object('example',endpoint.body,
+                    'schema',jsonb_build_object('$ref','#/components/schemas/' || endpoint.input_type)))));
+        END IF;
+        spec := jsonb_set(spec, ARRAY['paths',endpoint.path],
+            COALESCE(spec->'paths'->endpoint.path,'{}') || jsonb_build_object(lower(endpoint.method),operation));
+        INSERT INTO reststubs (name,project_id,created_at,path,method,type,response_body,response_status,response_headers)
+        VALUES (endpoint.title,pid,now(),endpoint.path,endpoint.method,'json',endpoint.body::text,200,'{"Content-Type":"application/json"}');
+    END LOOP;
+    INSERT INTO reststubs (name,project_id,created_at,path,method,type,response_body,response_status,response_headers,request_conditions,priority)
+    VALUES ('Find pets by status without results',pid,now(),'/pet/findByStatus/MultipleExamples','GET','json','[]',200,
+        '{"Content-Type":"application/json"}','{"queryParameters":{"status":{"equalTo":"sold"}}}',1);
+    INSERT INTO project_openapi_contracts (project_id,document,public_documentation,mode)
+    VALUES (pid,jsonb_pretty(spec),true,'soft');
+END $petstore$;
+
 SELECT id AS demo_project_id, name
 FROM projects
 WHERE name = 'SuperMock Demo';

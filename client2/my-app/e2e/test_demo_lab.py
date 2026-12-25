@@ -220,6 +220,24 @@ class DemoLab(unittest.TestCase):
         expect(page.get_by_role("button", name="Chaos disabled")).to_be_visible()
         self.assertEqual(page.request.get(self.mock + "/lab/products").status, 200)
 
+    def test_petstore(self):
+        client = self.page.request
+        projects = client.get(self.base + "/projects", headers=self.auth).json()
+        pid = str(next(p["id"] for p in projects if p["name"] == "Swagger Petstore"))
+        base = self.api + "/projects/" + pid
+        spec = client.get(self.base + "/public/openapi/" + pid)
+        self.assertEqual(spec.status, 200)
+        self.assertIn("Swagger Petstore", spec.text())
+        self.assertEqual(client.get(base + "/pet/42").json()["name"], "Pepper")
+        self.assertEqual(client.get(base + "/store/order/10").json()["petId"], 42)
+        self.assertEqual(client.get(base + "/user/sam").json()["username"], "sam")
+        examples = base + "/pet/findByStatus/MultipleExamples"
+        self.assertEqual(client.get(examples + "?status=sold").json(), [])
+        self.assertEqual(client.get(examples + "?status=available").json()[0]["id"], 42)
+        self.assertEqual(client.get(examples).status, 200)
+        logs = client.get(self.base + "/projects/" + pid + "/stub-requests", headers=self.auth).json()
+        self.assertTrue(any(row.get("validation_issues") for row in logs))
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):
