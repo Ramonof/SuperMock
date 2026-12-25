@@ -2,6 +2,8 @@
 
 После применения миграции 112 администратор общей рабочей области или владелец личной может получить [отчёт об использовании](https://docs.wiremock.io/usage).
 
+В интерфейсе откройте свой профиль и выберите **Workspace usage → View usage**. Кнопка **Refresh usage** обновляет счётчики. Полный ответ доступен в **API explorer** по запросу `GET /subscriptions/self/usage`.
+
 ```sh
 curl -H "Authorization: Bearer $SUPERMOCK_TOKEN" \
   http://localhost:8080/api/v1/subscriptions/self/usage

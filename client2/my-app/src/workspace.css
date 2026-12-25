@@ -141,3 +141,11 @@ body :is(a,button,input,textarea,select,summary,[tabindex]):focus-visible {outli
  .home-copy h1{font-size:clamp(33px,9vw,40px)}
 }
 @media(prefers-reduced-motion:reduce){.app-shell *{transition:none!important;animation-duration:.01ms!important}}
+
+.usage-report { grid-column:1/-1; padding:22px }
+.usage-report > div { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px }
+.usage-report dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr)); gap:12px; margin-top:18px }
+.usage-report dl div { padding:14px; border-radius:10px; background:var(--primary-soft) }
+.usage-report dt { font-size:13px; color:var(--muted) }
+.usage-report dd { font-weight:700; color:var(--primary); font-size:22px; overflow-wrap:anywhere }
+.usage-report p { margin-top:12px }

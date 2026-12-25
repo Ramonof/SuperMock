@@ -1,3 +1,4 @@
+import WorkspaceUsage from '@/components/generic/WorkspaceUsage'
 import Organisation from '@/components/generic/Organisation'
 import APIToken from '@/components/generic/APIToken'
 import ContactPreferences from '@/components/generic/ContactPreferences'
@@ -25,6 +26,7 @@ function DashboardComponent() {
           <p className="section-copy">Open your projects to manage endpoints, response data, and API behavior.</p>
           <Link className="primary-link" to="/projects">View projects <span aria-hidden="true">→</span></Link>
         </div>
+        {auth.user && <WorkspaceUsage userId={auth.user.id} />}
       </div>
     </section>
   )
