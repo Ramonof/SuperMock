@@ -2,8 +2,8 @@
   margin:12px 0; padding:14px 18px; border-radius:10px;
   border:1px solid var(--line); background:var(--panel-solid);
 }
-.journal-options > h3 { margin:0 0 4px; color:var(--ink); font-size:16px; font-weight:650 }
-.journal-options > p,.journal-options > fieldset > p { font-size:13px; line-height:1.5; margin:0 0 10px; color:var(--muted) }
+#request-log .journal-options > h3 { margin:0 0 4px; color:var(--ink); font-size:16px; font-weight:650 }
+.request-log .journal-options p { font:inherit; font-size:13px; line-height:1.5; margin:0 0 10px; color:var(--muted) }
 .journal-field {
   display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.15fr); gap:4px 24px;
   align-items:center; padding:12px 0; border-top:1px solid var(--line);
@@ -19,6 +19,7 @@
 .journal-toggle > small { padding-left:26px }
 .journal-options > details { border-top:1px solid var(--line); padding-top:12px }
 .journal-options summary { color:var(--primary-strong); font-weight:600; cursor:pointer }
+.journal-options fieldset { min-width:0; margin-top:10px }
 .journal-options fieldset button { padding:7px 14px; border-radius:7px; background:var(--primary-soft); color:var(--primary-strong); font-size:14px; font-weight:600 }
 .journal-options fieldset button:disabled { opacity:.55; cursor:not-allowed }
 .journal-options [role=alert] { color:var(--danger) }

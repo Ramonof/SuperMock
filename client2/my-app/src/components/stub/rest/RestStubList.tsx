@@ -1,3 +1,4 @@
+import JournalField from "./JournalField";
 import { LuRefreshCw } from "react-icons/lu";
 import StubLanding from "./StubLanding";
 import { Link } from "@tanstack/react-router";
@@ -325,32 +326,64 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
                     <details open={!sidebar || undefined}>
                         <summary>Advanced filters and recording</summary>
                         <JournalCaptureSettings key={ProjectId} project={ProjectId} />
-                    <label>Recorded body patterns <textarea placeholder={'[{"matchesJsonPath":"$.order.id"}]'} value={bodyPatterns} onChange={e => setBodyPatterns(e.target.value)} /></label>
-					<ClientIPMatch recorded mode={peer.mode} value={peer.value}
-						update={(mode, value) => setPeer({mode, value: mode ? value : ""})} />
-					{!validPeer && <Text role="alert">Enter a client IP address or pattern.</Text>}
-					<label>Recorded scheme <select value={scheme} onChange={e => setScheme(e.target.value)}><option value="">Any</option><option>http</option><option>https</option></select></label>
-					<label>Recorded host <input value={host} onChange={e => setHost(e.target.value)} /></label>
-					<label>Recorded port <input inputMode="numeric" value={port} onChange={e => setPort(e.target.value)} /></label>
-					<label>Recorded URL match <select value={urlMode} onChange={e => setUrlMode(e.target.value)}>
-                        <option value="url">Exact path and query</option><option value="urlPattern">Path and query regex</option>
-                        <option value="urlPathTemplate">Path template</option><option value="urlPath">Exact path</option><option value="urlPathPattern">Path regex</option>
-                    </select></label>
-                    <label>Recorded URL filter <input value={urlFilter} onChange={e => setUrlFilter(e.target.value)} /></label>
-                    {urlMode === "urlPathTemplate" && <label>Recorded path parameters <textarea placeholder={'{"id":{"equalTo":"42"}}'} value={pathPatterns} onChange={e => setPathPatterns(e.target.value)} /></label>}
-                    {!validPathPatterns && <Text role="alert">Enter a path template and a JSON object of named path matchers.</Text>}
-                    <label>Recorded header patterns <textarea placeholder={'{"X-Region":{"equalTo":"west"}}'} value={headerPatterns} onChange={e => setHeaderPatterns(e.target.value)} /></label>
-					<label>Recorded multipart patterns <textarea placeholder={'[{"name":"receipt","bodyPatterns":[{"contains":"tea"}]}]'} value={multipartPatterns} onChange={e => setMultipartPatterns(e.target.value)} /></label>
-					<label>Recorded form parameters <textarea placeholder={'{"sku":{"equalTo":"tea"}}'} value={formPatterns} onChange={e => setFormPatterns(e.target.value)} /></label>
-					<label>Recorded cookie patterns <textarea placeholder={'{"tier":{"equalTo":"gold"}}'} value={cookiePatterns} onChange={e => setCookiePatterns(e.target.value)} /></label>
-					<label>Recorded query patterns <textarea placeholder={'{"tag":{"contains":"blue"}}'} value={queryPatterns} onChange={e => setQueryPatterns(e.target.value)} /></label>
-					<label>Log path <input value={pathFilter} onChange={e => setPathFilter(e.target.value)} /></label>
-					<label>Log status <input inputMode="numeric" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} /></label>
-					{!validPathStatus && <Text role="alert">Use a path starting with / and a status between 100 and 599.</Text>}
-					{!validMultipart && <Text role="alert">Enter a nonempty JSON array of multipart matchers.</Text>}
-					{!validPatterns && <Text role="alert">Enter a nonempty JSON array of body matchers.</Text>}
-					{!validFields && <Text role="alert">Enter a JSON object with at least one named field matcher.</Text>}
-					</details>
+                        <div className="journal-options journal-filters">
+                            <h3>Filter recorded requests</h3>
+                            <p>Requests must match all active filters. You can only search data that was recorded when the request arrived.</p>
+                            <JournalField label="Recorded body patterns" hint="Enter a JSON array of rules to check saved request bodies, such as a JSONPath expression.">
+                                <textarea placeholder={'[{"matchesJsonPath":"$.order.id"}]'} value={bodyPatterns} onChange={e => setBodyPatterns(e.target.value)} />
+                            </JournalField>
+                            <ClientIPMatch recorded mode={peer.mode} value={peer.value}
+                                update={(mode, value) => setPeer({mode, value: mode ? value : ""})} />
+                            {!validPeer && <Text role="alert">Enter a client IP address or pattern.</Text>}
+                            <JournalField label="Recorded scheme" hint="Limit requests to HTTP or HTTPS using the recorded origin.">
+                                <select value={scheme} onChange={e => setScheme(e.target.value)}><option value="">Any</option><option>http</option><option>https</option></select>
+                            </JournalField>
+                            <JournalField label="Recorded host" hint="Match the recorded hostname, for example api.example.org. Omit the scheme and port.">
+                                <input value={host} onChange={e => setHost(e.target.value)} />
+                            </JournalField>
+                            <JournalField label="Recorded port" hint="Match the port of the recorded origin, for example 443.">
+                                <input inputMode="numeric" value={port} onChange={e => setPort(e.target.value)} />
+                            </JournalField>
+                            <JournalField label="Recorded URL match" hint="Choose which parts to compare and how to match them. Path-only modes ignore the query string.">
+                                <select value={urlMode} onChange={e => setUrlMode(e.target.value)}>
+                                    <option value="url">Exact path and query</option><option value="urlPattern">Path and query regex</option>
+                                    <option value="urlPathTemplate">Path template</option><option value="urlPath">Exact path</option><option value="urlPathPattern">Path regex</option>
+                                </select>
+                            </JournalField>
+                            <JournalField label="Recorded URL filter" hint="Enter the path and query, a regular expression or a template such as /orders/{id} for the selected mode.">
+                                <input value={urlFilter} onChange={e => setUrlFilter(e.target.value)} />
+                            </JournalField>
+                            {urlMode === "urlPathTemplate" && <JournalField label="Recorded path parameters" hint="Match named values from the path template. For /orders/{id}, add a JSON rule for id.">
+                                <textarea placeholder={'{"id":{"equalTo":"42"}}'} value={pathPatterns} onChange={e => setPathPatterns(e.target.value)} />
+                            </JournalField>}
+                            {!validPathPatterns && <Text role="alert">Enter a path template and a JSON object of named path matchers.</Text>}
+                            <JournalField label="Recorded header patterns" hint="Enter a JSON object with rules for saved request headers, keyed by header name.">
+                                <textarea placeholder={'{"X-Region":{"equalTo":"west"}}'} value={headerPatterns} onChange={e => setHeaderPatterns(e.target.value)} />
+                            </JournalField>
+                            <JournalField label="Recorded multipart patterns" hint="Enter an array of rules for individual parts of a saved multipart body, such as an uploaded file.">
+                                <textarea placeholder={'[{"name":"receipt","bodyPatterns":[{"contains":"tea"}]}]'} value={multipartPatterns} onChange={e => setMultipartPatterns(e.target.value)} />
+                            </JournalField>
+                            <JournalField label="Recorded form parameters" hint="Match named fields in a saved URL-encoded form body using JSON rules.">
+                                <textarea placeholder={'{"sku":{"equalTo":"tea"}}'} value={formPatterns} onChange={e => setFormPatterns(e.target.value)} />
+                            </JournalField>
+                            <JournalField label="Recorded cookie patterns" hint="Match saved cookie values using a JSON rule for each cookie name.">
+                                <textarea placeholder={'{"tier":{"equalTo":"gold"}}'} value={cookiePatterns} onChange={e => setCookiePatterns(e.target.value)} />
+                            </JournalField>
+                            <JournalField label="Recorded query patterns" hint="Match saved query parameter values using a JSON rule for each parameter name.">
+                                <textarea placeholder={'{"tag":{"contains":"blue"}}'} value={queryPatterns} onChange={e => setQueryPatterns(e.target.value)} />
+                            </JournalField>
+                            <JournalField label="Log path" hint="Enter the exact request path without its query string, for example /orders/42.">
+                                <input value={pathFilter} onChange={e => setPathFilter(e.target.value)} />
+                            </JournalField>
+                            <JournalField label="Log status" hint="Show requests that returned a particular HTTP status code, such as 404.">
+                                <input inputMode="numeric" value={statusFilter} onChange={e => setStatusFilter(e.target.value)} />
+                            </JournalField>
+                            {!validPathStatus && <Text role="alert">Use a path starting with / and a status between 100 and 599.</Text>}
+                            {!validMultipart && <Text role="alert">Enter a nonempty JSON array of multipart matchers.</Text>}
+                            {!validPatterns && <Text role="alert">Enter a nonempty JSON array of body matchers.</Text>}
+                            {!validFields && <Text role="alert">Enter a JSON object with at least one named field matcher.</Text>}
+                        </div>
+                    </details>
                     {filters.size > 0 && <Button disabled={!validFilters || !requestLogs?.length || !!logError || deleteFiltered.isPending} onClick={() => {
 						const description = Array.from(filters, ([key, value]) => `${key}=${value}`).join(", ");
 						if (window.confirm(`Delete all project requests matching ${description}, including matches beyond the displayed list?`)) {

@@ -485,6 +485,30 @@ class DemoLab(unittest.TestCase):
         self.assertEqual(page.request.post(checkout).status, 201)
         self.assertEqual(page.request.get(checkout).text(), "paid")
 
+    def test_journal_options(self):
+        page = self.page
+        self.open_editor()
+        page.get_by_role("button", name="Request log", exact=True).click()
+        page.get_by_text("Advanced filters and recording", exact=True).click()
+        page.get_by_text("Choose request fields to record", exact=True).click()
+        page.get_by_role("combobox", name="Recorded client IP match").select_option("matches")
+        page.get_by_role("combobox", name="Recorded URL match").select_option("urlPathTemplate")
+        fields = page.locator("#request-log .journal-field")
+        expect(fields).to_have_count(27)
+        for width in (1360, 590, 390):
+            page.set_viewport_size({"width": width, "height": 686})
+            with self.subTest(width=width):
+                self.assertEqual(fields.evaluate_all("""rows => rows.filter((row, i) => {
+                    const control = row.querySelector('input, select, textarea')
+                    const hint = row.querySelector('small')
+                    return !hint.innerText.trim() || !hint.offsetHeight ||
+                        control.getAttribute('aria-describedby') !== hint.id ||
+                        control.labels[0] !== row.querySelector('label') ||
+                        row.scrollWidth > row.clientWidth + 1 ||
+                        (i && rows[i-1].getBoundingClientRect().bottom > row.getBoundingClientRect().top)
+                }).map(row => row.innerText)"""), [])
+                self.assertTrue(page.locator(".endpoint-section:visible").evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):
