@@ -1,3 +1,4 @@
+import { Help } from './WorkspaceHelp'
 import { CodeField } from "./CodeField";
 import { Button } from "@chakra-ui/react";
 import { DistributionParameters, newDistribution, type DelayDistribution } from "./ResponseDelayFields";
@@ -53,7 +54,7 @@ export default function WebhookFields({conditions, onChange}: {
         save(hooks.map((hook, i) => i === index ? {...hook, ...patch} : hook));
     }
     return <fieldset>
-        <legend>Webhooks</legend>
+        <legend>Webhooks <Help topic="webhooks" /></legend>
         {hooks.map((hook, index) => {
             const headers = Object.entries(hook.headers ?? {});
             const setHeaders = (entries: [string, string][]) => update(index, {headers: Object.fromEntries(entries)});

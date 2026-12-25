@@ -1,3 +1,4 @@
+import { Help } from './WorkspaceHelp'
 import { useState } from "react";
 import { Button, Spinner, Text } from "@chakra-ui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,10 +21,10 @@ export function RateLimitField({project, value, onChange}: {project: string; val
     const query = useLimits(project);
     const names = Object.keys(query.data?.rateLimits ?? {});
     if (value && !names.includes(value)) names.push(value);
-    return <label>Stub rate limit <select value={value} disabled={!query.data} onChange={e => onChange(e.target.value)}>
+    return <div><label>Stub rate limit <select value={value} disabled={!query.data} onChange={e => onChange(e.target.value)}>
         <option value="">Project default{query.data?.default ? " (" + query.data.default + ")" : ""}</option>
         {names.sort().map(name => <option key={name} value={name}>{name}</option>)}
-    </select>{query.isError && <span role="alert"> Could not load rate limits.</span>}</label>;
+    </select>{query.isError && <span role="alert"> Could not load rate limits.</span>}</label> <Help topic="limits" /></div>;
 }
 
 export default function RateLimitsPanel({project}: {project: string}) {

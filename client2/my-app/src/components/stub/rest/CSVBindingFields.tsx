@@ -3,6 +3,8 @@ import { sourceKey, useCSVSourceCatalog, type CSVSourceRef } from "./csvSourceCa
 
 type Binding = CSVSourceRef & { where?: string; allowEmpty?: boolean };
 
+import { Help } from './WorkspaceHelp'
+
 export default function CSVBindingFields({ project, conditions, onChange }: {
     project: string; conditions: string; onChange: (value: string) => void;
 }) {
@@ -23,6 +25,7 @@ export default function CSVBindingFields({ project, conditions, onChange }: {
     const current = available.get(selected);
     const warning = sourceWarning(binding);
     return <fieldset>
+        <legend>Data source <Help topic="data" /></legend>
         <label>Attached data source <select value={selected} onChange={e => {
             const source = available.get(e.target.value);
             update(source ? {name: source.name, sourceProjectId: source.sourceProjectId, kind: source.kind} : undefined);

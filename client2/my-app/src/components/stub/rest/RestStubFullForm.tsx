@@ -1,3 +1,4 @@
+import { Help } from './WorkspaceHelp'
 import ResponseCode from "./ResponseCode";
 import { CodeField, RequestConditions } from "./CodeField";
 import { stubMethods } from "@/utils/httpMethods";
@@ -151,7 +152,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel
                         />
                     </HStack>
                     <details className="request-advanced" open>
-                        <summary>Advanced</summary>
+                        <summary>Advanced <Help topic="matching" /></summary>
                         <div className="request-options">
                             <UrlMatchMode mode={urlMode} onChange={setUrlMode} />
                             <label>Priority (1 is highest)

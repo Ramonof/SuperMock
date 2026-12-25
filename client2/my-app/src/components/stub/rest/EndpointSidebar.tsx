@@ -1,3 +1,4 @@
+import { Help } from './WorkspaceHelp'
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
@@ -74,7 +75,7 @@ export function EndpointSidebar({project, view, select, refresh, panels, childre
     {(Object.keys(sections) as SidebarView[]).map(key => key !== 'list' && panels[key] &&
       <div key={key} className="endpoint-section" hidden={view !== key}>
         <div className="endpoint-section-title">
-          <h2>{sections[key][0]}</h2>
+          <h2>{sections[key][0]} <Help topic={key} /></h2>
           <button type="button" onClick={() => select('list')}><LuArrowLeft /> Back to stub</button>
         </div>
         {panels[key]}

@@ -1,3 +1,4 @@
+import { Help } from './WorkspaceHelp'
 export type DelayDistribution =
     | {type: "none"}
     | {type: "fixed"; milliseconds: number}
@@ -55,6 +56,7 @@ export function DistributionParameters({d, setDistribution}: {
 
 export default function ResponseDelayFields({allowFault = true, fault, setFault, fixed, setFixed, distribution: d, setDistribution, chunks, setChunks}: Props) {
     return <fieldset>
+        <legend>Delay and faults <Help topic="delay" /></legend>
         {allowFault && <label>Network fault <select value={fault} onChange={e => setFault(e.target.value)}>
             <option value="">Normal response</option>
             <option value="EMPTY_RESPONSE">Close before response</option>
