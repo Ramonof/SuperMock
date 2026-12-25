@@ -1,3 +1,5 @@
+import StubLanding from "./StubLanding";
+import { Link } from "@tanstack/react-router";
 import RequestTable from "./RequestTable";
 import EndpointSettings from "./EndpointSettings";
 import ProjectVersions from "@/components/project/ProjectVersions";
@@ -77,13 +79,13 @@ type ValidationIssue = { httpMessage: "request" | "response"; within: string; ru
 type WebhookEvent = {hasMessages?: boolean; result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
 export type RequestLog = StubMatch & { webhook_events?: WebhookEvent[]; grpc_reason?: string; request_id: string; method: string; path: string; status: number; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean; response_uuid?: string };
 
-const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone, children, openGraphQL }: { children?: React.ReactNode, openGraphQL?: boolean, standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
+const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone, landing, children, openGraphQL }: { landing?: boolean, children?: React.ReactNode, openGraphQL?: boolean, standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const { sourceWarning } = useCSVSourceCatalog(ProjectId, !!restStubs?.some(stub => stub.request_conditions?.dataSource));
 	const stubNames = useMemo(() => new Map(restStubs
 		.filter(stub => String(stub.project_id) === ProjectId)
 		.map(stub => [stub.id, stub.name])), [ProjectId, restStubs]);
 	const [view, setView] = useState<SidebarView>("list");
-	const sidebar = !!children;
+	const sidebar = !!children || !!landing;
     const [contractTab, setContractTab] = useState<ContractTab>("Document");
 	const [showSettings, setShowSettings] = useState(false);
 	const [showList, setShowList] = useState(false);
@@ -215,7 +217,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
         }
 	};
 	const refreshImported = async () => {
-		setRestStubs((await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub`, method: "GET" })).data || []);
+		await refetch({ throwOnError: true });
 		await queryClient.invalidateQueries({ queryKey: ["restScenarios", ProjectId] });
 	};
 	const importArchive = (format: "openapi" | "har" | "postman") => async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -234,31 +236,26 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 			alert(detail || `${format.toUpperCase()} import failed. Check the file for unsupported or conflicting routes.`);
 		}
 	};
-	const { isLoading, refetch, isFetching } = useQuery<RestStub[]>({
-		queryKey: ["getRestStubs", ProjectId],
-		queryFn: async ({signal}) => {
-			try {
-				const res = await apiClient({
-					url: BASE_URL + `/projects/` + ProjectId + `/stub`,
-					signal, method: 'get'
-				});
-				const data = res.data ?? []
+	const { data, isLoading, refetch, isFetching, isError, isFetchedAfterMount } = useQuery<RestStub[]>({
+        queryKey: ["getRestStubs", ProjectId],
+        retry: false,
+        queryFn: async ({signal}) => {
+            const res = await apiClient({ url: BASE_URL + `/projects/${ProjectId}/stub`, signal, method: 'get' });
+            return res.data ?? [];
+        },
+    });
+    useEffect(() => {
+        if (data) setRestStubs(data);
+    }, [data, setRestStubs]);
 
-				setRestStubs(data)
-				return data;
-			} catch (error) {
-				console.log(error);
-			}
-		},
-	});
-
-	const tools = <>
+    const tools = <>
 			<details className="stub-toolbar" open>
 				<summary>Endpoint tools <span>{restStubs.length} {restStubs.length === 1 ? 'endpoint' : 'endpoints'}</span></summary>
 				<div className="tool-groups">
 					<section className="tool-group">
 						<h3>Traffic &amp; stubs</h3>
-						{standalone && <ToolDialog title="HTTP history"><HttpHistory key={ProjectId} project={ProjectId} /></ToolDialog>}
+                        {sidebar && <Link to="/project/$projectId/rest/stubs" hash="manage" params={{ projectId: ProjectId }}>Manage endpoints</Link>}
+						<ToolDialog title="HTTP history"><HttpHistory key={ProjectId} project={ProjectId} /></ToolDialog>
 						{!sidebar && <Button aria-expanded={showLogs} onClick={() => setShowLogs((shown) => !shown)}>{showLogs ? "Hide request log" : "Show request log"}</Button>}
 						<Button onClick={() => setShowRecording(!showRecording)} aria-expanded={showRecording}>Record traffic</Button>
 						<MockAssistant key={"ai-" + ProjectId} project={ProjectId} stubs={restStubs} refresh={refreshImported} />
@@ -288,9 +285,9 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 						<Button as="label" className="file-button">Import Postman<input type="file" accept=".json" onChange={importArchive("postman")} /></Button>
 						<MountebankImport key={"mb-" + ProjectId} project={ProjectId} />
 						<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
-						{standalone && <ToolDialog title="WireMock mappings"><MappingManager key={ProjectId} project={ProjectId} refresh={refreshImported} /></ToolDialog>}
-						{standalone && <ToolDialog title="Import jobs"><ImportJobs key={ProjectId} project={ProjectId} refresh={refreshImported} /></ToolDialog>}
-						{standalone && <ToolDialog title="Replace mappings"><WireProject project={ProjectId} refresh={refreshImported} /></ToolDialog>}
+						<ToolDialog title="WireMock mappings"><MappingManager key={ProjectId} project={ProjectId} refresh={refreshImported} /></ToolDialog>
+						<ToolDialog title="Import jobs"><ImportJobs key={ProjectId} project={ProjectId} refresh={refreshImported} /></ToolDialog>
+						<ToolDialog title="Replace mappings"><WireProject project={ProjectId} refresh={refreshImported} /></ToolDialog>
 						<Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					</section>
 				</div>
@@ -420,23 +417,29 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>;
 	const browser = <>
+            {!landing && isError && <p role="alert">Could not load stubs. <button onClick={() => void refetch()}>Try again</button></p>}
 			{isLoading && (
 				<Flex justifyContent={"center"} my={4} aria-label="Loading stubs">
 					<Spinner size={"xl"} />
 				</Flex>
 			)}
 			<div className="stub-list" tabIndex={-1} ref={list} role="region" aria-label="REST stubs">
-				<StubBrowser allowCreate={standalone} refresh={sidebar ? () => void refetch() : undefined} fetching={isFetching} key={ProjectId} project={ProjectId} stubs={restStubs}
+				<StubBrowser allowCreate refresh={sidebar ? () => void refetch() : undefined} fetching={isFetching} key={ProjectId} project={ProjectId} stubs={restStubs}
 					editOperation={(operation, revision) => {
 						selectView("contract");
 						setOperationTarget({ project: ProjectId, revision, operation });
 						setShowContract(true);
 					}} renderStub={stub =>
 					<RestStubItem preview={sidebar} key={stub.id} Project={stub} sourceWarning={sourceWarning(stub.request_conditions?.dataSource)} />
-				} empty={!isLoading && <div className="empty-state"><div className="empty-state__mark">↗</div><Text className="section-title">No request stubs yet</Text><Text className="section-copy">Add an endpoint to start shaping your mock API.</Text></div>} />
+				} empty={!landing && !isError && !isLoading && <div className="empty-state"><div className="empty-state__mark">↗</div><Text className="section-title">No request stubs yet</Text><Text className="section-copy">Add an endpoint to start shaping your mock API.</Text></div>} />
 			</div>
 		</>;
 	if (!sidebar) return <>{tools}{journal}{browser}</>;
+    // Resolve the index before mounting interactive project controls so a redirect
+    // cannot discard a just-opened tool or a draft.
+    const entry = landing && <StubLanding projectId={ProjectId} loading={!isFetchedAfterMount || isFetching}
+        first={data?.[0]?.id} failed={isError} retry={() => void refetch()} />;
+    if (entry && (!isFetchedAfterMount || (!isError && data?.length))) return entry;
 	return <EndpointSidebar project={ProjectId} count={restStubs.length} view={view} select={selectView} refresh={refreshImported}
 		showList={showList} toggleList={setShowList} folded={folded} setFolded={setFolded}
 		panels={{
@@ -447,7 +450,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 			contract: showContract && <OpenAPIContractPanel tab={contractTab} onTab={setContractTab} project={ProjectId} target={operationTarget} />,
 			history: view === "history" && <div className="project-tools"><ProjectVersions project={ProjectId} expanded /></div>,
 		}}>
-		{children}
-	</EndpointSidebar>;
+		{entry || children}
+    </EndpointSidebar>;
 };
 export default RestStubList;

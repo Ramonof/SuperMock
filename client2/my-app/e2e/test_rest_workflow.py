@@ -1215,7 +1215,7 @@ class RestWorkflow(unittest.TestCase):
                     break
                 time.sleep(.05)
             self.assertEqual(received, "booked/GET/pen")
-            page.goto(f"{ui}/project/{project}/rest/stubs")
+            page.goto(f"{ui}/project/{project}/rest/stubs#manage")
             page.get_by_role("button", name="Show request log").click()
             page.get_by_text("Webhook deliveries", exact=True).click()
             expect(page.get_by_text(re.compile("PATCH .*response received .*HTTP 201"))).to_be_visible()
@@ -1260,7 +1260,7 @@ class RestWorkflow(unittest.TestCase):
                 "request_conditions": {"expression": "value={{request.query.q.[0]}}"}}
         created = page.request.post(registry, headers=auth, data=stub)
         self.assertTrue(created.ok, created.text())
-        page.goto(f"{ui}/project/{project}/rest/stubs")
+        page.goto(f"{ui}/project/{project}/rest/stubs#manage")
         page.get_by_role("button", name="Show request log").click()
         toggle = page.get_by_label("Record non-boolean request expression output")
         expect(toggle).not_to_be_checked()
@@ -1285,7 +1285,7 @@ class RestWorkflow(unittest.TestCase):
         visitor = browser.new_page()
         grant = api + "/roles/user/" + user_id
         try:
-            editor.goto(f"{ui}/project/{project}/rest/stubs")
+            editor.goto(f"{ui}/project/{project}/rest/stubs#manage")
             editor.get_by_role("button", name="OpenAPI validation", exact=True).click()
             editor.get_by_role("button", name="Edit saved document").click()
             editor.get_by_label("OpenAPI document", exact=True).fill(json.dumps({
@@ -1323,7 +1323,7 @@ class RestWorkflow(unittest.TestCase):
             route: {"get": {"operationId": "generatedStock", "responses": {"200": {"description": "Stock",
                 "content": {"text/plain": {"example": "initial stock"}}}}}}}}
         endpoint = f"{api}/api/v1/projects/{project}/openapi-contract"
-        page.goto(f"{ui}/project/{project}/rest/stubs")
+        page.goto(f"{ui}/project/{project}/rest/stubs#manage")
         page.get_by_role("button", name="OpenAPI validation", exact=True).click()
         page.get_by_role("button", name="Edit saved document").click()
         editor = page.get_by_label("OpenAPI document", exact=True)
@@ -1800,7 +1800,7 @@ class RestWorkflow(unittest.TestCase):
             {"sourceProjectId": int(project), "name": "inventory", "driver": driver}])
 
         remote = page.context.new_page()
-        remote.goto(f"{origin}/project/{recipient}/rest/stubs")
+        remote.goto(f"{origin}/project/{recipient}/rest/stubs#manage")
         remote.get_by_role("button", name="Database sources", exact=True).click()
         remote_panel = remote.get_by_role("region", name="Project database sources")
         with remote.expect_response(lambda r: r.url == shared_preview) as previewed:
@@ -1897,7 +1897,7 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(target,headers=a).text(), "tea&milk")
         self.assertEqual(page.request.delete(target,headers=a).text(), "")
         self.assertEqual(page.request.get(target,headers=b).text(), "juice")
-        listing = page.url.split("/rest/stubs")[0] + "/rest/stubs"
+        listing = page.url.split("/rest/stubs")[0] + "/rest/stubs#manage"
         page.goto(listing)
         page.get_by_role("button", name="Show scenarios").click()
         default_context = page.get_by_label("Default state context")
@@ -2397,7 +2397,7 @@ class RestWorkflow(unittest.TestCase):
         self.assertEqual(page.request.get(root + "/latency").status, 200)
         page.reload()
         expect(page.get_by_label("Stub rate limit")).to_have_value("")
-        page.goto(f"{ui}/project/{project}/rest/stubs")
+        page.goto(f"{ui}/project/{project}/rest/stubs#manage")
 
     def call_with_new_entry(self, call, entries):
         previous = {row["request_id"] for row in entries()}
@@ -2493,7 +2493,7 @@ class RestWorkflow(unittest.TestCase):
                 page.get_by_label("Project name").fill(name)
                 page.get_by_label("Create project").click()
                 page.get_by_role("link").filter(has_text=name).click()
-                page.get_by_role("link").filter(has_text="REST API").click()
+                page.get_by_role("link").filter(has_text="Manage endpoints").click()
                 project = re.search(r"/project/(\d+)", page.url).group(1)
                 root = Path(directory) / "fixtures"
                 (root / "mappings").mkdir(parents=True)
@@ -3112,7 +3112,7 @@ paths:
                 saved = page.request.put(contract, params={"mode": "none", "generateStubs": "false"},
                                           headers={**auth, "Content-Type": "application/yaml"}, data=document)
                 self.assertEqual(saved.status, 204, saved.text())
-                page.get_by_role("link").filter(has_text="REST API").click()
+                page.get_by_role("link").filter(has_text="Manage endpoints").click()
                 listing = page.get_by_role("region", name="REST stubs")
                 expect(listing.get_by_text("No request stubs yet")).to_be_visible()
                 listing.get_by_role("button", name="Tree view").click()
@@ -3148,7 +3148,7 @@ paths:
                 page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
                 response = page.request.post(f"{api.removesuffix('/api/v1')}/projects/{project}/orders/42")
                 self.assertEqual((response.status, response.json()), (201, {"submitted": True}))
-                page.goto(f"{ui}/project/{project}/rest/stubs")
+                page.goto(f"{ui}/project/{project}/rest/stubs#manage")
                 listing.get_by_role("button", name="Tree view").click()
                 expect(listing.get_by_text("submitOrder", exact=True)).to_have_count(2)
                 expect(listing.get_by_text(re.compile("No stub for this method and path"))).to_have_count(1)
@@ -3181,7 +3181,7 @@ paths:
                     self.assertTrue(saved.ok, saved.text())
                 target = f"{api}/projects/{project}/items/alpha"
                 self.assertEqual(page.request.get(target).text(), "alpha")
-                page.get_by_role("link").filter(has_text="REST API").click()
+                page.get_by_role("link").filter(has_text="Manage endpoints").click()
                 listing = page.get_by_role("region", name="REST stubs")
                 expect(listing.get_by_role("link")).to_have_count(2)
                 tree = listing.get_by_role("button", name="Tree view")
@@ -3289,7 +3289,7 @@ paths:
                 created = page.request.post(f"{api}/projects/{project}/stub", headers=auth, data=stub)
                 self.assertTrue(created.ok, created.text())
                 self.check_run_via_cli(page, api, project, auth)
-                page.get_by_role("link").filter(has_text="REST API").click()
+                page.get_by_role("link").filter(has_text="Manage endpoints").click()
                 page.get_by_role("button", name="Show request log").click()
                 expect(page.get_by_text("No requests recorded yet.")).to_be_visible()
                 page.keyboard.press("Shift+T")
@@ -3433,7 +3433,7 @@ paths:
             tabs.get_by_text("State & scenarios").click()
             expect(page.get_by_label("Default state context")).to_be_visible()
             check_layout("state")
-            tabs.get_by_text("Endpoints").click()
+            tabs.get_by_text("Manage endpoints").click()
             expect(page.get_by_role("heading", name="Traffic & stubs")).to_be_visible()
             page.get_by_text("Endpoint tools").click()
             expect(page.get_by_role("heading", name="Traffic & stubs")).to_be_hidden()
@@ -3446,6 +3446,7 @@ paths:
             page.get_by_label("Request path").fill("/health")
             page.get_by_label("Response body", exact=True).fill('{"ok":true}')
             page.locator('form.stub-form button[type="submit"]').click()
+            page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
             expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
             check_layout("edit")
             page.get_by_role("navigation", name="Project shortcuts").get_by_role("link", name="All projects").click()
@@ -3536,7 +3537,7 @@ paths:
                 self.assertEqual(response.json(), {"hello": "world"})
                 mock.close()
 
-                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs#manage")
                 page.get_by_role("button", name="Show request log").click()
                 expect(page.locator(".request-log [data-request-id]")).to_contain_text(re.compile(r"GET /hello\s*·\s*200\s+(?:·\s*)?matched\b"))
                 missing = page.request.get(f"{api}/projects/{project_id}/missing")
@@ -3886,12 +3887,13 @@ paths:
                 page.get_by_label("Priority (1 is highest)").fill("10")
                 page.get_by_label("Response body", exact=True).fill('{"fallback":true}')
                 page.locator('form.stub-form button[type="submit"]').click()
+                page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
                 expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
                 self.assertEqual(page.request.post(f"{api}/projects/{project_id}/new/deep?x=1").json(), {"fallback": True})
                 self.assertEqual(page.request.get(f"{api}/projects/{project_id}/hello").json(), {"hello": "world"})
                 self.assertEqual(page.request.get(f"{api}/projects/{other_id}/new/deep").status, 404)
 
-                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs#manage")
                 page.get_by_role("link", name="Add stub").click()
                 page.get_by_label("Stub name").fill("Preview hello")
                 page.get_by_label("Request path", exact=True).fill("/hello")
@@ -3902,6 +3904,7 @@ paths:
                 editor.fill(json.dumps(conditions))
                 page.get_by_label("Response body", exact=True).fill('{"preview":true}')
                 page.locator('form.stub-form button[type="submit"]').click()
+                page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
                 save = page.get_by_role("button", name="Save", exact=True)
                 expect(save).to_be_visible()
                 expect(editor).to_have_value(re.compile(r'"gold"'))
@@ -4096,7 +4099,7 @@ paths:
                 self.assertEqual(page.request.post(scenarios + "/reset?name=Cart", headers=auth).status, 400)
                 self.assertEqual(page.request.post(scenarios + "/reset", headers=auth, data={"name": "Cart"}).status, 400)
                 self.assertEqual(page.request.get(cart).text(), "filled")
-                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs#manage")
                 page.get_by_role("button", name="Show scenarios").click()
                 state = page.get_by_label("State of Cart")
                 expect(state).to_have_value("Full")
@@ -4121,6 +4124,7 @@ paths:
                 page.get_by_label("Request path", exact=True).fill("/search?tag=a&tag=b")
                 page.get_by_label("Response body", exact=True).fill('{"exact":true}')
                 page.locator('form.stub-form button[type="submit"]').click()
+                page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
                 save = page.get_by_role("button", name="Save", exact=True)
                 expect(save).to_be_visible()
                 expect(page.get_by_label("URL match")).to_have_value("equalTo")
@@ -4137,7 +4141,7 @@ paths:
                 exported = page.request.get(f"{api}/api/v1/projects/{project_id}/wiremock", headers=auth).json()["mappings"]
                 exact = next(mapping for mapping in exported if mapping.get("name") == "Exact search")
                 self.assertEqual(exact["request"], {"method": "GET", "url": "/search?q=updated"})
-                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs#manage")
                 rule = {"name": "Numeric report", "request": {"method": "GET", "urlPathPattern": "/reports/[0-9]+"},
                         "response": {"body": "report"}}
                 with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/wiremock")) as loaded:
@@ -4154,7 +4158,7 @@ paths:
                 self.assertTrue(edited.value.ok)
                 self.assertEqual(page.request.get(report + "?view=short").text(), "report")
                 self.assertEqual(page.request.get(report + "?view=long").json(), {"fallback": True})
-                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs#manage")
                 invoice = {"name": "Approved XML invoice", "request": {"method": "POST", "urlPath": "/invoices",
                            "bodyPatterns": [{"equalToXml": "<invoice xmlns='urn:billing' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:schemaLocation='urn:billing expected.xsd' rev='${xmlunit.isNumber}'><id>42</id><id>57</id><paid/></invoice>",
                                              "enablePlaceholders": True, "ignoreOrderOfSameNode": True,
@@ -4283,7 +4287,7 @@ paths:
                     page.get_by_role("button", name="Save", exact=True).click()
                 self.assertTrue(edited.value.ok)
                 self.assertEqual(page.request.get(product + "?sku=999").json(), [])
-                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs#manage")
                 page.get_by_role("button", name="Show CSV sources").click()
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button", name="Delete catalog").click()
@@ -4345,7 +4349,7 @@ paths:
                 self.assertEqual(page.request.post(target, data="x" * (2**20 + 1)).status, 413)
                 recorded = page.request.get(journal, params={"path": "/template-status", "matched": "true"}, headers=auth)
                 self.assertEqual([item["status"] for item in recorded.json()], [413, 201])
-                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs#manage")
                 page.get_by_role("button", name="Project chaos").click()
                 page.get_by_label("Enable chaos").check()
                 page.get_by_label("Affected requests (%)").fill("100")
@@ -4622,7 +4626,7 @@ paths:
                         self.assertEqual(reply.body(), bytes([0, 255]))
                 repeated = page.request.post(f"{api}/api/v1/projects/{project_id}/mountebank", headers=auth, data=imposter)
                 self.assertEqual(repeated.status, 409)
-                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs#manage")
                 page.get_by_role("link", name="Add stub").click()
                 page.get_by_label("Stub name").fill("Find book")
                 page.get_by_label("Request path", exact=True).fill("/graphql")
@@ -4632,6 +4636,7 @@ paths:
                 editor.fill(json.dumps({"graphqlQuery": "query Book { book(id:42){ title isbn } }"}))
                 page.get_by_label("Response body", exact=True).fill('{"data":{"book":{"title":"SQL","isbn":"42"}}}')
                 page.locator('form.stub-form button[type="submit"]').click()
+                page.wait_for_url(re.compile(r"/rest/stubs/\d+$"))
                 expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
                 expect(editor).to_have_value(re.compile("graphqlQuery"))
                 url = f"{api}/projects/{project_id}/graphql"
@@ -4643,7 +4648,7 @@ paths:
                 self.assertEqual(get.json(), reply.json())
                 miss = page.request.post(url, data={**request, "operationName": "Other"})
                 self.assertNotEqual(miss.body(), reply.body())
-                page.goto(f"{ui}/project/{project_id}/rest/stubs")
+                page.goto(f"{ui}/project/{project_id}/rest/stubs#manage")
                 page.get_by_role("button", name="GraphQL schema", exact=True).click()
                 schema_url = f"{api}/api/v1/projects/{project_id}/graphql-schema"
                 self.assertEqual(page.request.get(schema_url, headers=auth).status, 204)
@@ -4714,7 +4719,7 @@ paths:
                 self.assertEqual((inspected["status"], inspected["matched"]), (200, True))
                 self.assertEqual((rejected["status"], rejected["matched"]), (400, False))
                 log = page.request.get(journal, headers=auth).json()
-                page.goto(f"{ui}/project/{mock_id}/rest/stubs")
+                page.goto(f"{ui}/project/{mock_id}/rest/stubs#manage")
                 page.get_by_role("button", name="GraphQL schema", exact=True).click()
                 recording = page.get_by_label("Record GraphQL queries and responses for stub conversion")
                 expect(recording).not_to_be_checked()

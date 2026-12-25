@@ -263,3 +263,18 @@
   .endpoint-head .project-title-row { order:-1 }
   .endpoint-head .project-host-url code { background:transparent }
 }
+
+.stub-landing { display:flex; flex-direction:column; align-items:center; gap:16px; text-align:center; padding:24px 16px; border-radius:9px; margin-bottom:var(--gutter) }
+.stub-landing > :first-child { margin-top:auto }
+.stub-landing > :last-child { margin-bottom:auto }
+.stub-landing h2 { font-size:clamp(20px,3cqi,28px); letter-spacing:-.025em; font-weight:700 }
+.stub-landing > svg { width:min(220px,65%); height:clamp(75px,18dvh,145px); color:var(--primary-strong); flex:none }
+.stub-landing p { max-width:42ch; line-height:1.6; color:var(--muted) }
+.stub-landing > div { display:flex; flex-wrap:wrap; justify-content:center; gap:10px }
+.stub-landing a { display:inline-flex; align-items:center; gap:7px; padding:9px 14px; border-radius:7px; border:1px solid var(--primary); font-size:14px; font-weight:600 }
+.stub-landing a:not(.primary-link) { color:var(--primary-strong) }
+.stub-landing a:not(.primary-link):hover { background:var(--primary-soft) }
+@media(max-width:730px), (max-height:620px) {
+  .stub-landing { gap:10px; padding-block:14px; font-size:14px }
+  .stub-landing > svg { height:82px }
+}

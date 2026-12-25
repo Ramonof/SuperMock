@@ -38,6 +38,7 @@ class DemoSandboxes(unittest.TestCase):
         page.get_by_label("Password", exact=True).fill(os.environ["SUPERMOCK_E2E_PASSWORD"])
         page.get_by_role("button", name="Sign in", exact=True).click()
         expect(page.get_by_role("heading", name="SuperMock Demo")).to_be_visible(timeout=15000)
+        page.get_by_role("button", name="Tools", exact=True).click()
         page.get_by_role("button", name="AI assistant").click()
         expect(page.get_by_label("Instructions", exact=True)).to_be_visible()
         page.get_by_label("Draft type").select_option("collection")

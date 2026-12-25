@@ -346,6 +346,59 @@ class DemoLab(unittest.TestCase):
         page.wait_for_function("() => window.getSelection().toString() === 'get'")
         expect(page.get_by_role("button", name="Save document")).to_be_disabled()
 
+    def test_stub_landing(self):
+        page = self.page
+        stubs = page.request.get(self.url + "/stub", headers=self.auth).json()
+        path = f"{self.ui}/project/{self.lab}/rest/stubs"
+        page.goto(path)
+        expect(page).to_have_url(path + "/" + str(stubs[0]["id"]))
+        expect(page.get_by_label("Stub name", exact=True)).to_have_value(stubs[0]["name"])
+        expect(page.locator(".stub-row__link").first).to_have_attribute("data-status", "active")
+        expect(page.get_by_role("button", name="Copy base URL")).to_be_visible()
+        page.go_back()
+        expect(page).to_have_url(self.ui + "/projects")
+        page.goto(path + "/" + str(stubs[-1]["id"]))
+        expect(page.get_by_label("Stub name", exact=True)).to_have_value(stubs[-1]["name"])
+        page.get_by_role("button", name="Tools", exact=True).click()
+        page.get_by_role("link", name="Manage endpoints").click()
+        expect(page.get_by_role("button", name="Delete all HTTP stubs")).to_be_visible()
+        page.locator(".stub-row__link").last.click()
+        expect(page).to_have_url(path + "/" + str(stubs[-1]["id"]))
+        expect(page.get_by_label("Stub name", exact=True)).to_have_value(stubs[-1]["name"])
+
+    @unittest.skipUnless(os.getenv("SUPERMOCK_E2E_DEMO_WRITE") == "1", "requires a disposable demo")
+    def test_empty_stub_landing(self):
+        page = self.page
+        project = page.request.post(self.base + "/projects", headers=self.auth,
+                                    data={"name": "empty-" + uuid.uuid4().hex}).json()["id"]
+        path = f"{self.ui}/project/{project}/rest/stubs"
+        endpoint = f"{self.base}/projects/{project}/stub"
+        page.route(endpoint, lambda route: route.fulfill(status=503, body="Unavailable"), times=1)
+        page.goto(path)
+        expect(page.get_by_text("Could not load stubs")).to_be_visible()
+        expect(page.get_by_text("No request stubs yet")).to_have_count(0)
+        page.get_by_role("button", name="Try again").click()
+        for width in (1360, 590, 390):
+            page.set_viewport_size({"width": width, "height": 686})
+            expect(page.get_by_role("heading", name="No request stubs yet")).to_be_in_viewport()
+            expect(page.get_by_role("link", name="Documentation")).to_have_attribute("href", "/about/stubs")
+            expect(page.get_by_role("link", name="New stub")).to_be_in_viewport()
+            expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.get_by_role("link", name="New stub").click()
+        expect(page).to_have_url(path + "/create")
+        expect(page.get_by_label("Stub name", exact=True)).to_have_value("")
+        page.go_back()
+        page.set_viewport_size({"width": 1360, "height": 800})
+        expect(page.get_by_role("heading", name="No request stubs yet")).to_be_visible()
+        created = page.request.post(endpoint, headers=self.auth, data={
+            "method":"GET", "name":"First", "path":"/first", "type":"text", "response_body":"Hello",
+            "response_status":200, "response_headers":"{}", "query_params":"{}", "response_sequence":"[]"})
+        self.assertTrue(created.ok, created.text())
+        page.get_by_role("button", name="Refresh stubs").click()
+        expect(page).to_have_url(path + "/" + str(created.json()["id"]))
+        expect(page.get_by_label("Stub name", exact=True)).to_have_value("First")
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):
@@ -356,6 +409,8 @@ class DemoLab(unittest.TestCase):
                 ("/project/" + self.lab + "/rest/stubs", ["WireMock mappings", "Import jobs", "Replace mappings", "HTTP history"]),
             ]:
                 page.goto(self.ui + path)
+                if path.endswith("/rest/stubs"):
+                    page.get_by_role("button", name="Tools", exact=True).click()
                 for name in names:
                     with self.subTest(width=width, tool=name):
                         dialog = self.tool(name)
@@ -415,9 +470,10 @@ class DemoLab(unittest.TestCase):
         signing.get_by_text("Load public key").click()
         expect(signing.get_by_text("RS256 key ID",exact=False)).to_be_visible()
         close()
-        page.get_by_role("link", name="Endpoints").click()
+        page.get_by_role("link", name="Endpoints", exact=True).click()
         endpoint = self.api + "/projects/" + pid + "/sample"
         self.assertEqual(page.request.get(endpoint).text(), "Ready")
+        page.get_by_role("button", name="Tools", exact=True).click()
         journal = self.tool("HTTP history")
         journal.get_by_label("Exact URL path").fill("/sample")
         journal.get_by_text("Count matches").click()
