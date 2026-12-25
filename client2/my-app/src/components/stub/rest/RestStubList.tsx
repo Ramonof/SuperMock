@@ -1,3 +1,4 @@
+import RequestTable from "./RequestTable";
 import EndpointSettings from "./EndpointSettings";
 import ProjectVersions from "@/components/project/ProjectVersions";
 import { EndpointSidebar, type SidebarView } from "./EndpointSidebar";
@@ -74,7 +75,7 @@ function validMatcherJSON(text: string, kind: "array" | "object") {
 }
 type ValidationIssue = { httpMessage: "request" | "response"; within: string; rule: string; field?: string };
 type WebhookEvent = {hasMessages?: boolean; result: string; method?: string; origin?: string; status?: number; started?: string; finished?: string};
-type RequestLog = StubMatch & { webhook_events?: WebhookEvent[]; grpc_reason?: string; request_id: string; method: string; path: string; status: number; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean; response_uuid?: string };
+export type RequestLog = StubMatch & { webhook_events?: WebhookEvent[]; grpc_reason?: string; request_id: string; method: string; path: string; status: number; created_at: string; near_misses?: NearMiss[]; validation_issues?: ValidationIssue[]; can_convert?: boolean; has_request_body?: boolean; has_request_fields?: boolean; response_uuid?: string };
 
 const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, standalone, children, openGraphQL }: { children?: React.ReactNode, openGraphQL?: boolean, standalone?: boolean, initialTarget?: "log" | "stubs", ProjectId: string, restStubs: RestStub[], setRestStubs: React.Dispatch<React.SetStateAction<RestStub[]>> }) => {
 	const { sourceWarning } = useCSVSourceCatalog(ProjectId, !!restStubs?.some(stub => stub.request_conditions?.dataSource));
@@ -308,7 +309,6 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					<Button type="button" disabled={!validFilters || fetchingLog} onClick={() => void refreshLog()}>
 						Refresh request log
 					</Button>
-					<JournalCaptureSettings key={ProjectId} project={ProjectId} />
 					<label>Show requests <select value={matchFilter} onChange={(event) => setMatchFilter(event.target.value)}>
 						<option value="">All</option>
 						<option value="true">Matched</option>
@@ -316,7 +316,10 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					</select></label>
 					<label>Log method <input value={methodFilter} onChange={e => setMethodFilter(e.target.value.toUpperCase())} /></label>
 					<label>Search log <input type="search" placeholder="Path, method, status, body or diagnostics" value={searchFilter} onChange={e => setSearchFilter(e.target.value)} /></label>
-					<label>Recorded body patterns <textarea placeholder={'[{"matchesJsonPath":"$.order.id"}]'} value={bodyPatterns} onChange={e => setBodyPatterns(e.target.value)} /></label>
+					<details open={!sidebar || undefined}>
+                        <summary>Advanced filters and recording</summary>
+                        <JournalCaptureSettings key={ProjectId} project={ProjectId} />
+                    <label>Recorded body patterns <textarea placeholder={'[{"matchesJsonPath":"$.order.id"}]'} value={bodyPatterns} onChange={e => setBodyPatterns(e.target.value)} /></label>
 					<ClientIPMatch recorded mode={peer.mode} value={peer.value}
 						update={(mode, value) => setPeer({mode, value: mode ? value : ""})} />
 					{!validPeer && <Text role="alert">Enter a client IP address or pattern.</Text>}
@@ -341,7 +344,8 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 					{!validMultipart && <Text role="alert">Enter a nonempty JSON array of multipart matchers.</Text>}
 					{!validPatterns && <Text role="alert">Enter a nonempty JSON array of body matchers.</Text>}
 					{!validFields && <Text role="alert">Enter a JSON object with at least one named field matcher.</Text>}
-					{filters.size > 0 && <Button disabled={!validFilters || !requestLogs?.length || !!logError || deleteFiltered.isPending} onClick={() => {
+					</details>
+                    {filters.size > 0 && <Button disabled={!validFilters || !requestLogs?.length || !!logError || deleteFiltered.isPending} onClick={() => {
 						const description = Array.from(filters, ([key, value]) => `${key}=${value}`).join(", ");
 						if (window.confirm(`Delete all project requests matching ${description}, including matches beyond the displayed list?`)) {
 							deleteFiltered.mutate({project: ProjectId, criteria: filters.toString()});
@@ -359,9 +363,10 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 						? logError.response.data.trim() : "Could not load the request log."}</Text>}
 					{loadingLog && <Spinner aria-label="Loading request log" />}
 					<JournalSnapshot key={ProjectId + ":" + filters.toString()} project={ProjectId} entries={validFilters && !logError ? requestLogs : undefined}>
-					{selector => requestLogs?.map((entry) => <Box key={entry.request_id}>
-						<Text data-request-id={entry.request_id}>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.grpc_code !== undefined ? `gRPC ${entry.grpc_code} ${entry.grpc_reason ?? ""}` : entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>
-						<MatchedStub project={ProjectId} entry={entry} names={stubNames} />
+					{selector => {
+                    const details = (entry: RequestLog) => <Box key={entry.request_id}>
+						{!sidebar && <Text data-request-id={entry.request_id}>{new Date(entry.created_at).toLocaleString()} · {entry.method} {entry.path} · {entry.grpc_code !== undefined ? `gRPC ${entry.grpc_code} ${entry.grpc_reason ?? ""}` : entry.status || "No HTTP response"} {entry.matched ? "matched" : "unmatched"}</Text>}
+						{!sidebar && <MatchedStub project={ProjectId} entry={entry} names={stubNames} />}
 						 {!!entry.webhook_events?.length && <details>
 							<summary>Webhook deliveries</summary>
 							<ol>{entry.webhook_events.map((event, index) => <li key={index}>
@@ -370,16 +375,23 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
                                 {event.finished && <time dateTime={event.finished}> · {new Date(event.finished).toLocaleTimeString()}</time>}
 							</li>)}</ol>
 						</details>}
-						{(entry.has_request_body || entry.has_request_fields) && <RecordedRequestData project={ProjectId} id={entry.request_id} hasFields={entry.has_request_fields} />}
-						{selector(entry)}
-						{entry.response_uuid && <RecordedResponse project={ProjectId} uuid={entry.response_uuid} />}
+						{(entry.has_request_body || entry.has_request_fields) && <RecordedRequestData expanded={sidebar} project={ProjectId} id={entry.request_id} hasFields={entry.has_request_fields} />}
+						{sidebar && <>
+                            {!entry.has_request_body && !entry.has_request_fields && <p>Request fields and body were not recorded.</p>}
+                            <h3>Response</h3>
+                            <MatchedStub project={ProjectId} entry={entry} names={stubNames} />
+                            <p>{entry.grpc_code !== undefined ? `gRPC ${entry.grpc_code} ${entry.grpc_reason ?? ""}` : entry.status ? `HTTP ${entry.status}` : "No HTTP response"}</p>
+                            {!entry.response_uuid && <p>Response content was not recorded.</p>}
+                        </>}
+                        {selector(entry)}
+						{entry.response_uuid && <RecordedResponse expanded={sidebar} project={ProjectId} uuid={entry.response_uuid} />}
 						{entry.can_convert && <Button size="xs" disabled={convert.isPending}
 							onClick={() => convert.mutate({project:ProjectId,id:entry.request_id})}>Convert to stub</Button>}
 						{convert.variables?.project === ProjectId && convert.variables.id === entry.request_id &&
 							(convert.isSuccess ? <Text role="status">Created {convert.data.name}.</Text> :
 							 convert.isError ? <Text role="alert">{isAxiosError(convert.error) && convert.error.response?.status === 409
 								? "A stub with this name or route already exists, or the recording is unavailable." : "Could not convert this request."}</Text> : null)}
-						{!!entry.validation_issues?.length && <details>
+						{!sidebar && !!entry.validation_issues?.length && <details>
 							<summary>{entry.validation_issues.every(issue => issue.within === "GraphQL") ? "GraphQL" :
 								entry.validation_issues.some(issue => issue.within === "GraphQL") ? "API" : "OpenAPI"} validation issues</summary>
 							<ul>{entry.validation_issues.map((issue, index) => <li key={index}>
@@ -399,7 +411,11 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 						}}>Delete request</Button>
 						{deleteEntry.isError && deleteEntry.variables?.project === ProjectId && deleteEntry.variables.id === entry.request_id &&
 							<Text role="alert">Could not delete this request.</Text>}
-					</Box>)}
+					</Box>;
+                    return sidebar ? validFilters && !logError && requestLogs?.length ?
+                        <RequestTable entries={requestLogs} names={stubNames} details={details} /> : null
+                        : requestLogs?.map(details);
+                    }}
 					</JournalSnapshot>
 					{!logError && requestLogs?.length === 0 && <Text>{filters.size ? "No requests match this filter." : "No requests recorded yet."}</Text>}
 				</Box>;

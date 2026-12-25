@@ -93,15 +93,23 @@ type ExpressionDiagnostics = {
     omitted?: number;
 };
 
-export function RecordedRequestData({project, id, hasFields}: {project: string; id: string; hasFields?: boolean}) {
-    const [open, setOpen] = useState(false);
+function CopyBody({body}: {body: string}) {
+    const [label, setLabel] = useState("Copy body");
+    return <button type="button" onClick={async () => {
+        try { await navigator.clipboard.writeText(body); setLabel("Copied"); }
+        catch { setLabel("Select body to copy"); }
+    }}>{label}</button>;
+}
+
+export function RecordedRequestData({project, id, hasFields, expanded}: {expanded?: boolean; project: string; id: string; hasFields?: boolean}) {
+    const [open, setOpen] = useState(!!expanded);
     const query = useQuery<{request_body?: string; request_body_base64?: string; request_fields?: {clientIp?: string; expressionDiagnostics?: ExpressionDiagnostics; url?: string; scheme?: string; host?: string; port?: number; headers?: Record<string,string[]>; queryParameters?: Record<string,string[]>; cookies?: Record<string,string[]>}}>({
         queryKey: ["restRequestLogs", project, "entry", id],
         enabled: open,
         queryFn: async () => (await apiClient({url: BASE_URL + `/projects/${project}/stub-requests/${id}`})).data,
     });
     const {clientIp, expressionDiagnostics, ...fields} = query.data?.request_fields ?? {};
-    return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
         <summary>{hasFields ? "Recorded request data" : "Request body"}</summary>
         {open && (query.isPending ? "Loading request…" : query.isError ? <span role="alert">Could not load request data.</span> :
             <div style={{overflowWrap: "anywhere"}}>
@@ -117,7 +125,7 @@ export function RecordedRequestData({project, id, hasFields}: {project: string; 
                 </section>}
                 {Object.keys(fields).length > 0 && <pre style={{whiteSpace: "pre-wrap"}}>{JSON.stringify(fields, null, 2)}</pre>}
                 {query.data.request_body_base64 !== undefined && <div>Binary body (Base64)<pre style={{whiteSpace: "pre-wrap"}}>{query.data.request_body_base64}</pre></div>}
-                {query.data.request_body !== undefined && <pre style={{whiteSpace: "pre-wrap"}}>{query.data.request_body}</pre>}
+                {query.data.request_body !== undefined && <><CopyBody body={query.data.request_body} /><pre style={{whiteSpace: "pre-wrap"}}>{query.data.request_body}</pre></>}
             </div>)}
     </details>;
 }
@@ -177,13 +185,14 @@ function ResponseContent({project, uuid}: ResponseProps) {
         {reply.headers && <dl>{Object.entries(reply.headers).map(([name, values]) =>
             <div key={name}><dt>{name}</dt><dd>{[values].flat().join(", ")}</dd></div>)}</dl>}
         <div>{reply.base64Body !== undefined ? "Response body (Base64)" : "Response body"}</div>
+        {body !== undefined && <CopyBody body={body} />}
         <pre style={{whiteSpace: "pre-wrap"}}>{body === undefined ? "Body not recorded" : body || "(empty)"}</pre>
     </section>;
 }
 
-export function RecordedResponse(props: ResponseProps) {
-    const [open, setOpen] = useState(false);
-    return <details onToggle={event => setOpen(event.currentTarget.open)}>
+export function RecordedResponse(props: ResponseProps & {expanded?: boolean}) {
+    const [open, setOpen] = useState(!!props.expanded);
+    return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
         <summary>Recorded response</summary>
         {open && <ResponseContent {...props} />}
     </details>;

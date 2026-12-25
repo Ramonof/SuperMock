@@ -238,6 +238,32 @@ class DemoLab(unittest.TestCase):
         logs = client.get(self.base + "/projects/" + pid + "/stub-requests", headers=self.auth).json()
         self.assertTrue(any(row.get("validation_issues") for row in logs))
 
+    def test_workspace_log(self):
+        page = self.page
+        settings = page.request.put(self.url + "/journal-settings", headers=self.auth,
+                                    data={"recordResponses": True, "recordUrl": True, "recordClientIp": True})
+        self.assertTrue(settings.ok)
+        self.assertEqual(page.request.get(self.mock + "/lab/products").status, 200)
+        self.open_editor()
+        page.get_by_role("button", name="Request log", exact=True).click()
+        table = page.get_by_role("table", name="Recorded traffic")
+        row = table.get_by_role("row").filter(has_text="/lab/products").first
+        expect(row).to_contain_text("200")
+        for width in (1360, 590, 390):
+            page.set_viewport_size({"width": width, "height": 686})
+            self.assertTrue(page.locator(".endpoint-section:visible").evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
+        row.get_by_role("button", name="/lab/products").click()
+        detail = page.get_by_role("dialog", name="Request @")
+        expect(detail.get_by_text("Client IP", exact=False)).to_be_visible()
+        expect(detail.get_by_role("link", name="Open stub")).to_be_visible()
+        expect(detail.get_by_role("region", name="HTTP response")).to_contain_text("Tea")
+        expect(detail.get_by_role("button", name="Copy body")).to_be_visible()
+        detail.get_by_label("Close request").click()
+        page.get_by_label("Search log").fill("never-matched-path-xyz")
+        expect(page.get_by_text("No requests match this filter.")).to_be_visible()
+        page.get_by_label("Search log").fill("/lab/products")
+        expect(table).to_be_visible()
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):

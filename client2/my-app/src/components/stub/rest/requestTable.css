@@ -1,0 +1,30 @@
+.endpoint-section .request-log#request-log { padding:0; border:0; background:none; box-shadow:none }
+.endpoint-section #request-log > details { padding:8px 0; border-bottom:1px solid var(--line); margin-bottom:8px }
+.endpoint-section #request-log summary { cursor:pointer; font-weight:600; color:var(--primary-strong) }
+.endpoint-section #request-log > label { display:inline-grid; gap:4px; font-size:13px; color:var(--muted) }
+.endpoint-section #request-log > label input { width:100% }
+.traffic-table { container-type:inline-size; margin-top:12px }
+.traffic-table table { width:100%; text-align:left; font-size:14px; border-collapse:collapse }
+.traffic-table th,.traffic-table td { padding:12px 8px; border-bottom:1px solid var(--line); vertical-align:top }
+.traffic-table th { color:var(--muted); background:var(--panel-muted); font-size:12px }
+.traffic-table tbody tr:hover { background:var(--panel-muted) }
+.traffic-table td button { text-align:left; color:var(--primary-strong); font-family:ui-monospace,monospace; overflow-wrap:anywhere }
+.traffic-table td button:hover { text-decoration:underline }
+.traffic-table td[data-error=true] { color:var(--danger) }
+dialog.traffic-detail { width:min(800px,94vw); max-height:85dvh; margin:auto; border:1px solid var(--line); padding:0 20px 20px; border-radius:14px; color:var(--ink); background:var(--panel-solid); overflow:auto }
+.traffic-detail::backdrop { background:#09142199 }
+.traffic-detail > header { display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:650; font-size:17px; padding:16px 0; position:sticky; top:0; background:var(--panel-solid); z-index:1; border-bottom:1px solid var(--line) }
+.traffic-detail header button { padding:6px }
+.traffic-detail pre { padding:12px; margin:8px 0; background:var(--panel-muted); border-radius:8px; white-space:pre-wrap; overflow-wrap:anywhere }
+.traffic-detail details,.traffic-detail p { margin-block:10px }
+.traffic-detail button { margin-right:6px }
+.traffic-detail dt { font-weight:600 }
+.traffic-detail dd { font-family:ui-monospace,monospace }
+.traffic-detail .workspace-tabs { flex-wrap:wrap }
+@container (max-width:700px) {
+  .traffic-table thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+  .traffic-table tr { display:grid; grid-template-columns:auto 1fr auto; gap:6px 12px; padding:12px 0; border-bottom:1px solid var(--line) }
+  .traffic-table td { padding:0; border:none; font-size:13px }
+  .traffic-table td:nth-child(3) { grid-area:2/1/3/-1 }
+  .traffic-table td:nth-child(5) { grid-column:1/3; color:var(--muted) }
+}
