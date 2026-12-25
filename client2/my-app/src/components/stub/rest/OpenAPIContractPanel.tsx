@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
+import type { EditorView } from "@uiw/react-codemirror";
+import ContractDocument from "./ContractDocument";
 import { Help } from "./WorkspaceHelp";
 import OpenAPIGitPanel from "./OpenAPIGitPanel";
 
@@ -18,12 +20,14 @@ type ContractProps = { project: string; target?: OperationTarget; tab?: Contract
 
 export default function OpenAPIContractPanel({ project, target, tab, onTab }: ContractProps) {
     const editor = useRef<HTMLTextAreaElement>(null);
+    const [code, setCode] = useState<EditorView>();
     const handled = useRef<OperationTarget | undefined>(undefined);
     const [navigationError, setNavigationError] = useState("");
     const documentId = useId();
     const [draft, setDraft] = useState<Draft>();
     const [editingText, setEditingText] = useState(!!tab);
     const [inputKey, setInputKey] = useState(0);
+    const [loadingFile, setLoadingFile] = useState(false);
     const queryClient = useQueryClient();
     const queryKey = ["openapiContract", project, "editor"];
     const url = BASE_URL + `/projects/${project}/openapi-contract`;
@@ -51,6 +55,15 @@ export default function OpenAPIContractPanel({ project, target, tab, onTab }: Co
             void queryClient.invalidateQueries({ queryKey: ["openapiContract", project, "operations"] });
             return;
         }
+        if (tab) {
+            if (!code || tab !== "Document") return;
+            const selection = operationSelection(code.state.doc.toString(), target.operation);
+            handled.current = target;
+            setNavigationError(selection ? "" : "Search the document for this operation.");
+            code.focus();
+            if (selection) code.dispatch({selection: {anchor: selection.start, head: selection.end}, scrollIntoView:true});
+            return;
+        }
         if (!editor.current) {
             setDraft(current);
             setEditingText(true);
@@ -63,7 +76,7 @@ export default function OpenAPIContractPanel({ project, target, tab, onTab }: Co
         field.focus();
         if (selection) field.setSelectionRange(selection.start, selection.end);
         field.scrollIntoView?.({block: "center"});
-    }, [target, project, contract.isFetching, contract.isError, saved, current, editingText, queryClient]);
+    }, [target, code, tab, project, contract.isFetching, contract.isError, saved, current, editingText, queryClient]);
 
     function edit(update: Partial<Draft>) {
         if (current) setDraft({...current, ...update});
@@ -102,7 +115,7 @@ export default function OpenAPIContractPanel({ project, target, tab, onTab }: Co
             ? "Contract violations are logged as warnings." : contract.data.mode === "hard-spec"
             ? "Contract violations return errors defined in the OpenAPI document." : contract.data.validateResponses
             ? "Requests and stub responses must match the project contract." : "Requests must match the project contract."}</Text>}
-        <fieldset disabled={!current || change.isPending}>
+        <fieldset disabled={!current || change.isPending || loadingFile}>
             {tab && <div role="tablist" aria-label="OpenAPI description" className="workspace-tabs">
                 {(["Document", "Settings"] as const).map(name =>
                     <button type="button" key={name} role="tab" aria-selected={tab === name}
@@ -110,12 +123,13 @@ export default function OpenAPIContractPanel({ project, target, tab, onTab }: Co
             </div>}
             <div hidden={tab === "Settings"} className="contract-document">
             {tab && <p>Paste an OpenAPI 3.0 or 3.1 document in YAML or JSON. Use Settings to publish documentation, validate traffic or generate stubs.</p>}
-            {editingText ? <>
+            {tab ? current && <ContractDocument value={typeof current.document === "string" ? current.document : ""}
+                disabled={change.isPending || loadingFile} ready={setCode} onChange={document => edit({document})} /> : editingText ? <>
                 <label htmlFor={documentId}>OpenAPI document</label>
                 <textarea ref={editor} id={documentId} rows={14} spellCheck={false}
                     value={typeof current?.document === "string" ? current.document : ""}
                     onChange={e => edit({document: e.target.value})}/>
-                {!tab && <Button onClick={() => {reset(); setEditingText(false); change.reset();}}>{draft ? 'Discard draft and close' : 'Close document editor'}</Button>}
+                <Button onClick={() => {reset(); setEditingText(false); change.reset();}}>{draft ? 'Discard draft and close' : 'Close document editor'}</Button>
             </> : <>
                 <label>OpenAPI 3.0 or 3.1 contract <input key={inputKey} type="file" accept=".json,.yaml,.yml"
                     onChange={e => edit({document: e.target.files?.[0] ?? saved?.document ?? ""})}/></label>
@@ -125,12 +139,15 @@ export default function OpenAPIContractPanel({ project, target, tab, onTab }: Co
             </>}
             {tab && <label>Load file <input type="file" key={inputKey} accept=".json,.yaml,.yml" onChange={async e => {
                 const file = e.target.files?.[0];
+                e.target.value = "";
                 if (!file || (draft && !window.confirm("Replace your draft with this file?"))) return;
                 try {
+                    setLoadingFile(true);
                     const document = await file.text();
                     setNavigationError("");
                     edit({document});
                 } catch { setNavigationError("Could not read this file."); }
+                finally { setLoadingFile(false); }
             }} /></label>}
             </div>
             <div hidden={tab === "Document"} className="contract-options">
@@ -186,12 +203,13 @@ export default function OpenAPIContractPanel({ project, target, tab, onTab }: Co
             const updated = await contract.refetch();
             if (updated.isSuccess) {reset(); change.reset();}
         }}>Discard draft and reload saved version</Button>}
+        {tab && change.isSuccess && !draft && <Text role="status">{change.variables.remove ? "Contract deleted." : "OpenAPI document and settings saved."}</Text>}
         {change.isError && <Text role="alert">{typeof failure?.data === "string"
             ? failure.data.trim() : failure?.data?.message ?? "Could not update the contract."}</Text>}
         <div hidden={tab === "Document"}>
         {tab && <h3>Synchronize with a Git repository <Help topic="git" /></h3>}
         <OpenAPIGitPanel expanded={tab === "Settings"} key={project} project={project} revision={saved?.revision}
-            hasDraft={!!draft || change.isPending} published={!!saved?.publicDocumentation}/>
+            hasDraft={!!draft || change.isPending || loadingFile} published={!!saved?.publicDocumentation}/>
         </div>
     </Box>;
 }

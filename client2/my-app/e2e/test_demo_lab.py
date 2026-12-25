@@ -161,13 +161,16 @@ class DemoLab(unittest.TestCase):
         expect(page.get_by_label("Validation mode", exact=True)).to_be_visible()
         page.get_by_role("tab", name="Document").click()
         document = page.get_by_label("OpenAPI document", exact=True)
-        self.assertIn("/lab/products", document.input_value())
-        document.fill("openapi: 3.1.0")
+        expect(document).to_contain_text("openapi")
+        document.click()
+        page.keyboard.press("Control+a")
+        page.keyboard.insert_text("openapi: 3.1.0")
+        expect(document.locator(".syntax-key")).to_contain_text("openapi")
         page.get_by_role("tab", name="Settings").click()
         expect(document).to_be_hidden()
         rail.get_by_role("button", name="Stubs", exact=True).click()
         rail.get_by_role("button", name="OpenAPI", exact=True).click()
-        expect(document).to_have_value("openapi: 3.1.0")
+        expect(document).to_contain_text("openapi: 3.1.0")
         with page.expect_popup() as opened:
             page.get_by_role("link", name="Documentation for OpenAPI documents").first.click()
         expect(opened.value.locator("#contract")).to_be_visible()
@@ -324,6 +327,16 @@ class DemoLab(unittest.TestCase):
         page.get_by_role("button", name="Request log", exact=True).click()
         page.get_by_role("button", name="Back to stub").click()
         expect(page.get_by_label("Stub name", exact=True)).to_have_value("Keep my draft")
+
+    def test_workspace_operation(self):
+        self.open_editor()
+        page = self.page
+        page.get_by_role("button", name="Tree view").click()
+        page.get_by_role("button", name="Edit operation GET /lab/products").click()
+        document = page.get_by_label("OpenAPI document", exact=True)
+        expect(document).to_be_focused()
+        page.wait_for_function("() => window.getSelection().toString() === 'get'")
+        expect(page.get_by_role("button", name="Save document")).to_be_disabled()
 
     def test_tool_navigation(self):
         page = self.page
