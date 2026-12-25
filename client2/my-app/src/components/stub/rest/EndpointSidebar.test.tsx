@@ -3,7 +3,10 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { EndpointSidebar, type SidebarView } from './EndpointSidebar'
 
-vi.mock('@tanstack/react-router', () => ({Link: 'a'}))
+vi.mock('@tanstack/react-router', () => ({Link: 'a', useLocation: () => '/project/9/rest/stubs/2'}))
+vi.mock('@/main', () => ({BASE_URL: '/api/v1'}))
+vi.mock('@/utils/request', () => ({default: vi.fn()}))
+vi.mock('./ScenarioPanel', () => ({ResetState: () => <button>Reset state</button>}))
 vi.mock('./StatefulSet', () => ({default: () => <button>Create stateful set</button>}))
 vi.mock('@/components/generic/ProjectName', () => ({default: ({actions}: {actions: React.ReactNode}) => <div>{actions}</div>}))
 
@@ -11,7 +14,7 @@ function Workspace() {
   const [view, select] = useState<SidebarView>('list')
   const [folded, setFolded] = useState(false)
   const [showList, toggleList] = useState(false)
-  return <EndpointSidebar project="9" view={view} select={select} refresh={async () => {}}
+  return <EndpointSidebar project="9" count={1} view={view} select={select} refresh={async () => {}}
     showList={showList} toggleList={toggleList} folded={folded} setFolded={setFolded}
     panels={{list:<input aria-label="Filter" />, tools:<button>Record traffic</button>,
       scenarios:<button>Refresh states</button>, log:'Activity', chaos:'Faults', settings:'Access', history:'Versions', contract:'Specification'}}>

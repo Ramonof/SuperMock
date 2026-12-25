@@ -1,6 +1,6 @@
 import { Help } from './WorkspaceHelp'
-import type { ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { Link, useLocation } from '@tanstack/react-router'
 import {
   LuArrowUpRight, LuArrowLeft, LuBlocks, LuBookOpen, LuChevronLeft, LuClipboardList, LuHistory,
   LuListTree, LuPanelLeft, LuPlus, LuSettings, LuSlidersHorizontal, LuTriangleAlert, LuWorkflow, LuX,
@@ -31,6 +31,7 @@ type Props = {
   refresh: () => Promise<void>
   panels: Record<SidebarView, ReactNode>
   children: ReactNode
+  count: number
   folded: boolean
   setFolded: (state: boolean) => void
   showList: boolean
@@ -55,8 +56,14 @@ export function ProjectStatus({project, select}: Pick<Props, 'project' | 'select
   </div>
 }
 
-export function EndpointSidebar({project, view, select, refresh, panels, children, showList, toggleList, folded, setFolded}: Props) {
+export function EndpointSidebar({project, count, view, select, refresh, panels, children, showList, toggleList, folded, setFolded}: Props) {
   const editing = view === 'list'
+  const list = useRef<HTMLDivElement>(null)
+  const path = useLocation({select: location => location.pathname})
+  useEffect(() => {
+    const selected = list.current?.querySelector<HTMLElement>('.stub-row__link[data-status=active]')
+    selected?.scrollIntoView({block:'center', inline:'nearest'})
+  }, [path, count, showList])
   const params = {projectId: project}
   return <div className="endpoint-workspace">
     <nav className="endpoint-rail" aria-label="Project sections">
@@ -80,7 +87,7 @@ export function EndpointSidebar({project, view, select, refresh, panels, childre
     </header>
     <div className="stub-editor-layout" hidden={!editing} data-folded={folded} data-browsing={showList}>
       <aside className="endpoint-sidebar" aria-label="Endpoint list">
-        <div className="endpoint-scroll" onClick={event => {
+        <div ref={list} className="endpoint-scroll" onClick={event => {
           if (event.target instanceof Element && event.target.closest('a[href]')) toggleList(false)
         }}>{panels.list}</div>
         <div className="endpoint-actions">

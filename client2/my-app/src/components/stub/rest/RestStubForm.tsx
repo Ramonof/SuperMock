@@ -7,7 +7,7 @@ import StubSectionHeading from "./StubSectionHeading";
 import MountebankCopyFields, { readCopyDraft, serializeCopy } from "./MountebankCopyFields";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ClientIPField from "./ClientIPField";
-import MatcherFields from "./MatcherFields";
+import MatcherFields, { StubDescription } from "./MatcherFields";
 import WebhookFields from "./WebhookFields";
 import { RateLimitField } from "./RateLimitsPanel";
 import ResponseDelayFields, { type DelayDistribution, type ChunkedDelay } from "./ResponseDelayFields";
@@ -99,6 +99,7 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					onChange={(e) => setNewRestStubName(e.target.value)}
 					// ref={(input) => input && input.focus()}
 				/>
+				<StubDescription value={conditions} onChange={setConditions} />
 				<StubSectionHeading section="Request" />
 				<div className="stub-url-row">
 				<Select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="HTTP method">

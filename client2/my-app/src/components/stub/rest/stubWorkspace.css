@@ -222,3 +222,10 @@
   .endpoint-form .editor-actions button svg { display:none }
   .endpoint-form .editor-actions button.chakra-button[type=submit] { padding:6px 10px }
 }
+
+.stub-json-options > summary { font-size:13px; font-weight:600; color:var(--primary-strong); cursor:pointer }
+.stub-json-options[open] > .code-field { margin-top:10px }
+.endpoint-scroll .stub-row__link { scroll-margin-block:86px 8px }
+.endpoint-scroll .stub-navigation button[aria-pressed] { border:none; background:transparent; padding-inline:0; gap:6px; flex-basis:100%; justify-content:flex-start }
+.endpoint-scroll .stub-navigation button[aria-pressed]::before { content:""; border-radius:16px; background:var(--muted); width:29px; height:16px; border:2px solid var(--muted); box-shadow:inset -13px 0 var(--panel-solid) }
+.endpoint-scroll .stub-navigation button[aria-pressed=true]::before { background:var(--primary-strong); border-color:var(--primary-strong); box-shadow:inset 13px 0 var(--panel-solid) }

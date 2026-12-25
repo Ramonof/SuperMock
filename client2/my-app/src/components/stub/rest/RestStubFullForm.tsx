@@ -8,7 +8,7 @@ import StubSectionHeading from "./StubSectionHeading";
 import MountebankCopyFields, { readCopyDraft, serializeCopy } from "./MountebankCopyFields";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ClientIPField from "./ClientIPField";
-import MatcherFields from "./MatcherFields";
+import MatcherFields, { StubDescription } from "./MatcherFields";
 import WebhookFields from "./WebhookFields";
 import { RateLimitField } from "./RateLimitsPanel";
 import ResponseDelayFields, { type DelayDistribution, type ChunkedDelay } from "./ResponseDelayFields";
@@ -152,6 +152,7 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel
                         // ref={(input) => input && input.focus()}
                         textFillColor={color}
                     />
+                    <StubDescription value={conditions} onChange={setConditions} />
                     <StubSectionHeading section="Request" />
                     <HStack className="stub-url-row">
                         <Select aria-label="HTTP method" value={newRestStubMethod} onChange={(e) => setNewRestStubMethod(e.target.value)} color={color} width={'fit-content'}>
@@ -178,8 +179,11 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel
                         <RequestConditions value={conditions} onChange={setConditions} />
                         <ClientIPField conditions={conditions} onChange={setConditions} />
                         <CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
-                        <CodeField label="Query match" value={queryParams} onChange={setQueryParams}
-                            hint="Use JSON key/value pairs. An empty object matches any query." placeholder='{"page":"1"}' />
+                        <details className="stub-json-options" open={queryParams.trim() !== "{}" || undefined}>
+                            <summary>Exact query JSON</summary>
+                            <CodeField label="Query match" value={queryParams} onChange={setQueryParams}
+                                hint="Use JSON key/value pairs. An empty object matches any query." placeholder='{"page":"1"}' />
+                        </details>
                     </details>
                     <StubSectionHeading section="Response" />
                     <ResponseOptions type={newRestStubType} setType={setNewRestStubType} fault={fault} setFault={setFault}
@@ -189,10 +193,13 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel
                         <Input aria-label="Status code" type="number" min={100} max={599} value={responseStatus} onChange={(e) => setResponseStatus(Number(e.target.value))} />
                     </>}
                     <ResponseHeaderRows value={responseHeaders} onChange={setResponseHeaders} />
-                    <CodeField label="Response headers" hint="JSON object" value={responseHeaders} onChange={setResponseHeaders} placeholder='{"X-Request-Id":"abc123"}' />
-                    {isCopy && responseSequence.trim() !== "[]" && <Text fontSize="sm">Steps with their own response body override the copy rules below. Edit these steps in the sequence.</Text>}
-                    <CodeField label="Response sequence" value={responseSequence} onChange={setResponseSequence}
-                        hint="Responses cycle in array order." placeholder='[{"response_status":200},{"response_status":500}]' />
+                    <details className="stub-json-options" open={responseSequence.trim() !== "[]" || undefined}>
+                        <summary>Headers JSON and response sequence</summary>
+                        <CodeField label="Response headers" hint="JSON object" value={responseHeaders} onChange={setResponseHeaders} placeholder='{"X-Request-Id":"abc123"}' />
+                        {isCopy && responseSequence.trim() !== "[]" && <Text fontSize="sm">Steps with their own response body override the copy rules below. Edit these steps in the sequence.</Text>}
+                        <CodeField label="Response sequence" value={responseSequence} onChange={setResponseSequence}
+                            hint="Responses cycle in array order." placeholder='[{"response_status":200},{"response_status":500}]' />
+                    </details>
                     <Text color={color}>Response type</Text>
                     <RadioGroup isDisabled={files.busy} onChange={setNewRestStubType} value={newRestStubType}>
                         <Stack className="stub-response-types" direction="row" flexWrap="wrap">

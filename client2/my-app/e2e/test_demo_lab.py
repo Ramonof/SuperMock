@@ -130,6 +130,9 @@ class DemoLab(unittest.TestCase):
         page.get_by_title("Beautify Request conditions JSON").click()
         self.assertEqual(json.loads(conditions.input_value()), raw)
         self.assertTrue(conditions.evaluate("e => e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1"))
+        for summary in page.locator(".stub-json-options > summary").all():
+            if not summary.evaluate("s => s.parentElement.open"):
+                summary.click()
         for label in ("Query match", "Response headers", "Response sequence"):
             field = page.get_by_label(label, exact=True)
             field.fill('[{"code":200}]' if label == "Response sequence" else '{"name":"{{request.path}}"}')
@@ -275,6 +278,8 @@ class DemoLab(unittest.TestCase):
         page = self.page
         page.goto(f"{self.ui}/project/{self.lab}/rest/stubs/create")
         page.get_by_label("Stub name", exact=True).fill("Visual match")
+        page.get_by_role("button", name="Add description").click()
+        page.get_by_label("Stub description").fill("Preview for test traffic")
         page.get_by_label("Request path", exact=True).fill("/visual")
         page.get_by_role("button", name="Query param", exact=True).click()
         page.get_by_label("Query param 1 name").fill("mode")
@@ -295,6 +300,9 @@ class DemoLab(unittest.TestCase):
         page.wait_for_url("**/rest/stubs/" + str(result.value.json()["id"]))
         page.reload()
         expect(page.get_by_label("Negate Query param 1")).to_be_checked()
+        expect(page.get_by_label("Stub description")).to_have_value("Preview for test traffic")
+        expect(page.locator(".stub-row__link[data-status=active]")).to_be_in_viewport()
+        expect(page.get_by_label("Response headers", exact=True)).to_be_hidden()
         expect(page.get_by_label("Response header 1 value 1", exact=True)).to_have_value("west")
         url = self.mock + "/visual?mode="
         self.assertEqual(page.request.get(url + "ok").status, 404)

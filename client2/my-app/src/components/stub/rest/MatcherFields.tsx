@@ -161,3 +161,26 @@ function ScenarioFields({value, onChange}: Props) {
     {!!state && <button type="button" onClick={() => onChange(JSON.stringify({...rules,scenario:undefined},null,2))}>Remove scenario</button>}
   </details>
 }
+
+export function StubDescription({value, onChange}: Props) {
+  const rules = readObject(value)
+  const [expanded, setExpanded] = useState(false)
+  if (!rules || (rules.metadata !== undefined && !object(rules.metadata))) return null
+  const metadata = object(rules.metadata) ? rules.metadata : {}
+  if (metadata.description !== undefined && typeof metadata.description !== 'string') return null
+  const text = metadata.description ?? ''
+  if (!expanded && !text) return <div className="rule-buttons">
+    <button type="button" onClick={() => setExpanded(true)}><LuPlus />Add description</button>
+  </div>
+  function update(description:string) {
+    const next = {...metadata}
+    if (description) next.description = description
+    else delete next.description
+    onChange(JSON.stringify({...rules,metadata:Object.keys(next).length ? next : undefined},null,2))
+  }
+  return <div className="stub-description">
+    <label>Stub description<textarea rows={2} value={text}
+      onChange={e => {setExpanded(true); update(e.target.value)}} /></label>
+    <button type="button" aria-label="Remove description" onClick={() => {setExpanded(false); update('')}}><LuX /></button>
+  </div>
+}

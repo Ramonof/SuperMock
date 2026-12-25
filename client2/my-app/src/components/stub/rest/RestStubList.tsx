@@ -437,7 +437,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 			</div>
 		</>;
 	if (!sidebar) return <>{tools}{journal}{browser}</>;
-	return <EndpointSidebar project={ProjectId} view={view} select={selectView} refresh={refreshImported}
+	return <EndpointSidebar project={ProjectId} count={restStubs.length} view={view} select={selectView} refresh={refreshImported}
 		showList={showList} toggleList={setShowList} folded={folded} setFolded={setFolded}
 		panels={{
 			list: browser, tools, log: journal,
