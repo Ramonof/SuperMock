@@ -5,6 +5,8 @@ import DatabaseConnections from '@/components/project/DatabaseConnections'
 import SourceAccess from '@/components/project/SourceAccess'
 import Teams from '@/components/project/Teams'
 import Users from '@/components/project/Users'
+import ToolDialog from '@/components/tools/ToolDialog'
+import EnvironmentForm from '@/components/tools/EnvironmentForm'
 import ProjectList from '@/components/project/ProjectList'
 
 export const Route = createFileRoute('/_authenticated/projects')({ component: Projects })
@@ -21,6 +23,7 @@ function Projects() {
       </div>
       <ProjectForm onCreated={() => setDirectoryVersion(value => value + 1)} />
       <section className="directory-actions" aria-label="Workspace settings">
+        <ToolDialog title="New environment"><EnvironmentForm /></ToolDialog>
         <DatabaseConnections />
         <Users />
         <Teams />

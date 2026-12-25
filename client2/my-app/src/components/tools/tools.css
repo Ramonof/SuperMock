@@ -1,0 +1,37 @@
+.tool-trigger,.feature-dialog button,.feature-dialog a {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 12px;
+  border:1px solid var(--line); border-radius:9px; background:var(--panel-solid); color:var(--ink);
+  font-size:14px; font-weight:600; line-height:1.35; min-height:36px
+}
+.tool-group .tool-trigger { font-weight:550; font-size:13px; padding:7px 10px }
+.tool-trigger:hover,.feature-dialog :is(a,button):not(:disabled):hover { border-color:var(--primary); color:var(--primary); background:var(--primary-soft) }
+.feature-dialog {
+  width:min(790px,95vw); max-height:90dvh; border:1px solid var(--line); background:var(--panel-solid);
+  color:var(--ink); border-radius:18px; margin:auto; padding:0; box-shadow:0 20px 72px #10182844;
+  font-size:14px; font-weight:400; line-height:1.55; letter-spacing:normal; overflow:auto; overflow-wrap:anywhere
+}
+.feature-dialog::backdrop { background:#10182880; backdrop-filter:blur(4px) }
+.feature-dialog header { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:14px 20px; border-bottom:1px solid var(--line) }
+.feature-dialog h2 { font-size:20px; font-weight:700 }
+.feature-dialog h3,.feature-dialog legend { font-size:16px; font-weight:700; margin:0 }
+.feature-body { padding:clamp(14px,3vw,24px) }
+.feature-body,.feature-dialog :is(form,fieldset,.tool-stack) { display:grid; gap:14px; min-width:0; grid-template-columns:minmax(0,1fr) }
+.feature-dialog .tool-row { display:flex; flex-wrap:wrap; align-items:end; gap:10px }
+.feature-dialog .tool-row > label { flex:1 1 165px }
+.feature-dialog label { display:grid; gap:5px; font-weight:600; min-width:0; max-width:100% }
+.feature-dialog label:has(input:is([type=checkbox],[type=radio])) { display:flex; align-items:center; gap:8px }
+.feature-dialog :is(input:not([type=checkbox],[type=radio]),textarea,select) {
+  padding:9px; margin:0; width:100%; max-width:100%; min-width:0; font-weight:400; font-size:14px;
+  border:1px solid var(--line); color:var(--ink); background:var(--panel-solid); border-radius:8px
+}
+.feature-dialog input[type=checkbox] { accent-color:var(--primary); width:16px; height:16px }
+.feature-dialog :is(textarea,pre) { font:13px/1.5 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:45vh; overflow:auto }
+.feature-dialog :is(.tool-card,pre) { border-radius:10px; border:1px solid var(--line); padding:14px; min-width:0 }
+.feature-dialog :is(p,small) { color:var(--muted); font-size:14px; margin:0; font-weight:400 }
+.feature-dialog .tool-primary { background:var(--primary); color:var(--panel-solid); border-color:var(--primary) }
+.feature-dialog button:disabled { opacity:.5; cursor:not-allowed }
+.feature-dialog :is(.tool-danger,[role=alert]) { color:var(--danger); font-weight:600 }
+.feature-dialog [role=status] { color:var(--primary); font-weight:600 }
+.feature-dialog summary { font-weight:650; cursor:pointer }
+.feature-dialog details[open] > summary { margin-bottom:12px }
+@media(max-width:520px) { .feature-dialog .tool-row > label { flex-basis:100% } }
