@@ -239,6 +239,9 @@ func TestPersonalWorkspaceRoutes(t *testing.T) {
 	checkWireSettings(t, call, admin, old, strconv.Itoa(original.ID))
 	checkOIDCPortal(t, root, call, admin, member, original.ID)
 	checkWireState(t, call, admin, old, strconv.Itoa(original.ID))
+	t.Run("OperationCatalog", func(t *testing.T) {
+		checkOperationCatalog(t, workspaceTestCall(t, router), admin, old)
+	})
 	checkWireJournal(t, call, admin, old, strconv.Itoa(original.ID))
 	checkMetadataRead(t, call, admin, old, strconv.Itoa(original.ID))
 	must(root.SetProjectRole(ctx, original.ID, "user", member.ID, "write"))

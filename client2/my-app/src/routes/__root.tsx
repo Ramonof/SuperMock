@@ -3,6 +3,7 @@ import { createRootRouteWithContext, Link, Outlet, useLocation, useNavigate } fr
 import { IoMoon } from 'react-icons/io5'
 import { LuSun, LuUserRound } from 'react-icons/lu'
 
+import OperationBrowser from '@/components/generic/OperationBrowser'
 import { ShortcutButton, ShortcutProvider } from '@/components/generic/Shortcuts'
 import type { AuthState } from '@/context/auth'
 
@@ -33,6 +34,7 @@ function RootLayout() {
             <Link to="/projects" activeProps={{ className: 'active' }}>Projects</Link>
           </div>
           <div className="site-actions">
+            {auth.isAuthenticated && <OperationBrowser project={location.pathname.match(/^\/project\/(\d+)/)?.[1]} />}
             {auth.isAuthenticated && <ShortcutButton
               projects={() => navigate({ to: '/projects' })}
               sources={() => navigate({ to: '/projects', hash: 'data-sources' })}

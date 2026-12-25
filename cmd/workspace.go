@@ -48,6 +48,7 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 		if err != nil {
 			panic(err)
 		} // already validated on the primary router
+		registerOperationCatalog(api)
 		private[store] = workspaceHTTP{gateway, mocks}
 		return private[store]
 	}
@@ -126,6 +127,7 @@ func newWorkspaceHTTP(router *mux.Router, root *postgresql.Storage, grpcPort int
 	if err != nil {
 		panic(err)
 	}
+	registerOperationCatalog(api)
 	return gateway
 }
 
