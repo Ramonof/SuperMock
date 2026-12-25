@@ -1,3 +1,4 @@
+import WireProject from '@/components/tools/WireProject'
 import { useState } from 'react'
 import { createFileRoute, useLocation } from '@tanstack/react-router'
 import ProjectForm from '@/components/project/ProjectForm'
@@ -24,6 +25,7 @@ function Projects() {
       <ProjectForm onCreated={() => setDirectoryVersion(value => value + 1)} />
       <section className="directory-actions" aria-label="Workspace settings">
         <ToolDialog title="New environment"><EnvironmentForm /></ToolDialog>
+        <ToolDialog title="Import project"><WireProject /></ToolDialog>
         <DatabaseConnections />
         <Users />
         <Teams />

@@ -1,3 +1,5 @@
+import WireProject from '@/components/tools/WireProject'
+import ToolDialog from '@/components/tools/ToolDialog'
 import type { ChunkedDelay, DelayDistribution } from "./ResponseDelayFields";
 import { isAxiosError } from "axios";
 import { Flex, Spinner, Text, Button, Box } from "@chakra-ui/react";
@@ -268,6 +270,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 						<Button as="label" className="file-button">Import Postman<input type="file" accept=".json" onChange={importArchive("postman")} /></Button>
 						<MountebankImport key={"mb-" + ProjectId} project={ProjectId} />
 						<WireMockImport key={ProjectId} project={ProjectId} refresh={refreshImported} />
+						{standalone && <ToolDialog title="Replace mappings"><WireProject project={ProjectId} refresh={refreshImported} /></ToolDialog>}
 						<Button onClick={() => exportMappings("wiremock")}>Export WireMock</Button>
 					</section>
 				</div>

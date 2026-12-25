@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -46,6 +47,22 @@ func TestCORSPreflight(t *testing.T) {
 			}
 		} else if h.Get("Access-Control-Allow-Origin") != "" || h.Get("Access-Control-Allow-Credentials") != "" {
 			t.Fatal(h)
+		}
+	}
+}
+
+func TestWireMockVersionHeaderAccess(t *testing.T) {
+	handler := CORSMiddleware(slog.Default(), []string{"https://ui.example"})(http.NotFoundHandler())
+	for _, origin := range []string{"https://ui.example", "https://other.example"} {
+		for _, method := range []string{"OPTIONS", "GET"} {
+			req := httptest.NewRequest(method, "/api/v1/projects/4/wiremock", nil)
+			req.Header.Set("Origin", origin)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			allowed := origin == "https://ui.example"
+			if strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), "If-Match") != allowed || (rec.Header().Get("Access-Control-Expose-Headers") == "ETag") != allowed {
+				t.Fatal(origin, method, rec.Header())
+			}
 		}
 	}
 }

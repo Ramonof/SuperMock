@@ -381,7 +381,10 @@ func CORSMiddleware(log *slog.Logger, allowedOrigins []string) func(next http.Ha
 					w.Header().Set("Access-Control-Allow-Origin", origin)
 					w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS, PUT, PATCH, DELETE")
 					w.Header().Set("Access-Control-Allow-Headers",
-						"Accept, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization")
+						"Accept, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, If-Match")
+					if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+						w.Header().Set("Access-Control-Expose-Headers", "ETag")
+					}
 					log.Debug("CORS origin allowed", "origin", origin)
 				}
 			}
