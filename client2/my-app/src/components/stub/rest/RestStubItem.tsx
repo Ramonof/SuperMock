@@ -21,12 +21,12 @@ const RestStubItem = ({ Project: stub, sourceWarning, preview }: { preview?: boo
 
 	return (
 		<div className="stub-row">
-			{!preview && <span className="method-pill">{stub.method}</span>}
+			{!preview && <span className="method-pill" data-method={stub.method}>{stub.method}</span>}
 			<Link className="stub-row__link" to="/project/$projectId/rest/stubs/$stubId" params={{ projectId: String(stub.project_id), stubId: String(stub.id) }}>
 				<span className="stub-row__name">{stub.name}
                     {sourceWarning && <small className="stub-row__warning">{sourceWarning}</small>}
                 </span>
-				<span className="stub-row__request">{preview && <span className="method-pill">{stub.method}</span>}{readUrlMatch(stub).value}</span>
+				<span className="stub-row__request">{preview && <span className="method-pill" data-method={stub.method}>{stub.method}</span>}{readUrlMatch(stub).value}</span>
                 {preview && <span className="stub-preview" aria-hidden="true">
                     <strong>{stub.response_status || 200}</strong>
                     <code>{['proxy', 'base64', 'file-template', 'mountebank'].includes(stub.type)

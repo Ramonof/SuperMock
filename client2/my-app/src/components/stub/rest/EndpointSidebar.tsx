@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
 import {
   LuArrowUpRight, LuArrowLeft, LuBlocks, LuBookOpen, LuChevronLeft, LuClipboardList, LuHistory,
-  LuListTree, LuPanelLeft, LuPlus, LuSettings, LuSlidersHorizontal, LuTriangleAlert, LuWorkflow, LuX,
+  LuPlay, LuPanelLeft, LuPlus, LuSettings, LuSlidersHorizontal, LuTriangleAlert, LuWorkflow, LuX,
 } from 'react-icons/lu'
 import ProjectName from '@/components/generic/ProjectName'
 import { useQuery } from '@tanstack/react-query'
@@ -14,7 +14,7 @@ import type { ContractTab } from './OpenAPIContractPanel'
 import StatefulSet from './StatefulSet'
 
 const sections = {
-  list: ['Stubs', LuListTree],
+  list: ['Stubs', LuPlay],
   log: ['Request log', LuClipboardList],
   chaos: ['Chaos', LuTriangleAlert],
   settings: ['Settings', LuSettings],
@@ -69,16 +69,18 @@ export function EndpointSidebar({project, count, view, select, refresh, panels, 
     <nav className="endpoint-rail" aria-label="Project sections">
       {(Object.keys(sections) as SidebarView[]).map(key => {
         const [label, Icon] = sections[key]
-        return <button key={key} type="button" aria-pressed={view === key} aria-label={label}
+        return <button key={key} className={key === 'scenarios' ? 'rail-secondary' : undefined} type="button" aria-pressed={view === key} aria-label={label}
           onClick={() => { select(key); if (key === 'list' && editing) { setFolded(false); toggleList(!showList) } }}>
           <Icon aria-hidden /><span>{label}</span>
         </button>
       })}
-      <Link to="/project/$projectId" params={params}><LuBlocks aria-hidden /><span>Overview</span></Link>
-      <Link to="/projects"><LuArrowLeft aria-hidden /><span>All projects</span></Link>
     </nav>
     <header className="endpoint-head">
-      <ProjectName ProjectId={project} badges={<ProjectStatus project={project} select={select} />} actions={<>
+      <ProjectName ProjectId={project} editDescription={() => select('settings')}
+        shortcuts={<nav aria-label="Project shortcuts" className="project-shortcuts">
+          <Link to="/projects"><LuArrowLeft aria-hidden /> All projects</Link>
+          <Link to="/project/$projectId" params={params}><LuBlocks aria-hidden /> Overview</Link>
+        </nav>} badges={<ProjectStatus project={project} select={select} />} actions={<>
         <button className="http-toggle" type="button" onClick={() => select('tools')}>
           <LuSlidersHorizontal /> Record or import
         </button>

@@ -8,7 +8,7 @@ vi.mock('@/main', () => ({BASE_URL: '/api/v1'}))
 vi.mock('@/utils/request', () => ({default: vi.fn()}))
 vi.mock('./ScenarioPanel', () => ({ResetState: () => <button>Reset state</button>}))
 vi.mock('./StatefulSet', () => ({default: () => <button>Create stateful set</button>}))
-vi.mock('@/components/generic/ProjectName', () => ({default: ({actions}: {actions: React.ReactNode}) => <div>{actions}</div>}))
+vi.mock('@/components/generic/ProjectName', () => ({default: ({actions, shortcuts}: {actions: React.ReactNode, shortcuts:React.ReactNode}) => <div>{shortcuts}{actions}</div>}))
 
 function Workspace() {
   const [view, select] = useState<SidebarView>('list')
@@ -52,4 +52,16 @@ it('can fold the list while keeping the editor and project actions available', (
   expect(screen.getByRole('button',{name:'Record traffic'})).toBeTruthy()
   fireEvent.click(screen.getByRole('button',{name:'Back to stub'}))
   expect(screen.getByRole('textbox',{name:'Draft'})).toBeTruthy()
+})
+
+it('separates the project rail from workspace shortcuts and the stub browser', () => {
+  render(<Workspace />)
+  const rail = screen.getByRole('navigation', {name:'Project sections'})
+  expect([...rail.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))).toEqual([
+    'Stubs', 'Request log', 'Chaos', 'Settings', 'OpenAPI', 'Version history', 'Scenarios', 'Tools',
+  ])
+  expect(rail.contains(screen.getByLabelText('Filter'))).toBe(false)
+  const shortcuts = screen.getByRole('navigation', {name:'Project shortcuts'})
+  expect(shortcuts.contains(screen.getByText('Overview'))).toBe(true)
+  expect(shortcuts.contains(screen.getByText('All projects'))).toBe(true)
 })

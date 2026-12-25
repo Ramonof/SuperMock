@@ -27,7 +27,7 @@ export function useProjectSummary(ProjectId: string) {
 	})
 }
 
-export default function ProjectName({ ProjectId, actions, badges }: { badges?: React.ReactNode; ProjectId: string; actions?: React.ReactNode }) {
+export default function ProjectName({ ProjectId, actions, badges, shortcuts, editDescription }: { shortcuts?: React.ReactNode; editDescription?: () => void; badges?: React.ReactNode; ProjectId: string; actions?: React.ReactNode }) {
 	const { data: project } = useProjectSummary(ProjectId)
 	const [copy, setCopy] = useState('')
 	let base = project?.baseUrl
@@ -37,13 +37,17 @@ export default function ProjectName({ ProjectId, actions, badges }: { badges?: R
 		base = url.origin
 	}
 
+    if (actions && project && !base) base = new URL('/projects/' + ProjectId, BASE_URL).href
+
 	return <div className="project-name">
 		<div className="project-title-row">
 			<h1>{project?.name || 'Project workspace'}</h1>
             {badges}
 			{!actions && project?.role === 'admin' && <ProjectEditor key={ProjectId} id={ProjectId} project={project} />}
 		</div>
-		{project?.description && <p className="project-description">{project.description}</p>}
+		{shortcuts}
+        {project?.description ? <p className="project-description">{project.description}</p> :
+            editDescription && project?.role === 'admin' && <button type="button" className="project-description add-project-description" onClick={editDescription}>Add a description for this project</button>}
 		{base && <div className="project-host-url">
 			<span>{actions ? 'Base URL' : 'HTTP mock URL'}</span>
 			<code>{base}</code>

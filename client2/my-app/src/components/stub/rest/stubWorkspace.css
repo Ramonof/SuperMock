@@ -6,12 +6,12 @@
 .endpoint-workspace {
   --rail:58px; --action-height:58px; --gutter:20px;
   flex:1; min-height:0; display:grid; grid-template-columns:var(--rail) minmax(0,1fr);
-  grid-template-rows:auto minmax(0,1fr); background:var(--panel-solid); color:var(--ink);
+  grid-template-rows:auto minmax(0,1fr); background:var(--page); color:var(--ink);
 }
 .endpoint-workspace [hidden] { display:none !important }
 .endpoint-rail {
   grid-row:1 / -1; display:flex; flex-direction:column; align-items:center; gap:6px;
-  padding:14px 0; border-right:1px solid var(--line); background:var(--page); z-index:4;
+  padding:14px 0; border-right:1px solid var(--line); background:var(--panel-solid); z-index:4;
 }
 .endpoint-rail :is(a,button) {
   display:grid; place-items:center; position:relative; width:40px; height:40px;
@@ -22,14 +22,13 @@
 .endpoint-rail button[aria-pressed=true]::before {
   content:""; position:absolute; left:calc((40px - var(--rail))/2); height:22px; width:3px; background:var(--primary); border-radius:0 4px 4px 0;
 }
-.endpoint-rail a:first-of-type { margin-top:auto }
 .endpoint-rail span {
   position:absolute; left:calc(100% + 8px); padding:6px 10px; font-size:13px; font-weight:600; white-space:nowrap;
   background:var(--ink); color:var(--panel-solid); border-radius:7px; opacity:0; pointer-events:none;
 }
 .endpoint-rail :is(a,button):hover span { opacity:1; transition:opacity .1s .32s }
 .endpoint-rail :is(a,button):focus-visible span { opacity:1 }
-.endpoint-head { grid-column:2; border-bottom:1px solid var(--line); max-height:46dvh; overflow:auto }
+.endpoint-head { grid-column:2; max-height:46dvh; overflow:auto }
 .endpoint-head .project-name {
   width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
   margin:0; padding:14px var(--gutter); gap:8px 16px; font-size:14px; letter-spacing:normal;
@@ -37,13 +36,13 @@
 .endpoint-head .project-title-row { min-width:0; gap:8px }
 .endpoint-head .project-title-row h1 { font-size:22px; letter-spacing:-.035em; line-height:1.25 }
 .endpoint-head .project-edit { font-size:12px; padding:4px 8px }
-.endpoint-head .project-description { grid-column:1; font-size:13px; margin:0; max-height:3em; overflow:auto }
-.endpoint-head .project-host-url { grid-column:2; grid-row:1; font-size:12px; gap:6px }
+.endpoint-head .project-description { grid-column:1; grid-row:2; font-size:13px; margin:0; max-height:3em; overflow:auto }
+.endpoint-head .project-host-url { grid-column:2; grid-row:3; font-size:12px; gap:6px }
 .endpoint-head .project-host-url code {
   border:1px solid var(--line); border-radius:7px; padding:5px 9px; max-width:32vw;
   white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
 }
-.endpoint-head .http-tester { grid-column:1 / -1; margin:0; display:flex; flex-wrap:wrap; gap:7px }
+.endpoint-head .http-tester { grid-column:1; grid-row:3; margin:0; display:flex; flex-wrap:wrap; gap:7px }
 .endpoint-head .http-toggle { display:inline-flex; align-items:center; justify-content:center; gap:6px; margin:0; min-height:32px; padding:5px 10px; border-radius:7px; font-size:13px }
 .endpoint-head .http-toggle:first-child { background:var(--primary); color:var(--panel-solid); border-color:transparent }
 .endpoint-head .http-toggle:first-child svg { color:inherit }
@@ -55,31 +54,31 @@
 .endpoint-sidebar,.endpoint-form,.endpoint-form .stub-form {
   display:flex; flex-direction:column; min-height:0; min-width:0; gap:0; height:100%;
 }
-.endpoint-sidebar { border-right:1px solid var(--line); background:var(--page) }
+.endpoint-sidebar { background:var(--page) }
 .endpoint-form { position:relative }
 .endpoint-editor,.endpoint-scroll,.endpoint-section {
   flex:1; overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; scroll-padding-block:12px;
   scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:var(--muted) transparent;
   overflow-wrap:anywhere;
 }
-.endpoint-scroll { padding:12px; container-type:inline-size }
+.endpoint-scroll { padding:0 var(--gutter) 12px; container-type:inline-size }
 .endpoint-scroll .stub-navigation {
-  position:sticky; top:-12px; z-index:1; gap:6px; padding:12px 0 9px; background:var(--page); margin-top:-12px;
+  position:sticky; top:0; z-index:1; gap:5px 10px; padding:0 0 5px; background:var(--page);
 }
 .endpoint-scroll .stub-navigation input { flex-basis:110px; width:100%; padding:8px; border-radius:7px }
 .endpoint-scroll .stub-navigation button { display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:6px 8px; border-radius:7px; font-size:12px }
 .endpoint-scroll .stub-row { position:relative; display:block; border-radius:9px; padding:0; background:var(--panel-solid) }
 .endpoint-scroll .stub-row:has([data-status=active]) { border-color:var(--primary); box-shadow:inset 3px 0 var(--primary) }
 .endpoint-scroll .stub-row:hover { border-color:var(--primary) }
-.endpoint-scroll .stub-row__link { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; padding:12px }
-.endpoint-scroll .stub-row__name { padding-right:22px; font-size:14px; white-space:normal; line-height:1.35; overflow-wrap:anywhere }
-.endpoint-scroll .stub-row__request { white-space:normal; max-width:none; font-size:12px; line-height:1.6; overflow-wrap:anywhere }
+.endpoint-scroll .stub-row__link { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:13px }
+.endpoint-scroll .stub-row__name { font-size:14px; white-space:normal; line-height:1.35; overflow-wrap:anywhere }
+.endpoint-scroll .stub-row__request { white-space:normal; max-width:none; font-size:13px; font-weight:600; color:var(--ink); border-top:1px solid var(--line); padding-top:11px; line-height:1.6; overflow-wrap:anywhere }
 .endpoint-scroll .method-pill { margin-right:6px; font-size:10px; padding:2px 6px; min-width:0; border-radius:5px }
-.stub-preview { display:flex; gap:8px; min-width:0; color:var(--muted); font-size:12px; border-top:1px solid var(--line); padding-top:7px }
-.stub-preview code { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.stub-preview { display:grid; gap:4px; min-width:0; color:var(--muted); font-size:13px; border-top:1px solid var(--line); padding-top:10px }
+.stub-preview code { border:1px solid var(--line); border-radius:4px; padding:4px 6px; font-size:12px; color:var(--primary-strong); white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
 .endpoint-scroll .stub-delete { position:absolute; top:5px; right:4px; color:var(--muted) }
 .endpoint-scroll .stub-delete:hover { color:var(--danger) }
-.endpoint-editor { container-type:inline-size; padding:18px var(--gutter) 28px }
+.endpoint-editor { container-type:inline-size; padding:15px var(--gutter) 28px; background:var(--panel-solid); border:1px solid var(--line); border-radius:9px 9px 0 0; margin-inline:10px var(--gutter) }
 .endpoint-form .stub-details-title { display:flex; align-items:center; gap:10px; font-size:19px; font-weight:700; letter-spacing:-.03em; padding-left:19px }
 .stub-details-title span { font-size:12px; letter-spacing:0; color:var(--muted); font-weight:500 }
 .endpoint-form .stub-form h3 { margin-top:4px; padding:14px 0 0 }
@@ -90,7 +89,7 @@
 .request-options label { min-width:0 }
 .endpoint-actions {
   position:relative; display:flex; align-items:center; flex-shrink:0; flex-wrap:wrap; gap:8px;
-  min-height:var(--action-height); padding:9px 12px; border-top:1px solid var(--line); background:var(--panel-solid);
+  min-height:var(--action-height); padding:9px var(--gutter); border-top:1px solid var(--line); background:var(--panel-solid);
 }
 .endpoint-actions :is(a,button),.endpoint-form .endpoint-actions button.chakra-button[type=submit],
 .endpoint-section-title button,.mobile-list-open {
@@ -102,9 +101,9 @@
 .endpoint-actions a.add-stub { color:var(--primary-strong); border-color:var(--primary) }
 .endpoint-form .endpoint-actions button.chakra-button[type=submit] { background:var(--primary); border-color:transparent; color:var(--panel-solid); padding-inline:19px }
 .endpoint-actions [role=status] { font-size:12px; color:var(--primary-strong); overflow-wrap:anywhere }
-.endpoint-form .editor-actions { padding-inline:var(--gutter) }
+.endpoint-form .editor-actions { padding-inline:calc(var(--gutter) + 10px) }
 .endpoint-form .endpoint-fold {
-  z-index:2; position:absolute; left:0; top:17px; padding:7px 4px; border:1px solid var(--line);
+  z-index:2; position:absolute; left:10px; top:13px; padding:7px 4px; border:1px solid var(--line);
   border-left:0; border-radius:0 8px 8px 0; color:var(--muted); background:var(--page);
 }
 .endpoint-fold[aria-expanded=false] svg { transform:rotate(180deg) }
@@ -128,7 +127,7 @@
   .endpoint-scroll .stub-navigation input { flex-basis:75px }
   .endpoint-scroll .stub-navigation button { min-height:30px }
   .endpoint-scroll .stub-row__link { padding:10px; gap:6px }
-  .endpoint-scroll .stub-row__name { font-size:13px; padding-right:24px }
+  .endpoint-scroll .stub-row__name { font-size:13px }
   .endpoint-actions { padding:7px; gap:5px }
   .endpoint-actions :is(a,button) { font-size:12px; padding:6px; min-height:32px }
   .endpoint-head .project-name { gap:5px; padding-block:9px }
@@ -167,8 +166,8 @@
   .endpoint-head { max-height:30dvh }
 }
 
-.endpoint-rail button:nth-child(7) { margin-top:10px }
-.endpoint-rail button:nth-child(7)::after { content:""; position:absolute; top:-8px; width:70%; border-top:1px solid var(--line) }
+.endpoint-rail .rail-secondary { margin-top:auto }
+.endpoint-rail .rail-secondary::after { content:""; position:absolute; top:-8px; width:70%; border-top:1px solid var(--line) }
 .endpoint-head .project-host-url { align-items:center }
 .project-status { display:flex; flex-wrap:wrap; gap:6px }
 .project-status button {
@@ -215,7 +214,6 @@
 .workspace-settings .request-log fieldset fieldset input[type=checkbox] { width:auto }
 
 .stub-form div.stub-url-row { display:flex; gap:10px; align-items:center }
-.endpoint-scroll .stub-row__name { padding-right:0 }
 .endpoint-actions .delete-current { color:var(--danger); border-color:color-mix(in srgb,var(--danger) 45%,var(--line)) }
 .endpoint-actions .delete-current:hover { background:color-mix(in srgb,var(--danger) 9%,var(--panel-solid)) }
 @media(max-width:760px) {
@@ -229,3 +227,39 @@
 .endpoint-scroll .stub-navigation button[aria-pressed] { border:none; background:transparent; padding-inline:0; gap:6px; flex-basis:100%; justify-content:flex-start }
 .endpoint-scroll .stub-navigation button[aria-pressed]::before { content:""; border-radius:16px; background:var(--muted); width:29px; height:16px; border:2px solid var(--muted); box-shadow:inset -13px 0 var(--panel-solid) }
 .endpoint-scroll .stub-navigation button[aria-pressed=true]::before { background:var(--primary-strong); border-color:var(--primary-strong); box-shadow:inset 13px 0 var(--panel-solid) }
+
+.project-shortcuts { grid-area:1/2; display:flex; align-items:center; justify-content:flex-end; gap:16px; font-size:13px; color:var(--muted) }
+.project-shortcuts a { display:inline-flex; align-items:center; gap:6px }
+.project-shortcuts a:hover,.endpoint-head .add-project-description { color:var(--primary-strong) }
+.endpoint-head .add-project-description { justify-self:start; text-align:left }
+.endpoint-head .project-host-url { justify-self:end; min-width:0 }
+.endpoint-head .project-host-url code { font-size:13px; background:var(--panel-solid) }
+.endpoint-head .http-tester:has(.http-panel:not([hidden])) { grid-column:1/-1 }
+.endpoint-head .project-name:has(.http-panel:not([hidden])) .project-host-url { grid-row:2 }
+.endpoint-scroll .method-pill[data-method=GET] { color:light-dark(#03658b,#74d9ff); background:light-dark(#dbf4ff,#123948) }
+.endpoint-scroll .method-pill[data-method=PUT] { color:light-dark(#805018,#ffd189); background:light-dark(#fff1da,#47331a) }
+.endpoint-scroll .method-pill[data-method=DELETE] { color:var(--danger); background:color-mix(in srgb,var(--danger) 10%,transparent) }
+.endpoint-scroll .method-pill[data-method=PATCH] { color:light-dark(#7227bf,#dbbaff); background:light-dark(#f1e6ff,#382356) }
+@media(min-width:901px) {
+  .endpoint-workspace { --rail:62px; --gutter:22px }
+  .endpoint-head .project-title-row h1 { font-size:25px }
+  .endpoint-head .project-name { gap:9px 16px; padding-bottom:19px }
+  .endpoint-head .project-host-url code { max-width:28vw }
+  .endpoint-scroll .stub-navigation button[aria-pressed] { min-height:29px }
+  .endpoint-form .stub-form input[aria-label="Stub name"] { max-width:580px }
+}
+@media(max-width:900px) {
+  .endpoint-editor { margin:0 6px; padding-inline:10px }
+  .endpoint-form .endpoint-fold { left:6px }
+  .endpoint-form .editor-actions { padding-inline:10px }
+  .endpoint-scroll .stub-row__request,.stub-preview { padding-top:6px }
+  .project-shortcuts { font-size:12px; gap:7px }
+}
+@media(max-width:730px) {
+  .project-shortcuts { grid-area:auto; justify-content:flex-start }
+  .endpoint-head .project-host-url,.endpoint-head .project-name:has(.http-panel:not([hidden])) .project-host-url { grid-area:auto; justify-self:start; max-width:100% }
+  .endpoint-head .project-description,.endpoint-head .http-tester { grid-area:auto }
+  .endpoint-head .project-name { grid-auto-flow:row }
+  .endpoint-head .project-title-row { order:-1 }
+  .endpoint-head .project-host-url code { background:transparent }
+}

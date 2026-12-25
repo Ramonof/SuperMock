@@ -3448,7 +3448,7 @@ paths:
             page.locator('form.stub-form button[type="submit"]').click()
             expect(page.get_by_role("button", name="Save", exact=True)).to_be_visible()
             check_layout("edit")
-            tabs.get_by_role("link", name="All projects").click()
+            page.get_by_role("navigation", name="Project shortcuts").get_by_role("link", name="All projects").click()
             expect(link).to_be_visible()
             page.get_by_role("link", name="My profile").click()
             page.get_by_role("button", name="View usage").click()
