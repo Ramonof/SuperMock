@@ -2258,7 +2258,7 @@ class RestWorkflow(unittest.TestCase):
         page.get_by_role("button", name="Record traffic").click()
 
     def check_binary_journal(self, page, target, journal, auth):
-        toggle = page.get_by_label("Include binary request bodies")
+        toggle = page.get_by_role("checkbox", name="Include binary request and response bodies", exact=True)
         def include_binary(enabled):
             with page.expect_response(lambda res: res.url.endswith("/journal-settings") and res.request.method == "PUT") as change:
                 toggle.set_checked(enabled)
