@@ -194,6 +194,32 @@ class DemoLab(unittest.TestCase):
         expect(panel.get_by_label("Find recipient")).to_be_visible()
         expect(panel.get_by_label("Authentication method")).to_have_count(1)
 
+    def test_workspace_chaos(self):
+        self.open_editor()
+        page = self.page
+        page.get_by_role("button", name="Chaos disabled").click()
+        panel = page.locator(".workspace-settings")
+        panel.get_by_label("Project delay mode").select_option("uniform")
+        expect(panel.get_by_label("Maximum delay (ms)")).to_be_visible()
+        panel.get_by_label("Project delay mode").select_option("none")
+        slider = panel.get_by_role("slider", name="Percentage of failures")
+        panel.get_by_label("Affected requests (%)").fill("100")
+        expect(slider).to_have_value("100")
+        panel.get_by_label("Enable chaos").check()
+        for name in ("Close socket", "Reset socket", "Invalid HTTP headers", "Long delay", "HTTP error status"):
+            panel.get_by_role("checkbox", name=name, exact=True).uncheck()
+        save = panel.get_by_text("Save chaos settings", exact=True)
+        expect(save).to_be_disabled()
+        panel.get_by_label("HTTP error status").check()
+        panel.get_by_label("HTTP error codes").fill("503")
+        save.click()
+        expect(page.get_by_role("button", name="Chaos enabled")).to_be_visible()
+        self.assertEqual(page.request.get(self.mock + "/lab/products").status, 503)
+        panel.get_by_label("Enable chaos").uncheck()
+        save.click()
+        expect(page.get_by_role("button", name="Chaos disabled")).to_be_visible()
+        self.assertEqual(page.request.get(self.mock + "/lab/products").status, 200)
+
     def test_tool_navigation(self):
         page = self.page
         for width in (1360, 390):

@@ -270,7 +270,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 						<Button aria-expanded={showSources} onClick={() => setShowSources(!showSources)}>{showSources ? "Hide CSV sources" : "Show CSV sources"}</Button>
 						<Button aria-expanded={showDatabaseSources} onClick={() => setShowDatabaseSources(!showDatabaseSources)}>Database sources</Button>
 						<Button aria-expanded={showLimits} onClick={() => sidebar ? selectView("settings") : setShowLimits(!showLimits)}>Rate limits</Button>
-						<Button aria-expanded={showDelay} onClick={() => setShowDelay(!showDelay)}>Project delay</Button>
+						<Button aria-expanded={showDelay} onClick={() => sidebar ? selectView("chaos") : setShowDelay(!showDelay)}>Project delay</Button>
 						{!sidebar && <Button aria-expanded={showChaos} onClick={() => setShowChaos(!showChaos)}>Project chaos</Button>}
 					</section>
 					<section className="tool-group">
@@ -427,7 +427,7 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 			list: browser, tools, log: journal,
 			settings: showSettings && <EndpointSettings project={ProjectId} />,
 			scenarios: showScenarios && <ScenarioPanel project={ProjectId} />,
-			chaos: showChaos && <ChaosPanel project={ProjectId} />,
+			chaos: showChaos && <ChaosPanel workspace project={ProjectId} />,
 			contract: showContract && <OpenAPIContractPanel tab={contractTab} onTab={setContractTab} project={ProjectId} target={operationTarget} />,
 			history: view === "history" && <div className="project-tools"><ProjectVersions project={ProjectId} expanded /></div>,
 		}}>

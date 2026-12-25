@@ -207,3 +207,9 @@
 .workspace-settings .request-log fieldset fieldset { display:flex; align-items:end; flex-wrap:wrap; gap:8px }
 .workspace-settings .request-log fieldset fieldset label { display:grid; flex:1 1 130px; min-width:0; margin:0 }
 .workspace-settings fieldset fieldset :is(input,select) { width:100% }
+
+.workspace-settings .request-log .chaos-slider { display:grid; gap:8px; max-width:540px }
+.workspace-settings .chaos-slider input[type=range] { width:100%; padding:0; accent-color:var(--primary) }
+.workspace-settings .request-log fieldset fieldset > div { display:flex; align-items:center; max-width:100% }
+.workspace-settings .request-log fieldset fieldset > div label { display:flex; flex-wrap:nowrap; white-space:nowrap }
+.workspace-settings .request-log fieldset fieldset input[type=checkbox] { width:auto }
