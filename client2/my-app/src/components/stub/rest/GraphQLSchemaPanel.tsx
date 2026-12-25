@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Box, Button, Text } from "@chakra-ui/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { BASE_URL } from "@/main";
 import apiClient from "@/utils/request";
@@ -13,6 +13,11 @@ type Schema = {document: string; federated: boolean; revision: string};
 export default function GraphQLSchemaPanel({ project }: { project: string }) {
     const url = BASE_URL + `/projects/${project}/graphql-schema`;
     const key = ["graphqlSchema", project];
+    const client = useQueryClient();
+    // Schema, recording, validation and generation share a single server revision.
+    function refreshGeneration() {
+        void client.invalidateQueries({queryKey: ["graphqlGeneration", url]});
+    }
     const [draft, setDraft] = useState<Schema>();
     const [reading, setReading] = useState(false);
     const [fileError, setFileError] = useState("");
@@ -34,7 +39,8 @@ export default function GraphQLSchemaPanel({ project }: { project: string }) {
             else await apiClient({ url, method: "PUT", params: {federation: federated, revision}, data: document, headers: { "Content-Type": "application/graphql" } });
             return document;
         },
-        onSuccess: async () => {
+        onSuccess: async (document) => {
+            if (document !== null) refreshGeneration();
             const result = await schema.refetch();
             if (result.isSuccess) setDraft(undefined);
             setFileError("");
@@ -52,6 +58,7 @@ export default function GraphQLSchemaPanel({ project }: { project: string }) {
         }
     }
     function refreshRevision() {
+        refreshGeneration();
         void schema.refetch();
     }
     async function readFile(file?: File) {
@@ -64,9 +71,9 @@ export default function GraphQLSchemaPanel({ project }: { project: string }) {
         finally { setReading(false); }
     }
     const busy = !schema.isSuccess || schema.isFetching || reading || change.isPending;
-    return <Box className="request-log" aria-label="Project GraphQL schema">
+    return <Box id="graphql" className="request-log" aria-label="Project GraphQL schema">
         {schema.data?.document && <Text>GraphQL endpoint <code>/projects/{project}/graphql</code></Text>}
-        {schema.data?.document && <GraphQLGenerationPanel url={url} onSaved={refreshRevision} />}
+        {schema.data?.document && <GraphQLGenerationPanel url={url} onSaved={() => void schema.refetch()} />}
         {schema.data?.document && <GraphQLValidationMode url={url} onSaved={refreshRevision} />}
         {schema.data?.document && <GraphQLRecording url={url} onSaved={refreshRevision} />}
         {schema.isLoading && <Text>Loading schema…</Text>}
@@ -77,7 +84,7 @@ export default function GraphQLSchemaPanel({ project }: { project: string }) {
             event.target.value = "";
             void readFile(file);
         }} /></label>
-        <label>Schema definition (SDL)
+        <label className="graphql-editor">Schema definition (SDL)
             <textarea rows={10} value={value} disabled={busy} onChange={event => current && setDraft({...current, document: event.target.value})} />
         </label>
         <Button disabled={busy || conflict || !value.trim() || (value === schema.data?.document && federated === schema.data?.federated)} onClick={() => change.mutate(value)}>Save schema</Button>

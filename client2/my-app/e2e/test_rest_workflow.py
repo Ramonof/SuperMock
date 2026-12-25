@@ -4670,8 +4670,15 @@ paths:
                 self.assertEqual(page.request.get(settings_url, headers=auth).json()["listSize"], 2)
                 self.assertEqual(page.request.put(management + "/graphql-schema", headers=auth, data=schema).status, 204)
                 self.assertEqual([b["title"] for b in generated_books()], ["Warehouse"] * 2)
-                with page.expect_response(lambda r: r.request.method == "PUT" and "view=generation" in r.url):
-                    page.get_by_role("button", name="Restore defaults").click()
+                # The external schema update advanced the revision. Never overwrite it silently.
+                restore = page.get_by_role("button", name="Restore defaults")
+                with page.expect_response(lambda r: r.request.method == "PUT" and "view=generation" in r.url) as stale:
+                    restore.click()
+                self.assertEqual(stale.value.status, 409)
+                page.get_by_role("button", name="Reload saved settings").click()
+                with page.expect_response(lambda r: r.request.method == "PUT" and "view=generation" in r.url) as restored:
+                    restore.click()
+                self.assertTrue(restored.value.ok, restored.value.text())
                 self.assertEqual(len(generated_books()), 3)
                 manual = {"name": "Chosen response", "request": {"urlPath": "/graphql", "method": "POST"},
                           "response": {"status": 202, "body": "queued"}}
