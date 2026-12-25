@@ -1,0 +1,24 @@
+.rule-builder { display:grid; min-width:0; gap:10px; container-type:inline-size }
+.rule-builder legend, .rule-builder summary { font-size:14px; font-weight:600; margin-bottom:6px }
+.rule-builder summary { color:var(--primary-strong); cursor:pointer }
+.rule-builder details p { color:var(--muted); margin-block:8px; font-size:13px }
+.rule-builder .rule-row { display:flex; gap:7px; align-items:center; flex-wrap:wrap; min-width:0 }
+.rule-builder .rule-row > :is(input,select) { flex:1 1 125px; padding:7px 8px; min-width:0; max-width:100%; font-size:13px }
+.rule-builder .rule-row > .rule-not { display:flex; align-items:center; gap:5px; font-size:12px }
+.rule-builder .rule-row > button { display:flex; padding:6px; color:var(--muted) }
+.rule-builder .rule-row > button:hover { color:var(--danger) }
+.rule-buttons { display:flex; flex-wrap:wrap; gap:6px }
+.rule-buttons button, .rule-builder details > button,.rule-builder .rule-action {
+  display:inline-flex; align-items:center; gap:4px; border:1px solid var(--line); border-radius:7px;
+  color:var(--primary-strong); background:var(--panel-solid); font-size:13px; font-weight:550; padding:6px 9px;
+}
+.rule-buttons button:disabled { opacity:.48; cursor:not-allowed }
+.rule-buttons button:hover:not(:disabled) { background:var(--primary-soft); border-color:var(--primary) }
+.rule-row .code-field { flex:1 1 100% }
+@container (max-width:530px) {
+  .rule-builder .rule-row { padding:9px; border:1px solid var(--line); border-radius:9px; background:var(--panel-muted) }
+  .rule-builder .rule-row > input:first-child { flex-basis:100% }
+  .rule-builder .rule-row > select { flex-basis:calc(100% - 72px) }
+  .rule-builder .rule-row > .rule-not { flex-basis:55px }
+  .rule-buttons button { font-size:12px; padding:6px 7px }
+}

@@ -7,7 +7,7 @@ import StubSectionHeading from "./StubSectionHeading";
 import MountebankCopyFields, { readCopyDraft, serializeCopy } from "./MountebankCopyFields";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ClientIPField from "./ClientIPField";
-import ExpressionMatcherField from "./ExpressionMatcherField";
+import MatcherFields from "./MatcherFields";
 import WebhookFields from "./WebhookFields";
 import { RateLimitField } from "./RateLimitsPanel";
 import ResponseDelayFields, { type DelayDistribution, type ChunkedDelay } from "./ResponseDelayFields";
@@ -159,12 +159,12 @@ const RestStubFullForm = ({ ProjectId, StubId, restStubs, setRestStubs, onCancel
                                 <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
                             </label>
                         </div>
+                        <MatcherFields value={conditions} onChange={setConditions} template={urlMode === "pathTemplate"} />
                         <RequestConditions value={conditions} onChange={setConditions} />
                         <ClientIPField conditions={conditions} onChange={setConditions} />
                         <CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
                         <CodeField label="Query match" value={queryParams} onChange={setQueryParams}
                             hint="Use JSON key/value pairs. An empty object matches any query." placeholder='{"page":"1"}' />
-                        <ExpressionMatcherField conditions={conditions} onChange={setConditions} />
                     </details>
                     <StubSectionHeading section="Response" />
                     {!isProxy && !(isCopy && copy.statusCode) && <>

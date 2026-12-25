@@ -15,6 +15,6 @@ export default function ExpressionMatcherField({conditions, onChange}: Props) {
                 const next = {...rules};
                 if (text) next.expression = text;
                 else delete next.expression;
-                onChange(Object.keys(next).length ? JSON.stringify(next, null, 2) : "");
+                onChange(JSON.stringify(next, null, 2));
             }} />;
 }

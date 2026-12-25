@@ -6,7 +6,7 @@ import StubSectionHeading from "./StubSectionHeading";
 import MountebankCopyFields, { readCopyDraft, serializeCopy } from "./MountebankCopyFields";
 import ProxyResponseFields, { readProxyDraft, serializeProxy } from "./ProxyResponseFields";
 import ClientIPField from "./ClientIPField";
-import ExpressionMatcherField from "./ExpressionMatcherField";
+import MatcherFields from "./MatcherFields";
 import WebhookFields from "./WebhookFields";
 import { RateLimitField } from "./RateLimitsPanel";
 import ResponseDelayFields, { type DelayDistribution, type ChunkedDelay } from "./ResponseDelayFields";
@@ -112,13 +112,13 @@ const RestStubForm = ({ ProjectId, initial }: { ProjectId: string; initial?: Ret
 					onChange={(e) => setNewRestStubPath(e.target.value)}
 					// ref={(input) => input && input.focus()}
 				/>
+				<MatcherFields value={conditions} onChange={setConditions} template={urlMode === "pathTemplate"} />
 				<RequestConditions value={conditions} onChange={setConditions} />
 				<ClientIPField conditions={conditions} onChange={setConditions} />
 				<CSVBindingFields project={ProjectId} conditions={conditions} onChange={setConditions} />
 				<label>Priority (1 is highest)
 				    <Input type="number" required min={1} max={2147483647} value={priority} onChange={(e) => setPriority(Number(e.target.value))} />
 				</label>
-				<ExpressionMatcherField conditions={conditions} onChange={setConditions} />
 				<StubSectionHeading section="Response" />
 				{!isProxy && !(isCopy && copy.statusCode) && <>
 					<Text>Status code</Text>

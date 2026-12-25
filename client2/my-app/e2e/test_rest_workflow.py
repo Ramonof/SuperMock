@@ -1181,6 +1181,7 @@ class RestWorkflow(unittest.TestCase):
             {"operation": "SET_VARIABLE", "key": "label", "value": "booked"},
             {"operation": "SET", "key": "status", "context": key, "value": "{{request.query.item}}"}]}))
         expression = "{{neq request.query.item.[0] 'skip'}}"
+        page.get_by_role("button", name="Expression matcher", exact=True).click()
         page.get_by_label("Request match expression").fill(expression)
         page.get_by_role("button", name="Add webhook", exact=True).click()
         hook = page.get_by_role("group", name="Webhook 1", exact=True)
