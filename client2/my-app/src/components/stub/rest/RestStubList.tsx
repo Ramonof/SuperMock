@@ -1,3 +1,4 @@
+import { LuRefreshCw } from "react-icons/lu";
 import StubLanding from "./StubLanding";
 import { Link } from "@tanstack/react-router";
 import RequestTable from "./RequestTable";
@@ -303,17 +304,25 @@ const RestStubList = ({ ProjectId, restStubs, setRestStubs, initialTarget, stand
 			{showGraphQL && <GraphQLSchemaPanel key={ProjectId} project={ProjectId} />}
 		</>;
 	const journal = showLogs && <Box id="request-log" role="region" aria-label="Request log" tabIndex={-1} ref={log} className="request-log">
-					<Button type="button" disabled={!validFilters || fetchingLog} onClick={() => void refreshLog()}>
-						Refresh request log
-					</Button>
-					<label>Show requests <select value={matchFilter} onChange={(event) => setMatchFilter(event.target.value)}>
-						<option value="">All</option>
-						<option value="true">Matched</option>
-						<option value="false">Unmatched</option>
-					</select></label>
-					<label>Log method <input value={methodFilter} onChange={e => setMethodFilter(e.target.value.toUpperCase())} /></label>
-					<label>Search log <input type="search" placeholder="Path, method, status, body or diagnostics" value={searchFilter} onChange={e => setSearchFilter(e.target.value)} /></label>
-					<details open={!sidebar || undefined}>
+					<div className="journal-controls">
+                        <label>Show requests
+                            <select value={matchFilter} onChange={event => setMatchFilter(event.target.value)}>
+                                <option value="">All</option>
+                                <option value="true">Matched</option>
+                                <option value="false">Unmatched</option>
+                            </select>
+                        </label>
+                        <Button type="button" disabled={!validFilters || fetchingLog} onClick={() => void refreshLog()}>
+                            <LuRefreshCw aria-hidden /> Refresh request log
+                        </Button>
+                        <label>Log method
+                            <input placeholder="Any method" value={methodFilter} onChange={e => setMethodFilter(e.target.value.toUpperCase())} />
+                        </label>
+                        <label>Search log
+                            <input type="search" placeholder="Path, method, status, body or diagnostics" value={searchFilter} onChange={e => setSearchFilter(e.target.value)} />
+                        </label>
+                    </div>
+                    <details open={!sidebar || undefined}>
                         <summary>Advanced filters and recording</summary>
                         <JournalCaptureSettings key={ProjectId} project={ProjectId} />
                     <label>Recorded body patterns <textarea placeholder={'[{"matchesJsonPath":"$.order.id"}]'} value={bodyPatterns} onChange={e => setBodyPatterns(e.target.value)} /></label>

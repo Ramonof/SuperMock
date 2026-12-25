@@ -1,8 +1,35 @@
 .endpoint-section .request-log#request-log { padding:0; border:0; background:none; box-shadow:none }
 .endpoint-section #request-log > details { padding:8px 0; border-bottom:1px solid var(--line); margin-bottom:8px }
 .endpoint-section #request-log summary { cursor:pointer; font-weight:600; color:var(--primary-strong) }
-.endpoint-section #request-log > label { display:inline-grid; gap:4px; font-size:13px; color:var(--muted) }
-.endpoint-section #request-log > label input { width:100% }
+#request-log { container-type:inline-size }
+.journal-controls {
+  display:grid; align-items:end; gap:12px; margin-bottom:10px;
+  grid-template-columns:minmax(140px, 1fr) auto minmax(128px, 1fr) minmax(200px, 2.6fr);
+}
+#request-log .journal-controls label {
+  display:grid; gap:5px; margin:0; color:var(--muted); font-size:13px; font-weight:600; min-width:0;
+}
+#request-log .journal-controls :is(input,select,button) {
+  margin:0; min-width:0; height:38px; width:100%; border-radius:8px; font-size:14px; font-weight:400;
+}
+#request-log .journal-controls button {
+  gap:7px; padding:0 13px; font-weight:600; white-space:nowrap; background:var(--primary-soft);
+  border:1px solid transparent; color:var(--primary-strong);
+}
+#request-log .journal-controls button:enabled:hover { border-color:var(--primary) }
+@container (max-width:720px) {
+  .journal-controls { grid-template-columns:minmax(0,1fr) minmax(max-content,1.5fr); gap:8px 10px }
+  #request-log .journal-controls button { font-size:13px; padding-inline:8px }
+}
+@container (max-width:360px) {
+  .journal-controls { grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) }
+  #request-log .journal-controls button { font-size:12px; padding-inline:4px }
+  #request-log .journal-controls button svg { display:none }
+  #request-log .journal-controls :is(input,select) { font-size:13px; padding-inline:6px }
+}
+@container (max-width:265px) {
+  .journal-controls { grid-template-columns:minmax(0,1fr) }
+}
 .traffic-table { container-type:inline-size; margin-top:12px }
 .traffic-table table { width:100%; text-align:left; font-size:14px; border-collapse:collapse }
 .traffic-table th,.traffic-table td { padding:12px 8px; border-bottom:1px solid var(--line); vertical-align:top }

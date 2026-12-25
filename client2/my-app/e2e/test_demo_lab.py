@@ -261,6 +261,17 @@ class DemoLab(unittest.TestCase):
         for width in (1360, 590, 390):
             page.set_viewport_size({"width": width, "height": 686})
             self.assertTrue(page.locator(".endpoint-section:visible").evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
+            refresh = page.get_by_role("button", name="Refresh request log")
+            match = page.get_by_role("combobox", name="Show requests", exact=True)
+            expect(match).to_be_visible()
+            refresh_box, match_box = page.locator(".journal-controls").evaluate("""el =>
+                ['button', 'select'].map(tag => el.querySelector(tag).getBoundingClientRect().toJSON())""")
+            for key in ("y", "height"):
+                self.assertAlmostEqual(refresh_box[key], match_box[key], delta=1)
+            self.assertLessEqual(match_box["x"] + match_box["width"], refresh_box["x"])
+            self.assertTrue(refresh.evaluate("b => b.scrollWidth <= b.clientWidth"))
+            with page.expect_response(lambda r: r.url.startswith(self.url + "/stub-requests?")):
+                refresh.click()
             detail = page.get_by_role("dialog", name="Request @")
             for index in (0, 1, 3, 4, 5):
                 row.get_by_role("cell").nth(index).click()
