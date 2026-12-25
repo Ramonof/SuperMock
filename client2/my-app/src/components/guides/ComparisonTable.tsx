@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { LuArrowRight, LuArrowUpRight } from 'react-icons/lu'
+import { LuArrowRight } from 'react-icons/lu'
 import type { Comparison } from './comparison'
 import './comparison.css'
 
@@ -29,10 +29,5 @@ export default function ComparisonTable({data, title}: {data: Comparison, title:
         </tr>)}
       </tbody>
     </table>
-    <div className="comparison-sources">
-      <span>Справка WireMock</span>
-      {Object.entries(data.sources).map(([name, url]) =>
-        <a key={url} href={url} target="_blank" rel="noopener noreferrer">{name} <LuArrowUpRight aria-hidden /></a>)}
-    </div>
   </div>
 }

@@ -96,7 +96,6 @@
 .compare-detail nav a[aria-current] { color:var(--primary-strong); background:var(--primary-soft) }
 .compare-summary { margin-bottom:16px; color:var(--muted); font-size:15px }
 .compare-detail .guide-comparison table { font-size:15px }
-.compare-detail .comparison-sources { margin-top:18px }
 .compare-note { color:var(--muted); font-size:14px; margin-top:10px }
 .compare-why { background:var(--page); border-block:1px solid var(--line) }
 .compare-benefits { gap:5% }

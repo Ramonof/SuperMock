@@ -22,12 +22,6 @@
 .guide-comparison th a svg { flex:none; align-self:flex-start; margin-top:3px }
 .guide-comparison a svg { display:inline; vertical-align:middle; width:1em; height:1em }
 .guide-comparison a:hover { text-decoration:underline; text-underline-offset:3px }
-.comparison-sources {
-  display:flex; flex-wrap:wrap; gap:6px 16px; margin-top:12px; font-size:13px; line-height:1.5;
-}
-.comparison-sources span { color:var(--muted) }
-.comparison-sources a { font-weight:500 }
-.comparison-sources svg { color:var(--muted) }
 @container (max-width:690px) {
   .guide-comparison :is(th,td) { padding:11px 9px }
   .guide-comparison thead th { font-size:12px }

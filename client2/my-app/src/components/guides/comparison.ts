@@ -15,7 +15,6 @@ type Feature = GuideTarget & {
 
 export type Comparison = {
   rows: Feature[]
-  sources: Record<string, string>
 }
 
 function category(id: string, title: string, intro: string, comparison: Comparison): Section {
@@ -48,11 +47,6 @@ export const comparisonGuide = article('Справочник', 'SuperMock и Wir
         { label: 'Тесты и CI', topic: 'cli', oss: 'JUnit Jupiter и @WireMockTest', cloud: 'WireMock CLI, Runner и API', supermock: 'CLI и HTTP API отдельного сервера' },
         { label: 'Помощь ИИ', topic: 'tools', anchor: 'assistant', oss: 'Внешние инструменты для файлов правил', cloud: 'Подключение ИИ-агента через MCP', supermock: 'AI assistant создаёт черновик через настроенного провайдера' },
       ],
-      sources: {
-        'JUnit Jupiter': 'https://wiremock.org/docs/junit-jupiter/',
-        'Интерфейс Cloud': 'https://docs.wiremock.io/web-ui',
-        'ИИ и MCP': 'https://docs.wiremock.io/ai-mcp/ai-101',
-      },
     }),
 
   category('requests', 'Запросы и ответы',
@@ -64,11 +58,6 @@ export const comparisonGuide = article('Справочник', 'SuperMock и Wir
         { label: 'Задержки', topic: 'delay', oss: 'Фиксированные и случайные, в том числе глобальные', cloud: 'Для заглушки или всего API', supermock: 'Для ответа или проекта' },
         { label: 'Имитация сбоев', topic: 'chaos', oss: 'Ошибки соединения и повреждённые ответы в правилах', cloud: 'Chaos для доли трафика API', supermock: 'Ошибки в заглушке и Chaos для доли запросов проекта' },
       ],
-      sources: {
-        'Условия OSS': 'https://wiremock.org/docs/request-matching/',
-        'Сбои OSS': 'https://wiremock.org/docs/simulating-faults/',
-        'Возможности Cloud': 'https://docs.wiremock.io/concepts/comparison',
-      },
     }),
 
   category('state', 'Состояние и данные',
@@ -79,11 +68,6 @@ export const comparisonGuide = article('Справочник', 'SuperMock и Wir
         { label: 'Хранение значений', topic: 'variables', anchor: 'lifecycle', oss: 'Зависит от хранилища расширения', cloud: 'LRU-кеш без гарантии срока хранения', supermock: 'PostgreSQL. Значения сохраняются при перезапуске с той же базой' },
         { label: 'Тестовые данные', topic: 'data', oss: 'Файлы ответов и подключаемые расширения', cloud: 'Источники CSV и базы данных', supermock: 'CSV и SQL-запросы, отбор строк для заглушки' },
       ],
-      sources: {
-        'Сценарии OSS': 'https://wiremock.org/docs/stateful-behaviour/',
-        'Расширение State': 'https://wiremock.github.io/components-site/state/',
-        'Состояние Cloud': 'https://docs.wiremock.io/dynamic-state/overview',
-      },
     }),
 
   category('traffic', 'Трафик и диагностика',
@@ -94,11 +78,6 @@ export const comparisonGuide = article('Справочник', 'SuperMock и Wir
         { label: 'Прокси', topic: 'recording', anchor: 'replay', oss: 'Переадресация по правилам прокси', cloud: 'Прокси с шаблоном адреса назначения', supermock: 'Тип Proxy с проверкой разрешённых адресов' },
         { label: 'Запись трафика', topic: 'recording', oss: 'Запись или снимок запросов из журнала', cloud: 'Запись в редакторе или через CLI', supermock: 'Record traffic с выбором полей и выгрузкой правил' },
       ],
-      sources: {
-        'Журнал OSS': 'https://wiremock.org/docs/verifying/',
-        'Запись OSS': 'https://wiremock.org/docs/record-playback/',
-        'Журнал Cloud': 'https://docs.wiremock.io/request-log',
-      },
     }),
 
   category('contracts', 'Контракты и протоколы',
@@ -110,11 +89,6 @@ export const comparisonGuide = article('Справочник', 'SuperMock и Wir
         { label: 'GraphQL', topic: 'graphql', oss: 'Расширение для сопоставления запросов', cloud: 'Схема, генерация данных и проверка запросов', supermock: 'Схема SDL, условия GraphQL и журнал запросов' },
         { label: 'gRPC', topic: 'grpc', oss: 'Расширение gRPC с дескрипторами', cloud: 'Отдельный тип API для gRPC', supermock: 'Импорт дескрипторов, редактор методов и тестер' },
       ],
-      sources: {
-        'gRPC в OSS': 'https://wiremock.org/docs/grpc/',
-        'OpenAPI в Cloud': 'https://docs.wiremock.io/web-ui',
-        'GraphQL в Cloud': 'https://docs.wiremock.io/graphql/overview',
-      },
     }),
 
   category('team', 'Совместная работа',
@@ -125,11 +99,6 @@ export const comparisonGuide = article('Справочник', 'SuperMock и Wir
         { label: 'История версий', topic: 'history', oss: 'Версии файлов в своём репозитории', cloud: 'История и восстановление версий API', supermock: 'Просмотр изменений и восстановление версии проекта' },
         { label: 'Перенос правил', topic: 'mappings', anchor: 'export', oss: 'Файлы mappings и __files', cloud: 'Импорт и экспорт формата WireMock', supermock: 'Импорт и экспорт совместимых правил и файлов' },
       ],
-      sources: {
-        'Запуск OSS': 'https://wiremock.org/docs/standalone/java-jar/',
-        'Права в Cloud': 'https://docs.wiremock.io/security/teams-and-collaboration',
-        'Версии Cloud': 'https://docs.wiremock.io/versioning/overview',
-      },
     }),
 
   section('migration', 'Уже используете WireMock?', ...migrationSteps.map(step => step.title + ' ' + step.text)),

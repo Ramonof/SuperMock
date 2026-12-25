@@ -495,6 +495,9 @@ class DemoLab(unittest.TestCase):
             expect(nav.locator("[aria-current]")).to_have_text(category.inner_text())
             expect(table.get_by_role("columnheader")).to_have_text(
                 ["Возможность", "WireMock OSS", "WireMock Cloud", "SuperMock"])
+            external_links = article.locator("a[href]").evaluate_all(
+                "els => els.filter(a => a.origin !== location.origin).map(a => a.href)")
+            self.assertEqual(set(external_links) - {self.api + "/sandboxes"}, set())
             links = table.locator("tbody th a")
             total += links.count()
             self.assertTrue(links.evaluate_all("els => els.every(a => a.pathname.startsWith('/about/'))"))

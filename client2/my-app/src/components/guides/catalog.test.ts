@@ -29,7 +29,7 @@ describe('documentation catalog', () => {
     const categories = guides.comparison.sections.filter(s => s.comparison)
     expect(categories.map(s => s.id)).toEqual(['workflow', 'requests', 'state', 'traffic', 'contracts', 'team'])
     for (const {comparison} of categories) {
-      const {rows, sources} = comparison!
+      const {rows} = comparison!
       expect(rows.length).toBeGreaterThanOrEqual(3)
       expect(new Set(rows.map(r => r.label)).size).toBe(rows.length)
       for (const {label, topic, anchor, oss, cloud, supermock} of rows) {
@@ -37,7 +37,6 @@ describe('documentation catalog', () => {
         expect(isTopic(topic), label).toBe(true)
         if (anchor) expect(guides[topic].sections.map(s => s.id), label).toContain(anchor)
       }
-      for (const url of Object.values(sources)) expect(new URL(url).protocol).toBe('https:')
     }
     expect(searchGuides('WireMock Cloud JUnit')).toContain('comparison')
     expect(searchGuides('LRU PostgreSQL')).toContain('comparison')
