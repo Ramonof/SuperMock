@@ -20,11 +20,15 @@ PostgreSQL runs on the internal Compose network. For an existing volume, set `PO
 
 ## Start the demo
 
-With Docker Compose v2 and Go 1.26 or newer available, run this command from the repository root on Windows, macOS, or Linux:
+[SuperMock wiki](docs/wiki/README.md) · [Hands-on lab](docs/wiki/lab.md) · [Feature map](docs/frontend-coverage.md)
+
+With Docker Compose v2, Go 1.26 or newer and Go Task installed, run the following command from the repository root on Windows, macOS or Linux.
 
 ```sh
-go run ./cmd/demo
+task demo
 ```
+
+Without Go Task, run `go run ./cmd/demo`. The command also creates `SuperMock Lab` with editable examples for gRPC, GraphQL, OpenAPI, CSV, scenarios, delays and rate limits. Existing projects with this name are left unchanged.
 
 The demo keeps an existing `.env`. If it is missing, the demo copies `test.env` when available or generates credentials from `.env.example`.
 

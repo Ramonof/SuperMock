@@ -2,11 +2,13 @@ package app
 
 import (
 	"encoding/json"
-	"github.com/gorilla/mux"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/gorilla/mux"
 )
 
 func TestOperationCatalogUsesRegisteredRoutes(t *testing.T) {
@@ -44,6 +46,38 @@ func checkOperationCatalog(t *testing.T, call mappingCall, admin, member string)
 				t.Errorf("missing %v", op)
 			}
 		}
+		checkWikiCatalog(t, seen)
 		t.Logf("%d authenticated API operations", len(rows))
+	}
+}
+
+func checkWikiCatalog(t *testing.T, registered map[apiOperation]bool) {
+	t.Helper()
+	data, err := os.ReadFile("../docs/wiki/api-index.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexed := map[apiOperation]bool{}
+	for i, line := range strings.Split(string(data), "\n") {
+		row := strings.Split(line, "|")
+		if len(row) != 5 || !strings.HasPrefix(strings.TrimSpace(row[2]), "`/") {
+			continue
+		}
+		if !strings.Contains(row[3], "](") {
+			t.Errorf("api-index.md:%d: missing screen guide", i+1)
+		}
+		path := strings.Trim(strings.TrimSpace(row[2]), "`")
+		for _, method := range strings.Split(row[1], ",") {
+			op := apiOperation{Path: path, Method: strings.TrimSpace(method)}
+			if indexed[op] || !registered[op] {
+				t.Errorf("api-index.md:%d: duplicate or unknown operation %v", i+1, op)
+			}
+			indexed[op] = true
+		}
+	}
+	for op := range registered {
+		if !indexed[op] {
+			t.Errorf("missing from api-index.md: %v", op)
+		}
 	}
 }
