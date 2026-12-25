@@ -9,8 +9,13 @@ tasks:
     cmds:
       - go run main.go --config=./config/config_local.yaml
   run-compose:
+    desc: "Build and start the application with Docker Compose"
     cmds:
       - docker compose up --build
+  demo:
+    desc: "Start SuperMock with demo data and print the local URLs"
+    cmds:
+      - go run ./cmd/demo
   test:
     desc: "Launch all tests"
     cmds:

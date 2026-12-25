@@ -9,6 +9,28 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestTaskDemoRunsSeeder(t *testing.T) {
+	data, err := os.ReadFile("../../Taskfile.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Tasks struct {
+			Demo struct {
+				Desc string
+				Cmds []string
+			}
+		}
+	}
+	if err := yaml.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	demo := file.Tasks.Demo
+	if demo.Desc == "" || len(demo.Cmds) != 1 || demo.Cmds[0] != "go run ./cmd/demo" {
+		t.Fatalf("task demo must list and run the demo entrypoint, got %+v", demo)
+	}
+}
+
 func TestComposeBuildsWebClientFromSource(t *testing.T) {
 	data, err := os.ReadFile("../../docker-compose.yml")
 	if err != nil {
