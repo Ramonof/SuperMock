@@ -1,3 +1,6 @@
+import { useAuth } from '@/context/auth'
+import SigningSettings from '@/components/tools/SigningSettings'
+import ToolDialog from '@/components/tools/ToolDialog'
 import { LuBraces, LuCable, LuNetwork, LuArrowUpRight, LuChevronDown, LuChevronUp, LuListChecks } from 'react-icons/lu'
 import { useProjectLinks } from './useProjectLinks'
 import { Link } from '@tanstack/react-router'
@@ -8,6 +11,7 @@ import ProjectVersions from './ProjectVersions'
 import ProjectSharing from './ProjectSharing'
 
 const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => {
+	const {user} = useAuth()
 	const [showGrpc, setShowGrpc] = useState(false)
 	useProjectLinks(ProjectId, !showGrpc)
 	return (
@@ -32,6 +36,7 @@ const ProjectInfo = ({ ProjectId }: { ProjectId: string }) => {
         </div>
 		{showGrpc && <GrpcStubs key={ProjectId} project={ProjectId} />}
 		<section className="project-tools"><h2>Access &amp; history</h2><ProjectSharing project={ProjectId} />
+        {user?.role==='admin' && <ToolDialog title="Signing & JWT"><SigningSettings key={ProjectId} project={ProjectId} /></ToolDialog>}
 		<StubAuditHistory key={`audit-${ProjectId}`} project={ProjectId} />
 		<ProjectVersions key={`versions-${ProjectId}`} project={ProjectId} />
         </section>
